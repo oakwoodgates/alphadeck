@@ -19,6 +19,13 @@ import pytest
 from domain import data_flags as m
 from pipeline import data_flags as df
 from pipeline.split_basis import BarVersion, TapeBar, flap_findings
+from skips.kinds import (
+    FLAG_FEED_STOP_UNREAD,
+    FLAG_FUNDAMENTALS_UNREAD,
+    FLAG_RUN_RECORD_UNREAD,
+    FLAG_SPLIT_FIX_UNREAD,
+)
+from skips.tally import SkipTally, UnreadInput
 
 FX = Path(__file__).resolve().parents[1] / "fixtures" / "splits" / "s3"
 STALE_DAYS = 5  # ``Settings.tape_stale_days``
@@ -571,3 +578,142 @@ def test_a_basis_the_steward_must_settle_keeps_its_clear_text():
     assert flag.clears.endswith(
         "a basis dated after the last close then waits for the price tape to reach it."
     )
+
+
+# --- an input that could not be read --------------------------------------------------------------------------
+
+_A, _B = UUID(int=1), UUID(int=2)
+
+
+def _stops(*rows) -> dict:
+    return {"asof": "2099-01-02", "theses": [{"tape_stale": list(rows)}]}
+
+
+def test_a_malformed_stopped_feed_row_is_reported_and_the_others_still_read():
+    good = {"security_id": str(_A), "edge": "2098-12-01"}
+    bad = {"security_id": str(_B), "edge": "not a day"}
+    tally = SkipTally()
+    out = df.stop_readings(_stops(good, bad, "junk", {**good}), tally)
+    assert list(out) == [_A]
+    assert [(u.kind, u.security_id) for u in tally.rows()] == [
+        (FLAG_FEED_STOP_UNREAD, _B),
+        (FLAG_FEED_STOP_UNREAD, None),
+    ]
+
+
+def _repairs(tmp_path, **files) -> Path:
+    for name, body in files.items():
+        text = body if isinstance(body, str) else json.dumps(body)
+        (tmp_path / f"{name}-split-basis.json").write_text(text, encoding="utf-8")
+    return tmp_path
+
+
+def _repair(*companies) -> dict:
+    return {
+        "kind": df.REPAIR_KIND,
+        "recorded_at": "2099-02-03T18:00:00+00:00",
+        "companies": list(companies),
+    }
+
+
+def _company(sid: UUID, day: str) -> dict:
+    split = {"key_date": "2099-01-10", "effective_date": "2099-01-10", "factor": "10"}
+    return {"security_id": str(sid), "splits": [split], "bars": [{"d": day, "factor": "10"}]}
+
+
+def test_a_damaged_repair_record_is_reported_each_read_and_never_hides_the_others(tmp_path):
+    """One unreadable file, and one company with a malformed bar date in a good file. The second read answers from
+    the memo and still reports them."""
+    root = _repairs(
+        tmp_path,
+        **{
+            "20990203T180000Z": _repair(_company(_A, "2099-01-05"), _company(_B, "junk")),
+            "20990204T180000Z": "{",
+        },
+    )
+    for _ in range(2):
+        tally = SkipTally()
+        out = df.repair_corrections(root, tally)
+        assert list(out) == [(str(_A), date(2099, 1, 10))]
+        assert {(u.source, u.security_id, u.on) for u in tally.rows()} == {
+            ("20990204T180000Z-split-basis.json", None, date(2099, 2, 4)),
+            ("20990203T180000Z-split-basis.json", _B, date(2099, 2, 3)),
+        }
+    clean = SkipTally()
+    assert df.repair_corrections(tmp_path / "never-ran", clean) == {} and not clean.rows()
+
+
+def test_a_malformed_first_night_entry_is_reported_and_a_no_live_pass_is_not():
+    good = {"first_night": ["10-for-1 2099-01-02"], "reasons": {"first_night": 3}}
+    doc = {"mode": "live", "asof": "2099-01-02"}
+    reads = {str(_A): good, str(_B): {**good, "reasons": {"first_night": "many"}}}
+    tally = SkipTally()
+    out = df.first_night_corrections(
+        [{**doc, "split_reads": reads}, {"mode": "no-live", "split_reads": {str(_B): None}}], tally
+    )
+    assert list(out) == [(str(_A), date(2099, 1, 2))]
+    assert [(u.kind, u.security_id) for u in tally.rows()] == [(FLAG_SPLIT_FIX_UNREAD, _B)]
+
+
+def _artifact(run_dir: Path, i: int, **over) -> None:
+    doc = {
+        "status": "finished",
+        "mode": "live",
+        "asof": f"2099-01-0{i}",
+        "started_at": f"2099-01-0{i}T03:30:00+00:00",
+        "tape_evaluated": True,
+        "fundamentals_evaluated": True,
+        "theses": [],
+        **over,
+    }
+    (run_dir / f"2099010{i}T033000Z.json").write_text(json.dumps(doc), encoding="utf-8")
+
+
+def test_a_damaged_run_record_reaches_every_company_only_while_nothing_newer_decides(
+    tmp_path, monkeypatch
+):
+    from pipeline import cron_run_log
+
+    monkeypatch.setattr(cron_run_log, "_DEFAULT_CRON_RUNS", tmp_path)
+    monkeypatch.setattr(df, "DEFAULT_REPAIRS_DIR", tmp_path / "none")
+    _artifact(tmp_path, 1)
+    (tmp_path / "20990102T033000Z.json").write_text("{", encoding="utf-8")
+    reads = df.artifact_reads()
+    assert [(u.kind, u.source) for u in reads.run_unread] == [
+        (FLAG_RUN_RECORD_UNREAD, "20990102T033000Z.json")
+    ]
+    _artifact(tmp_path, 3)  # a whole pass newer than the damaged one: it decides the flags
+    reads = df.artifact_reads()
+    assert reads.run_unread == () and len(reads.unread) == 1  # Admin still counts it
+
+
+def _member(*, flags=(), splits=()) -> m.MemberFlags:
+    return m.MemberFlags(security_id=_A, ticker="AAA", flags=flags, splits=splits)
+
+
+def test_a_company_carries_only_what_leaves_its_own_flags_unsaid():
+    stop = UnreadInput(FLAG_FEED_STOP_UNREAD, "run", "stop", _A)
+    fix = UnreadInput(FLAG_SPLIT_FIX_UNREAD, "f", "fix", None, date(2099, 2, 4))
+    facts = [UnreadInput(FLAG_FUNDAMENTALS_UNREAD, s, "facts", _A) for s in ("one", "two")]
+    other = UnreadInput(FLAG_FUNDAMENTALS_UNREAD, "one", "facts", _B)
+    record = UnreadInput(FLAG_RUN_RECORD_UNREAD, "run", "record")
+    rows = [stop, fix, *facts, other, record]
+
+    def said(member, **kw):
+        kw = {"asof": date(2099, 3, 1), "live": True, "read_stop": None} | kw
+        return [u.reason for u in df._member_unread(member, rows, **kw)]
+
+    # no stopped feed and no split: only its own fundamentals check, once
+    assert said(_member()) == ["facts"]
+    stopped = _member(flags=(SimpleNamespace(kind=m.FEED_STOPPED),))
+    assert said(stopped) == ["stop", "facts"]
+    assert said(stopped, live=False) == ["facts"]
+    split = SimpleNamespace(took_effect=True, corrected_on=None, effective_date=date(2099, 1, 10))
+    assert said(_member(splits=(split,))) == ["fix", "facts"]
+    # a split after the record was written, or already read as corrected, or a view before the record
+    late = SimpleNamespace(took_effect=True, corrected_on=None, effective_date=date(2099, 2, 20))
+    done = SimpleNamespace(
+        took_effect=True, corrected_on=date(2099, 2, 4), effective_date=date(2099, 1, 10)
+    )
+    assert said(_member(splits=(late, done))) == ["facts"]
+    assert said(_member(splits=(split,)), asof=date(2099, 2, 1)) == ["facts"]

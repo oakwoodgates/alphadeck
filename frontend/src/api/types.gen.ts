@@ -3706,8 +3706,9 @@ export interface paths {
         };
         /**
          * Get Admin Skips
-         * @description The Skipped filings card: one line per kind on the newest finished live pass, and one for the listed
-         *     companies discovery found that have no company-list entry. READ-ONLY.
+         * @description The Skipped filings card: one line per kind on the newest finished live pass, one for the listed
+         *     companies discovery found that have no company-list entry, and one per kind of data-flag input the newest
+         *     nightly check could not read. READ-ONLY.
          */
         get: operations["get_admin_skips_admin_skips_get"];
         put?: never;
@@ -3929,9 +3930,9 @@ export interface paths {
         };
         /**
          * Get Thesis Data Flags
-         * @description The data flags on one thesis's resolved basket at ``asof`` — which numbers on each row rest on data the
-         *     platform knows is wrong or cannot vouch for, why, and what clears it — plus each name's quiet markers
-         *     (information, not a defect) and split rows. Only names with a flag, a marker or a split row are listed.
+         * @description The data flags on one thesis's resolved basket at ``asof``: which numbers rest on data the platform
+         *     knows is wrong or cannot vouch for, why, and what clears it, plus each name's quiet markers, split rows and
+         *     the checks whose input could not be read. Only names with one of these are listed.
          *     Computed on read, never stored; display-only.
          */
         get: operations["get_thesis_data_flags_theses__thesis_id__data_flags_get"];
@@ -3953,8 +3954,8 @@ export interface paths {
         /**
          * Get Data Flags
          * @description Every flagged or marked name across the active basket union at ``asof``, each with the theses holding
-         *     it — the Admin list and the Board's marks (a marker never marks a ticker). Computed on read, never stored;
-         *     display-only.
+         *     it — the Admin list and the Board's marks (a marker or an unread check never marks a ticker). Computed on
+         *     read, never stored; display-only.
          */
         get: operations["get_data_flags_data_flags_get"];
         put?: never;
@@ -8217,9 +8218,9 @@ export interface components {
         };
         /**
          * AdminSkipKindOut
-         * @description One kind's line. ``tone`` is ``loss`` (a new one is loud) or ``correct`` (always quiet). ``source``
-         *     ``nightly``: ``total`` stand on the pass, ``new`` were not skipped on the one before. ``discovery``:
-         *     ``total`` have a ticker at SEC and no company-list entry, ``new`` were first found by the newest run.
+         * @description One kind's line. ``tone`` is ``loss`` (a new one is loud) or ``correct`` (always quiet). ``source``:
+         *     ``nightly`` (skipped filings) and ``flags`` (unread data-flag inputs), ``new`` = not on the pass before;
+         *     ``discovery`` (a ticker at SEC, no company-list entry), ``new`` = first found by the newest run.
          *     ``rows_recorded`` false = no list to show.
          */
         AdminSkipKindOut: {
@@ -8230,7 +8231,7 @@ export interface components {
              * @default nightly
              * @enum {string}
              */
-            source: "nightly" | "discovery";
+            source: "nightly" | "discovery" | "flags";
             /** Label */
             label: string;
             /** Detail */
@@ -8246,8 +8247,8 @@ export interface components {
         };
         /**
          * AdminSkipRowOut
-         * @description One row: a skipped filing (``other_cik`` for a correct skip, ``reason`` for a loss), or a company
-         *     discovery found with no company-list entry (no ``security_id``; ``found_by`` names the searches,
+         * @description One row: a skipped filing (``other_cik`` for a correct skip, ``reason`` for a loss), an unread data-flag
+         *     input (``source`` is the file or record), or a company discovery found with no company-list entry (no ``security_id``; ``found_by`` names the searches,
          *     ``last_found`` the newest run that found it, the filing is one it was found in). ``row_id`` is unique
          *     within the kind.
          */
@@ -8276,6 +8277,8 @@ export interface components {
             other_cik?: string | null;
             /** Reason */
             reason?: string | null;
+            /** Source */
+            source?: string | null;
             /**
              * New
              * @default false
@@ -8388,6 +8391,10 @@ export interface components {
             discovery_unchecked: number;
             /** Discovery File At */
             discovery_file_at?: string | null;
+            /** Flag Inputs Asof */
+            flag_inputs_asof?: string | null;
+            /** Flag Inputs Error */
+            flag_inputs_error?: string | null;
             /**
              * Kinds
              * @default []
@@ -9635,6 +9642,9 @@ export interface components {
          *     is absent from ``newly_stale``. ``newly_stale`` are the display labels that PAGED that night — the diff
          *     against the previous evaluated pass, so a known-dead feed does not re-page forever, and a closed tape
          *     (an expected event, not a feed gap) is never in it (#7/WB#3).
+         *
+         *     ``unreadable`` counts the stale rows of the artifact that could not be read, so a stopped feed may be missing
+         *     from ``stale``; ``massive_unreadable`` counts the unread rows of the same pass's Massive.com check.
          */
         AdminTapeOut: {
             /**
@@ -9651,6 +9661,16 @@ export interface components {
              * @default 0
              */
             fund_shares_stale_days: number;
+            /**
+             * Unreadable
+             * @default 0
+             */
+            unreadable: number;
+            /**
+             * Massive Unreadable
+             * @default 0
+             */
+            massive_unreadable: number;
             /**
              * Stale
              * @default []
@@ -13365,10 +13385,24 @@ export interface components {
             name: string;
         };
         /**
+         * DataFlagUnreadOut
+         * @description A flag that could not be judged because its input could not be read. Not a flag: it marks no cell and says
+         *     nothing about the number. ``label`` names the check, ``reason`` says what is unread and what that leaves
+         *     unsaid.
+         */
+        DataFlagUnreadOut: {
+            /** Kind */
+            kind: string;
+            /** Label */
+            label: string;
+            /** Reason */
+            reason: string;
+        };
+        /**
          * DataFlagsResponse
          * @description The data flags as of ``asof`` (computed on read, never stored). ``thesis_id`` is set on the per-thesis
-         *     read (members with a flag, a marker or a split row) and null on the union read (members with a flag or a
-         *     marker). ``names`` = how many names were judged.
+         *     read and null on the union read, which leaves out a member with only split rows. ``names`` = how many names
+         *     were judged. ``unread`` = what could not be read for every name at once (a nightly run's record).
          */
         DataFlagsResponse: {
             /** Thesis Id */
@@ -13385,6 +13419,8 @@ export interface components {
             names: number;
             /** Members */
             members?: components["schemas"]["MemberDataFlagsOut"][];
+            /** Unread */
+            unread?: components["schemas"]["DataFlagUnreadOut"][];
         };
         /**
          * DataNoteOut
@@ -19746,8 +19782,8 @@ export interface components {
         };
         /**
          * MemberDataFlagsOut
-         * @description One name's flags, quiet markers and split rows. ``marked`` = some flag reaches a cell on its row (the
-         *     row mark); a marker never sets it.
+         * @description One name's flags, quiet markers and split rows, and the checks that could not be read (``unread``).
+         *     ``marked`` = some flag reaches a cell on its row (the row mark); a marker or an unread check never sets it.
          */
         MemberDataFlagsOut: {
             /**
@@ -19768,6 +19804,8 @@ export interface components {
             splits?: components["schemas"]["DataFlagSplitOut"][];
             /** Notes */
             notes?: components["schemas"]["DataNoteOut"][];
+            /** Unread */
+            unread?: components["schemas"]["DataFlagUnreadOut"][];
             /** Theses */
             theses?: components["schemas"]["DataFlagThesisRefOut"][];
         };
@@ -32970,7 +33008,7 @@ export interface operations {
     get_admin_skip_rows_admin_skips__kind__get: {
         parameters: {
             query?: {
-                /** @description ticker, name, CIK or accession */
+                /** @description ticker, name, CIK, accession or source */
                 q?: string | null;
                 form?: string | null;
                 /** @description filed on or after */
@@ -32978,7 +33016,7 @@ export interface operations {
                 /** @description filed on or before */
                 until?: string | null;
                 new_only?: boolean;
-                sort?: "company" | "name" | "cik" | "form" | "filed" | "accession" | "other_cik" | "reason" | "found_by" | "last_found" | "new";
+                sort?: "company" | "name" | "cik" | "form" | "filed" | "accession" | "other_cik" | "reason" | "found_by" | "last_found" | "source" | "new";
                 dir?: "asc" | "desc";
                 page?: number;
                 page_size?: number;

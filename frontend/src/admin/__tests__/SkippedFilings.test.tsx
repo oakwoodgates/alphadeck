@@ -46,6 +46,8 @@ const readout = (kinds: AdminSkipKindOut[]): AdminSkipsOut => ({
   discovery_no_ticker: 0,
   discovery_unchecked: 0,
   discovery_file_at: null,
+  flag_inputs_asof: null,
+  flag_inputs_error: null,
   kinds,
 });
 
@@ -345,5 +347,63 @@ describe("partialWords", () => {
     expect(partialWords({ partial: false, theses_covered: 7, theses_total: 7 })).toBeNull();
     expect(partialWords({ partial: true, theses_covered: 1, theses_total: 2 })).toContain("walked 1 of 2 theses");
     expect(partialWords({ partial: true, theses_covered: null, theses_total: null })).toContain("only some theses");
+  });
+
+  describe("data flag inputs that could not be read", () => {
+    const FLAGS = kind({
+      kind: "flag_fundamentals_unread",
+      source: "flags",
+      label: "Fundamentals checks",
+      total: 2,
+      new: 1,
+    });
+
+    it("says every input was read, quietly, and that no pass has checked before the first", () => {
+      renderCard();
+      expect(screen.getByTestId("adm-skip-flags")).toHaveTextContent("No live pass has checked them yet");
+    });
+
+    it("one line for the kind, loud for a new one, and its list by file with no filing filters", () => {
+      h.skips = {
+        data: { ...readout([kind(), CORRECT, FLAGS]), flag_inputs_asof: "2099-01-02" },
+        isError: false,
+        error: null,
+      };
+      const base = rows().rows[0]!;
+      h.rows = {
+        data: rows({
+          kind: FLAGS.kind,
+          label: FLAGS.label,
+          rows: [
+            { ...base, row_id: "r1", accession: null, form: null, filed: null, source: "companyfacts/CIK1.json", reason: "damaged" },
+            { ...base, row_id: "r2", accession: null, form: null, filed: null, security_id: null, ticker: null, cik: null, source: "20990102.json", reason: "unread", new: false },
+          ],
+        }),
+        isError: false,
+        error: null,
+      };
+      renderCard();
+      const section = screen.getByTestId("adm-skip-flags");
+      const line = within(section).getByTestId("adm-skip-kind-flag_fundamentals_unread");
+      expect(line).toHaveTextContent("1 new");
+      expect(line.dataset.loud).toBe("true");
+      fireEvent.click(within(line).getByRole("button"));
+      expect(within(section).getAllByTestId("adm-skip-row")).toHaveLength(2);
+      expect(section).toHaveTextContent("companyfacts/CIK1.json");
+      expect(section).toHaveTextContent("not one company's");
+      expect(screen.queryByTestId("adm-skip-form")).toBeNull();
+      fireEvent.click(within(section).getByRole("button", { name: /File or record/ }));
+      expect(search).toContain("source");
+    });
+
+    it("a failed newer check says so beside the older rows", () => {
+      h.skips = {
+        data: { ...readout([kind()]), flag_inputs_asof: "2099-01-02", flag_inputs_error: "RuntimeError: x" },
+        isError: false,
+        error: null,
+      };
+      renderCard();
+      expect(screen.getByTestId("adm-skip-flags")).toHaveTextContent("The last run could not check: RuntimeError: x");
+    });
   });
 });

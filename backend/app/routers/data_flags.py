@@ -9,6 +9,7 @@ Quiet markers (``notes``) are information, not a defect, and never mark a row. T
 
 from __future__ import annotations
 
+from collections.abc import Iterable
 from datetime import date, datetime
 from typing import Literal
 from uuid import UUID
@@ -19,7 +20,7 @@ from pydantic import BaseModel, Field
 
 from app import call_cache
 from app.deps import get_conn, get_thesis_or_404, get_workspace
-from domain.data_flags import DataFlag, MemberFlags, SplitLabel
+from domain.data_flags import DataFlag, SplitLabel
 from domain.links import HttpUrlOut
 from domain.market_time import serve_view
 from domain.scopes import DATA_TENANT_ID
@@ -27,7 +28,10 @@ from domain.settings import get_settings
 from domain.text_types import AsofDate
 from domain.thesis import Thesis
 from pipeline import data_flags as flags_reader
+from pipeline.data_flags import MemberReads
 from securities import master
+from skips.kinds import kind_of
+from skips.tally import UnreadInput
 
 router = APIRouter(tags=["data-flags"])
 
@@ -100,14 +104,25 @@ class DataNoteOut(BaseModel):
     until: date | None = None
 
 
+class DataFlagUnreadOut(BaseModel):
+    """A flag that could not be judged because its input could not be read. Not a flag: it marks no cell and says
+    nothing about the number. ``label`` names the check, ``reason`` says what is unread and what that leaves
+    unsaid."""
+
+    kind: str
+    label: str
+    reason: str
+
+
 class DataFlagThesisRefOut(BaseModel):
     id: UUID
     name: str
 
 
 class MemberDataFlagsOut(BaseModel):
-    """One name's flags, quiet markers and split rows. ``marked`` = some flag reaches a cell on its row (the
-    row mark); a marker never sets it."""
+    """One name's flags, quiet markers and split rows, and the checks that could not be read (``unread``).
+    ``marked`` = some flag reaches a cell on its row (the row mark); a marker or an unread check never sets it.
+    """
 
     security_id: UUID
     ticker: str | None = None
@@ -115,18 +130,21 @@ class MemberDataFlagsOut(BaseModel):
     flags: list[DataFlagOut] = Field(default_factory=list)
     splits: list[DataFlagSplitOut] = Field(default_factory=list)
     notes: list[DataNoteOut] = Field(default_factory=list)
+    unread: list[DataFlagUnreadOut] = Field(default_factory=list)
     theses: list[DataFlagThesisRefOut] = Field(default_factory=list)
 
 
 class DataFlagsResponse(BaseModel):
     """The data flags as of ``asof`` (computed on read, never stored). ``thesis_id`` is set on the per-thesis
-    read (members with a flag, a marker or a split row) and null on the union read (members with a flag or a
-    marker). ``names`` = how many names were judged."""
+    read and null on the union read, which leaves out a member with only split rows. ``names`` = how many names
+    were judged. ``unread`` = what could not be read for every name at once (a nightly run's record).
+    """
 
     thesis_id: UUID | None = None
     asof: date
     names: int = 0
     members: list[MemberDataFlagsOut] = Field(default_factory=list)
+    unread: list[DataFlagUnreadOut] = Field(default_factory=list)
 
 
 def _flag_out(f: DataFlag) -> DataFlagOut:
@@ -169,8 +187,14 @@ def _split_out(s: SplitLabel) -> DataFlagSplitOut:
     )
 
 
+def _unread_out(rows: Iterable[UnreadInput]) -> list[DataFlagUnreadOut]:
+    """One line per kind and sentence, however many files it covers."""
+    said = {(u.kind, u.reason): kind_of(u.kind).label for u in rows}
+    return [DataFlagUnreadOut(kind=k, label=label, reason=r) for (k, r), label in said.items()]
+
+
 def _member_out(
-    m: MemberFlags, theses: list[DataFlagThesisRefOut] | None = None
+    m: MemberReads, theses: list[DataFlagThesisRefOut] | None = None
 ) -> MemberDataFlagsOut:
     return MemberDataFlagsOut(
         security_id=m.security_id,  # type: ignore[arg-type]
@@ -182,6 +206,7 @@ def _member_out(
             DataNoteOut(kind=n.kind, label=n.label, reason=n.reason, since=n.since, until=n.until)
             for n in m.notes
         ],
+        unread=_unread_out(m.unread),
         theses=theses or [],
     )
 
@@ -193,10 +218,11 @@ def _read(
     ids: list[UUID],
     asof: date,
     view: tuple[datetime | None, Literal["record", "public"]] | None = None,
-) -> dict[UUID, MemberFlags]:
+) -> tuple[dict[UUID, MemberReads], list[DataFlagUnreadOut]]:
+    """The names' flags, and what could not be read for all of them (today's run records: the live view only)."""
     known_at, clock = view if view is not None else serve_view(asof)
     reads = flags_reader.artifact_reads()
-    return flags_reader.read_flags(
+    out = flags_reader.read_flags(
         conn,
         tenant_id=tenant_id,
         security_ids=ids,
@@ -210,7 +236,9 @@ def _read(
         refresh_failures=reads.refresh_failures,
         newly_missing=reads.newly_missing,
         missing_unproven=reads.missing_unproven,
+        artifacts_unread=reads.unread,
     )
+    return out, _unread_out(reads.run_unread if clock == "record" else ())
 
 
 @router.get("/theses/{thesis_id}/data-flags", response_model=DataFlagsResponse)
@@ -219,9 +247,9 @@ def get_thesis_data_flags(
     conn: psycopg.Connection = Depends(get_conn),
     thesis: Thesis = Depends(get_thesis_or_404),
 ) -> DataFlagsResponse:
-    """The data flags on one thesis's resolved basket at ``asof`` — which numbers on each row rest on data the
-    platform knows is wrong or cannot vouch for, why, and what clears it — plus each name's quiet markers
-    (information, not a defect) and split rows. Only names with a flag, a marker or a split row are listed.
+    """The data flags on one thesis's resolved basket at ``asof``: which numbers rest on data the platform
+    knows is wrong or cannot vouch for, why, and what clears it, plus each name's quiet markers, split rows and
+    the checks whose input could not be read. Only names with one of these are listed.
     Computed on read, never stored; display-only."""
     return read_thesis_data_flags(conn, thesis, asof, view=serve_view(asof))
 
@@ -239,12 +267,17 @@ def read_thesis_data_flags(
     for m in thesis.basket:
         if m.security_id is not None and m.security_id not in ids:
             ids.append(m.security_id)
-    out = _read(conn, tenant_id=DATA_TENANT_ID, ids=ids, asof=asof, view=view)
+    out, unread = _read(conn, tenant_id=DATA_TENANT_ID, ids=ids, asof=asof, view=view)
     return DataFlagsResponse(
         thesis_id=thesis.id,
         asof=asof,
         names=len(ids),
-        members=[_member_out(out[s]) for s in ids if out[s].flags or out[s].splits or out[s].notes],
+        members=[
+            _member_out(out[s])
+            for s in ids
+            if out[s].flags or out[s].splits or out[s].notes or out[s].unread
+        ],
+        unread=unread,
     )
 
 
@@ -256,12 +289,15 @@ def read_member_data_flags(
     view: tuple[datetime | None, Literal["record", "public"]],
 ) -> MemberDataFlagsOut | None:
     """Single-company counterpart to ``read_thesis_data_flags`` — returns ``None`` when the company has no
-    active flags, splits, or notes at ``asof`` (the common case)."""
-    out = _read(conn, tenant_id=DATA_TENANT_ID, ids=[security_id], asof=asof, view=view)
+    active flags, splits or notes at ``asof`` and every check could be read (the common case). With one company
+    there is no card line, so what could not be read for every name is on the company's own ``unread``.
+    """
+    out, unread = _read(conn, tenant_id=DATA_TENANT_ID, ids=[security_id], asof=asof, view=view)
     m = out[security_id]
-    if not (m.flags or m.splits or m.notes):
+    if not (m.flags or m.splits or m.notes or m.unread or unread):
         return None
-    return _member_out(m)
+    got = _member_out(m)
+    return got.model_copy(update={"unread": [*got.unread, *unread]})
 
 
 @router.get("/data-flags", response_model=DataFlagsResponse)
@@ -271,8 +307,8 @@ def get_data_flags(
     tenant_id: UUID = Depends(get_workspace),
 ) -> DataFlagsResponse:
     """Every flagged or marked name across the active basket union at ``asof``, each with the theses holding
-    it — the Admin list and the Board's marks (a marker never marks a ticker). Computed on read, never stored;
-    display-only."""
+    it — the Admin list and the Board's marks (a marker or an unread check never marks a ticker). Computed on
+    read, never stored; display-only."""
     return read_data_flags(conn, asof=asof, tenant_id=tenant_id)
 
 
@@ -302,10 +338,16 @@ def read_data_flags(
             if all(x.id != r["id"] for x in refs):
                 refs.append(DataFlagThesisRefOut(id=r["id"], name=r["name"]))
         ids = list(held)
-        out = _read(conn, tenant_id=DATA_TENANT_ID, ids=ids, asof=asof, view=(known_at, clock))
-        members = [_member_out(out[s], held[s]) for s in ids if out[s].flags or out[s].notes]
+        out, unread = _read(
+            conn, tenant_id=DATA_TENANT_ID, ids=ids, asof=asof, view=(known_at, clock)
+        )
+        members = [
+            _member_out(out[s], held[s])
+            for s in ids
+            if out[s].flags or out[s].notes or out[s].unread
+        ]
         members.sort(key=lambda m: (not m.marked, m.ticker or str(m.security_id)))
-        return DataFlagsResponse(asof=asof, names=len(ids), members=members)
+        return DataFlagsResponse(asof=asof, names=len(ids), members=members, unread=unread)
 
     return call_cache.CACHE.get_or_compute_workspace(
         conn,

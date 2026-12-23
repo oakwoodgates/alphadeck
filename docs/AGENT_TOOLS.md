@@ -55,7 +55,7 @@ Each tool's description (served at `tools/list`) is its contract; this is the in
 | `list_theses` | `asof`, `include_archived`, `state`, `detail` (`queue`, `full`), `limit`, `cursor` | `/theses?with_call=true` | `read` |
 | `get_thesis` | `thesis`, `detail` (`summary`, `full`), `cursor` | `/theses/{id}` | `read` |
 | `get_call` | `thesis`, `asof`, `section`, `detail` (`brief`, `standard`), `cursor` | `/theses/{id}/call` | `read` |
-| `get_data_flags` | `thesis` (omit for every card), `asof`, `cursor` | `/theses/{id}/data-flags` or `/data-flags` | `read` |
+| `get_data_flags` (`unread`: checks whose input could not be read) | `thesis` (omit for every card), `asof`, `cursor` | `/theses/{id}/data-flags` or `/data-flags` | `read` |
 | `get_display_signals` | `thesis`, `tickers` (1 to 8), `asof`, `cursor` | `/theses/{id}/display-signals` | `read` |
 | `get_decisions` | `thesis`, `cursor` | `/theses/{id}/decisions` | `read` |
 | `lookup_ticker` | `t`, `asof`, `section`, `cursor` | `/dashboards/ticker-lookup/...` | `read` |

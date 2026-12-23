@@ -102,4 +102,21 @@ describe("Admin — the Data flags panel (S3)", () => {
     expect(within(screen.getByTestId("adm-flags-quiet")).queryByText("MPLT")).toBeNull();
     expect(within(screen.getByTestId("adm-flags-marked")).queryByText("MPLT")).toBeNull();
   });
+
+  it("says in one uncounted line that some checks could not be read, even with nothing flagged", () => {
+    render(<DataFlagList />);
+    expect(screen.queryByTestId("adm-flags-unread")).toBeNull();
+    const was = h.data;
+    h.data = {
+      thesis_id: null, asof: "2026-10-22", names: 1,
+      members: [{
+        security_id: "s-1", ticker: "AAA", marked: false, theses: [], flags: [], notes: [], splits: [],
+        unread: [{ kind: "k", label: "Fundamentals checks", reason: "r" }],
+      }],
+    };
+    render(<DataFlagList />);
+    h.data = was;
+    expect(screen.getByTestId("adm-flags-unread")).toHaveTextContent("Skipped filings");
+    expect(screen.queryByText("AAA")).toBeNull(); // counted and listed on that card, not here
+  });
 });

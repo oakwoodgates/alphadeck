@@ -231,9 +231,10 @@ window.FLOWCHART_DATA = {
     {
       id: "FLAGS", stage: "S3", kind: "process", x: 1020, y: 970, w: 440, h: 100,
       kicker: "GET /theses/{id}/data-flags?asof=", title: "Data Flags on One Card", sub: "pipeline.data_flags.read_flags · DATA tenant",
-      summary: "Which numbers on each row rest on data the platform knows is wrong or cannot vouch for, why, and what clears it, read on the view's clock from the shared facts and the run artifacts. Only names with a flag, a quiet marker or a split row are listed. Computed on read, never stored, never pushed.",
+      summary: "Which numbers on each row rest on data the platform knows is wrong or cannot vouch for, why, and what clears it, read on the view's clock from the shared facts and the run artifacts. Only names with a flag, a quiet marker, a split row or a check that could not be read are listed. Computed on read, never stored, never pushed.",
       details: [
-        "This per-card read is not cached."
+        "This per-card read is not cached.",
+        "A check whose input could not be read is on the name's `unread`, and a damaged nightly run record on the response's (today's view only); neither marks a cell."
       ],
       invariants: ["#6 Explainability", "#7 Inverse loudness"],
       code: ["backend/app/routers/data_flags.py::get_thesis_data_flags", "backend/app/routers/data_flags.py::read_thesis_data_flags"]
@@ -241,7 +242,7 @@ window.FLOWCHART_DATA = {
     {
       id: "FLAGS_ALL", stage: "S3", kind: "process", x: 1020, y: 1100, w: 440, h: 100,
       kicker: "GET /data-flags?asof=", title: "Data Flags Across the Workspace", sub: "read_data_flags · get_or_compute_workspace",
-      summary: "The union over the workspace's live cards' basket rows, each flagged name with the cards holding it: the Board's marks and the MCP `get_data_flags` tool. Cached as a workspace entry in the call cache, keyed by as-of, `known_at` and clock under the same token.",
+      summary: "The union over the workspace's live cards' basket rows, each name with a flag, a marker or an unread check, with the cards holding it: the Board's marks and the MCP `get_data_flags` tool. Cached as a workspace entry in the call cache, keyed by as-of, `known_at` and clock under the same token.",
       details: [],
       invariants: ["#12 Two tenant scopes", "#7 Inverse loudness"],
       code: ["backend/app/routers/data_flags.py::get_data_flags", "backend/app/routers/data_flags.py::read_data_flags", "backend/app/call_cache.py::CallCache.get_or_compute_workspace"]

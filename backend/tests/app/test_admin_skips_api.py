@@ -311,3 +311,42 @@ def test_a_company_that_lists_later_shows_and_leaves_once_the_company_list_has_i
     assert total() == 1
     _security(db, "STRY", "0000000707")
     assert total() == 0
+
+
+def test_the_flags_unread_inputs_are_a_line_per_kind_with_a_list(client, db, cron_runs_dir):
+    """Counted once here (never on Nightly issues); a kind with nothing unread has no line."""
+    from pipeline import flag_inputs
+    from skips.kinds import FLAG_FUNDAMENTALS_UNREAD as KIND
+    from skips.tally import UnreadInput
+
+    body = client.get("/admin/skips").json()
+    assert (body["flag_inputs_asof"], body["flag_inputs_error"]) == (None, None)
+
+    a, b = _security(db, "AAA", "0000000101"), _security(db, "BBB", "0000000202")
+    old = UnreadInput(KIND, "companyfacts/CIK0000000101.json", "The file is damaged.", a)
+    rows = [old, UnreadInput(KIND, "submissions/CIK0000000202.json", "The file is missing.", b)]
+    path = _write(cron_runs_dir, [], {})
+    doc = json.loads(path.read_text(encoding="utf-8"))
+    doc[flag_inputs.BLOCK_KEY] = flag_inputs.build_block(rows, flag_inputs.build_block([old], None))
+    path.write_text(json.dumps(doc), encoding="utf-8")
+
+    body = client.get("/admin/skips").json()
+    assert body["flag_inputs_asof"] == "2099-01-02"
+    (line,) = [k for k in body["kinds"] if k["source"] == "flags"]
+    assert (line["kind"], line["total"], line["new"], line["tone"]) == (KIND, 2, 1, "loss")
+
+    def tickers(**params):
+        r = client.get(f"/admin/skips/{KIND}", params=params)
+        assert r.status_code == 200, r.text
+        return [x["ticker"] for x in r.json()["rows"]]
+
+    assert tickers(sort="source", dir="asc") == ["AAA", "BBB"]
+    assert tickers(sort="company", dir="desc") == ["BBB", "AAA"]
+    assert tickers(new_only=True) == ["BBB"]
+    assert tickers(q="companyfacts") == ["AAA"]
+    (row,) = client.get(f"/admin/skips/{KIND}", params={"q": "BBB"}).json()["rows"]
+    assert (row["cik"], row["reason"], row["accession"]) == (
+        "0000000202",
+        "The file is missing.",
+        None,
+    )

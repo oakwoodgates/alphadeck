@@ -16,7 +16,7 @@ import "../build/build.css";
 import { useCountdownOrigin } from "../clock";
 import { CallCard } from "../components/CallCard";
 import type { ThesisTab } from "../nav";
-import { DataFlagMark, FlagWrap } from "./DataFlagMark";
+import { DataFlagMark, FlagWrap, UnreadChecks } from "./DataFlagMark";
 import {
   cellFlag,
   derivedCellFlag,
@@ -308,6 +308,8 @@ export function Cockpit({
     !displayQ.isPlaceholderData &&
     !scoredQ.isPlaceholderData;
   const flagBySid = flagsBySid(flagsApply ? flagsQ.data : undefined);
+  // what could not be read for EVERY name here (a nightly run's record): one line under the table, never a row mark
+  const flagsUnread = flagsApply ? (flagsQ.data?.unread ?? []) : [];
   const flagsFor = (sid: string | null | undefined): MemberDataFlagsOut | null =>
     sid ? (flagBySid.get(sid) ?? null) : null;
   // the company's splits inside the sparkline's window: a tick at most (plan section 11)
@@ -1609,6 +1611,7 @@ export function Cockpit({
                     </tbody>
                   </table>
                 </div>
+                <UnreadChecks unread={flagsUnread} />
               </section>
 
               {/* the fund launch line (docs/FUND_RADAR.md): quiet, collapsed, its own query, nothing when

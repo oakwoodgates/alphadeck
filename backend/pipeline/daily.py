@@ -2049,6 +2049,11 @@ def _run_daily_pass_locked(
     _note_passenger(
         passengers, "audit_submissions", errors=submission_errors, raised=submissions_failed
     )
+    # THE DATA FLAGS' INPUTS (`pipeline/flag_inputs.py`): which files and records the flags need could not be read,
+    # on this pass's finished artifact, so it sees what a reader sees now. Display and monitoring only.
+    _note_passenger(
+        passengers, "flag_inputs", raised=_flag_inputs_leg(outcome=outcome, allow_live=allow_live)
+    )
     # THE PLATFORM-EXTRACTION STEP, after everything above: every thesis's call of
     # record was written and committed in `run_daily` above, the artifact is finished, the health page sent, the
     # passenger legs done.
@@ -2113,6 +2118,29 @@ def _platform_extraction_leg(*, outcome: DailyPassOutcome, allow_live: bool) -> 
         print(f"WARNING: platform extraction step failed: {e}")
         return f"{type(e).__name__}: {e}"
     return None
+
+
+def _flag_inputs_leg(*, outcome: DailyPassOutcome, allow_live: bool) -> str | None:
+    """Check the data flags' inputs (``pipeline/flag_inputs.py``) and put the block on this pass's finished
+    artifact. Fail-open: returns the failure text, else None."""
+    try:
+        from pipeline import flag_inputs as leg
+
+        block = timed("flag_inputs")(leg.run)(
+            live=allow_live,
+            connect=_pass_connect,
+            asof=outcome.asof,
+            started_at=outcome.started_at,
+        )
+        if outcome.log_path is not None:
+            amend_run_block(
+                outcome.log_path, started_at=outcome.started_at, key=leg.BLOCK_KEY, block=block
+            )
+        print(leg.report_line(block))
+        return block.get("error")
+    except Exception as e:  # noqa: BLE001 — the step is a passenger, never the driver
+        print(f"WARNING: data flag input step failed: {e}")
+        return f"{type(e).__name__}: {e}"  # quiet: the caller records it as a passenger failure
 
 
 def _audit_submissions_leg(

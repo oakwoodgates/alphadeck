@@ -243,6 +243,10 @@ def _default(payload: dict[str, Any], req: ResearchRequest) -> dict[str, Any]:
     else:
         out = _pick(tape, ("asof", "ran_at", "stale_days", "fund_shares_stale_days"))
         out["stale"] = len(tape.get("stale") or [])
+        # rows of the stale list, and of Massive.com's check, that could not be read
+        for key in ("unreadable", "massive_unreadable"):
+            if tape.get(key):
+                out[key] = tape[key]
         # W6-3a — the stale price rows Massive.com shows traded that session (a vendor gap, not a rename)
         out["massive_traded"] = sum(
             1 for s in tape.get("stale") or [] if isinstance(s, dict) and s.get("massive_traded")

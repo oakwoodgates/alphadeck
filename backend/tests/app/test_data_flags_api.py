@@ -487,3 +487,38 @@ def test_the_flag_reads_fail_open_never_a_500(client, db, cron_runs_dir, pinned_
     # withhold, which has its own rules, so the flag's own read is the one made to fail here)
     monkeypatch.setattr(flags_reader, "permanent_decisions", _boom)
     assert "fundamentals_newly_missing" in _missing_kinds(client, tid, pinned_today)
+
+
+def test_a_check_that_could_not_be_read_says_so_on_every_read_and_is_never_a_flag(
+    client, db, cron_runs_dir, pinned_today, monkeypatch
+):
+    """The stored-rows read fails, so nobody can say whether the company's fundamentals went missing: the thesis,
+    union and single-company reads all list it as unread, never as a flag."""
+    from repositories import fundamentals_repo
+
+    def _boom(*a, **k):
+        raise RuntimeError("synthetic read failure")
+
+    tid, sid = _gone_card(db, cron_runs_dir, pinned_today, stored=True)
+    monkeypatch.setattr(fundamentals_repo, "with_stored_rows", _boom)
+    for path in (f"/theses/{tid}/data-flags", "/data-flags"):
+        body = client.get(path, params={"asof": str(pinned_today)}).json()
+        (got,) = [x for x in body["members"] if x["security_id"] == str(sid)]
+        # its own flag (no price on file) stands beside it; the unread check adds no flag
+        assert [f["kind"] for f in got["flags"]] == ["price_feed_stopped"]
+        assert [u["label"] for u in got["unread"]] == ["Fundamentals checks"]
+        assert "could not be read" in got["unread"][0]["reason"]
+        assert body["unread"] == []
+
+
+def test_a_damaged_newest_run_record_is_said_once_for_the_card_on_the_live_view_only(
+    client, db, cron_runs_dir, pinned_today
+):
+    tid, sid = _gone_card(db, cron_runs_dir, pinned_today, stored=False)
+    (cron_runs_dir / "20991231T040000Z.json").write_text("{", encoding="utf-8")
+    body = client.get(f"/theses/{tid}/data-flags", params={"asof": str(pinned_today)}).json()
+    assert [u["kind"] for u in body["unread"]] == ["flag_run_record_unread"]
+    assert all(x["unread"] == [] for x in body["members"])
+    before = market_time.current_night() - timedelta(days=1)
+    past = client.get(f"/theses/{tid}/data-flags", params={"asof": str(before)}).json()
+    assert past["unread"] == []

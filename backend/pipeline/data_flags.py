@@ -1,9 +1,9 @@
 """The data flags' reader: each security's flags as of the view's day, on the view's clock.
 
-The model and its pure rules are ``domain/data_flags.py``. This module reads the view and composes
-each flag kind from an existing monitor or pure rule; it adds no detector of its own. Flags that
-read today's EDGAR cache or tonight's run artifacts are read on the live view only, so a history
-view never borrows today's knowledge (invariant #1). Nothing here writes.
+The model and its pure rules are ``domain/data_flags.py``; each flag kind is composed from an
+existing monitor. Flags that read today's EDGAR cache or tonight's run artifacts are read on the
+live view only (invariant #1). An input that cannot be read is reported to a ``SkipTally`` and
+carried on ``MemberReads.unread``, so an unjudged flag never reads as no flag. Nothing here writes.
 """
 
 from __future__ import annotations
@@ -12,9 +12,9 @@ import json
 import logging
 import math
 from collections import defaultdict
-from collections.abc import Callable, Iterable, Mapping, Sequence
+from collections.abc import Callable, Collection, Iterable, Mapping, Sequence
 from contextvars import ContextVar
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, fields
 from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any
@@ -86,10 +86,11 @@ from ingest.prices.split_normalize import VENDOR_NOISE
 from pipeline.fundamentals_failures import (
     NewlyMissing,
     RefreshFailure,
+    evaluated_pass,
     last_failures,
     missing_walk,
 )
-from pipeline.fundamentals_lag import FundamentalsLag, read_lag
+from pipeline.fundamentals_lag import MISSING, FundamentalsLag, read_lag
 from pipeline.predecessor_basis import read_bases
 from pipeline.split_basis import (
     CLIFF,
@@ -111,6 +112,14 @@ from pipeline.tape_health import is_tape_stale
 from platform_values.stale import is_permanent, withhold_rows, withholds
 from repositories import fundamentals_repo, insider_history_data_flag_repo, stale_company_repo
 from signals.split_hold import HOLD_LOOKBACK_DAYS  # the hold's own read window — one definition
+from skips.kinds import (
+    FLAG_FEED_STOP_UNREAD,
+    FLAG_FUNDAMENTALS_UNREAD,
+    FLAG_PREDECESSOR_UNREAD,
+    FLAG_RUN_RECORD_UNREAD,
+    FLAG_SPLIT_FIX_UNREAD,
+)
+from skips.tally import SkipTally, UnreadInput
 
 # How near a list row's first session must sit to a hold's step to be "the same split" (the hold's own
 # ``COVER_SESSIONS``): a needs-review row the hold already names is not flagged twice.
@@ -148,6 +157,46 @@ def _fmt_k(k: float) -> str:
     return f"{k:.0f}" if k >= 10 else f"{k:.1f}"
 
 
+# --- an input that could not be read -----------------------------------------------------------------------
+
+UnreadTally = SkipTally[UnreadInput]
+
+_FEED_STOP_REASON = (
+    "The nightly run's note on why this price feed stopped could not be read, so the flag cannot say whether the "
+    "company was renamed or closed."
+)
+_SPLIT_FIX_REASON = (
+    "A record of the price history Alpha Deck re-scaled could not be read, so a split here may have been corrected "
+    "without saying so."
+)
+_RUN_RECORD_REASON = (
+    "A nightly run's record could not be read, so nothing here says whether that run failed to refresh "
+    "fundamentals or why a price feed stopped. The flags rest on the other runs."
+)
+
+
+@dataclass(frozen=True)
+class MemberReads(MemberFlags):
+    """``MemberFlags`` plus the inputs its flags needed and could not read. Not a flag: it marks no cell."""
+
+    unread: tuple[UnreadInput, ...] = ()
+
+
+def _security_id(v: Any) -> UUID | None:
+    try:
+        return UUID(str(v))
+    except ValueError:
+        return None  # quiet: the caller reports the row, with no company
+
+
+def _written_on(name: str) -> date | None:
+    """The day in a run record's or repair record's file name (``YYYYMMDDT...``)."""
+    try:
+        return datetime.strptime(name[:8], "%Y%m%d").date()
+    except ValueError:
+        return None  # quiet: the record is reported without a day
+
+
 # --- the stopped-feed reading the nightly made (the carried stale inventory) ------------------------------
 
 
@@ -164,27 +213,28 @@ class StopReading:
     asof: date | None = None  # the pass's as-of (the reading is today's EDGAR, judged that night)
 
 
-def stop_readings(doc: Mapping[str, Any] | None) -> dict[UUID, StopReading]:
+def stop_readings(
+    doc: Mapping[str, Any] | None, tally: UnreadTally | None = None
+) -> dict[UUID, StopReading]:
     """``security_id -> StopReading`` from a carried stale inventory (``cron_run_log.carried_inventory(...)
-    .as_doc()`` — the SAME carry-forward the Admin price-feed panel renders). Price rows only; fail-open per
-    row (a malformed row is skipped, never a raise)."""
+    .as_doc()`` — the SAME carry-forward the Admin price-feed panel renders). Price rows only; a malformed row
+    is reported to ``tally``, never a raise."""
     out: dict[UUID, StopReading] = {}
     if not doc:
         return out
     try:
         pass_asof = _day(doc["asof"]) if doc.get("asof") else None
     except ValueError:
-        pass_asof = None
+        pass_asof = None  # quiet: only the pass's own date is lost, every row still reads
+    source = f"nightly run {doc.get('asof') or 'of an unknown date'}, stopped-feed list"
     for t in doc.get("theses") or []:
-        if not isinstance(t, Mapping):
-            continue
-        for s in t.get("tape_stale") or []:
+        for s in (t.get("tape_stale") if isinstance(t, Mapping) else None) or []:
             try:
-                if not isinstance(s, Mapping) or (s.get("kind") or "price") != "price":
-                    continue
+                if (s.get("kind") or "price") != "price":
+                    continue  # quiet: another feed's row
                 sid = UUID(str(s["security_id"]))
                 if sid in out:
-                    continue
+                    continue  # quiet: the same tape under another card
                 listed = s.get("edgar_tickers")
                 out[sid] = StopReading(
                     edge=_day(s["edge"]) if s.get("edge") else None,
@@ -196,7 +246,14 @@ def stop_readings(doc: Mapping[str, Any] | None) -> dict[UUID, StopReading]:
                     acknowledged=bool(s.get("acknowledged")),
                     asof=pass_asof,
                 )
-            except Exception:  # noqa: BLE001 — skip a malformed row, never blank the flags
+            except Exception:  # noqa: BLE001 — one malformed row never blanks the flags
+                if tally is not None:
+                    row = s.get("security_id") if isinstance(s, Mapping) else None
+                    tally.add(
+                        UnreadInput(
+                            FLAG_FEED_STOP_UNREAD, source, _FEED_STOP_REASON, _security_id(row)
+                        )
+                    )
                 continue
     return out
 
@@ -215,65 +272,80 @@ class Correction:
     source: str = "repair"
 
 
-_CORRECTIONS_CACHE: dict[str, Any] = {"key": None, "value": {}}
+_CORRECTIONS_CACHE: dict[str, Any] = {"key": None, "value": {}, "unread": ()}
 
 
-def repair_corrections(base_dir: Path | None = None) -> dict[tuple[str, date], Correction]:
+def _unread_fix(source: str, security_id: UUID | None = None, on: date | None = None):
+    return UnreadInput(FLAG_SPLIT_FIX_UNREAD, source, _SPLIT_FIX_REASON, security_id, on)
+
+
+def repair_corrections(
+    base_dir: Path | None = None, tally: UnreadTally | None = None
+) -> dict[tuple[str, date], Correction]:
     """``(security_id, key_date) -> Correction`` from every split-basis repair provenance file under
-    ``data/repairs`` that was not revoked: a split counts as corrected when the repair re-scaled at least one
-    bar dated before its first session. Cached on the directory's (name, mtime) listing; a missing directory
-    or an unreadable file reads as no correction (fail-open — a display read)."""
+    ``data/repairs`` that was not revoked: a split is corrected when the repair re-scaled a bar dated before its
+    first session. Cached on the directory's (name, mtime) listing. A missing directory means no repair ever
+    ran; an unreadable file, or company in one, is reported to ``tally``.
+    """
     run_dir = base_dir or DEFAULT_REPAIRS_DIR
     if not run_dir.exists():
         return {}
     files = sorted(run_dir.glob("*split-basis*.json"))
     key = (str(run_dir), tuple((p.name, p.stat().st_mtime_ns) for p in files))
-    if _CORRECTIONS_CACHE["key"] == key:
-        return _CORRECTIONS_CACHE["value"]
-    applies: list[dict] = []
+    if _CORRECTIONS_CACHE["key"] != key:
+        found: UnreadTally = SkipTally()
+        value = _read_repairs(files, found)
+        _CORRECTIONS_CACHE.update(key=key, value=value, unread=found.rows())
+    if tally is not None:
+        tally.extend(_CORRECTIONS_CACHE["unread"])
+    return _CORRECTIONS_CACHE["value"]
+
+
+def _read_repairs(files: Sequence[Path], tally: UnreadTally) -> dict[tuple[str, date], Correction]:
+    applies: list[tuple[str, date, dict]] = []
     revoked: set[str] = set()
     for p in files:
         try:
             blob = json.loads(p.read_text(encoding="utf-8"))
-        except Exception:  # noqa: BLE001
+            if blob.get("kind") == REPAIR_REVOKE_KIND and blob.get("revokes"):
+                revoked.add(str(blob["revokes"]))
+            elif blob.get("kind") == REPAIR_KIND and blob.get("recorded_at"):
+                at = datetime.fromisoformat(str(blob["recorded_at"]))
+                applies.append((p.name, at.astimezone(market_tz()).date(), blob))
+        except Exception:  # noqa: BLE001 — one damaged record never blanks the flags
+            tally.add(_unread_fix(p.name, on=_written_on(p.name)))
             continue
-        if not isinstance(blob, dict):
-            continue
-        if blob.get("kind") == REPAIR_REVOKE_KIND and blob.get("revokes"):
-            revoked.add(str(blob["revokes"]))
-        elif blob.get("kind") == REPAIR_KIND and blob.get("recorded_at"):
-            applies.append(blob)
     out: dict[tuple[str, date], Correction] = {}
-    for blob in applies:
+    for name, on, blob in applies:
         if str(blob["recorded_at"]) in revoked:
-            continue
-        try:
-            on = datetime.fromisoformat(str(blob["recorded_at"])).astimezone(market_tz()).date()
-        except ValueError:
-            continue
+            continue  # quiet: the repair was undone, so it corrected nothing
         for comp in blob.get("companies") or []:
-            if not isinstance(comp, dict) or not comp.get("security_id"):
+            try:
+                out.update(_company_corrections(comp, on))
+            except Exception:  # noqa: BLE001 — one damaged company never hides the others'
+                sid = _security_id(comp.get("security_id")) if isinstance(comp, dict) else None
+                tally.add(_unread_fix(name, sid, on))
                 continue
-            splits: list[tuple[date, date, float]] = []
-            for s in comp.get("splits") or []:
-                try:
-                    splits.append(
-                        (_day(s["key_date"]), _day(s["effective_date"]), float(s["factor"]))
-                    )
-                except (KeyError, ValueError, TypeError):
-                    continue
-            hits: dict[date, list[str]] = defaultdict(list)
-            for b in comp.get("bars") or []:
-                if not isinstance(b, dict) or not b.get("d"):
-                    continue
-                for kd in _corrected_splits(_day(b["d"]), str(b.get("factor") or ""), splits):
-                    hits[kd].append(str(b.get("label") or ""))
-            for kd, labels in hits.items():
-                out[(str(comp["security_id"]), kd)] = Correction(
-                    on=on, bars=len(labels), labels=tuple(sorted({x for x in labels if x}))
-                )
-    _CORRECTIONS_CACHE["key"], _CORRECTIONS_CACHE["value"] = key, out
     return out
+
+
+def _company_corrections(comp: Mapping[str, Any], on: date) -> dict[tuple[str, date], Correction]:
+    """One company's corrections in a repair record; raises on a malformed one."""
+    sid = str(comp["security_id"])
+    splits = [
+        (_day(s["key_date"]), _day(s["effective_date"]), float(s["factor"]))
+        for s in comp.get("splits") or []
+    ]
+    hits: dict[date, list[str]] = defaultdict(list)
+    for b in comp.get("bars") or []:
+        for kd in _corrected_splits(_day(b["d"]), str(b.get("factor") or ""), splits):
+            hits[kd].append(str(b.get("label") or ""))
+    return {
+        (sid, kd): Correction(
+            on=on, bars=len(labels), labels=tuple(sorted({x for x in labels if x}))
+        )
+        for kd, labels in hits.items()
+    }
 
 
 def _factor_of(text: str) -> float | None:
@@ -285,7 +357,7 @@ def _factor_of(text: str) -> float | None:
             return float(a) / float(b)
         return float(t)
     except (ValueError, ZeroDivisionError):
-        return None
+        return None  # quiet: the bar is credited to the first split after it
 
 
 def _corrected_splits(
@@ -309,28 +381,30 @@ def _corrected_splits(
 
 
 def first_night_corrections(
-    payloads: Iterable[Mapping[str, Any]],
+    payloads: Iterable[Mapping[str, Any]], tally: UnreadTally | None = None
 ) -> dict[tuple[str, date], Correction]:
     """``(security_id, first_session) -> Correction`` from live run artifacts' ``split_reads``: the
     splits whose pre-split history the price leg re-scaled on the split's first night. Keyed by the
-    split's first session, the date the label carries."""
+    split's first session, the date the label carries. A malformed entry is reported to ``tally``.
+    """
     out: dict[tuple[str, date], Correction] = {}
     for doc in payloads:
         if doc.get("mode") != "live" or not isinstance(doc.get("split_reads"), Mapping):
-            continue
-        try:
-            on = _day(doc["asof"])
-        except (KeyError, ValueError):
-            continue
+            continue  # quiet: no price leg read a split on this pass
+        source = f"nightly run {doc.get('asof') or 'of an unknown date'}, split reads"
         for sid, v in doc["split_reads"].items():
-            if not isinstance(v, Mapping):
+            try:
+                on = _day(doc["asof"])
+                n = int((v.get("reasons") or {}).get("first_night") or 0)
+                sessions = [
+                    date.fromisoformat(str(lab).rsplit(" ", 1)[-1])
+                    for lab in v.get("first_night") or []
+                ]
+            except Exception:  # noqa: BLE001 — one malformed entry never blanks the flags
+                if tally is not None:
+                    tally.add(_unread_fix(source, _security_id(sid)))
                 continue
-            n = int((v.get("reasons") or {}).get("first_night") or 0)
-            for lab in v.get("first_night") or []:
-                try:
-                    eff = date.fromisoformat(str(lab).rsplit(" ", 1)[-1])
-                except ValueError:
-                    continue
+            for eff in sessions:
                 out.setdefault(
                     (str(sid), eff),
                     Correction(on=on, bars=n, labels=("raw",), source="first_night"),
@@ -341,8 +415,9 @@ def first_night_corrections(
 @dataclass(frozen=True)
 class ArtifactReads:
     """Everything ``read_flags`` borrows from the run artifacts on disk, from ONE read of them (``artifact_reads``):
-    the stopped-feed readings, the "history corrected" record, the fundamentals refresh failures and the companies
-    whose SEC fundamentals newly went missing.
+    the stopped-feed readings, the "history corrected" record, the fundamentals refresh failures, the companies
+    whose SEC fundamentals newly went missing, and what could not be read. ``run_unread`` is the part of
+    ``unread`` that leaves every company's flags resting on an older run.
     """
 
     readings: dict[UUID, StopReading]
@@ -351,22 +426,54 @@ class ArtifactReads:
     newly_missing: dict[UUID, NewlyMissing] = field(default_factory=dict)
     # the 404-now companies with no clean listing in the walk: id -> the first 404 of the run (stored rows decide)
     missing_unproven: dict[UUID, date | None] = field(default_factory=dict)
+    unread: tuple[UnreadInput, ...] = ()
+    run_unread: tuple[UnreadInput, ...] = ()
 
 
 def artifact_reads() -> ArtifactReads:
     """One read of the last 20 run artifacts on disk: the stopped-feed readings, the "history
     corrected" record (repair-tool provenance plus first-night corrections), the fundamentals
-    refresh failures and the newly missing companyfacts. No artifacts reads as none.
+    refresh failures and the newly missing companyfacts. No artifacts reads as none; a damaged one, or a
+    damaged row, is in ``unread``.
     """
     # lazy: the run-artifact module is the nightly's writer; keep this reader's import graph unchanged
     from pipeline.cron_run_log import carried_inventory, list_run_logs
 
-    logs = list_run_logs(limit=20)
+    tally: UnreadTally = SkipTally()
+    unread_files: list[tuple[str, int]] = []
+    logs = list_run_logs(limit=20, unread=unread_files)
+    decided_at = _whole_pass_index(logs)
+    run_unread = []
+    for name, newer in unread_files:
+        row = UnreadInput(FLAG_RUN_RECORD_UNREAD, name, _RUN_RECORD_REASON, on=_written_on(name))
+        tally.add(row)
+        if newer <= decided_at:
+            run_unread.append(row)
     inv = carried_inventory(logs, evaluated_key="tape_evaluated")
-    readings = stop_readings(inv.as_doc() if inv else None)
-    corrections = {**first_night_corrections(logs), **repair_corrections()}
-    found, unproven = missing_walk(logs)
-    return ArtifactReads(readings, corrections, last_failures(logs), found, unproven)
+    readings = stop_readings(inv.as_doc() if inv else None, tally)
+    corrections = {**first_night_corrections(logs, tally), **repair_corrections(tally=tally)}
+    unread_ids: list[str] = []
+    found, unproven = missing_walk(logs, unread=unread_ids)
+    failures = last_failures(logs, unread=unread_ids)
+    tally.extend(
+        UnreadInput(FLAG_RUN_RECORD_UNREAD, f"fundamentals row {x[:60]!r}", _RUN_RECORD_REASON)
+        for x in unread_ids
+    )
+    return ArtifactReads(
+        readings, corrections, failures, found, unproven, tally.rows(), tuple(run_unread)
+    )
+
+
+def _whole_pass_index(logs: Sequence[Mapping[str, Any]]) -> int:
+    """How many artifacts are newer than the newest finished live pass that walked every card and judged both the
+    price feeds and the fundamentals refresh. Nothing older than it can decide a flag about the newest run.
+    """
+    from pipeline.cron_run_log import is_full_roster
+
+    for i, doc in enumerate(logs):
+        if evaluated_pass(doc) and doc.get("tape_evaluated") and is_full_roster(dict(doc)):
+            return i
+    return len(logs)
 
 
 def run_reads() -> tuple[dict[UUID, StopReading], dict[tuple[str, date], Correction]]:
@@ -465,11 +572,11 @@ def review_flags(
     out: list[DataFlag] = []
     for r in split_rows:
         if r.get("status") != STATUS_NEEDS_REVIEW or skip(r):
-            continue
+            continue  # quiet: settled, or already named by the hold
         s = listed_from_row(r)
         last = bar_dates[-1] if bar_dates else asof
         if s.effective_date > min(asof, last):
-            continue  # its first session is still ahead: nothing it could put in doubt yet
+            continue  # quiet: its first session is still ahead, so it puts nothing in doubt yet
         marks = [Mark(s.effective_date, STEP)]
         groups = (PRICE, VOLUME, INSIDER)
         first = _first_bar_on_or_after(bar_dates, s.effective_date)
@@ -522,10 +629,10 @@ def settled_flaps(
     out: set[date] = set()
     for d in flap_dates:
         if d in bad or not any(s.effective_date > d for s in live):
-            continue
+            continue  # quiet: not settled, so the flag stays up
         i = by_d.get(d)
         if i is None or tape[i].close is None or tape[i].close <= 0:
-            continue
+            continue  # quiet: not settled, so the flag stays up
         c = tape[i].close
         near = [
             tape[j].close
@@ -569,7 +676,7 @@ def mixed_scale_flag(
     dates: set[date] = set()
     for f in sorted(findings, key=lambda f: f.dates[0] if f.dates else date.min):
         if not f.dates:
-            continue
+            continue  # quiet: a finding on no bar marks nothing
         k = _fmt_k(f.factor)
         if f.kind == ISLAND:
             marks += [Mark(d, BAR) for d in f.dates]
@@ -750,10 +857,10 @@ def market_cap_flag(
     hits: list[tuple[date, str]] = []
     for r in split_rows:
         if r.get("status") != STATUS_NEEDS_REVIEW:
-            continue
+            continue  # quiet: only a split under review puts the cap in doubt
         s = listed_from_row(r)
         if abs(math.log(float(s.factor))) < math.log(1 + VENDOR_NOISE):
-            continue  # a factor within the vendor's own noise cannot put the cap in doubt
+            continue  # quiet: a factor within the vendor's own noise cannot put the cap in doubt
         if on_basis < s.effective_date <= last_bar:
             hits.append(
                 (
@@ -998,7 +1105,7 @@ def split_labels(
     out: list[SplitLabel] = []
     for r in sorted(split_rows, key=lambda r: _day(r["effective_date"])):
         if r.get("status") not in (*LIVE_STATUSES, STATUS_NEEDS_REVIEW):
-            continue
+            continue  # quiet: a rejected or withdrawn split is not labeled
         s = listed_from_row(r)
         first = next((i for i, d in enumerate(bar_dates) if d >= s.effective_date), None)
         c = corr.get((str(security_id), s.key_date)) or corr.get(
@@ -1231,12 +1338,13 @@ def read_flags(
     newly_missing: Mapping[UUID, NewlyMissing] | None = None,
     missing_unproven: Mapping[UUID, date | None] | None = None,
     pit: Any | None = None,
-) -> dict[UUID, MemberFlags]:
-    """Every requested security's ``MemberFlags`` as of ``asof`` on the view's clock, from one
+    artifacts_unread: Iterable[UnreadInput] = (),
+) -> dict[UUID, MemberReads]:
+    """Every requested security's ``MemberReads`` as of ``asof`` on the view's clock, from one
     point-in-time view over the whole scope. Flags that read today's record (bar versions, the EDGAR
     cache, run artifacts, steward withholds) are read on the live (``record``) view only.
-    ``price_only`` skips the reads that feed flags reaching no price cell, so those flags are
-    absent. SELECTs only.
+    ``price_only`` leaves out the flags reaching no price cell. ``artifacts_unread``:
+    ``ArtifactReads.unread``. SELECTs only.
     """
     from signals.base import (
         PointInTimeData,
@@ -1262,6 +1370,8 @@ def read_flags(
             clock=clock,  # type: ignore[arg-type]
         )
     live = clock == "record"
+    tally: UnreadTally = SkipTally()
+    tally.extend(artifacts_unread)
     versions: dict[UUID, dict[date, list[BarVersion]]] = defaultdict(lambda: defaultdict(list))
     if live and ids:
         with conn.cursor() as cur:
@@ -1282,12 +1392,21 @@ def read_flags(
     # price_only: the reads below feed only flags that reach no price cell, so a price-only caller
     # skips them
     lags = (
-        fundamentals_lags(conn, tenant_id=tenant_id, ids=ids, asof=asof, cache_dir=edgar_cache_dir)
+        fundamentals_lags(
+            conn,
+            tenant_id=tenant_id,
+            ids=ids,
+            asof=asof,
+            cache_dir=edgar_cache_dir,
+            tally=tally,
+        )
         if live and not price_only
         else {}
     )
     bases = (
-        predecessor_bases(conn, ids, cache_dir=edgar_cache_dir) if live and not price_only else {}
+        predecessor_bases(conn, ids, cache_dir=edgar_cache_dir, tally=tally)
+        if live and not price_only
+        else {}
     )
     owed: dict[UUID, list[Mapping[str, Any]]] = {}
     ciks: dict[UUID, str | None] = {}
@@ -1314,8 +1433,10 @@ def read_flags(
             newly_missing=newly_missing or {},
             missing_unproven=missing_unproven or {},
             tenant_id=tenant_id,
+            tally=tally,
         )
-    out: dict[UUID, MemberFlags] = {}
+    unread_rows = tally.rows()
+    out: dict[UUID, MemberReads] = {}
     for sid in ids:
         shares = None
         if not price_only:
@@ -1325,7 +1446,7 @@ def read_flags(
             if withholds(held.get(sid), shares):
                 shares = None
         reading = (readings or {}).get(sid) if live else None
-        out[sid] = member_flags(
+        member = member_flags(
             sid,
             tickers.get(sid),
             bars=pit.price_history(sid),
@@ -1346,10 +1467,47 @@ def read_flags(
             refresh_failure=failures.get(sid),
             newly_missing=missing.get(sid),
         )
+        out[sid] = MemberReads(
+            **{f.name: getattr(member, f.name) for f in fields(member)},
+            unread=_member_unread(member, unread_rows, asof=asof, live=live, read_stop=reading),
+        )
     on_pit = _ON_PIT.get()
     if on_pit is not None:
         on_pit(pit, ids)
     return out
+
+
+def _member_unread(
+    member: MemberFlags,
+    rows: Collection[UnreadInput],
+    *,
+    asof: date,
+    live: bool,
+    read_stop: StopReading | None,
+) -> tuple[UnreadInput, ...]:
+    """The unread inputs that leave one of this company's own flags or split labels unsaid, one per sentence:
+    a stopped feed's reason only while its feed is flagged stopped, a split repair record only beside a split it
+    could have corrected. A damaged run record is not one company's (``ArtifactReads.run_unread``).
+    """
+    stopped = any(f.kind == FEED_STOPPED for f in member.flags)
+    out: dict[tuple[str, str], UnreadInput] = {}
+    for u in rows:
+        if u.security_id is not None and u.security_id != member.security_id:
+            continue  # quiet: another company's
+        if u.kind == FLAG_FEED_STOP_UNREAD:
+            shows = live and stopped and read_stop is None and u.security_id is not None
+        elif u.kind == FLAG_SPLIT_FIX_UNREAD:
+            shows = (u.on is None or u.on <= asof) and any(
+                s.took_effect
+                and s.corrected_on is None
+                and (u.on is None or s.effective_date <= u.on)
+                for s in member.splits
+            )
+        else:
+            shows = u.kind != FLAG_RUN_RECORD_UNREAD
+        if shows:
+            out.setdefault((u.kind, u.reason), u)
+    return tuple(out.values())
 
 
 def stored_fundamentals(conn: Any, ids: Sequence[UUID], *, tenant_id: UUID) -> set[UUID]:
@@ -1381,11 +1539,12 @@ def fundamentals_missing(
     newly_missing: Mapping[UUID, NewlyMissing],
     missing_unproven: Mapping[UUID, date | None],
     tenant_id: UUID,
+    tally: UnreadTally | None = None,
 ) -> dict[UUID, NewlyMissing]:
     """The ``fundamentals_newly_missing`` companies among ``ids``: the walk's own plus the unproven
     ones with stored fundamentals rows, minus those with a permanent steward decision. A failed
-    stored-rows read leaves the unproven out; a failed decisions read keeps every flag (loud beats
-    hidden). Both are logged.
+    stored-rows read reports each unproven company to ``tally``; a failed decisions read keeps every
+    flag (loud beats hidden). Both are logged.
     """
     wanted = set(ids)
     missing = {s: m for s, m in newly_missing.items() if s in wanted}
@@ -1397,13 +1556,24 @@ def fundamentals_missing(
             "data flags: stored fundamentals read failed (fail-open: unproven not flagged)"
         )
         stored = set()
+        if tally is not None:
+            tally.extend(
+                UnreadInput(
+                    FLAG_FUNDAMENTALS_UNREAD,
+                    "stored fundamentals",
+                    "SEC's data file for this company was not found on the last nightly run, and its stored "
+                    "fundamentals could not be read, so nothing says whether they went missing.",
+                    s,
+                )
+                for s in unproven
+            )
     for s in stored:
         missing.setdefault(s, NewlyMissing(since=unproven[s], last_clean=None, beyond_walk=True))
     try:
         decided = permanent_decisions(conn, list(missing))
     except Exception:  # noqa: BLE001 — a flag read, never the route
         _log.exception("data flags: steward decisions read failed (fail-open: flags kept)")
-        decided = {}
+        decided = {}  # quiet: every flag stays up, nothing is hidden
     return {s: m for s, m in missing.items() if s not in decided}
 
 
@@ -1429,7 +1599,7 @@ def owed_holds(
         key = str(sid)
         holds = inputs.holds.get(key, ())
         if not holds:
-            continue
+            continue  # quiet: no held rows
         states = hold_states(
             holds,
             hold_decisions=inputs.hold_decisions.get(key, ()),
@@ -1478,10 +1648,12 @@ def fundamentals_lags(
     ids: Sequence[UUID],
     asof: date,
     cache_dir: Path | None = None,
+    tally: UnreadTally | None = None,
 ) -> dict[UUID, FundamentalsLag]:
     """``security_id -> FundamentalsLag`` for the companies SEC's data is behind, read from the
     EDGAR cache on disk, never a request. Judges only a company with a CIK, not an ETF, and not
-    still onboarding (no onboarding row counts as done). An unreadable file is no flag."""
+    still onboarding (no onboarding row counts as done). A missing or damaged file is reported to
+    ``tally``."""
     if not ids:
         return {}
     with conn.cursor() as cur:
@@ -1491,24 +1663,55 @@ def fundamentals_lags(
     for r in rows:
         cik = r["cik"]
         if not cik or r["instrument_kind"] == "etf":
-            continue
+            continue  # quiet: files no 10-Q or 10-K to judge
         if r["onboarding"] is not None and r["onboarding"] != ONBOARDING_DONE:
-            continue
+            continue  # quiet: still loading, judged once it is done
+        unread: list[tuple[str, str]] = []
         try:
-            lag = read_lag(cik, asof=asof, cache_dir=cache_dir)
-        except Exception:  # noqa: BLE001 — a bad file is no flag, never a failed read of every flag
-            continue
+            lag = read_lag(cik, asof=asof, cache_dir=cache_dir, unread=unread)
+        except Exception:  # noqa: BLE001 — one bad file never fails the read of every flag
+            lag = None
+            unread.append((f"SEC files for CIK {cik}", "damaged"))
+        if tally is not None:
+            tally.extend(
+                _unread_file(FLAG_FUNDAMENTALS_UNREAD, r["id"], source, state)
+                for source, state in unread
+            )
         if lag is not None:
             out[r["id"]] = lag
     return out
 
 
+def _unread_file(kind: str, security_id: UUID, source: str, state: str) -> UnreadInput:
+    """A cached SEC file a flag needed and could not read."""
+    file = "filing list" if source.startswith("submissions/") else "data file"
+    unsaid = (
+        "whether its fundamentals are current"
+        if kind == FLAG_FUNDAMENTALS_UNREAD
+        else "whether its predecessor's share counts are left out"
+    )
+    return UnreadInput(
+        kind,
+        source,
+        f"The copy of SEC's {file} kept for this company{_OR_PREDECESSOR[kind]} is "
+        f"{'missing' if state == MISSING else 'damaged'}, so nothing here says {unsaid}.",
+        security_id,
+    )
+
+
+_OR_PREDECESSOR = {FLAG_FUNDAMENTALS_UNREAD: "", FLAG_PREDECESSOR_UNREAD: " or its predecessor"}
+
+
 def predecessor_bases(
-    conn: Any, ids: Sequence[UUID], *, cache_dir: Path | None = None
+    conn: Any,
+    ids: Sequence[UUID],
+    *,
+    cache_dir: Path | None = None,
+    tally: UnreadTally | None = None,
 ) -> dict[UUID, tuple[tuple[ShareBasis, ...], str]]:
     """``security_id -> (predecessors whose share counts are held out, current CIK)`` for each
     security with a confirmed predecessor, judged from the EDGAR cache on disk, never a request.
-    Absent when nothing is held out; an unreadable file is no flag."""
+    Absent when nothing is held out. A missing or damaged file is reported to ``tally``."""
     from securities.cik_lineage import ciks_for  # lazy: the read path's only lineage read
 
     if not ids:
@@ -1516,11 +1719,18 @@ def predecessor_bases(
     out: dict[UUID, tuple[tuple[ShareBasis, ...], str]] = {}
     for sid, lineage in ciks_for(conn, ids).items():
         if len(lineage) < 2:
-            continue
+            continue  # quiet: no predecessor
+        unread: list[tuple[str, str]] = []
         try:
-            held = read_bases(lineage[0], lineage[1:], cache_dir=cache_dir)
-        except Exception:  # noqa: BLE001 — a bad file is no flag, never a failed read of every flag
-            continue
+            held = read_bases(lineage[0], lineage[1:], cache_dir=cache_dir, unread=unread)
+        except Exception:  # noqa: BLE001 — one bad file never fails the read of every flag
+            held = ()
+            unread.append((f"SEC files for CIK {lineage[0]}", "damaged"))
+        if tally is not None:
+            tally.extend(
+                _unread_file(FLAG_PREDECESSOR_UNREAD, sid, source, state)
+                for source, state in unread
+            )
         if held:
             out[sid] = (held, lineage[0])
     return out
@@ -1540,7 +1750,7 @@ def _settled_flap_names(
     need: dict[UUID, tuple[date, ...]] = {}
     for sid, vs in versions.items():
         if not vs:
-            continue
+            continue  # quiet: no re-versioned bar, so no flap
         bars = pit.price_history(sid)
         tape = [TapeBar(_day(b["d"]), _num(b.get("close")), _num(b.get("volume"))) for b in bars]
         shaped = {d for f in tape_findings(tape) for d in f.dates}
@@ -1562,7 +1772,7 @@ def _settled_flap_names(
     for sid, dates in need.items():
         t = tapes.get(sid)
         if t is None:
-            continue  # nothing to judge on is never settled
+            continue  # quiet: nothing to judge on is never settled, so the flag stays up
         verdict = settle_flap(
             dates,
             t.versions,

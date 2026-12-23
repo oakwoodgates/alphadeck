@@ -361,3 +361,21 @@ def test_an_early_stop_of_the_audit_filings_step_is_on_the_record_and_never_move
     except SystemExit as exc:
         code = int(exc.code or 0)
     assert code == 0
+
+
+def test_the_flag_input_check_is_on_the_artifact_and_a_failed_check_is_a_failed_leg(
+    monkeypatch, runs, posted
+):
+    from pipeline import flag_inputs
+
+    _prime_pass(monkeypatch)
+    block = flag_inputs.build_block([], None)
+    monkeypatch.setattr(flag_inputs, "run", lambda **k: dict(block))
+    _out, doc = _live_pass(monkeypatch, runs)
+    assert doc[flag_inputs.BLOCK_KEY] == block and "passenger_failures" not in doc
+
+    failed = {"evaluated": False, "error": "RuntimeError: database down"}
+    monkeypatch.setattr(flag_inputs, "run", lambda **k: dict(failed))
+    _out, doc = _live_pass(monkeypatch, runs)
+    (leg,) = doc["passenger_failures"]["legs"]
+    assert (leg["leg"], leg["raised"], leg["error"]) == ("flag_inputs", True, failed["error"])

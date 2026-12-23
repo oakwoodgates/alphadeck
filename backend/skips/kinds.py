@@ -1,10 +1,10 @@
 """The registry of skip kinds: what can be skipped, in plain words, and where each shows.
 
 ``tone``: ``loss`` (the platform lacks something it should hold; loud when new) or ``correct`` (rightly
-not held, such as a filing about another company; always quiet). ``shows``: ``run_report`` (the nightly
-record and its Admin list), ``discovery_runs`` (the discovery runs' own Admin list), ``nightly_issues``
-(one Admin line while new ones exist), ``ops_issue`` (one event per run through ``db.ops_issue``, whose
-``KINDS`` derive from here). Pure.
+not held; always quiet). ``shows``: ``run_report`` (the nightly record and its Admin list),
+``discovery_runs`` (the discovery runs' Admin list), ``flag_inputs`` (the company's own data flags and
+Admin's list), ``nightly_issues`` (one Admin line while new ones exist), ``ops_issue`` (one event per run
+through ``db.ops_issue``, whose ``KINDS`` derive from here). Pure.
 """
 
 from __future__ import annotations
@@ -17,9 +17,10 @@ TONES = (LOSS, CORRECT)
 
 RUN_REPORT = "run_report"
 DISCOVERY_RUNS = "discovery_runs"
+FLAG_INPUTS = "flag_inputs"
 NIGHTLY_ISSUES = "nightly_issues"
 OPS_ISSUE = "ops_issue"
-SURFACES = (RUN_REPORT, DISCOVERY_RUNS, NIGHTLY_ISSUES, OPS_ISSUE)
+SURFACES = (RUN_REPORT, DISCOVERY_RUNS, FLAG_INPUTS, NIGHTLY_ISSUES, OPS_ISSUE)
 
 # the ops_issue area a skip kind reports under (``db.ops_issue.AREAS``)
 OPS_AREA = "jobs"
@@ -29,6 +30,11 @@ SCHEDULE13_IDENTITY = "schedule13_identity"
 DISCOVERY_NO_ENTRY = "discovery_no_entry"
 FORM4_OTHER_ISSUER = "form4_other_issuer"
 SCHEDULE13_OUTBOUND = "schedule13_outbound"
+FLAG_FUNDAMENTALS_UNREAD = "flag_fundamentals_unread"
+FLAG_PREDECESSOR_UNREAD = "flag_predecessor_unread"
+FLAG_FEED_STOP_UNREAD = "flag_feed_stop_unread"
+FLAG_SPLIT_FIX_UNREAD = "flag_split_fix_unread"
+FLAG_RUN_RECORD_UNREAD = "flag_run_record_unread"
 
 
 @dataclass(frozen=True)
@@ -80,6 +86,47 @@ KINDS: dict[str, SkipKind] = {
             "it, so it never reached an Inbox. It leaves this list once it has an entry.",
             LOSS,
             DISCOVERY_RUNS,
+        ),
+        _kind(
+            FLAG_FUNDAMENTALS_UNREAD,
+            "Fundamentals checks",
+            "SEC's data file or filing list kept for the company is missing or damaged, so nothing says "
+            "whether its fundamentals are current. It leaves this list once a nightly run stores a good copy.",
+            LOSS,
+            FLAG_INPUTS,
+        ),
+        _kind(
+            FLAG_PREDECESSOR_UNREAD,
+            "Predecessor share-count checks",
+            "SEC's data file kept for the company or its predecessor is missing or damaged, so nothing says "
+            "whether the predecessor's share counts are left out. It leaves this list once a nightly run "
+            "stores a good copy.",
+            LOSS,
+            FLAG_INPUTS,
+        ),
+        _kind(
+            FLAG_FEED_STOP_UNREAD,
+            "Reasons a price feed stopped",
+            "A row of the nightly run's stopped-feed list is damaged. The stopped feed is still flagged from "
+            "the stored prices, without saying whether the company was renamed or closed.",
+            LOSS,
+            FLAG_INPUTS,
+        ),
+        _kind(
+            FLAG_SPLIT_FIX_UNREAD,
+            "Split repair records",
+            "A record of the price history Alpha Deck re-scaled for a split is damaged, so a split may not "
+            "say its history was corrected.",
+            LOSS,
+            FLAG_INPUTS,
+        ),
+        _kind(
+            FLAG_RUN_RECORD_UNREAD,
+            "Nightly run records",
+            "A nightly run's record, or a row of it, is damaged. The flags for a failed or missing "
+            "fundamentals refresh then rest on the other runs.",
+            LOSS,
+            FLAG_INPUTS,
         ),
         _kind(
             FORM4_OTHER_ISSUER,

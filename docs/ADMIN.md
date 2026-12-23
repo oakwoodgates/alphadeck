@@ -103,7 +103,8 @@ The first card, from `GET /admin/status`.
   renamed, never-priced and closed names move to Price feed repairs. Open rows carry `massive_traded` and
   `massive_ref` on the API, but this block draws neither: the cross-check line below names each stopped tape that
   traded, and `massive_ref` here is an open issue for the operator
-  ([FEED_MONITORS](FEED_MONITORS.md), "Massive.com's word on a stale row").
+  ([FEED_MONITORS](FEED_MONITORS.md), "Massive.com's word on a stale row"). Rows of the pass's list that cannot be
+  read are counted in one line (`tape.unreadable`, `tape.massive_unreadable`), shown with no stopped feed too.
 - **Missing closes:** one quiet line each night; loud here only for a close still missing after the next session's
   pass; never a page. A night short of closes is loud on Cron health instead: a Nightly issues line and the verdict
   ([FEED_MONITORS](FEED_MONITORS.md), "Missing closes").
@@ -225,7 +226,8 @@ the split-night hold next night; the price leg and repair tool keep stored tapes
 
 The current "is this real?" flags across the steward's own workspace's active cards, computed on read from
 `GET /data-flags` ([BOARD](BOARD.md), "Data flags"). Names whose
-flags reach a Cockpit number come first. Read-only: each flag names what clears it.
+flags reach a Cockpit number come first. Read-only: each flag names what clears it. When a check could not be read,
+one line says so, with no count, and points to Skipped filings, which counts and lists them.
 
 ### Onboarding
 
@@ -285,9 +287,9 @@ shows as an email, a company as ticker and CIK, never a card.
 
 ### Skipped filings
 
-The filings the nightly legs did not store, from the newest finished live pass, and the listed companies Build
-Studio discovery found that the shared company list does not have (`GET /admin/skips`, `admin_skips.py`, read by
-`pipeline/skip_list.py`). Read-only, nothing owed. One line per kind from the registry
+The filings the nightly legs did not store, from the newest finished live pass, the listed companies Build
+Studio discovery found that the shared company list does not have, and the data-flag inputs that could not be read
+(`GET /admin/skips`, `admin_skips.py`, read by `pipeline/skip_list.py`). Read-only, nothing owed. One line per kind from the registry
 (`skips/kinds.py`): its plain label, how many stand on the pass and how many are new (not skipped on the pass
 before). Two tones:
 
@@ -296,6 +298,11 @@ before). Two tones:
 | `form4_unparseable` | Loss | A Form 4 or 4/A that failed to fetch or parse; its trades are missing; retried nightly |
 | `schedule13_identity` | Loss | A 13D/G stored with no filer or stake because the filer could not be read; retried nightly |
 | `discovery_no_entry` | Loss | A company a Build Studio search or radar found that has a ticker at SEC and no company-list entry, so it never reached an Inbox |
+| `flag_fundamentals_unread` | Loss | A company's cached SEC filing list or fundamentals file, or its stored fundamentals, could not be read |
+| `flag_predecessor_unread` | Loss | A company's or its predecessor's cached fundamentals file could not be read |
+| `flag_feed_stop_unread` | Loss | The nightly run's reason a price feed stopped could not be read |
+| `flag_split_fix_unread` | Loss | A record of re-scaled price history could not be read |
+| `flag_run_record_unread` | Loss | A nightly run's own record, or a row in it, could not be read |
 | `form4_other_issuer` | Correct | A Form 4 the company filed as reporting owner of another issuer; it belongs to that issuer |
 | `schedule13_outbound` | Correct | A 13D the company filed about another company; it belongs to that company |
 
@@ -309,6 +316,13 @@ leaves the list once a later pass reads the filing. A pass written before the li
 says the list starts with the next run. A catch-up pass that walked only some theses holds only their skips: the
 card flags it above the counts ("Partial pass: this catch-up walked N of M theses") and on the list, and the next
 full pass lists them all.
+
+The five `flag_*` kinds have their own heading: "Data flag checks that could not be read". The nightly checks every
+active card's companies once (`pipeline/flag_inputs.py`), so each input counts once however many cards hold the
+company; new means not unread on the check before, and the first check reads every row as new. A kind with nothing
+unread has no line, a newer check that failed says so beside the older rows, and there is no Nightly issues line. The
+list shows company, CIK, the file or record, why, and new; it filters by company or file and by new. The company's own
+flags say the same on a card ([BOARD](BOARD.md), "Data flags").
 
 `discovery_no_entry` has its own heading and needs no nightly pass. It merges every discovery run's list
 (`workbench/discovery_skip_log.py`), one row per company: name, ticker, CIK, the searches that found it, the newest
@@ -344,7 +358,7 @@ Wire shapes: `backend/openapi.json`. Every route below is steward-only.
 | `GET /admin/status` | Record freshness, Cron health | the summary; writes nothing |
 | `GET /admin/runs` | Run history | finished passes, newest first |
 | `GET /admin/issues` | Issues | open now, the last days, facts; writes nothing |
-| `GET /admin/skips`, `GET /admin/skips/{kind}` | Skipped filings | one line per kind, the listed companies discovery found with no company-list entry included; the list under a kind, filtered, sorted and paged; writes nothing |
+| `GET /admin/skips`, `GET /admin/skips/{kind}` | Skipped filings | one line per kind, the listed companies discovery found with no company-list entry and the unread data-flag inputs included; the list under a kind, filtered, sorted and paged; writes nothing |
 | `GET /admin/stale-companies`, `POST /admin/stale-companies/{security_id}/decide`, `POST /admin/stale-companies/decisions/{decision_id}/reopen` | Stale companies | the tab; record a reason or decide; reopen |
 | `POST /admin/run-daily`, `GET /admin/run-daily/jobs/{job_id}` | Run daily now | start and poll |
 | `POST /admin/backup`, `GET /admin/backup/jobs/{job_id}`, `GET /admin/backups` | Backups | start, poll, list |

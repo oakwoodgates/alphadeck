@@ -20,6 +20,7 @@ from skips.kinds import (
     CORRECT,
     DISCOVERY_NO_ENTRY,
     DISCOVERY_RUNS,
+    FLAG_INPUTS,
     FORM4_OTHER_ISSUER,
     FORM4_UNPARSEABLE,
     KINDS,
@@ -34,9 +35,35 @@ from skips.kinds import (
     kind_of,
     kinds_showing,
 )
-from skips.tally import Skip, SkipTally, clip_reason, is_known, skip_key
+from skips.tally import Skip, SkipTally, UnreadInput, clip_reason, is_known, skip_key
 
 _BACKEND = Path(__file__).resolve().parents[2]
+FLAG_KINDS = kinds_showing(FLAG_INPUTS)
+
+
+def test_the_flag_input_kinds_show_on_their_own_surface_only():
+    """Five kinds, each on the company's flags and Admin's list: never the nightly's filing list or Nightly
+    issues, so one unread input is counted once."""
+    assert {k.key for k in FLAG_KINDS} == {
+        "flag_fundamentals_unread",
+        "flag_predecessor_unread",
+        "flag_feed_stop_unread",
+        "flag_split_fix_unread",
+        "flag_run_record_unread",
+    }
+    assert all(k.shows == {FLAG_INPUTS} for k in FLAG_KINDS)
+
+
+def test_an_unread_input_is_one_row_however_many_flags_need_it():
+    sid = uuid.uuid4()
+    t: SkipTally[UnreadInput] = SkipTally()
+    for reason in ("first words", "other words"):
+        t.add(UnreadInput("flag_fundamentals_unread", "a.json", reason, sid))
+    t.add(UnreadInput("flag_fundamentals_unread", "a.json", "first words"))
+    assert [(u.security_id, u.reason) for u in t.rows()] == [
+        (sid, "first words"),
+        (None, "first words"),
+    ]
 
 
 def test_every_kind_has_plain_words_a_tone_and_known_surfaces():
@@ -52,6 +79,7 @@ def test_each_kind_is_classed_a_loss_or_a_correct_skip():
         FORM4_UNPARSEABLE: LOSS,
         SCHEDULE13_IDENTITY: LOSS,
         DISCOVERY_NO_ENTRY: LOSS,
+        **{k.key: LOSS for k in FLAG_KINDS},
         FORM4_OTHER_ISSUER: CORRECT,
         SCHEDULE13_OUTBOUND: CORRECT,
     }

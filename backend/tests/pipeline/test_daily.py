@@ -29,7 +29,7 @@ from ingest.edgar.client import RECURRING_CACHE_TTL_S, EdgarClient
 from ingest.edgar.form4 import ingest_form4
 from ingest.edgar.submissions import DelistingFiling
 from notify import ArmedName, LogNotifier, SlackNotifier
-from pipeline import audit_submissions, cron_run_log, daily
+from pipeline import audit_submissions, cron_run_log, daily, flag_inputs
 from pipeline.cron_run_log import write_cron_run_log
 from pipeline.ingest_thesis import NameResult
 from pipeline.insider_amendment_scan import AmendmentScan, SweepOutcome
@@ -865,6 +865,7 @@ class _Silent:
 
 
 _real_audit_submissions = audit_submissions.run
+_real_flag_inputs = flag_inputs.run
 
 
 def _prime_pass(monkeypatch, *, bench_raises=False, sweep_raises=False):
@@ -957,6 +958,15 @@ def _prime_pass(monkeypatch, *, bench_raises=False, sweep_raises=False):
         return _real_audit_submissions(live=False, connect=lambda: None)
 
     monkeypatch.setattr(audit_submissions, "run", _submissions)
+
+    # the data flags' input check reads the company TABLES and the EDGAR cache; proved on a real DB in
+    # tests/pipeline/test_flag_inputs.py
+    def _flag_inputs(**k):
+        inspect.signature(_real_flag_inputs).bind(**k)
+        order.append("flag_inputs")
+        return _real_flag_inputs(**{**k, "live": False})
+
+    monkeypatch.setattr(flag_inputs, "run", _flag_inputs)
 
     def _run_daily(conn, **k):
         order.append("run_daily")

@@ -649,6 +649,34 @@ def test_status_tape_lists_every_currently_stale_tape_with_its_EDGE(client, cron
     assert rows[str(b)]["ticker"] is None and rows[str(b)]["edge"] is None  # kept, not dropped
 
 
+def test_status_tape_counts_the_rows_it_could_not_read(client, cron_runs_dir):
+    """A malformed stale row, or a malformed row of Massive.com's check, is counted once and the rest still list."""
+    _artifact(
+        asof=_MON,
+        at=datetime(2026, 7, 20, 22, 30, tzinfo=timezone.utc),
+        results=[
+            ThesisRunResult(
+                thesis_id=uuid.uuid4(),
+                name="T",
+                recorded=True,
+                edgar_fetches=88,
+                tape_stale=(_stale_row("AAA", edge=date(2026, 6, 30)),),
+            )
+        ],
+        tape_evaluated=True,
+    )
+    tape = client.get("/admin/status").json()["tape"]
+    assert (tape["unreadable"], tape["massive_unreadable"]) == (0, 0)
+    (path,) = cron_runs_dir.glob("*.json")
+    doc = json.loads(path.read_text(encoding="utf-8"))
+    doc["theses"][0]["tape_stale"] += ["junk", "junk"]
+    doc["tape_crosscheck"] = {"evaluated": True, "stale_traded": ["junk"]}
+    path.write_text(json.dumps(doc), encoding="utf-8")
+    tape = client.get("/admin/status").json()["tape"]
+    assert [r["ticker"] for r in tape["stale"]] == ["AAA"]
+    assert (tape["unreadable"], tape["massive_unreadable"]) == (1, 1)
+
+
 def test_status_tape_marks_a_CLOSED_delisted_row_with_its_date(client, cron_runs_dir):
     """G5b — a stopped tape whose name filed a SEC delisting form rides the wire as CLOSED: closed_at set to
     the delisting date, still listed on the panel (never dropped, #9), while a plain feed-gap row keeps

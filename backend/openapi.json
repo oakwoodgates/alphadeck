@@ -8062,7 +8062,7 @@
           "admin"
         ],
         "summary": "Get Admin Skips",
-        "description": "The Skipped filings card: one line per kind on the newest finished live pass, and one for the listed\ncompanies discovery found that have no company-list entry. READ-ONLY.",
+        "description": "The Skipped filings card: one line per kind on the newest finished live pass, one for the listed\ncompanies discovery found that have no company-list entry, and one per kind of data-flag input the newest\nnightly check could not read. READ-ONLY.",
         "operationId": "get_admin_skips_admin_skips_get",
         "responses": {
           "200": {
@@ -8110,10 +8110,10 @@
                   "type": "null"
                 }
               ],
-              "description": "ticker, name, CIK or accession",
+              "description": "ticker, name, CIK, accession or source",
               "title": "Q"
             },
-            "description": "ticker, name, CIK or accession"
+            "description": "ticker, name, CIK, accession or source"
           },
           {
             "name": "form",
@@ -8196,6 +8196,7 @@
                 "reason",
                 "found_by",
                 "last_found",
+                "source",
                 "new"
               ],
               "type": "string",
@@ -8617,7 +8618,7 @@
           "data-flags"
         ],
         "summary": "Get Thesis Data Flags",
-        "description": "The data flags on one thesis's resolved basket at ``asof`` \u2014 which numbers on each row rest on data the\nplatform knows is wrong or cannot vouch for, why, and what clears it \u2014 plus each name's quiet markers\n(information, not a defect) and split rows. Only names with a flag, a marker or a split row are listed.\nComputed on read, never stored; display-only.",
+        "description": "The data flags on one thesis's resolved basket at ``asof``: which numbers rest on data the platform\nknows is wrong or cannot vouch for, why, and what clears it, plus each name's quiet markers, split rows and\nthe checks whose input could not be read. Only names with one of these are listed.\nComputed on read, never stored; display-only.",
         "operationId": "get_thesis_data_flags_theses__thesis_id__data_flags_get",
         "parameters": [
           {
@@ -8673,7 +8674,7 @@
           "data-flags"
         ],
         "summary": "Get Data Flags",
-        "description": "Every flagged or marked name across the active basket union at ``asof``, each with the theses holding\nit \u2014 the Admin list and the Board's marks (a marker never marks a ticker). Computed on read, never stored;\ndisplay-only.",
+        "description": "Every flagged or marked name across the active basket union at ``asof``, each with the theses holding\nit \u2014 the Admin list and the Board's marks (a marker or an unread check never marks a ticker). Computed on\nread, never stored; display-only.",
         "operationId": "get_data_flags_data_flags_get",
         "parameters": [
           {
@@ -17834,7 +17835,8 @@
             "type": "string",
             "enum": [
               "nightly",
-              "discovery"
+              "discovery",
+              "flags"
             ],
             "title": "Source",
             "default": "nightly"
@@ -17875,7 +17877,7 @@
           "rows_recorded"
         ],
         "title": "AdminSkipKindOut",
-        "description": "One kind's line. ``tone`` is ``loss`` (a new one is loud) or ``correct`` (always quiet). ``source``\n``nightly``: ``total`` stand on the pass, ``new`` were not skipped on the one before. ``discovery``:\n``total`` have a ticker at SEC and no company-list entry, ``new`` were first found by the newest run.\n``rows_recorded`` false = no list to show."
+        "description": "One kind's line. ``tone`` is ``loss`` (a new one is loud) or ``correct`` (always quiet). ``source``:\n``nightly`` (skipped filings) and ``flags`` (unread data-flag inputs), ``new`` = not on the pass before;\n``discovery`` (a ticker at SEC, no company-list entry), ``new`` = first found by the newest run.\n``rows_recorded`` false = no list to show."
       },
       "AdminSkipRowOut": {
         "properties": {
@@ -18006,6 +18008,17 @@
             ],
             "title": "Reason"
           },
+          "source": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Source"
+          },
           "new": {
             "type": "boolean",
             "title": "New",
@@ -18028,7 +18041,7 @@
           "row_id"
         ],
         "title": "AdminSkipRowOut",
-        "description": "One row: a skipped filing (``other_cik`` for a correct skip, ``reason`` for a loss), or a company\ndiscovery found with no company-list entry (no ``security_id``; ``found_by`` names the searches,\n``last_found`` the newest run that found it, the filing is one it was found in). ``row_id`` is unique\nwithin the kind."
+        "description": "One row: a skipped filing (``other_cik`` for a correct skip, ``reason`` for a loss), an unread data-flag\ninput (``source`` is the file or record), or a company discovery found with no company-list entry (no ``security_id``; ``found_by`` names the searches,\n``last_found`` the newest run that found it, the filing is one it was found in). ``row_id`` is unique\nwithin the kind."
       },
       "AdminSkipRowsOut": {
         "properties": {
@@ -18208,6 +18221,29 @@
               }
             ],
             "title": "Discovery File At"
+          },
+          "flag_inputs_asof": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Flag Inputs Asof"
+          },
+          "flag_inputs_error": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Flag Inputs Error"
           },
           "kinds": {
             "items": {
@@ -20983,6 +21019,16 @@
             "title": "Fund Shares Stale Days",
             "default": 0
           },
+          "unreadable": {
+            "type": "integer",
+            "title": "Unreadable",
+            "default": 0
+          },
+          "massive_unreadable": {
+            "type": "integer",
+            "title": "Massive Unreadable",
+            "default": 0
+          },
           "stale": {
             "items": {
               "$ref": "#/components/schemas/AdminStaleTapeOut"
@@ -21007,7 +21053,7 @@
           "stale_days"
         ],
         "title": "AdminTapeOut",
-        "description": "The FEED freshness panel (G5a price tapes \u00b7 F1 ETF fund shares), read from the newest run artifact\nthat actually EVALUATED recency \u2014 not a fresh DB scan, so this surface still owns no tables. ``asof`` /\n``ran_at`` say which pass produced it (the answer is \"as of last night\", which is the right\ngranularity for a nightly feed).\n\n``stale_days`` and ``fund_shares_stale_days`` are the thresholds **that pass judged under**, read off\nits artifact rather than live, so the number shown always describes the list shown even if the setting\nchanged in between; each feed has its own because their cadences differ (a price tape gets a bar every\nsession, while a sleeve's sample carries the source page's own stated as-of date). ``0`` means that\nfeed's monitor was disabled for the pass.\n\n``stale`` is the full current inventory, one row per feed per security (a name placed in several\nvalue-chain links appears once; a name stale on both feeds appears once per feed, since the repairs\ndiffer \u2014 each row's ``kind`` says which). A row with ``closed_at`` set is a name that CLOSED (delisted /\nacquired / deregistered), G5b \u2014 it stays in this inventory (never dropped, #9) but renders quietly and\nis absent from ``newly_stale``. ``newly_stale`` are the display labels that PAGED that night \u2014 the diff\nagainst the previous evaluated pass, so a known-dead feed does not re-page forever, and a closed tape\n(an expected event, not a feed gap) is never in it (#7/WB#3)."
+        "description": "The FEED freshness panel (G5a price tapes \u00b7 F1 ETF fund shares), read from the newest run artifact\nthat actually EVALUATED recency \u2014 not a fresh DB scan, so this surface still owns no tables. ``asof`` /\n``ran_at`` say which pass produced it (the answer is \"as of last night\", which is the right\ngranularity for a nightly feed).\n\n``stale_days`` and ``fund_shares_stale_days`` are the thresholds **that pass judged under**, read off\nits artifact rather than live, so the number shown always describes the list shown even if the setting\nchanged in between; each feed has its own because their cadences differ (a price tape gets a bar every\nsession, while a sleeve's sample carries the source page's own stated as-of date). ``0`` means that\nfeed's monitor was disabled for the pass.\n\n``stale`` is the full current inventory, one row per feed per security (a name placed in several\nvalue-chain links appears once; a name stale on both feeds appears once per feed, since the repairs\ndiffer \u2014 each row's ``kind`` says which). A row with ``closed_at`` set is a name that CLOSED (delisted /\nacquired / deregistered), G5b \u2014 it stays in this inventory (never dropped, #9) but renders quietly and\nis absent from ``newly_stale``. ``newly_stale`` are the display labels that PAGED that night \u2014 the diff\nagainst the previous evaluated pass, so a known-dead feed does not re-page forever, and a closed tape\n(an expected event, not a feed gap) is never in it (#7/WB#3).\n\n``unreadable`` counts the stale rows of the artifact that could not be read, so a stopped feed may be missing\nfrom ``stale``; ``massive_unreadable`` counts the unread rows of the same pass's Massive.com check."
       },
       "AdminThesisRefOut": {
         "properties": {
@@ -29855,6 +29901,30 @@
         ],
         "title": "DataFlagThesisRefOut"
       },
+      "DataFlagUnreadOut": {
+        "properties": {
+          "kind": {
+            "type": "string",
+            "title": "Kind"
+          },
+          "label": {
+            "type": "string",
+            "title": "Label"
+          },
+          "reason": {
+            "type": "string",
+            "title": "Reason"
+          }
+        },
+        "type": "object",
+        "required": [
+          "kind",
+          "label",
+          "reason"
+        ],
+        "title": "DataFlagUnreadOut",
+        "description": "A flag that could not be judged because its input could not be read. Not a flag: it marks no cell and says\nnothing about the number. ``label`` names the check, ``reason`` says what is unread and what that leaves\nunsaid."
+      },
       "DataFlagsResponse": {
         "properties": {
           "thesis_id": {
@@ -29885,6 +29955,13 @@
             },
             "type": "array",
             "title": "Members"
+          },
+          "unread": {
+            "items": {
+              "$ref": "#/components/schemas/DataFlagUnreadOut"
+            },
+            "type": "array",
+            "title": "Unread"
           }
         },
         "type": "object",
@@ -29892,7 +29969,7 @@
           "asof"
         ],
         "title": "DataFlagsResponse",
-        "description": "The data flags as of ``asof`` (computed on read, never stored). ``thesis_id`` is set on the per-thesis\nread (members with a flag, a marker or a split row) and null on the union read (members with a flag or a\nmarker). ``names`` = how many names were judged."
+        "description": "The data flags as of ``asof`` (computed on read, never stored). ``thesis_id`` is set on the per-thesis\nread and null on the union read, which leaves out a member with only split rows. ``names`` = how many names\nwere judged. ``unread`` = what could not be read for every name at once (a nightly run's record)."
       },
       "DataNoteOut": {
         "properties": {
@@ -45553,6 +45630,13 @@
             "type": "array",
             "title": "Notes"
           },
+          "unread": {
+            "items": {
+              "$ref": "#/components/schemas/DataFlagUnreadOut"
+            },
+            "type": "array",
+            "title": "Unread"
+          },
           "theses": {
             "items": {
               "$ref": "#/components/schemas/DataFlagThesisRefOut"
@@ -45566,7 +45650,7 @@
           "security_id"
         ],
         "title": "MemberDataFlagsOut",
-        "description": "One name's flags, quiet markers and split rows. ``marked`` = some flag reaches a cell on its row (the\nrow mark); a marker never sets it."
+        "description": "One name's flags, quiet markers and split rows, and the checks that could not be read (``unread``).\n``marked`` = some flag reaches a cell on its row (the row mark); a marker or an unread check never sets it."
       },
       "MemberDisplaySignalsOut": {
         "properties": {

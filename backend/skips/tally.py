@@ -2,8 +2,8 @@
 
 A handler calls ``SkipReporter.skip`` (or ``SkipTally.add``) and writes nothing. Its caller returns
 ``SkipTally.rows()`` upward, and the edge (the nightly pass, a job, a CLI) decides what prints and what
-is recorded. A skipped filing is a ``Skip``; a company with no company-list entry is a
-``MissingCompany``. One ``key`` is one row however many times it is reported. Pure.
+is recorded. A row is a ``Skip`` (a filing), a ``MissingCompany`` (no company-list entry) or an
+``UnreadInput`` (a data flag's input). One ``key`` is one row however many times it is reported. Pure.
 """
 
 from __future__ import annotations
@@ -88,6 +88,23 @@ class MissingCompany:
     @property
     def key(self) -> str:
         return f"{self.kind}:{self.found_by}:{self.company}"
+
+
+@dataclass(frozen=True)
+class UnreadInput:
+    """An input a data flag needs that could not be read, so the flag was not judged. ``source`` names the
+    file or record; ``reason`` is the plain sentence a user reads. No ``security_id`` = not one company's.
+    ``on`` is the day the source was written, where its name says it."""
+
+    kind: str
+    source: str
+    reason: str
+    security_id: UUID | None = None
+    on: date | None = None
+
+    @property
+    def key(self) -> str:
+        return f"{self.kind}:{self.security_id or '-'}:{self.source}"
 
 
 class Reported(Protocol):

@@ -1,6 +1,6 @@
 import type { ReactNode } from "react";
 
-import type { DataFlagSplitOut, DataNoteOut, MemberDataFlagsOut } from "../api/hooks";
+import type { DataFlagSplitOut, DataFlagUnreadOut, DataNoteOut, MemberDataFlagsOut } from "../api/hooks";
 import { fmtDate } from "../util/format";
 import {
   CELL_LABEL,
@@ -77,15 +77,35 @@ export function DataNoteLine({ note }: { note: DataNoteOut }) {
   );
 }
 
+/** The checks whose input could not be read: not a flag (it says nothing about the number and marks no row), but
+ *  never silence either, since silence reads as "checked, nothing wrong". Null when every input was read. */
+export function UnreadChecks({ unread }: { unread: readonly DataFlagUnreadOut[] | null | undefined }) {
+  if (!unread || unread.length === 0) return null;
+  return (
+    <>
+      {unread.map((u) => (
+        <div className="np-flag" data-testid="np-unread" key={`${u.kind}:${u.reason}`}>
+          <div className="np-flag-h">
+            <span className="np-flag-lvl">could not read</span>
+            <b>{u.label}</b>
+          </div>
+          <div className="np-flag-reason">{u.reason}</div>
+        </div>
+      ))}
+    </>
+  );
+}
+
 /** The NamePanel's "Data · this name" section: every flag on the name (the full reason, the evidence,
  *  since when, what clears it, the cells it touches — or that it touches none), the company's split
- *  rows with their events, and last, quietest, its markers (a short price history). Renders nothing for
- *  a name with none of them (the common case). */
+ *  rows with their events, the checks that could not be read, and last, quietest, its markers (a short price
+ *  history). Renders nothing for a name with none of them (the common case). */
 export function DataFlagsSection({ member }: { member: MemberDataFlagsOut | null | undefined }) {
   const flags = member?.flags ?? [];
   const splits = member?.splits ?? [];
   const notes = member?.notes ?? [];
-  if (flags.length === 0 && splits.length === 0 && notes.length === 0) return null;
+  const unread = member?.unread ?? [];
+  if (flags.length === 0 && splits.length === 0 && notes.length === 0 && unread.length === 0) return null;
   return (
     <>
       <div className="np-h">Data · this name</div>
@@ -144,6 +164,7 @@ export function DataFlagsSection({ member }: { member: MemberDataFlagsOut | null
           ))}
         </div>
       ))}
+      <UnreadChecks unread={unread} />
       {notes.map((n) => (
         <DataNoteLine note={n} key={n.kind} />
       ))}
