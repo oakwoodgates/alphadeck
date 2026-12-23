@@ -63,11 +63,11 @@ def live_policy_items(
     out: list[tuple[dict[str, Any], str, CorporateEventItemPolicy]] = []
     for f in event_facts(facts):
         if f["valid_from"] > asof:
-            continue
+            continue  # quiet: filed after the as-of, so not knowable yet
         for item in f.get("items") or []:
             policy = cfg.corporate_event_items.get(item)
             if policy is None or policy.role is not role:
-                continue
+                continue  # quiet: the policy gives this item no part in this role; the filing stays on the tape
             if entry_signal_is_live(f["valid_from"], policy.liveness_days, asof):
                 out.append((f, item, policy))
     return out

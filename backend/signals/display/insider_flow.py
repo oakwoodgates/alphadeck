@@ -366,7 +366,7 @@ def compute(
     offmarket: list[dict[str, Any]] = []
     for r in windowed:
         if r.get("txn_code") != BUY:
-            continue
+            continue  # quiet: not a buy; sales are counted from the same rows below
         (buys if _is_open_market_buy(r, lows, price_scale, highs) else offmarket).append(r)
     sells = [r for r in windowed if r.get("txn_code") == SELL]
     # the 30d sub-window: the subset of the ALREADY-screened open-market buys whose valid_from sits

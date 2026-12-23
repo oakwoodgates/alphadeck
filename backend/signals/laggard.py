@@ -87,7 +87,7 @@ def detect(
     for member in thesis.basket:
         sid = member.security_id
         if sid is None or sid in per_member:
-            continue  # unresolved / duplicate — never a None-keyed reading (recall-safe, #9)
+            continue  # quiet: an unmatched row has no price to read, and a repeat is already read (#9)
         bars = pit.price_history(sid, lookback_days=cfg.laggard_lookback_days)
         closes = [float(b["close"]) for b in bars if b.get("close") is not None]
         per_member[sid] = {
@@ -105,12 +105,12 @@ def detect(
     events: list[SignalEvent] = []
     for sid, m in per_member.items():
         if sid in leader_secs:
-            continue  # this name has run (its own breakout) — a leader, not a laggard
+            continue  # quiet: this name has run (its own breakout), so it is a leader, not a laggard
         ret, sma, close = m["ret"], m["sma"], m["close"]
         if ret is None or ret >= threshold:
             continue  # can't assess the lag, or not lagging the basket enough
         if sma is None or close is None or close < sma:
-            continue  # uptrend not intact / unknown — a call trigger declines without evidence (#4/#9)
+            continue  # quiet: below its trend line; a tape too short to have one gets the short-history note (#4/#9)
         events.append(_event(sid, ret, med, threshold, sma, close, leader_date, cfg))
     return events
 

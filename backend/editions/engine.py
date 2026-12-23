@@ -270,10 +270,10 @@ def build_job(
     out: list[NightInput] = []
     for t in sessions:
         if nights is not None and t not in nights:
-            continue
+            continue  # quiet: not one of the nights the caller asked for
         basket = basket_for_night(base, roster, entries, t, known_by)
         if not any(m.security_id is not None for m in basket):
-            continue
+            continue  # quiet: no matched company had joined by this night, so there is no page to make
         on_night = base.model_copy(update={"basket": basket})
         position = decisions_repo.effective_position(
             conn, on_night, asof=t, known_at=night_cap(t, known_by)

@@ -151,7 +151,7 @@ def holder_screen(
                     "control_pct": float(cfg.activist_control_pct),
                 },
             }
-            continue
+            continue  # quiet: settled as a control holder, which wins over insider
         floor = min(r["valid_from"] for r in group) - timedelta(
             days=cfg.activist_insider_lookback_days
         )
@@ -159,7 +159,7 @@ def holder_screen(
         for r in group:
             for t in officer_rows.get(_norm_cik(r.get("filer_cik")), ()):
                 if t["valid_from"] < floor:
-                    continue
+                    continue  # quiet: a Form 4 older than the lookback does not make the filer an insider
                 key = (t["valid_from"], str(t.get("accession")), t.get("txn_seq") or 0)
                 if best is None or key < best[0]:
                     best = (key, r, t)
@@ -188,7 +188,7 @@ def _screened_note(rows: list[dict[str, Any]], screened: dict[str, dict[str, Any
     for f in rows:
         s = screened.get(f["accession"])
         if s is None or f["accession"] in seen:
-            continue
+            continue  # quiet: not screened, or this filing is already named
         seen.add(f["accession"])
         parts.append(f"{f.get('filer_name') or 'filer unresolved'} ({s['holder']})")
     if not parts:
@@ -210,11 +210,11 @@ def _stake_exited(d_family: list[dict[str, Any]], anchor: dict[str, Any]) -> boo
         )
     for f in d_family:
         if not f["form"].endswith("/A"):
-            continue
+            continue  # quiet: an original, never an exit
         if f["valid_from"] <= anchor["valid_from"]:
-            continue  # must strictly POST-DATE the fire anchor (a give-back after the crossing)
+            continue  # quiet: must strictly POST-DATE the fire anchor (a give-back after the crossing)
         if _norm_cik(f.get("filer_cik")) != anchor_filer:
-            continue  # only the FIRED HOLDER's OWN sell-down is an exit (same-filer, like the switch)
+            continue  # quiet: only the FIRED HOLDER's OWN sell-down is an exit; the ingest counts an unresolved filer
         pct = f.get("pct_owned")
         if pct is not None and float(pct) < 5.0:
             return True  # the anchor's filer dropped below 5% on a later /A = a real exit

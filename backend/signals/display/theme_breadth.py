@@ -61,7 +61,7 @@ def compute(member_closes: list[list[float]]) -> DisplaySignal | None:
         sma_now = _sma_at(closes, now_idx, SMA_WINDOW)
         sma_ago = _sma_at(closes, ago_idx, SMA_WINDOW)
         if sma_now is None or sma_ago is None:
-            continue  # too little history for BOTH readings — shown-not-counted (#9)
+            continue  # quiet: too little history for BOTH readings, shown as thin and not counted (#9)
         counted += 1
         now_above += 1 if closes[now_idx] >= sma_now else 0
         ago_above += 1 if closes[ago_idx] >= sma_ago else 0

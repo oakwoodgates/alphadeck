@@ -49,10 +49,10 @@ def _last_downcross_date(
     last: tuple[date, int] | None = None  # (cross date, sign after the cross)
     for d, close, level in zip(dates, closes, sma):
         if level is None:
-            continue
+            continue  # quiet: before the average has enough bars there is no line to cross
         diff = close - level
         if diff == 0.0:
-            continue
+            continue  # quiet: a close on the line is not a cross
         sign = 1 if diff > 0.0 else -1
         if prev and sign != prev:
             last = (d, sign)

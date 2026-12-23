@@ -499,7 +499,7 @@ def _as_of_many(
         for row in rows:
             if first_knowable and valid_from_lower is not None:
                 if row["valid_from"] < valid_from_lower:
-                    continue  # the post-pick floor (the record read's first-knowability rule)
+                    continue  # quiet: the post-pick floor: older than the caller asked for
             out[row[scope_col]].append(row)
         if table == insider_resolution.RESOLVED_TABLE and scope_col == "security_id":
             inputs = insider_resolution.load_inputs(

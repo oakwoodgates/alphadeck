@@ -307,12 +307,12 @@ def on_view_scale(
         store = r.get(STORE_THROUGH_COL)
         if store is None:
             out.append(r)
-            continue
+            continue  # quiet: kept as stored, no scale to convert from
         d = _as_day(r["d"])
         k = scale_after(live, d, through=through) / scale_after(live, d, through=_as_day(store))
         if k == 1:
             out.append(r)
-            continue
+            continue  # quiet: kept as stored, already on the view's scale
         c = dict(r)
         f = float(k)
         for col in _PRICE_COLS:
@@ -425,7 +425,7 @@ def decide(
     confirming = []
     for s in readable:
         if not same_ratio(s.ratio_from, s.ratio_to, polygon.split_from, polygon.split_to):  # type: ignore[arg-type]
-            continue
+            continue  # quiet: another ratio cannot confirm this split; unconfirmed, the review note names the nearest
         agree, why = date_agreement(s, polygon)
         if agree:
             confirming.append((s, why))

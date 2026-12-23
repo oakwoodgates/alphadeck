@@ -54,7 +54,7 @@ def _last_flip(dates: list[date], diffs: list[float | None]) -> tuple[date, str]
     flip: tuple[date, str] | None = None
     for d, diff in zip(dates, diffs):
         if diff is None or diff == 0.0:
-            continue
+            continue  # quiet: no average yet, or a close on the line, which is not a cross
         sign = 1 if diff > 0.0 else -1
         if prev and sign != prev:
             flip = (d, "up" if sign > 0 else "down")

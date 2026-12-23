@@ -174,7 +174,7 @@ def plus_one_year(d: date) -> date:
     """The same day a year later (Feb 29 -> Mar 1)."""
     try:
         return d.replace(year=d.year + 1)
-    except ValueError:
+    except ValueError:  # quiet: Feb 29 has no next-year twin; Mar 1 is the answer
         return date(d.year + 1, 3, 1)
 
 
@@ -274,7 +274,7 @@ def cells_for(
     hi = bar_dates[-1] if bar_dates else None
     for g in (PRICE, VOLUME):
         if g not in gs or hi is None:
-            continue
+            continue  # quiet: the flag does not reach this group, or there is no tape and so no cell to gray
         for cell in CELLS_BY_GROUP[g]:
             lo = _window_start(bar_dates, BAR_WINDOWS[cell])
             if lo is not None and _reaches(marks, lo, hi):

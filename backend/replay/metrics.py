@@ -185,7 +185,7 @@ def _withheld_arm(
         for tid, snaps in timeline.items():
             sid = single_name_security.get(tid)
             if sid is None:
-                continue
+                continue  # quiet: a multi-name card has no one return to give; the metric's note says so
             for start, end in _warming_runs(snaps):
                 a = realized.first_close_on_or_after(sid, start)
                 b = realized.last_close_through(sid, end)

@@ -984,7 +984,7 @@ def _announce(res: CutResult, notifier: Notifier | None, *, asof: date) -> None:
                 )
             )
             res.notified = True
-    except Exception:  # noqa: BLE001 — a notice that fails never fails the cut
+    except Exception:  # noqa: BLE001  # quiet: the cut is stored; its reason says the notice failed
         res.reason = "the notifier raised (the cut is stored)"
 
 

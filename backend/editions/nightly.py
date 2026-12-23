@@ -104,7 +104,7 @@ def pass_gate(*, cron_runs_dir: Path | None = None) -> Gate:
         return Gate(False, None, "the newest pass was cache-only (--no-live)", summary)
     try:
         end = date.fromisoformat(str(doc.get("asof")))
-    except ValueError:
+    except ValueError:  # quiet: the gate's reason says it, and the run is recorded as skipped
         return Gate(False, None, "the newest pass artifact carries no readable as-of", summary)
     return Gate(True, end, "the newest run is a finished nightly pass", summary)
 
@@ -200,25 +200,25 @@ def plan_pages(
         try:
             for r in rosters:
                 if r.tenant_id != tenant_id:
-                    continue
+                    continue  # quiet: another workspace's card; its own pass pages it
                 name = plan.names.get(r.thesis_id, str(r.thesis_id))
                 if r.archived_at is not None:
                     plan.archived.append({"thesis_id": str(r.thesis_id), "name": name})
-                    continue
+                    continue  # quiet: listed in plan.archived
                 kept = frozen.get(r.thesis_id, {})
                 new = {sid: e for sid, e in derived.get(r.thesis_id, {}).items() if sid not in kept}
                 plan.new_entries.extend(new[s] for s in sorted(new, key=lambda u: u.int))
                 entries = {**new, **{sid: _to_entry(j) for sid, j in kept.items()}}
                 if not entries:
-                    continue
+                    continue  # quiet: no matched company has ever joined this card, so there is nothing to page
                 plan.live_theses += 1
                 last = last_pages.get(r.thesis_id)
                 start = last + timedelta(days=1) if last is not None else None
                 if start is not None and start > end:
-                    continue  # up to date
+                    continue  # quiet: up to date
                 job = build_job(conn, con, r, entries, end=end, known_by=known_by, start=start)
                 if job is None or not job.nights:
-                    continue
+                    continue  # quiet: no session to page yet; the next run starts from the same night
                 if len(job.nights) > max_nights:  # the OLDEST first, so every run makes progress
                     plan.behind.append(
                         {
@@ -254,7 +254,7 @@ def plan_pages(
                             ),
                         )
                     )
-                    continue
+                    continue  # quiet: listed in plan.held with the names still loading
                 plan.jobs.append(job)
         finally:
             con.close()
@@ -280,7 +280,7 @@ def _episode_rows(
     for tid in sorted(editions_repo.last_page_by_thesis(conn, edition.id), key=str):
         thesis = thesis_repo.get(conn, tid, workspace=tenant_id)  # the edition's own workspace
         if thesis is None:
-            continue
+            continue  # quiet: a page's card always exists in its edition's workspace, and no card is deleted
         inked = set(editions_repo.outcomes_for_thesis(conn, edition.id, tid))
         record, _ = derive_thesis_record(conn, thesis, night, source=src, market_edge=edge)
         for e in record.episodes:
@@ -303,7 +303,7 @@ def plan_ink(
     for tid, e, inked, edge in _episode_rows(conn, edition, night, tenant_id=tenant_id):
         ep = e.episode
         if (ep.security_id, ep.arm_date) in inked or not e.matured:
-            continue
+            continue  # quiet: already inked, or its window is still open
         why = None
         if edge is None or ep.exit_by is None or ep.exit_by >= edge:
             why = "the market has not printed a session past its window end yet"
@@ -319,7 +319,7 @@ def plan_ink(
                     "why": why,
                 }
             )
-            continue
+            continue  # quiet: listed in out.waiting with why
         out.rows.append(
             {
                 "thesis_id": tid,
@@ -605,13 +605,13 @@ def _noted(gate: Gate, cron_runs_dir: Path | None, theses: set[UUID]) -> list[di
     out = []
     for t in newest[0].get("theses") or []:
         if not isinstance(t, dict):
-            continue
+            continue  # quiet: not a thesis entry, so it carries no fault to note
         try:
             tid = UUID(str(t.get("id")))
         except ValueError:
-            continue
+            continue  # quiet: the pass writes every thesis id; without one no page can be matched
         if tid not in theses:
-            continue
+            continue  # quiet: no page was built for it tonight, so there is none to note
         note = {
             k: t.get(k)
             for k in ("withheld_reason", "error", "names_errored")
@@ -839,7 +839,7 @@ def _automatic_cut(
         )
     except cut_module.CutRefused as exc:
         raise NightlyRefused(str(exc)) from exc
-    except Exception as exc:  # noqa: BLE001 — fail-open: the trial never costs tonight's pages
+    except Exception as exc:  # noqa: BLE001  # quiet: the artifact records the failed cut
         if conn.info.transaction_status != psycopg.pq.TransactionStatus.IDLE:
             conn.rollback()
         cut = cut_module.CutResult(
@@ -967,7 +967,7 @@ def _self_check(
             result.self_check["paged"] = True
         except (
             Exception
-        ):  # noqa: BLE001 — a page that fails never fails the job (the artifact says so)
+        ):  # noqa: BLE001  # quiet: a page that fails never fails the job; page_error on the artifact says so
             result.self_check["page_error"] = "the notifier raised"
 
 

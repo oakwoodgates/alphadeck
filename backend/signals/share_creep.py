@@ -65,10 +65,10 @@ def _points(rows: list[dict[str, Any]], metric_key: str) -> list[_P]:
     out: list[_P] = []
     for r in rows:
         if r.get("metric_key") != metric_key:
-            continue
+            continue  # quiet: another concept or metric, read on its own turn
         val, pe = r.get("value"), r.get("period_end")
         if val is None or pe is None:
-            continue
+            continue  # quiet: cannot happen, the table requires both columns
         v = float(val)
         if v <= 0:
             continue
@@ -129,7 +129,7 @@ def score(
         if candidate is None:
             continue
         if not entry_signal_is_live(candidate[-1].filed, cfg.share_creep_liveness_days, asof):
-            continue  # the series has gone dark — a stale concept asserts nothing about today
+            continue  # quiet: the series has gone dark: a stale concept asserts nothing about today
         chain, metric_key = candidate, key
         break
     if chain is None:

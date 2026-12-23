@@ -113,10 +113,10 @@ def estimate_entries(
     seed_ids = roster.seed.security_ids if roster.seed is not None else frozenset()
     for snap in roster.snapshots:
         if roster.seed is not None and snap is roster.seed:
-            continue
+            continue  # quiet: the seed's companies get an estimated date below
         for sid in sorted(snap.security_ids - seed_ids, key=lambda u: u.int):
             if sid in out:
-                continue
+                continue  # quiet: an earlier snapshot already gave its join date
             out[sid] = Entry(
                 thesis_id=roster.thesis_id,
                 security_id=sid,

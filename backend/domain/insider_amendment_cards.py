@@ -122,7 +122,7 @@ def owner_role(
         for r in src:
             role = " ".join(str(r.get("insider_role") or "").split())
             if not role:
-                continue
+                continue  # quiet: a blank role; the next row or the original may state one
             if _SEE_REMARKS in role.casefold():
                 text = " ".join(str(remarks or "").split()).lstrip("* ").strip()
                 return text or None
@@ -300,5 +300,5 @@ def filed_date(value: object) -> date | None:
     """A filing date from the stored JSON / a column (ISO text, a date, a datetime) — ``None`` when unknown."""
     try:
         return _as_date(value)
-    except ValueError:
+    except ValueError:  # quiet: None is the documented unknown filing date
         return None
