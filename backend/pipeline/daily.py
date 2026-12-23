@@ -80,7 +80,7 @@ from pipeline.edgar_coverage import EdgarCoverage, company_sets, coverage_of
 from pipeline.fundamentals_failures import FundamentalsPage
 from pipeline.ingest_fundamentals import NameResult as FundamentalsResult
 from pipeline.ingest_fundamentals import PassMemo
-from pipeline.ingest_skips import SkipDiff, diff_skips, known_keys
+from pipeline.ingest_skips import ROWS_KEY, SkipDiff, SkipInventory, diff_skips, known_keys
 from pipeline.ingest_thesis import (
     NameResult,
     OnboardingWindow,
@@ -150,6 +150,8 @@ from pipeline.vendor_share_evidence import report_lines as vendor_share_report_l
 from pipeline.walk_memo import WalkMemo, print_reuse_line
 from repositories import calls_repo, price_feed_repo, thesis_repo, user_meta_repo
 from securities import master
+from skips.kinds import INDEX_DATE_UNREADABLE
+from skips.tally import Skip
 
 _log = logging.getLogger(__name__)
 
@@ -1967,6 +1969,7 @@ def _run_daily_pass_locked(
     # (the recording-gate philosophy; `python -m pipeline.spac_sweep --live` is the manual path).
     # Each leg below that raises, or reports per-item errors, is recorded in `passengers` for the artifact.
     passengers: list[dict] = []
+    radar_skips: list[Skip] = []
     if allow_live:
         try:
             from radar.shell_sweep import run_shell_sweep
@@ -2016,6 +2019,7 @@ def _run_daily_pass_locked(
             for err in rr.errors:
                 print(f"  SPAC radar ERROR: {err}")
             _note_passenger(passengers, "spac_radar", errors=rr.errors)
+            radar_skips.extend(getattr(rr, "skips", ()))
         except Exception as e:  # noqa: BLE001 — the radar is a passenger, never the driver
             print(f"WARNING: SPAC radar leg failed: {e}")
             _note_passenger(passengers, "spac_radar", raised=e)
@@ -2038,9 +2042,12 @@ def _run_daily_pass_locked(
             for err in fr.errors:
                 print(f"  fund radar ERROR: {err}")
             _note_passenger(passengers, "fund_radar", errors=fr.errors)
+            radar_skips.extend(getattr(fr, "skips", ()))
         except Exception as e:  # noqa: BLE001 — the radar is a passenger, never the driver
             print(f"WARNING: fund radar leg failed: {e}")
             _note_passenger(passengers, "fund_radar", raised=e)
+    if radar_skips:
+        _record_radar_skips(outcome, radar_skips, walk=tonight_skips, previous=prior_skips)
     # THE AUDIT'S MISSING FILINGS (`pipeline/audit_submissions.py`): the complete submission of each filing a
     # steward cited that the share-count audit cannot read from the cache, at most `MAX_FETCHES_PER_NIGHT`, through
     # the nightly's recurring client. Before the extraction step, so that step stays last (its block says the
@@ -2085,6 +2092,28 @@ def _run_daily_pass_locked(
     )
     _mark_late_steps(outcome, finished=True)
     return outcome
+
+
+def _record_radar_skips(
+    outcome: DailyPassOutcome,
+    radar: list[Skip],
+    *,
+    walk: list[Skip],
+    previous: SkipInventory | None,
+) -> None:
+    """Add the filings the radars left out to the pass's skip diff, on the outcome and on its finished
+    artifact (the radars run after both are first written)."""
+    outcome.skips = diff_skips([*walk, *radar], previous, evaluated=outcome.allow_live)
+    ops_issue.report_skips(radar)
+    for s in outcome.skips.new:
+        if s.kind == INDEX_DATE_UNREADABLE:
+            print(f"  {s.line()}")
+    if outcome.log_path is not None:
+        block = outcome.skips.payload()
+        for key in ("ingest_skips", ROWS_KEY):
+            amend_run_block(
+                outcome.log_path, started_at=outcome.started_at, key=key, block=block[key]
+            )
 
 
 def _mark_late_steps(outcome: DailyPassOutcome, *, finished: bool) -> None:

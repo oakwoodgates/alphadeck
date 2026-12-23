@@ -40,26 +40,32 @@ def is_known(known: Collection[str] | None, kind: str, accession: str) -> bool:
 class Skip:
     """One skipped filing: its ``kind``, the filing, the company it was read for and why. ``form`` and
     ``filed`` are the filing's as listed; ``other_cik`` is the other company a correct skip belongs to
-    (``None`` when not known or not that kind)."""
+    (``None`` when not known or not that kind). ``security_id`` is ``None`` for a filing read off a
+    market-wide list, where ``cik`` names the company instead."""
 
     kind: str
     accession: str
-    security_id: UUID
+    security_id: UUID | None
     ticker: str | None
     reason: str
     form: str | None = None
     filed: date | None = None
     other_cik: str | None = None
+    cik: str | None = None
 
     @property
     def key(self) -> str:
         return skip_key(self.kind, self.accession)
 
+    @property
+    def company(self) -> str:
+        return self.ticker or (str(self.security_id) if self.security_id else f"CIK {self.cik}")
+
     def line(self) -> str:
         """The one log line the edge prints for a new skip."""
         when = f" ({self.filed.isoformat()})" if self.filed else ""
         form = self.form or "filing"
-        return f"  skip [{self.kind}]: {self.ticker or self.security_id} {form} {self.accession}{when}: {self.reason}"
+        return f"  skip [{self.kind}]: {self.company} {form} {self.accession}{when}: {self.reason}"
 
 
 @dataclass(frozen=True)
@@ -143,9 +149,12 @@ class SkipTally(Generic[R]):
         for s in skips:
             self.add(s)
 
-    def reporter(self, *, security_id: UUID, ticker: str | None) -> SkipReporter:
-        """A handle bound to one company, for a handler that knows only the filing."""
-        return SkipReporter(self, security_id, ticker)
+    def reporter(
+        self, *, security_id: UUID | None, ticker: str | None, cik: str | None = None
+    ) -> SkipReporter:
+        """A handle bound to one company, for a handler that knows only the filing. ``cik`` names a
+        company with no ``security_id``."""
+        return SkipReporter(self, security_id, ticker, cik)
 
     def rows(self) -> tuple[R, ...]:
         return tuple(self._rows.values())
@@ -162,8 +171,13 @@ class SkipReporter:
     """A ``SkipTally`` bound to one company; what a per-company handler is handed."""
 
     tally: SkipTally[Skip]
-    security_id: UUID
+    security_id: UUID | None
     ticker: str | None
+    cik: str | None = None
+
+    @property
+    def company(self) -> str:
+        return self.ticker or (str(self.security_id) if self.security_id else f"CIK {self.cik}")
 
     def skip(
         self,
@@ -185,6 +199,7 @@ class SkipReporter:
                 form=form,
                 filed=listed_date(filed),
                 other_cik=other_cik,
+                cik=self.cik,
             )
         )
 

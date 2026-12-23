@@ -1227,7 +1227,7 @@ describe("PuritySprintModal — reactive queue advancement", () => {
     [
       "an attached ETF not read",
       { etf_unread: ["ZZQE: no N-PORT holdings filing found"] },
-      /1 attached ETF not read \(ZZQE: no N-PORT holdings filing found\)/i,
+      /1 attached ETF not read, or read from what may be an older filing \(ZZQE: no N-PORT holdings filing found\)/i,
     ],
     [
       "a failed ticker lookup",

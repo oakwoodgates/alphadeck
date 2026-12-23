@@ -30,6 +30,7 @@ from radar import matcher, repo
 from radar.state import StateEvent, deal_state
 from repositories import thesis_repo
 from securities import master
+from skips.tally import Skip, SkipTally
 from workbench.enrichment import enrich_for_ciks
 
 BLANK_CHECKS = repo.BLANK_CHECKS
@@ -71,6 +72,8 @@ class RadarRunResult:
     docs_matched: int = 0  # DA-class docs fetched + matched this run
     status_notifications: int = 0  # ANNOUNCED-only pages emitted this run
     errors: list[str] = field(default_factory=list)
+    # index rows left out because their date could not be read, for the caller to record
+    skips: tuple[Skip, ...] = ()
     edgar_fetches: int = 0
 
     @property
@@ -86,6 +89,8 @@ class RadarRunResult:
         # loudness marks the exception — silent when nothing was announced (#7)
         if self.status_notifications:
             parts.append(f"+{self.status_notifications} announced pages")
+        if self.skips:
+            parts.append(f"{len(self.skips)} filings with no readable date")
         if self.errors:
             parts.append(f"{len(self.errors)} ERRORS")
         return " · ".join(parts)
@@ -190,11 +195,15 @@ def run_spac_radar(
     admitted: set[str] = set()
     collected: list[IndexFiling] = []
     seen_accessions: set[str] = set()
+    undated: SkipTally[Skip] = SkipTally()
+
+    def watched(cik: str, _company: str, form: str) -> bool:
+        return form in ACCRETE_FORMS or (form in KNOWN_ONLY_FORMS and cik.zfill(10) in tracked)
 
     for offset in range(days - 1, -1, -1):  # oldest → newest, so accretion helps later days
         d = until - timedelta(days=offset)
         try:
-            filings = fetch_daily_index(client, d)
+            filings = fetch_daily_index(client, d, tally=undated, wanted=watched)
         except CacheMiss:
             result.dates_skipped.append(f"{d} (not cached)")
             continue
@@ -229,6 +238,8 @@ def run_spac_radar(
                     continue
             if cik10 in tracked or name_matched_da:
                 collected.append(f)
+
+    result.skips = undated.rows()
 
     # canonical master join for every event CIK (padded keys in and out)
     sid_by_cik = master.ids_for_ciks(

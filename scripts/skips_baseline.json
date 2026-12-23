@@ -378,7 +378,7 @@
   "continue": 1
  },
  "backend/gardener/detectors.py": {
-  "continue": 14,
+  "continue": 13,
   "except": 1
  },
  "backend/indicators/kernel.py": {
@@ -432,8 +432,7 @@
   "continue": 15
  },
  "backend/ingest/edgar/dailyindex.py": {
-  "continue": 2,
-  "except": 1
+  "continue": 2
  },
  "backend/ingest/edgar/extract.py": {
   "continue": 16,
@@ -451,7 +450,7 @@
  },
  "backend/ingest/edgar/form4a.py": {
   "continue": 2,
-  "except": 3
+  "except": 1
  },
  "backend/ingest/edgar/form8k.py": {
   "continue": 1
@@ -469,7 +468,7 @@
  },
  "backend/ingest/edgar/nport.py": {
   "continue": 4,
-  "except": 5
+  "except": 3
  },
  "backend/ingest/edgar/schedule13.py": {
   "continue": 2,
@@ -483,12 +482,12 @@
   "except": 2
  },
  "backend/ingest/edgar/submissions.py": {
-  "continue": 6,
-  "except": 6
+  "continue": 5,
+  "except": 3
  },
  "backend/ingest/edgar/succession.py": {
   "continue": 1,
-  "except": 4
+  "except": 1
  },
  "backend/ingest/fundamentals.py": {
   "continue": 9,
@@ -624,7 +623,7 @@
  },
  "backend/pipeline/backfill_splits.py": {
   "continue": 5,
-  "except": 7
+  "except": 5
  },
  "backend/pipeline/backup.py": {
   "continue": 4,
@@ -831,7 +830,6 @@
   "except": 1
  },
  "backend/pipeline/skip_list.py": {
-  "continue": 1,
   "except": 1
  },
  "backend/pipeline/split_basis.py": {

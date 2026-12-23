@@ -35,6 +35,7 @@ from radar.fund_header import (
     HeaderParseError,
     parse_header,
 )
+from skips.tally import Skip, SkipTally
 
 FUND_FORMS = frozenset({"485APOS", "485BPOS", "N-1A", "N-1A/A"})
 _KIND_RANK = {KIND_NEW: 0, KIND_NEW_CLASSES: 1, KIND_EXISTING: 2}
@@ -76,6 +77,8 @@ class FundRadarResult:
         default_factory=list
     )  # a symbol file not read (visible, not an error)
     errors: list[str] = field(default_factory=list)
+    # index rows left out because their date could not be read, for the caller to record
+    skips: tuple[Skip, ...] = ()
     edgar_fetches: int = 0
 
     @property
@@ -90,6 +93,8 @@ class FundRadarResult:
         ]
         if self.symbols_skipped:
             parts.append(f"{len(self.symbols_skipped)} symbol files skipped")
+        if self.skips:
+            parts.append(f"{len(self.skips)} filings with no readable date")
         if self.errors:
             parts.append(f"{len(self.errors)} ERRORS")
         return " · ".join(parts)
@@ -120,9 +125,11 @@ def is_fund_or_etp_name(company: str | None) -> bool:
 
 def keep_filing(f: IndexFiling) -> bool:
     """The forms the radar reads: the four fund-registration forms, and an S-1/F-1 only from an ETP/grantor-trust filer."""
-    if f.form in FUND_FORMS:
-        return True
-    return f.form in S1_FORMS and is_fund_or_etp_name(f.company)
+    return _keeps(f.cik, f.company, f.form)
+
+
+def _keeps(_cik: str, company: str, form: str) -> bool:
+    return form in FUND_FORMS or (form in S1_FORMS and is_fund_or_etp_name(company))
 
 
 def public_date_of(h: FundHeader, *, index_filed: date | None = None) -> date:
@@ -253,11 +260,12 @@ def run_fund_radar(
     until = until or market_today()
     result = FundRadarResult()
     seen_accessions: set[str] = set()
+    undated: SkipTally[Skip] = SkipTally()
 
     for offset in range(days - 1, -1, -1):  # oldest → newest
         d = until - timedelta(days=offset)
         try:
-            filings = fetch_daily_index(client, d)
+            filings = fetch_daily_index(client, d, tally=undated, wanted=_keeps)
         except CacheMiss:
             result.dates_skipped.append(f"{d} (not cached)")
             continue
@@ -296,6 +304,7 @@ def run_fund_radar(
                     result.series_unchanged += 1
         conn.commit()
 
+    result.skips = undated.rows()
     if symbol_files:
         run_symbol_legs(
             conn,

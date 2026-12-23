@@ -21,6 +21,7 @@ from ingest.edgar.fulltext import _cache_key
 from radar.fund_repo import SOURCE_SEC, SeriesView, SymbolRow
 from securities.figi import CusipLookupIncomplete
 from securities.fund_tickers import FundIdentity
+from skips.kinds import FILING_DATE_UNREADABLE
 from skips.tally import SkipTally
 from workbench import discovery_issues, discovery_v2
 from workbench.discovery_v2 import MultiNetRunReport, run_multinet_discovery
@@ -355,7 +356,10 @@ def test_the_etf_net_reports_unread_funds_and_keeps_every_funds_weight(monkeypat
     """Each attached ETF the net cannot read is named with its reason; a nameless holding is counted; an
     unresolved holding held by two funds keeps both weights; two holdings that share a name but carry different
     tickers stay two rows (the Inbox keys an unbound row on ticker and name)."""
-    ids = {k: uuid4() for k in ("good1", "good2", "noseries", "nofiling", "absent", "broken")}
+    ids = {
+        k: uuid4()
+        for k in ("good1", "good2", "noseries", "nofiling", "absent", "broken", "undated")
+    }
     secs = {
         sid: Security(id=sid, tenant_id=DATA_TENANT_ID, ticker=k.upper()[:5], name=f"{k} fund")
         for k, sid in ids.items()
@@ -372,15 +376,20 @@ def test_the_etf_net_reports_unread_funds_and_keeps_every_funds_weight(monkeypat
             _holding("Omega Parts", ticker="OMGY", cusip=None, pct=1.5),
         ],
     }
-    series = {"GOOD1": "S1", "GOOD2": "S2", "NOFIL": "S3", "BROKE": "S4"}
+    series = {"GOOD1": "S1", "GOOD2": "S2", "NOFIL": "S3", "BROKE": "S4", "UNDAT": "S5"}
 
     def resolve(ticker, *, allow_live=False):
         sid = series.get(ticker)
         return FundIdentity(trust_cik="0000005000", series_id=sid, class_id="C1") if sid else None
 
-    def latest(edgar, series_id):
+    def latest(edgar, series_id, *, skips):
         if series_id == "S3":
             return None
+        if series_id == "S5":
+            skips.skip(FILING_DATE_UNREADABLE, "acc-undated", "the date is blank")
+            return None
+        if series_id == "S2":
+            skips.skip(FILING_DATE_UNREADABLE, "acc-newer", "the date is blank")
         if series_id == "S4":
             raise RuntimeError("feed down")
         return nport.NportFilingRef(
@@ -441,10 +450,13 @@ def test_the_etf_net_reports_unread_funds_and_keeps_every_funds_weight(monkeypat
         "GOOD2: the ticker lookup failed for 1 holding",
     ]
     assert report.etf_unread == [
+        "GOOD2: the filing date of N-PORT acc-newer could not be read, so the holdings filed 2026-09-01 "
+        "were used and may be older",
         "NOSER: no fund series found for the ticker",
         "NOFIL: no N-PORT holdings filing found",
         "an attached ETF: not in the company master",
         "BROKE: the holdings could not be read",
+        "UNDAT: no N-PORT holdings filing with a readable date",
     ]
 
 
@@ -480,7 +492,7 @@ def test_a_lookup_that_fails_partway_binds_the_holdings_it_answered(monkeypatch)
     monkeypatch.setattr(
         discovery_v2.nport,
         "latest_nport_accession",
-        lambda edgar, series_id: nport.NportFilingRef(
+        lambda edgar, series_id, *, skips: nport.NportFilingRef(
             accession="acc-S1",
             filed=date(2026, 9, 1),
             trust_cik="0000005000",
@@ -520,17 +532,22 @@ def test_the_new_counts_reach_the_issue_log_as_counts_only():
     report = MultiNetRunReport(
         efts_unbound_count=40,
         failed_nets=["SPAC radar"],
-        etf_unread=["SECRT: no N-PORT holdings filing found"],
+        etf_unread=[
+            "SECRT: no N-PORT holdings filing found",
+            "SECRU: the filing date of N-PORT acc-newer could not be read, so an older one was used",
+        ],
         corpus_no_id_count=2,
         etf_nameless_count=1,
     )
     gaps = discovery_issues.build_studio_gaps(report)
     assert gaps == [
         "failed: SPAC radar",
-        "1 attached ETF not read",
+        "2 attached ETFs not read, or read from what may be an older filing",
         "2 business-text hits with no id",
         "1 fund holding with no name",
     ]
-    assert not any("SECRT" in g for g in gaps)  # a ticker never reaches the steward's log
+    assert not any(
+        "SECR" in g or "acc-newer" in g for g in gaps
+    )  # a ticker never reaches the steward's log
     # a name dropped for having no master row is expected on most runs: on the report only, never a gap
     assert discovery_issues.build_studio_gaps(MultiNetRunReport(efts_unbound_count=40)) == []

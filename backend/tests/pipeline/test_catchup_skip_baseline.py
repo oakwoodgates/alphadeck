@@ -20,11 +20,13 @@ import dataclasses
 import json
 import uuid
 from datetime import date
+from types import SimpleNamespace
 
 import pytest
 
 from pipeline import cron_run_log, daily
-from skips.kinds import FORM4_UNPARSEABLE
+from pipeline.ingest_skips import ROWS_KEY, stored_accessions
+from skips.kinds import FORM4_UNPARSEABLE, INDEX_DATE_UNREADABLE
 from skips.tally import Skip, skip_key
 from tests.pipeline.catchup_pass_stubs import Name, covered, next_second, prime_pass, skipped
 
@@ -247,3 +249,24 @@ def test_one_thesis_carried_from_an_old_artifact_prints_ITS_filings_once(
     )
     assert known3 == {skip_key(FORM4_UNPARSEABLE, fb)}
     assert _new(out3) == {fa}
+
+
+def test_a_filing_a_radar_left_out_is_new_once_then_standing(pager, monkeypatch):
+    """The radars run after the artifact is written and belong to no thesis: their rows are added to it beside
+    the walk's own, and the next pass knows them."""
+    tid = uuid.uuid4()
+    a_ok, _b = _names()
+    walked, listed = "0000950144-97-007016", "0000000777-26-000001"
+    row = Skip(INDEX_DATE_UNREADABLE, listed, None, None, "blank", "425", cik="0000000777")
+    monkeypatch.setattr(
+        "radar.spac.run_spac_radar",
+        lambda conn, **k: SimpleNamespace(summary="stub", errors=[], skips=(row,)),
+    )
+    for asof, new in ((_D1, {walked, listed}), (_D2, set())):
+        roster = [_with_skips(covered(tid, asof=asof, healthy=a_ok), walked)]
+        _known, out = _run(monkeypatch, pager, roster, asof=asof)
+        assert _new(out) == new
+        doc = json.loads(out.log_path.read_text(encoding="utf-8"))
+        assert [r[0] for r in doc[ROWS_KEY][FORM4_UNPARSEABLE]] == [walked]
+        assert stored_accessions(doc, INDEX_DATE_UNREADABLE) == {listed}
+        assert doc["ingest_skips"][INDEX_DATE_UNREADABLE]["new"] == (1 if new else 0)

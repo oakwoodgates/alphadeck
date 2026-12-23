@@ -22,7 +22,7 @@ from typing import TYPE_CHECKING, Any
 from domain.feed_kinds import StaleFeedLabel, feed_kind
 from pipeline.edgar_coverage import EdgarCoverage, pass_fresh
 from pipeline.fundamentals_failures import FundamentalsPage, assess, flat_error
-from pipeline.ingest_skips import SkipDiff
+from pipeline.ingest_skips import SkipDiff, stored_accessions
 from pipeline.insider_amendment_scan import AmendmentScan
 from pipeline.insider_hold_scan import HoldScan
 from pipeline.missing_closes import MissingCloses
@@ -31,6 +31,7 @@ from pipeline.rename_probe import RenameProbe
 from pipeline.split_basis import SplitScan, defect_keys_of
 from pipeline.successor_cik import SuccessorScan
 from pipeline.tape_crosscheck import TapeCrossCheck
+from skips.kinds import INDEX_DATE_UNREADABLE
 from skips.tally import dedup_skips
 
 if TYPE_CHECKING:  # avoid importing the pipeline module at import time (keeps the layering one-way)
@@ -1072,8 +1073,8 @@ def previous_ingest_skips(
     """``kind -> {accession}`` for every filing a leg skipped in the carried inventory
     (``ingest_skips_evaluated`` passes): the baseline that makes a filing known (counted, not
     re-printed). ``None`` = no qualifying artifact, or no carried entry has a per-thesis
-    ``ingest_skips`` list, so every skip prints once. An entry without the list contributes nothing.
-    Pure file read."""
+    ``ingest_skips`` list, so every skip prints. The radars' filings belong to no
+    thesis: theirs are the newest pass's own rows. Pure file read."""
     inv = carried_inventory(_history(runs, base_dir), evaluated_key="ingest_skips_evaluated")
     if inv is None:
         return None
@@ -1087,7 +1088,14 @@ def previous_ingest_skips(
         for r in rows:
             if isinstance(r, dict) and r.get("kind") and r.get("accession"):
                 out.setdefault(str(r["kind"]), set()).add(str(r["accession"]))
-    return out if attributed else None
+    if not attributed:
+        return None
+    for doc in _history(runs, base_dir):
+        if doc.get("mode") == "live" and is_finished(doc) and doc.get("ingest_skips_evaluated"):
+            if listed := stored_accessions(doc, INDEX_DATE_UNREADABLE):
+                out[INDEX_DATE_UNREADABLE] = listed
+            break
+    return out
 
 
 def previous_split_defects(

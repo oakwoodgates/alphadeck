@@ -229,7 +229,7 @@ issues is the block on Overview, Cron health ([ADMIN](ADMIN.md), "Cron health");
 | A company has no SEC companyfacts at all | One quiet line beside Nightly issues (a fact, not an alarm) |
 | `ALPHADECK_CRON_AT` is not a valid `HH:MM` (the sidecar runs at 22:30) | Nightly issues |
 | A catch-up or scheduled-shape run met a non-session date (exit 4) | Nightly issues, seven days, naming sidecar or person (`data/cron_non_session.json`) |
-| A Form 4 could not be read, or a 13D/G filer could not be read, new since the pass before (a loss kind) | Nightly issues, one line per kind, linking to Issues, Skipped filings |
+| A Form 4, a 13D/G filer or a filing's date could not be read, new since the pass before (a loss kind) | Nightly issues, one line per kind, linking to Issues, Skipped filings |
 | Any skipped filing, standing or new, loss or correct skip | Issues, Skipped filings: one line per kind, the list under it |
 | A company discovery found has a ticker at SEC and no entry in the shared company list | Issues, Skipped filings, until it has one; loud when the newest discovery run found it first |
 | SEC's cached ticker file is missing or unreadable, so those companies could not be told from unlisted filers | Issues, Skipped filings: "Could not check" |

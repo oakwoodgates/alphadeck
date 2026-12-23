@@ -13,7 +13,7 @@
 window.FLOWCHART_DATA = {
   verified: {
     date: "2026-12-23",
-    fingerprint: "5fe287af25e4c85c",
+    fingerprint: "22f48bf8b73609f6",
     files: {
       "backend/agent_tools/views/admin/status.py": "1f9ffad21bb7",
       "backend/app/deps.py": "32b0df9e01a8",
@@ -47,11 +47,11 @@ window.FLOWCHART_DATA = {
       "backend/ingest/fundamentals.py": "dedd3afabdb4",
       "backend/ingest/sec_budget.py": "8ee5d084cde8",
       "backend/ingest/shares.py": "cc3c9481cdd9",
-      "backend/pipeline/daily.py": "2369c4a74bb5",
-      "backend/pipeline/data_flags.py": "70e24d6ebc92",
+      "backend/pipeline/daily.py": "2f335aaed2e4",
+      "backend/pipeline/data_flags.py": "d07db5935e6a",
       "backend/pipeline/extract_values.py": "d491f6e5a8f1",
       "backend/pipeline/fundamentals_failures.py": "da088d528485",
-      "backend/pipeline/fundamentals_lag.py": "9fa21fe1b25b",
+      "backend/pipeline/fundamentals_lag.py": "234d8c132714",
       "backend/pipeline/ingest_fundamentals.py": "ca109c8e2153",
       "backend/pipeline/nightly_extraction.py": "f381a0e2b8b9",
       "backend/pipeline/nightly_issues.py": "8c73cd11650f",
@@ -478,7 +478,7 @@ window.FLOWCHART_DATA = {
       details: [
         "CallCards & attribution: Board, Cockpit, Editions, Scoreboard, Trigger Log (`dashboards/trigger_log.py::is_revenue_acceleration`), and Replay Key-1 (`replay/key1.py` maps XBRL catalyst provenance to `'revenue_accel'`).",
         "Direct `fact_fundamentals` readers: Filings Stream & Read-Throughs (`dashboards/filings.py`, `metric_key='revenue'` grouped by accession), Fundamentals Multiples (`dashboards/fundamentals_multiples.py`), and Market Map & Track Record cover-share fallback (`dashboards/market_cap.py` reading `shares_out_cover_xbrl` for 10-Q filers). Production `app/call_cache.py` reads `fundamentals_set_aside`, `security_change`, and `data_repair` (never scanning `fact_fundamentals` outside pytest).",
-        "Live data flags & Admin Nightly issues (`pipeline/data_flags.py`, `pipeline/nightly_issues.py`, `GET /admin/status` `nightly_issues`, steward MCP `agent_tools/views/admin/status.py`): disk-only `fundamentals_not_current` (`pipeline/fundamentals_lag.py` detecting SEC XBRL lag past `ACCEPTANCE_GRACE_S`) and `predecessor_share_basis` (`pipeline/predecessor_basis.py`), each reading \"could not read\" when a cached file it needs is missing or damaged (a `.404` marker is an answer), plus run-artifact-backed `fundamentals_refresh_failed` and `fundamentals_newly_missing` (suppressed under standing permanent Stale decisions, restored on reopen).",
+        "Live data flags & Admin Nightly issues (`pipeline/data_flags.py`, `pipeline/nightly_issues.py`, `GET /admin/status` `nightly_issues`, steward MCP `agent_tools/views/admin/status.py`): disk-only `fundamentals_not_current` (`pipeline/fundamentals_lag.py` detecting SEC XBRL lag past `ACCEPTANCE_GRACE_S`) and `predecessor_share_basis` (`pipeline/predecessor_basis.py`), each reading \"could not read\" when a cached file it needs is missing or damaged (a `.404` marker is an answer); the fundamentals check says so too when the filing list gives a report that may be the latest no readable date, and still judges the rest, plus run-artifact-backed `fundamentals_refresh_failed` and `fundamentals_newly_missing` (suppressed under standing permanent Stale decisions, restored on reopen).",
         "Replay Mirror Export (`replay/export.py::FACT_TABLES`): exports `fact_fundamentals` and active `fundamentals_set_aside` exclusions to Parquet (`clock='public'` uses `accepted`, else 06:00 ET of `valid_from`) for DuckDB parity (`replay/pit.py`)."
       ],
       invariants: ["#1 No lookahead", "#6 Explainability", "#9 Recall is sacred"],

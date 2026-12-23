@@ -17,8 +17,10 @@ from pipeline.cron_run_log import write_cron_run_log
 from pipeline.ingest_skips import diff_skips
 from skips.kinds import (
     DISCOVERY_NO_ENTRY,
+    FILING_DATE_UNREADABLE,
     FORM4_OTHER_ISSUER,
     FORM4_UNPARSEABLE,
+    INDEX_DATE_UNREADABLE,
     SCHEDULE13_OUTBOUND,
 )
 from skips.tally import MissingCompany, Skip
@@ -68,7 +70,7 @@ def test_no_pass_yet_reads_every_kind_at_zero(client):
     assert r.status_code == 200
     body = r.json()
     assert body["asof"] is None
-    assert [k["total"] for k in body["kinds"]] == [0, 0, 0, 0, 0]
+    assert [k["total"] for k in body["kinds"]] == [0] * 7
     assert (body["discovery_runs"], body["discovery_newest"]) == (0, None)
     rows = client.get(f"/admin/skips/{FORM4_UNPARSEABLE}").json()
     assert rows["rows"] == [] and rows["rows_recorded"] is False
@@ -98,6 +100,8 @@ def test_one_line_per_kind_and_the_sorted_filtered_paged_list(client, db, cron_r
         DISCOVERY_NO_ENTRY,
         FORM4_UNPARSEABLE,
         "schedule13_identity",
+        FILING_DATE_UNREADABLE,
+        INDEX_DATE_UNREADABLE,
         FORM4_OTHER_ISSUER,
         SCHEDULE13_OUTBOUND,
     ]
@@ -350,3 +354,27 @@ def test_the_flags_unread_inputs_are_a_line_per_kind_with_a_list(client, db, cro
         "The file is missing.",
         None,
     )
+
+
+def test_a_filing_with_no_readable_date_is_listed_with_or_without_a_company_of_ours(
+    client, db, cron_runs_dir
+):
+    """A daily-index filing names only its CIK; a row SEC gave no accession for has no filing link."""
+    a = _security(db, "AAA", "0000000101")
+    acc = "0000000777-26-000001"
+    _write(
+        cron_runs_dir,
+        [
+            Skip(FILING_DATE_UNREADABLE, "no accession: 25 of AAA", a, "AAA", "blank", "25"),
+            Skip(INDEX_DATE_UNREADABLE, acc, None, None, "blank", "425", cik="0000000777"),
+        ],
+        {},
+    )
+    kinds = _kinds(client)
+    for key in (FILING_DATE_UNREADABLE, INDEX_DATE_UNREADABLE):
+        assert (kinds[key]["total"], kinds[key]["new"], kinds[key]["tone"]) == (1, 1, "loss")
+    (listed,) = client.get(f"/admin/skips/{FILING_DATE_UNREADABLE}").json()["rows"]
+    assert (listed["ticker"], listed["filing_url"]) == ("AAA", None)
+    (index,) = client.get(f"/admin/skips/{INDEX_DATE_UNREADABLE}").json()["rows"]
+    assert (index["security_id"], index["ticker"], index["cik"]) == (None, None, "0000000777")
+    assert index["filing_url"].endswith("/777/000000077726000001/0000000777-26-000001-index.htm")

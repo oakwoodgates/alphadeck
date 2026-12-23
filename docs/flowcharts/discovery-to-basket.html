@@ -12,8 +12,8 @@
 <script>
 window.FLOWCHART_DATA = {
   verified: {
-    date: "2026-12-22",
-    fingerprint: "eec32e4a8c541f85",
+    date: "2026-12-23",
+    fingerprint: "942be070571c8adf",
     files: {
       "backend/app/routers/build_studio.py": "997acd9aced9",
       "backend/app/routers/fund_radar.py": "5c77c1eccdab",
@@ -34,9 +34,9 @@ window.FLOWCHART_DATA = {
       "backend/securities/business_type/__init__.py": "3f1a74cd588a",
       "backend/securities/master.py": "7d250c0bf9f3",
       "backend/workbench/blueprint.py": "4dfc7fcfa2bf",
-      "backend/workbench/discovery_issues.py": "05b19e9d5544",
+      "backend/workbench/discovery_issues.py": "2de1f2b29a60",
       "backend/workbench/discovery_skip_log.py": "d15bc936b97a",
-      "backend/workbench/discovery_v2.py": "f07e7b5b0d60",
+      "backend/workbench/discovery_v2.py": "ca1cd9b54e71",
       "backend/workbench/draft_run_log.py": "58812e1c0af0",
       "backend/workbench/enrichment.py": "898caceeb2db",
       "backend/workbench/etf_overlap.py": "fd0a14268976",
@@ -279,7 +279,7 @@ window.FLOWCHART_DATA = {
     {
       id: "ETF_SKIP", stage: "S3", kind: "skip", x: 1020, y: 1060, w: 440, h: 84,
       kicker: "SKIPPED · NAMED ON THE REPORT", title: "An ETF the Net Cannot Read", sub: "no ticker · no series · no N-PORT · series mismatch · fault",
-      summary: "An attached ETF not in the master, or with no ticker, no resolvable series, no N-PORT filing, a mismatched series or a read fault, is skipped and named with its reason in the run report's `etf_unread`; the discovery strip goes loud.",
+      summary: "An attached ETF not in the master, or with no ticker, no resolvable series, no N-PORT filing, a mismatched series or a read fault, is skipped and named with its reason in the run report's `etf_unread`. An ETF read while a listed N-PORT gives no readable date keeps its holdings and is named there too, since they may be from an older filing. Either way the discovery strip goes loud.",
       details: [
         "A holding with no name is also skipped, and counted in `etf_nameless_count`."
       ],

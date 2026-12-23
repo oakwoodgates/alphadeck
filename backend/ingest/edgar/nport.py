@@ -17,6 +17,8 @@ from datetime import date
 from domain.coerce import to_float
 from domain.settings import get_settings
 from ingest.edgar.client import EdgarClient
+from skips.dates import filed_or_report
+from skips.tally import SkipReporter
 
 # The archives path key is the TRUST's CIK — parsed from the entry's filing-href (browse-edgar builds it
 # from the series' parent trust; N-PORT accessions are prefixed with the filing AGENT's CIK, which must
@@ -79,13 +81,17 @@ def browse_nport_url(series_id: str) -> str:
 
 
 def latest_nport_accession(
-    client: EdgarClient, series_id: str, *, asof: date | None = None
+    client: EdgarClient,
+    series_id: str,
+    *,
+    asof: date | None = None,
+    skips: SkipReporter | None = None,
 ) -> NportFilingRef | None:
     """Locate the series' latest N-PORT filing (one ATOM fetch, mutable-cached ``browse-nport/`` key).
 
-    ``asof`` (#1): only filings with ``filed <= asof`` are candidates — what was knowable then. Pick =
-    newest ``filed``; a same-day NPORT-P/A beats its original (the correction); accession string breaks
-    any remaining tie deterministically. ``None`` when the series has no (knowable) N-PORT in the window.
+    Only filings with ``filed <= asof`` are candidates (#1). Pick = newest ``filed``; a same-day
+    NPORT-P/A beats its original; the accession breaks any remaining tie. ``None`` when none is
+    knowable. A filing whose date does not read is no candidate and is reported to ``skips``.
     """
     atom = client.get_text(browse_nport_url(series_id), f"browse-nport/{series_id}.atom")
     candidates: list[tuple[date, bool, str, NportFilingRef]] = []
@@ -97,12 +103,13 @@ def latest_nport_accession(
         filed_raw = (content.findtext("{*}filing-date") or "").strip()
         ftype = (content.findtext("{*}filing-type") or "").strip()
         href = (content.findtext("{*}filing-href") or "").strip()
-        if not accession or not filed_raw or not ftype.startswith("NPORT-P"):
+        if not accession or not ftype.startswith("NPORT-P"):
             continue  # defensive: a malformed entry is skipped, never a crash
-        try:
-            filed = date.fromisoformat(filed_raw)
-        except ValueError:
-            continue
+        filed = filed_or_report(
+            filed_raw, skips, accession=accession, form=ftype, source="SEC's fund filing list"
+        )
+        if filed is None:
+            continue  # quiet: filed_or_report reported it
         if asof is not None and filed > asof:
             continue  # not knowable at asof (#1)
         cik_m = _HREF_CIK.search(href)
@@ -169,7 +176,7 @@ def parse_nport_holdings(xml: str) -> NportReport:
         try:
             report_date = date.fromisoformat(rep_raw)
         except ValueError:
-            report_date = None
+            report_date = None  # quiet: a label; the holdings are kept
     # the fund-level financials — the ETF-sleeve internals (#6): net assets = AUM, plus the gross
     # assets / liabilities it nets down from. Direct children of ``fundInfo`` (unique per doc), the
     # same defensive contract as the holding numbers: missing/malformed → None, never a crash.

@@ -12,24 +12,24 @@
 <script>
 window.FLOWCHART_DATA = {
   verified: {
-    date: "2026-12-22",
-    fingerprint: "423fa3a62863b3ef",
+    date: "2026-12-23",
+    fingerprint: "1d9eb850af742c1d",
     files: {
       "backend/agent_tools/views/research/build_studio.py": "c884e6fe1d0a",
       "backend/app/routers/build_studio.py": "997acd9aced9",
       "backend/dashboards/etfs.py": "0c402811cf0b",
       "backend/domain/thesis.py": "dcff19db5da9",
       "backend/ingest/edgar/client.py": "295e18489286",
-      "backend/ingest/edgar/nport.py": "5b43a663cc28",
+      "backend/ingest/edgar/nport.py": "e4165858b3ff",
       "backend/ingest/sec_budget.py": "8ee5d084cde8",
       "backend/pipeline/populate_master.py": "1a448f3329aa",
-      "backend/radar/funds.py": "c48f9bc159ac",
+      "backend/radar/funds.py": "fa0f50e4a142",
       "backend/repositories/candidate_repo.py": "bf76a13ddbc7",
       "backend/securities/figi.py": "e9b242343e86",
       "backend/securities/fund_tickers.py": "b2aabf3b1163",
       "backend/securities/master.py": "7d250c0bf9f3",
       "backend/signals/display/etf_flow.py": "0d396eddfc52",
-      "backend/workbench/discovery_v2.py": "f07e7b5b0d60",
+      "backend/workbench/discovery_v2.py": "ca1cd9b54e71",
       "backend/workbench/etf_overlap.py": "fd0a14268976",
     }
   },
@@ -149,7 +149,7 @@ window.FLOWCHART_DATA = {
     {
       id: "B_PARSE", stage: "S2", kind: "process", x: 540, y: 566, w: 360, h: 76,
       kicker: "ATOM PARSE + TRUST CIK", title: "Parse Entries & Extract Trust CIK", sub: "NPORT-P* prefix · _HREF_CIK from filing-href",
-      summary: "Walks `{*}entry/{*}content` defensively, keeping entries with `filing-type` starting with `NPORT-P` (matching both `NPORT-P` and `NPORT-P/A`) and valid ISO `filing-date`.",
+      summary: "Walks `{*}entry/{*}content` defensively, keeping entries with `filing-type` starting with `NPORT-P` (matching both `NPORT-P` and `NPORT-P/A`) and valid ISO `filing-date`. An N-PORT entry whose date does not read is no candidate; Net 3 names it in `etf_unread`, since an older filing may then be the one read.",
       details: [
         "Extracts `trust_cik` (zero-padded 10 digits) from `filing-href` via `/Archives/edgar/data/(\\d+)/` (`_HREF_CIK`).",
         "NEVER uses the accession prefix as the Archives CIK: N-PORT accessions carry the filing agent's CIK, which 404s on EDGAR Archives.",

@@ -90,7 +90,7 @@ from pipeline.fundamentals_failures import (
     last_failures,
     missing_walk,
 )
-from pipeline.fundamentals_lag import MISSING, FundamentalsLag, read_lag
+from pipeline.fundamentals_lag import MISSING, UNDATED, FundamentalsLag, read_lag
 from pipeline.predecessor_basis import read_bases
 from pipeline.split_basis import (
     CLIFF,
@@ -1683,7 +1683,15 @@ def fundamentals_lags(
 
 
 def _unread_file(kind: str, security_id: UUID, source: str, state: str) -> UnreadInput:
-    """A cached SEC file a flag needed and could not read."""
+    """A cached SEC file a flag needed and could not read, or read without one report's dates."""
+    if state == UNDATED:
+        return UnreadInput(
+            kind,
+            source,
+            "SEC's filing list for this company gives one of its latest quarterly or annual reports no "
+            "readable date, so that report was left out of the check of its fundamentals.",
+            security_id,
+        )
     file = "filing list" if source.startswith("submissions/") else "data file"
     unsaid = (
         "whether its fundamentals are current"

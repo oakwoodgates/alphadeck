@@ -12,6 +12,8 @@ from domain.security import SecurityIdentity
 from domain.settings import get_settings
 from ingest import CacheMiss
 from ingest.edgar.client import EdgarClient, InvalidBody
+from skips.dates import filed_or_report
+from skips.tally import SkipReporter
 
 # EDGAR joins multiple filer-category attributes with a literal "<br>" (e.g. "Accelerated filer<br>Emerging
 # growth company"). Strip any HTML tag → a clean " · "-joined string so the identity chip never shows raw markup.
@@ -162,7 +164,7 @@ def filed_on_or_after(filings: list[dict[str, Any]], since: date | None) -> list
             filed = date.fromisoformat(str(f.get("filed") or "")[:10])
         except ValueError:
             out.append(f)
-            continue
+            continue  # quiet: kept, not dropped
         if filed >= since:
             out.append(f)
     return out
@@ -193,11 +195,13 @@ class DelistingFiling:
     cik: str = ""
 
 
-def delisting_filings(submissions: dict[str, Any]) -> tuple[DelistingFiling, ...]:
+def delisting_filings(
+    submissions: dict[str, Any], skips: SkipReporter | None = None
+) -> tuple[DelistingFiling, ...]:
     """EVERY SEC delisting-form filing in a submissions JSON, newest first (a same-day tie keeps
     EDGAR's order); ``()`` when there are none. Deliberately does NOT pick one: which filing
     explains a stopped tape depends on the tape's last bar, which only the monitor has. A row with a
-    blank or malformed date is skipped, never guessed.
+    blank or malformed date is reported to ``skips``, never guessed.
     """
     recent = submissions.get("filings", {}).get("recent", {})
     forms = recent.get("form", [])
@@ -209,18 +213,17 @@ def delisting_filings(submissions: dict[str, Any]) -> tuple[DelistingFiling, ...
     for i, form in enumerate(forms):
         if form not in DELISTING_FORMS:
             continue
-        try:
-            filed = date.fromisoformat(dates[i] if i < len(dates) else "")
-        except (
-            TypeError,
-            ValueError,
-        ):  # blank/malformed -> not evidence (never a guess, never a raise)
-            continue
+        accession = accns[i] if i < len(accns) else ""
+        filed = filed_or_report(
+            dates[i] if i < len(dates) else None, skips, accession=accession, form=form
+        )
+        if filed is None:
+            continue  # quiet: filed_or_report reported it
         out.append(
             DelistingFiling(
                 form=form,
                 filed=filed,
-                accession=accns[i] if i < len(accns) else "",
+                accession=accession,
                 primary_doc=docs[i] if i < len(docs) else "",
                 cik=cik,
             )
@@ -359,12 +362,14 @@ def _iso_date(v: object) -> date | None:
         return None
 
 
-def deregistration(submissions: dict[str, Any]) -> Deregistration | None:
+def deregistration(
+    submissions: dict[str, Any], skips: SkipReporter | None = None
+) -> Deregistration | None:
     """The company's NEWEST Form 15 (``DEREGISTRATION_FORMS``, by filing date; a same-day tie
     keeps EDGAR's order) with the 8-K-family filings (``CORPORATE_EVENT_FORMS``, the set
     ``form8k_filings`` walks) filed in the ``DEREGISTRATION_EVENT_DAYS`` up to it that carry an
-    evidence item or are an 8-K15D5; ``None`` when the doc carries no Form 15. Pure. A row with a
-    blank or malformed date is skipped."""
+    evidence item or are an 8-K15D5; ``None`` without a Form 15. Pure. A row with no readable date
+    goes to ``skips``."""
     recent = submissions.get("filings", {}).get("recent", {}) or {}
     forms = recent.get("form", []) or []
     accns = recent.get("accessionNumber", []) or []
@@ -376,9 +381,12 @@ def deregistration(submissions: dict[str, Any]) -> Deregistration | None:
         v = arr[i] if i < len(arr) else None
         return "" if v is None else str(v)
 
+    def filed_at(i: int) -> date | None:
+        return filed_or_report(at(dates, i), skips, accession=at(accns, i), form=forms[i])
+
     form15: tuple[int, date] | None = None
     for i, form in enumerate(forms):
-        filed = _iso_date(at(dates, i)) if form in DEREGISTRATION_FORMS else None
+        filed = filed_at(i) if form in DEREGISTRATION_FORMS else None
         if filed is not None and (form15 is None or filed > form15[1]):
             form15 = (i, filed)
     if form15 is None:
@@ -388,9 +396,9 @@ def deregistration(submissions: dict[str, Any]) -> Deregistration | None:
     for i, form in enumerate(forms):
         if form not in CORPORATE_EVENT_FORMS:
             continue
-        filed = _iso_date(at(dates, i))
+        filed = filed_at(i)
         if filed is None or not 0 <= (filed15 - filed).days <= DEREGISTRATION_EVENT_DAYS:
-            continue
+            continue  # quiet: outside the window, or filed_or_report reported it
         codes = tuple(
             c for c in parse_item_codes(at(items, i)) or () if c in DEREGISTRATION_EVENT_ITEMS
         )
@@ -463,21 +471,22 @@ def former_names(submissions: dict[str, Any]) -> tuple[FormerName, ...]:
     return tuple(out)
 
 
-def name_change_filings(submissions: dict[str, Any]) -> tuple[NameChangeFiling, ...]:
+def name_change_filings(
+    submissions: dict[str, Any], skips: SkipReporter | None = None
+) -> tuple[NameChangeFiling, ...]:
     """Every ordinary 8-K / 8-K/A (``ORDINARY_8K_FORMS``) in the ``recent`` window that carries
     item 5.03, newest first: the filing a name change is reported under. Evidence for a rename
     recommendation (display only). Succession reports are excluded: their 5.03 is the successor's
-    new charter, not a rename. A row with a malformed date is skipped."""
+    new charter, not a rename. A row with a malformed date is reported to ``skips``."""
     out: list[NameChangeFiling] = []
     for f in form8k_filings(submissions):
         if f["form"] not in ORDINARY_8K_FORMS:
             continue
         if not f["items"] or "5.03" not in f["items"]:
             continue
-        try:
-            filed = date.fromisoformat(f["filed"])
-        except (TypeError, ValueError):
-            continue
+        filed = filed_or_report(f["filed"], skips, accession=f["accession"], form=f["form"])
+        if filed is None:
+            continue  # quiet: filed_or_report reported it
         out.append(NameChangeFiling(filed=filed, accession=str(f["accession"] or "")))
     out.sort(key=lambda x: x.filed, reverse=True)
     return tuple(out)

@@ -76,7 +76,8 @@ radar match or a fund-radar ticker with no `security_master` row is dropped, nev
 Skipped filings card, which lists those with a ticker at SEC ([ADMIN](ADMIN.md) "Skipped filings"; `workbench/discovery_skip_log.py`); a corpus hit with no security id
 (`corpus_no_id_count`) and an unresolved fund holding with no name (`etf_nameless_count`) are counted; an attached
 ETF whose holdings were not read is named with its reason (`etf_unread`: no ticker, no fund series, no N-PORT
-filing, another series, a read fault, not in the master); an attached ETF whose CUSIP-to-ticker lookup failed is
+filing, another series, a read fault, not in the master), and so is one read from a filing that may not be its
+latest, because a listed N-PORT gives no readable date; an attached ETF whose CUSIP-to-ticker lookup failed is
 named in `etf_lookup_failed` with the number of holdings left unanswered (those stay `unresolved`; the holdings
 OpenFIGI did answer bind in the same run, and the next run asks only for the rest); and a corpus query or radar read that failed is named in
 `failed_nets`, not only logged. The discovery strip shows the unbound counts in its quiet line, since most runs have

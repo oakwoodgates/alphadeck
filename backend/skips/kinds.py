@@ -27,6 +27,8 @@ OPS_AREA = "jobs"
 
 FORM4_UNPARSEABLE = "form4_unparseable"
 SCHEDULE13_IDENTITY = "schedule13_identity"
+FILING_DATE_UNREADABLE = "filing_date_unreadable"
+INDEX_DATE_UNREADABLE = "index_date_unreadable"
 DISCOVERY_NO_ENTRY = "discovery_no_entry"
 FORM4_OTHER_ISSUER = "form4_other_issuer"
 SCHEDULE13_OUTBOUND = "schedule13_outbound"
@@ -80,6 +82,26 @@ KINDS: dict[str, SkipKind] = {
             NIGHTLY_ISSUES,
         ),
         _kind(
+            FILING_DATE_UNREADABLE,
+            "Filings whose date could not be read",
+            "SEC's filing list for the company gives the filing no readable date, so whatever needs the date "
+            "goes without it: the stored filing list, and the checks for delistings, name changes and company "
+            "successions. It is read again every night and leaves this list once SEC's list gives a date.",
+            LOSS,
+            RUN_REPORT,
+            NIGHTLY_ISSUES,
+        ),
+        _kind(
+            INDEX_DATE_UNREADABLE,
+            "SPAC and fund filings whose date could not be read",
+            "SEC's daily index gives the filing no readable date, so the SPAC or fund radar left it out. The "
+            "radars read each day's index three nights running, then the filing leaves this list whether or not "
+            "it was read: open it on EDGAR to see what was missed.",
+            LOSS,
+            RUN_REPORT,
+            NIGHTLY_ISSUES,
+        ),
+        _kind(
             DISCOVERY_NO_ENTRY,
             "Listed companies discovery found that are not in the company list",
             "SEC's ticker file shows a ticker for the company, but the shared company list has no entry for "
@@ -90,8 +112,8 @@ KINDS: dict[str, SkipKind] = {
         _kind(
             FLAG_FUNDAMENTALS_UNREAD,
             "Fundamentals checks",
-            "SEC's data file or filing list kept for the company is missing or damaged, so nothing says "
-            "whether its fundamentals are current. It leaves this list once a nightly run stores a good copy.",
+            "SEC's data file or filing list kept for the company is missing or damaged, or lists a recent "
+            "report with no readable date, so nothing sure says whether its fundamentals are current. It leaves this list once a nightly run stores a good copy.",
             LOSS,
             FLAG_INPUTS,
         ),

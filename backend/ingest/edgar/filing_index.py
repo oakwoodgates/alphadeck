@@ -21,6 +21,8 @@ from psycopg import sql
 from db.session import DEFAULT_TENANT_ID
 from ingest.edgar.acceptance import parse_filing_date, public_date, resolve_public_acceptance
 from ingest.edgar.form8k import filing_index_url
+from skips.dates import filed_or_report
+from skips.tally import SkipReporter
 
 TABLE = "fact_filing_index"
 
@@ -77,11 +79,13 @@ def ingest_filing_index(
     *,
     tenant_id: UUID = DEFAULT_TENANT_ID,
     recorded_at: datetime | None = None,
+    skips: SkipReporter | None = None,
 ) -> FilingIndexResult:
     """Append the not-yet-stored filings of one security's index (the caller owns the transaction — no commit).
 
     ``rows`` is ``submissions.index_filings`` output (raw strings). ``recorded_at`` is a TEST seam only —
-    production leaves it to the DB's ``now()`` (never backdated, #1)."""
+    production leaves it to the DB's ``now()`` (never backdated, #1). A row with no readable filing date is
+    also reported to ``skips``."""
     seen = stored_accessions(conn, security_id, tenant_id=tenant_id)
     batch: list[dict[str, Any]] = []
     batched: set[str] = set()
@@ -98,7 +102,9 @@ def ingest_filing_index(
             skipped.append((label, SKIP_NO_FORM))
             continue
         raw_filed = str(r.get("filed") or "").strip()
-        filed = parse_filing_date(raw_filed) if raw_filed else None
+        filed = filed_or_report(
+            raw_filed, skips, accession=accession, form=form, parse=parse_filing_date
+        )
         if filed is None:
             skipped.append((label, f"{SKIP_BAD_DATE} {raw_filed!r}"))
             continue

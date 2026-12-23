@@ -123,8 +123,8 @@ def new_loss_lines(payloads: Iterable[Mapping[str, Any]]) -> list[KindLine]:
 @dataclass(frozen=True)
 class SkipRow:
     """One row of a kind's list. ``row_id`` is unique within the kind: the accession of a skipped filing,
-    the company's identity for a company with no company-list entry (``security_id`` ``None``; only those
-    rows have ``name``, ``found_by`` and ``last_found``), or an unread flag input's key (only those rows have
+    the company's identity for a company with no company-list entry (``security_id`` ``None``, as on a
+    daily-index filing; only discovery rows have ``name``, ``found_by`` and ``last_found``), or an unread flag input's key (only those rows have
     ``source``, the file or record)."""
 
     row_id: str
@@ -181,15 +181,16 @@ def to_rows(raw: Iterable[Mapping[str, Any]], ciks: Mapping[str, str | None]) ->
     out: list[SkipRow] = []
     for r in raw:
         acc, sid = _str(r.get("accession")), _str(r.get("security_id"))
-        if acc is None or sid is None:
-            continue
+        cik = ciks.get(sid) if sid else _str(r.get("cik"))
+        if acc is None or (sid is None and cik is None):
+            continue  # quiet: the route counts it as a row it could not read
         out.append(
             SkipRow(
                 row_id=acc,
                 accession=acc,
                 security_id=sid,
                 ticker=_str(r.get("ticker")),
-                cik=ciks.get(sid),
+                cik=cik,
                 form=_str(r.get("form")),
                 filed=_date(r.get("filed")),
                 other_cik=_str(r.get("other_cik")),

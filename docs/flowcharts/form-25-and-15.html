@@ -13,7 +13,7 @@
 window.FLOWCHART_DATA = {
   verified: {
     date: "2026-12-23",
-    fingerprint: "d74ac678d51f35b4",
+    fingerprint: "cb72ef4c1b4bc509",
     files: {
       "backend/app/main.py": "79d9cfc5a12d",
       "backend/app/routers/admin.py": "473d50cb5f14",
@@ -24,20 +24,20 @@ window.FLOWCHART_DATA = {
       "backend/gardener/detectors.py": "5815aec8c911",
       "backend/ingest/edgar/client.py": "295e18489286",
       "backend/ingest/edgar/form25.py": "f4fc01b18857",
-      "backend/ingest/edgar/submissions.py": "8524ab7726fc",
-      "backend/ingest/edgar/succession.py": "2580ef02f002",
+      "backend/ingest/edgar/submissions.py": "312874c4815f",
+      "backend/ingest/edgar/succession.py": "e3a88799a35c",
       "backend/notify/__init__.py": "dadbd11047fc",
-      "backend/pipeline/cron_run_log.py": "a24e587fa674",
-      "backend/pipeline/daily.py": "2369c4a74bb5",
-      "backend/pipeline/data_flags.py": "70e24d6ebc92",
+      "backend/pipeline/cron_run_log.py": "a061b3b1188f",
+      "backend/pipeline/daily.py": "2f335aaed2e4",
+      "backend/pipeline/data_flags.py": "d07db5935e6a",
       "backend/pipeline/gardener.py": "d342faf2dabd",
-      "backend/pipeline/ingest_thesis.py": "bdcf4934bde5",
+      "backend/pipeline/ingest_thesis.py": "24bcd14ec75c",
       "backend/pipeline/massive_evidence.py": "0422bcde5288",
       "backend/pipeline/price_feed.py": "f5464810e3da",
       "backend/pipeline/rename_probe.py": "8a1fef44a48f",
       "backend/pipeline/tape_health.py": "e99bd2035003",
       "backend/platform_values/stale.py": "28d37ded56d6",
-      "backend/radar/spac.py": "a698a4d95662",
+      "backend/radar/spac.py": "96ba38abbeef",
       "backend/securities/sec_tickers.py": "7ccaaa64fa14",
     }
   },
@@ -111,7 +111,7 @@ window.FLOWCHART_DATA = {
       kicker: "PURE ENUMERATION", title: "Enumerate Forms 25 & 15 + Tickers", sub: "delisting_filings · deregistration · edgar_tickers",
       summary: "Walks `filings.recent` (~1,000 newest filings) with pure deterministic readers. Deliberately returns ALL delisting forms rather than picking the newest: a form on file alone is never a close.",
       details: [
-        "`delisting_filings(subs)`: collects every row in `DELISTING_FORMS` (`25-NSE`, `25`, `15-12B`, `15-12G`) as `DelistingFiling(form, filed, accession, primary_doc, cik)`, sorted newest-first; skips blank or malformed dates.",
+        "`delisting_filings(subs)`: collects every row in `DELISTING_FORMS` (`25-NSE`, `25`, `15-12B`, `15-12G`) as `DelistingFiling(form, filed, accession, primary_doc, cik)`, sorted newest-first; a row with a blank or malformed date is left out and reported to the name's skip tally (`filing_date_unreadable`).",
         "`deregistration(subs)`: finds the newest Form 15 / 15F in `DEREGISTRATION_FORMS` (`15-12B`, `15-12G`, `15-15D`, `15F-12B`, `15F-12G`, `15F-15D`) plus 8-K-family events in the `DEREGISTRATION_EVENT_DAYS` (45) calendar days up to it carrying items `1.03`, `2.01`, `3.03`, `5.01` or forms `8-K15D5` / `8-K15D5/A`.",
         "`edgar_tickers(subs)`: upper-cased current EDGAR `tickers` tuple (`()` = lists none; `None` = not read)."
       ],
@@ -539,7 +539,7 @@ window.FLOWCHART_DATA = {
     }
   ],
   dataRows: [
-    { src: "submissions/CIK<10>.json (filings.recent)", raw: "form, filingDate, accessionNumber, primaryDocument, cik", col: "DelistingFiling (in memory)", note: "Matched against `DELISTING_FORMS` (`25-NSE`, `25`, `15-12B`, `15-12G`), sorted newest-first. Malformed dates skipped. The in-memory list is never stored; the same filings are stored separately as `fact_filing_index` rows by the submissions leg (see `submissions-json.md`).", node: "E2" },
+    { src: "submissions/CIK<10>.json (filings.recent)", raw: "form, filingDate, accessionNumber, primaryDocument, cik", col: "DelistingFiling (in memory)", note: "Matched against `DELISTING_FORMS` (`25-NSE`, `25`, `15-12B`, `15-12G`), sorted newest-first. A row with a malformed date is left out and reported to the skip tally. The in-memory list is never stored; the same filings are stored separately as `fact_filing_index` rows by the submissions leg (see `submissions-json.md`).", node: "E2" },
     { src: "submissions/CIK<10>.json (filings.recent)", raw: "form, filingDate, accessionNumber, primaryDocument, items", col: "Deregistration (artifact deregistered)", note: "Newest Form 15 / 15F in `DEREGISTRATION_FORMS` (`15-12B`, `15-12G`, `15-15D`, `15F-12B`, `15F-12G`, `15F-15D`) plus 8-K-family events in the 45 days up to it (`1.03`, `2.01`, `3.03`, `5.01`, or `8-K15D5` / `8-K15D5/A`). Only item codes serialize; SEC item titles derive on read.", node: "E2" },
     { src: "submissions/CIK<10>.json", raw: "tickers", col: "edgar_tickers (artifact)", note: "Upper-cased current EDGAR ticker tuple (`()` = none listed; `None` = unread). Checked by membership, never `tickers[0]`.", node: "E2" },
     { src: "company_tickers_exchange.json (disk cache)", raw: "cik -> ticker rows", col: "sec_map_tickers (in memory)", note: "Disk-only memoized map (`sec_tickers.cached_tickers_for_cik`); second rename-guard source checked whenever `edgar_tickers` did not already fire `RENAMED`.", node: "E1" },

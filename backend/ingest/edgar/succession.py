@@ -17,6 +17,8 @@ from domain.edgar_forms import SUCCESSION_8K_FORMS
 from domain.settings import get_settings
 from ingest.edgar.client import EdgarClient
 from ingest.edgar.submissions import parse_item_codes
+from skips.dates import filed_or_report
+from skips.tally import SkipReporter
 
 # The SUCCESSOR's first reports (8-K12B / 8-K12G3 / 8-K15D5 + amendments) — the ONE set, defined in
 # ``domain/edgar_forms.py`` and shared with the 8-K tape (stored there, skipped by the event detectors).
@@ -51,9 +53,11 @@ class FilingRef:
         }
 
 
-def _filings(submissions: dict[str, Any], forms: frozenset[str]) -> tuple[FilingRef, ...]:
+def _filings(
+    submissions: dict[str, Any], forms: frozenset[str], skips: SkipReporter | None = None
+) -> tuple[FilingRef, ...]:
     """Every filing of ``forms`` in the ``recent`` window, newest first. A row with a blank or malformed
-    date is skipped (never guessed); a sparse doc reads as none."""
+    date is reported to ``skips`` (never guessed); a sparse doc reads as none."""
     recent = (submissions.get("filings") or {}).get("recent") or {}
     names = recent.get("form") or []
     accns = recent.get("accessionNumber") or []
@@ -63,15 +67,17 @@ def _filings(submissions: dict[str, Any], forms: frozenset[str]) -> tuple[Filing
     for i, form in enumerate(names):
         if form not in forms:
             continue
-        try:
-            filed = date.fromisoformat(dates[i] if i < len(dates) else "")
-        except (TypeError, ValueError):
-            continue
+        accession = str(accns[i]) if i < len(accns) else ""
+        filed = filed_or_report(
+            dates[i] if i < len(dates) else None, skips, accession=accession, form=form
+        )
+        if filed is None:
+            continue  # quiet: filed_or_report reported it
         out.append(
             FilingRef(
                 form=str(form),
                 filed=filed,
-                accession=str(accns[i]) if i < len(accns) else "",
+                accession=accession,
                 items=tuple(parse_item_codes(items[i] if i < len(items) else None) or ()),
             )
         )
@@ -79,9 +85,11 @@ def _filings(submissions: dict[str, Any], forms: frozenset[str]) -> tuple[Filing
     return tuple(out)
 
 
-def succession_filings(submissions: dict[str, Any]) -> tuple[FilingRef, ...]:
+def succession_filings(
+    submissions: dict[str, Any], skips: SkipReporter | None = None
+) -> tuple[FilingRef, ...]:
     """The successor-issuer reports (``SUCCESSION_FORMS``) on a submissions doc, newest first."""
-    return _filings(submissions, SUCCESSION_FORMS)
+    return _filings(submissions, SUCCESSION_FORMS, skips)
 
 
 def deregistration_filings(submissions: dict[str, Any]) -> tuple[FilingRef, ...]:
@@ -154,11 +162,14 @@ class SuccessionContext:
 
 
 def succession_context(
-    submissions: dict[str, Any], succession: tuple[FilingRef, ...] | None = None
+    submissions: dict[str, Any],
+    succession: tuple[FilingRef, ...] | None = None,
+    skips: SkipReporter | None = None,
 ) -> SuccessionContext | None:
     """The ``SuccessionContext`` around the NEWEST of ``succession`` (default: the doc's own succession reports),
-    or ``None`` when the doc lists none. Pure; a malformed date is skipped, never guessed."""
-    reports = succession if succession is not None else succession_filings(submissions)
+    or ``None`` when the doc lists none. Pure; a malformed date is reported to ``skips``, never guessed.
+    """
+    reports = succession if succession is not None else succession_filings(submissions, skips)
     if not reports:
         return None
     newest = max(reports, key=lambda f: f.filed)
@@ -170,11 +181,11 @@ def succession_context(
     originals = [f for f in reports if not str(f.form).upper().endswith("/A")]
     if originals:
         anchor = max(originals, key=lambda f: f.filed).filed
-        periodic = [f for f in _filings(submissions, PERIODIC_FORMS) if f.filed < anchor]
+        periodic = [f for f in _filings(submissions, PERIODIC_FORMS, skips) if f.filed < anchor]
     else:
         anchor = min(reports, key=lambda f: f.filed).filed
         periodic = []
-    exits = [f for f in _filings(submissions, EXIT_FORMS) if f.filed >= anchor]
+    exits = [f for f in _filings(submissions, EXIT_FORMS, skips) if f.filed >= anchor]
     filings = submissions.get("filings") or {}
     recent = filings.get("recent") or {}
     dates: list[date] = []
@@ -182,7 +193,7 @@ def succession_context(
         try:
             dates.append(date.fromisoformat(str(raw)))
         except (TypeError, ValueError):
-            continue
+            continue  # quiet: only the window's oldest day is read here; one fewer date errs loud
     older_pages = bool(filings.get("files"))
     reaches = (not older_pages) or (bool(dates) and min(dates) < newest.filed)
     latest_exit = max(exits, key=lambda f: f.filed) if exits else None
@@ -212,7 +223,7 @@ def _recent_whole(submissions: dict[str, Any]) -> bool:
             try:
                 date.fromisoformat(str(raw))
             except (TypeError, ValueError):
-                return False
+                return False  # quiet: an unreadable exit date keeps the row loud
     return True
 
 

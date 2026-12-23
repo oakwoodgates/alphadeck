@@ -39,7 +39,7 @@ from securities import figi, fund_tickers, master
 from securities.business_type import resolve_business_type
 from securities.origin import resolve_origin
 from skips.kinds import DISCOVERY_NO_ENTRY
-from skips.tally import MissingCompany, SkipTally, listed_date
+from skips.tally import MissingCompany, Skip, SkipTally, listed_date
 from workbench import etf_overlap
 from workbench.enrichment import enrich_for_ciks, identities_for_ciks, overlay_identity
 from workbench.research_runner import ResearchInFlight, run_research
@@ -483,7 +483,8 @@ class MultiNetRunReport(DomainModel):
     fund_unbound_count: int = 0  # fund radar tickers
     corpus_no_id_count: int = 0  # business-text hits that carried no company id
     etf_nameless_count: int = 0  # unresolved fund holdings with no name to show
-    # attached ETFs whose holdings were not read, one "TICKER: reason" line each
+    # attached ETFs whose holdings were not read, or were read from a filing that may not be the latest,
+    # one "TICKER: reason" line each
     etf_unread: list[str] = Field(default_factory=list)
     # attached ETFs whose CUSIP-to-ticker lookup failed, one "TICKER: reason" line each, with the number of
     # holdings left unanswered: those stay unresolved, and the holdings that were answered bind as usual
@@ -788,10 +789,10 @@ def _run_etf_net(
 ) -> tuple[int, list[CandidatePayload]]:
     """Net 3: ETF N-PORT holdings overlap for attached thematic ETFs (fail-open per ETF).
 
-    An ETF not read is named in ``report.etf_unread``, a failed CUSIP lookup in
-    ``report.etf_lookup_failed``; a nameless unresolved holding is counted (#9). Unresolved holdings merge
-    on the Inbox's own key for an unbound row (ticker and name, case-insensitive), keeping every fund's
-    weight."""
+    An ETF not read, or read from a filing maybe not its latest, is named in ``report.etf_unread``,
+    a failed CUSIP lookup in ``report.etf_lookup_failed``; a nameless unresolved holding is counted (#9).
+    Unresolved holdings merge on the Inbox's own key for an unbound row, keeping every fund's weight.
+    """
     if not etf_ids or edgar is None:
         return 0, []
     allow_live = bool(getattr(edgar, "allow_live", False))
@@ -815,9 +816,17 @@ def _run_etf_net(
             if ident is None:
                 unread.append(f"{sec.ticker}: no fund series found for the ticker")
                 continue
-            ref = nport.latest_nport_accession(edgar, ident.series_id)
+            undated: SkipTally[Skip] = SkipTally()
+            ref = nport.latest_nport_accession(
+                edgar,
+                ident.series_id,
+                skips=undated.reporter(security_id=etf_sid, ticker=sec.ticker),
+            )
             if ref is None:
-                unread.append(f"{sec.ticker}: no N-PORT holdings filing found")
+                unread.append(
+                    f"{sec.ticker}: no N-PORT holdings filing "
+                    + ("with a readable date" if len(undated) else "found")
+                )
                 continue
             xml = nport.fetch_nport(edgar, ref.trust_cik, ref.accession)
             holdings_report = nport.parse_nport_holdings(xml)
@@ -860,6 +869,12 @@ def _run_etf_net(
             )
             unread.append(f"{sec.ticker}: the holdings could not be read")
             continue
+        if len(undated):
+            accs = ", ".join(s.accession for s in undated)
+            unread.append(
+                f"{sec.ticker}: the filing date of N-PORT {accs} could not be read, so the holdings "
+                f"filed {ref.filed.isoformat()} were used and may be older"
+            )
 
         for holding, sid in (*overlap.held, *overlap.available):
             hits_count += 1

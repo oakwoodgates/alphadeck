@@ -662,3 +662,18 @@ def test_non_6770_spac_admitted_via_name_tracks_subsequent_8k_lifecycle(db, tmp_
     with db.cursor() as cur:
         cur.execute("SELECT sector FROM security_master WHERE id = %s", (sid,))
         assert cur.fetchone()["sector"] == "Services-Business Services"
+
+
+def test_a_spac_row_with_no_readable_date_is_on_the_result_only_for_a_form_the_radar_reads(
+    db, cache
+):
+    """SYNTHETIC rows: a proxy (watched only for a tracked shell) from an untracked filer is no loss."""
+    bad = (
+        "2222|New Shell Acquisition Corp|425||edgar/data/2222/0002222222-26-000009.txt\n"
+        "4444|Noise Filer Inc|10-K||edgar/data/4444/0004444444-26-000009.txt\n"
+        "4444|Noise Filer Inc|DEFA14A||edgar/data/4444/0004444444-26-000010.txt\n"
+    )
+    (cache / "daily-index" / "master.20260803.idx").write_text(INDEX + bad, encoding="utf-8")
+    client = EdgarClient(cache_dir=cache, allow_live=False)
+    r = run_spac_radar(db, until=D, days=1, edgar_client=client, workspace=WORKSPACE_ANY)
+    assert [(s.accession, s.cik) for s in r.skips] == [("0002222222-26-000009", "0000002222")]

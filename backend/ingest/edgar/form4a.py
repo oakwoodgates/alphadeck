@@ -56,6 +56,7 @@ from ingest.edgar.submissions import (
     form4_doc_url,
     form4_filings,
 )
+from skips.dates import filed_or_report
 from skips.kinds import FORM4_OTHER_ISSUER, FORM4_UNPARSEABLE
 from skips.tally import SkipReporter, SkipTally, clip_reason
 
@@ -654,14 +655,17 @@ def accepted_times(filings: Collection[Mapping[str, str]]) -> dict[str, datetime
     return out
 
 
-def filed_dates(filings: Collection[Mapping[str, str]]) -> dict[str, date]:
-    """``accession -> filing date`` from enumerated submissions rows (``filings_of``'s shape)."""
+def filed_dates(
+    filings: Collection[Mapping[str, str]], skips: SkipReporter | None = None, *, form: str = "4"
+) -> dict[str, date]:
+    """``accession -> filing date`` from enumerated submissions rows (``filings_of``'s shape, all of one
+    ``form``). A row with no readable date is reported to ``skips`` and left out of the map; its filing is
+    still read."""
     out: dict[str, date] = {}
     for f in filings:
-        try:
-            out[f["accession"]] = date.fromisoformat(str(f["filed"]))
-        except (KeyError, ValueError):
-            continue
+        filed = filed_or_report(f.get("filed"), skips, accession=f.get("accession"), form=form)
+        if filed is not None and f.get("accession") is not None:
+            out[f["accession"]] = filed
     return out
 
 
@@ -690,12 +694,13 @@ def ingest_amendments(
     amendments = filings_of(dict(submissions), AMENDMENT_FORM)
     if not amendments:
         return result
+    amended_on = filed_dates(amendments, skips, form=AMENDMENT_FORM)
     seen = existing_amendment_accessions(conn, security_id, tenant_id=tenant_id)
     todo = [f for f in amendments if f["accession"] not in seen]
     if not todo:
         return result
     originals = filings_of(dict(submissions), "4")
-    filed_by = filed_dates(originals)
+    filed_by = filed_dates(originals, skips)
     accepted_by = accepted_times(originals)  # the linker's order test reads the SAME index
     # the stored Form 4 rows, read ONCE (the Form 4 leg above already appended tonight's originals)
     held = stored_rows_by_accession(conn, security_id, tenant_id=tenant_id)
@@ -706,10 +711,6 @@ def ingest_amendments(
         doc = f["primary_doc"].rsplit("/", 1)[-1]
         try:
             xml = client.get_text(url, f"forms/{acc}/{doc}")
-            try:
-                filed: date | None = date.fromisoformat(str(f.get("filed")))
-            except ValueError:
-                filed = None
             resolved = resolve_filing_acceptance(client, cik, f)
             one = ingest_form4a(
                 conn,
@@ -719,7 +720,7 @@ def ingest_amendments(
                 member_cik=cik,
                 filed_by_accession=filed_by,
                 accepted_by_accession=accepted_by,
-                filed=filed,
+                filed=amended_on.get(acc),  # None: stored without a filing date, and reported
                 accepted=resolved.at,
                 tenant_id=tenant_id,
                 stored=held,
