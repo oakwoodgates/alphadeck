@@ -1,10 +1,9 @@
 """Admin's read of the skipped filings: one line per kind, and the sorted, filtered page under a kind.
 
-Reads the newest finished live pass (``newest_skip_pass``): its ``ingest_skips`` counts and its
-``ingest_skip_rows`` list. A pass from before the list has no rows (``rows_recorded`` false); a catch-up
-that walked only some theses holds only their skips (``coverage``). The page also serves the companies
-discovery found with no company-list entry (``missing_rows``) and the data flags' unread inputs
-(``unread_rows``). Pure.
+Reads the newest finished live pass (``newest_skip_pass``). One from before the list has no rows
+(``rows_recorded`` false); a catch-up that walked only some theses holds only their skips (``coverage``). The page
+also serves the companies discovery found with no company-list entry (``missing_rows``), the data flags' unread
+inputs (``unread_rows``) and the jobs' unreadable run records (``hidden_run_rows``). Pure.
 """
 
 from __future__ import annotations
@@ -15,6 +14,7 @@ from datetime import date
 from typing import Any
 
 from pipeline.cron_run_log import is_finished, thesis_covered
+from pipeline.hidden_runs import HiddenRun
 from pipeline.ingest_skips import ROW_COLUMNS, ROWS_KEY
 from skips.kinds import NIGHTLY_ISSUES, RUN_REPORT, SkipKind, kinds_showing
 from workbench.discovery_skip_log import FoundCompany
@@ -245,6 +245,30 @@ def unread_rows(
             source=_str(r.get("source")),
         )
         for r in raw
+    ]
+
+
+def hidden_run_rows(found: Iterable[HiddenRun]) -> list[SkipRow]:
+    """The jobs' unreadable run records, as rows of the same list: ``name`` the job, ``source`` the file,
+    ``last_found`` the day the run started. ``new`` is always false: the list has no run before it to compare.
+    """
+    return [
+        SkipRow(
+            row_id=h.path,
+            accession=None,
+            security_id=None,
+            ticker=None,
+            cik=None,
+            form=None,
+            filed=None,
+            other_cik=None,
+            reason=None,
+            new=False,
+            name=h.job,
+            last_found=h.file.started_on,
+            source=h.path,
+        )
+        for h in found
     ]
 
 

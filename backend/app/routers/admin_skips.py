@@ -1,10 +1,10 @@
 """The Issues tab's Skipped filings card (docs/ADMIN.md, "Skipped filings"): read-only.
 
-One line per skip kind from the newest finished live pass (``pipeline/skip_list.py``), one for the listed
-companies discovery found with no company-list entry (``workbench/discovery_skip_log.py``), one per kind of
-data-flag input the newest nightly check could not read (``pipeline/flag_inputs.py``), and the list under a
-kind, filtered, sorted and paged on the server. A pass that walked only some theses says so (``partial``).
-A company never shows as a card.
+One line per skip kind and the list under a kind, filtered, sorted and paged on the server. The kinds come from
+the newest finished live pass (``pipeline/skip_list.py``), the discovery runs
+(``workbench/discovery_skip_log.py``), the nightly check of the data flags' inputs (``pipeline/flag_inputs.py``)
+and the jobs' unreadable run records (``pipeline/hidden_runs.py``). A pass that walked only some theses says so
+(``partial``). A company never shows as a card.
 """
 
 from __future__ import annotations
@@ -26,8 +26,16 @@ from domain.scopes import DATA_TENANT_ID
 from domain.text_types import SEARCH_Q_MAX, RequestDate
 from ingest.edgar.form8k import filing_index_url
 from pipeline import cron_run_log, flag_inputs, skip_list
+from pipeline.hidden_runs import hidden_runs
 from securities import master, sec_tickers
-from skips.kinds import DISCOVERY_RUNS, FLAG_INPUTS, KINDS, RUN_REPORT, kinds_showing
+from skips.kinds import (
+    DISCOVERY_RUNS,
+    FLAG_INPUTS,
+    KINDS,
+    RUN_FILES,
+    RUN_REPORT,
+    kinds_showing,
+)
 from workbench import discovery_skip_log
 
 router = APIRouter(prefix="/admin", tags=["admin"])
@@ -47,7 +55,7 @@ SkipSort = Literal[
     "source",
     "new",
 ]
-SkipSource = Literal["nightly", "discovery", "flags"]
+SkipSource = Literal["nightly", "discovery", "flags", "runs"]
 SkipDir = Literal["asc", "desc"]
 PAGE_SIZE_DEFAULT = 50
 PAGE_MAX = 10_000
@@ -55,10 +63,10 @@ _FORM_MAX = 40
 
 
 class AdminSkipKindOut(BaseModel):
-    """One kind's line. ``tone`` is ``loss`` (a new one is loud) or ``correct`` (always quiet). ``source``:
-    ``nightly`` (skipped filings) and ``flags`` (unread data-flag inputs), ``new`` = not on the pass before;
-    ``discovery`` (a ticker at SEC, no company-list entry), ``new`` = first found by the newest run.
-    ``rows_recorded`` false = no list to show."""
+    """One kind's line. ``tone``: ``loss`` or ``correct`` (always quiet). ``source`` and what ``new`` means there:
+    ``nightly`` (skipped filings) and ``flags`` (unread data-flag inputs), not on the pass before; ``discovery`` (a
+    ticker at SEC, no company-list entry), first found by the newest run; ``runs`` (jobs' unreadable run records),
+    never. ``rows_recorded`` false = no list."""
 
     kind: str
     source: SkipSource = "nightly"
@@ -77,6 +85,7 @@ class AdminSkipsOut(BaseModel):
 
     asof: date | None = None
     started_at: datetime | None = None
+    newer_unreadable: int = 0  # nightly run records newer than the pass read that could not be read
     partial: bool = False
     theses_covered: int | None = None
     theses_total: int | None = None
@@ -93,10 +102,10 @@ class AdminSkipsOut(BaseModel):
 
 
 class AdminSkipRowOut(BaseModel):
-    """One row: a skipped filing (``other_cik`` for a correct skip, ``reason`` for a loss), an unread data-flag
-    input (``source`` is the file or record), or a company discovery found with no company-list entry (no ``security_id``; ``found_by`` names the searches,
-    ``last_found`` the newest run that found it, the filing is one it was found in). ``row_id`` is unique
-    within the kind."""
+    """One row, ``row_id`` unique within the kind: a skipped filing (``other_cik`` a correct skip, ``reason`` a loss);
+    an unread data-flag input (``source`` the file or record); a company discovery found (``found_by`` the searches,
+    ``last_found`` the newest run, a filing it was found in); or a job's unreadable run record (``name`` the job,
+    ``source`` the file, ``last_found`` its day)."""
 
     row_id: str
     accession: str | None = None
@@ -135,8 +144,8 @@ class AdminSkipRowsOut(BaseModel):
     unreadable: int = 0
 
 
-def _newest():
-    return skip_list.newest_skip_pass(cron_run_log.RunLogs())
+def _newest(runs: cron_run_log.RunLogs | None = None):
+    return skip_list.newest_skip_pass(runs if runs is not None else cron_run_log.RunLogs())
 
 
 def _asof(doc) -> date | None:
@@ -193,15 +202,18 @@ def _missing(conn: psycopg.Connection, kind: str) -> _Missing:
 @router.get("/skips", response_model=AdminSkipsOut)
 def get_admin_skips(conn: psycopg.Connection = Depends(get_conn)) -> AdminSkipsOut:
     """The Skipped filings card: one line per kind on the newest finished live pass, one for the listed
-    companies discovery found that have no company-list entry, and one per kind of data-flag input the newest
-    nightly check could not read. READ-ONLY."""
-    doc = _newest()
+    companies discovery found that have no company-list entry, one per kind of data-flag input the newest
+    nightly check could not read, and one for the jobs' unreadable run records. READ-ONLY."""
+    runs = cron_run_log.RunLogs()
+    doc = _newest(runs)
+    newer_unreadable = len(runs.unread)  # the walk stopped at ``doc``: only newer files so far
     flags = _flag_check()
     cov = skip_list.coverage(doc)
     discovery = [(k, _missing(conn, k.key)) for k in kinds_showing(DISCOVERY_RUNS)]
     return AdminSkipsOut(
         asof=_asof(doc),
         started_at=_started(doc),
+        newer_unreadable=newer_unreadable,
         partial=bool(cov and cov.partial),
         theses_covered=cov.covered if cov else None,
         theses_total=cov.roster if cov else None,
@@ -250,6 +262,19 @@ def get_admin_skips(conn: psycopg.Connection = Depends(get_conn)) -> AdminSkipsO
                 rows_recorded=True,
             )
             for k, total, new in (flags.lines() if flags else [])
+        ]
+        + [
+            AdminSkipKindOut(
+                kind=k.key,
+                source="runs",
+                label=k.label,
+                detail=k.detail,
+                tone=k.tone,
+                total=len(hidden_runs()),
+                new=0,
+                rows_recorded=True,
+            )
+            for k in kinds_showing(RUN_FILES)
         ],
     )
 
@@ -311,7 +336,7 @@ def get_admin_skip_rows(
     """One page of the list under ``kind`` (404 for a kind this card does not list), filtered, sorted and paged.
     READ-ONLY."""
     spec = KINDS.get(kind)
-    if spec is None or not spec.shows & {RUN_REPORT, DISCOVERY_RUNS, FLAG_INPUTS}:
+    if spec is None or not spec.shows & {RUN_REPORT, DISCOVERY_RUNS, FLAG_INPUTS, RUN_FILES}:
         raise HTTPException(status_code=404, detail="unknown skip kind")
     if DISCOVERY_RUNS in spec.shows:
         missing = _missing(conn, kind)
@@ -324,6 +349,9 @@ def get_admin_skip_rows(
         rows = _flag_rows(conn, flags.rows(kind)) if flags else []
         asof = _asof({"asof": flags.asof}) if flags and flags.asof else None
         partial, recorded, unreadable = False, bool(flags and flags.block), 0
+    elif RUN_FILES in spec.shows:
+        rows = skip_list.hidden_run_rows(hidden_runs())
+        asof, partial, recorded, unreadable = None, False, True, 0
     else:
         doc = _newest()
         cov = skip_list.coverage(doc)

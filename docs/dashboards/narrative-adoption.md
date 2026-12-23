@@ -44,6 +44,8 @@ it.
 - A document matching two terms counts twice in the card's sum; the term table counts each term alone.
 - Filers read "at least" where any contributing term-month was sampled (`filers_sampled`); a month with no new-filer
   count is a gap.
+- The work line names the job's newest readable run. When a newer record could not be read, or a run could not save its
+  own, it says so; it never says "no run on record" then.
 - The job's run is in the cache key. Why: the cache clears on the nightly and card edits, not the weekly job.
 - The overlay widens only its own price bound (`PRICE_LOOKBACK_DAYS`): the display bound would end the tape before 36
   months.

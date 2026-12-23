@@ -1488,6 +1488,57 @@ describe("Admin — cards left on the data tenant (auth PR 2)", () => {
   });
 });
 
+describe("Admin — a run shown that is not the newest", () => {
+  it("each job's line says its newest record could not be read, or could not be saved", () => {
+    const line = { line: "x", ran_at: "2026-10-24T03:01:10Z", attention: false };
+    h.status = {
+      ...h.status,
+      data: {
+        ...STATUS_CURRENT,
+        editions_nightly: { ...line, newer_unreadable: 1 },
+        master_refresh: { ...line, newer_unreadable: 2 },
+        platform_extraction: { ...line, run_kind: "backfill", unsaved_at: "2026-10-25T03:00:00Z" },
+      },
+    };
+    renderAdmin();
+    const gap = (id: string) => screen.getByTestId(`${id}-gap`);
+    expect(gap("adm-editions-nightly").textContent).toBe(
+      "The newest run's record could not be read; showing the run before it.",
+    );
+    expect(gap("adm-editions-nightly").className).toContain("adm-loud");
+    expect(gap("adm-master-refresh").textContent).toBe(
+      "The 2 newest run records could not be read; showing an earlier run.",
+    );
+    expect(gap("adm-platform-extraction").textContent).toBe(
+      "A run on 2026-10-25 03:00 UTC could not save its record, so its result is not shown.",
+    );
+  });
+
+  it("the nightly run's own damaged record is said on Cron health, the feed blocks and Prices & splits", () => {
+    h.status = { ...h.status, data: { ...STATUS_CURRENT, runs_unreadable: 1 } };
+    const { unmount } = renderAdmin();
+    expect(screen.getByTestId("adm-cron-run-gap")).toHaveTextContent("showing the run before it");
+    expect(screen.getByTestId("adm-feeds-run-gap")).toHaveTextContent("showing the run before it");
+    unmount();
+    renderAdmin("prices-splits");
+    expect(screen.getByTestId("adm-prices-run-gap")).toHaveTextContent("showing the run before it");
+  });
+
+  it("says nothing when the newest record was read", () => {
+    h.status = { ...h.status, data: { ...STATUS_CURRENT, runs_unreadable: 0 } };
+    renderAdmin();
+    expect(screen.queryByTestId("adm-cron-run-gap")).toBeNull();
+    expect(screen.queryByTestId("adm-feeds-run-gap")).toBeNull();
+  });
+
+  it("the run history never says no runs when its records could not be read", () => {
+    h.runs = { ...h.runs, data: { runs: [], unreadable: 3 } };
+    renderAdmin("runs-backups");
+    expect(screen.queryByText("no runs recorded yet")).toBeNull();
+    expect(screen.getByTestId("adm-hist-unreadable")).toHaveTextContent("3 run record(s) could not be read");
+  });
+});
+
 describe("Admin — the Scoreboard editions nightly line (editions S5)", () => {
   const LINE = "Edition 1 · page for Oct 23 added · 10 theses · self-check passed";
 

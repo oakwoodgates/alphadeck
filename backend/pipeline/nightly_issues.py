@@ -52,7 +52,7 @@ def asof_of(doc: Mapping[str, Any]) -> date | None:
     try:
         return date.fromisoformat(str(doc["asof"])[:10])
     except (KeyError, ValueError):
-        return None
+        return None  # quiet: Admin counts a run record with no readable night as unreadable
 
 
 def _legs(doc: Mapping[str, Any]) -> dict[str, Mapping[str, Any]]:
@@ -103,7 +103,7 @@ def _started(doc: Mapping[str, Any]) -> datetime | None:
     try:
         at = datetime.fromisoformat(str(doc["started_at"]))
     except (KeyError, ValueError):
-        return None
+        return None  # quiet: a pass that cannot be aged counts as past its timeout
     return at if at.tzinfo is not None else at.replace(tzinfo=timezone.utc)
 
 
@@ -112,14 +112,14 @@ def passenger_issues(
 ) -> tuple[list[PassengerIssue], date | None]:
     """(a) over the finished live passes, newest first: ``(legs, late)``. Only a pass that reported
     its legs (``legs_reported``) speaks about them. ``late`` is the newest pass's as-of
-    when its late steps did not finish and it started more than ``timeout_s`` ago; inside that bound
-    the steps may still be running, so it is ``None``."""
+    when its late steps did not finish and it started more than ``timeout_s`` ago, or at no readable
+    time; inside that bound the steps may still be running, so it is ``None``."""
     late = None
     if live and not late_steps_done(live[0]):
         started = _started(live[0])
         if now.tzinfo is None:
             now = now.replace(tzinfo=timezone.utc)
-        if started is not None and now - started > timedelta(seconds=timeout_s):
+        if started is None or now - started > timedelta(seconds=timeout_s):
             late = asof_of(live[0])
     done = [d for d in live if legs_reported(d)]
     if not done:
@@ -218,14 +218,23 @@ def argv_shape(*, catch_up: bool, retry_partial: bool) -> str:
     return CATCH_UP if catch_up else SCHEDULED
 
 
-def read_non_session(path: Path | None = None) -> list[dict]:
-    """The kept entries, newest first. Fail-open: a missing or unreadable file is none."""
+def read_non_session(path: Path | None = None, *, unread: list[str] | None = None) -> list[dict]:
+    """The kept entries, newest first. A missing file is none; one that cannot be read is none too, and is named
+    in ``unread``."""
+    target = path or non_session_path()
+    unread = [] if unread is None else unread
     try:
-        doc = json.loads((path or non_session_path()).read_text(encoding="utf-8"))
+        doc = json.loads(target.read_text(encoding="utf-8"))
+    except FileNotFoundError:
+        return []  # quiet: no run has met a non-session date
     except Exception:  # noqa: BLE001 — a passenger's record, never a failed read
+        unread.append(target.name)
         return []
     rows = doc.get("entries") if isinstance(doc, dict) else None
-    return [r for r in rows if isinstance(r, dict)] if isinstance(rows, list) else []
+    if not isinstance(rows, list):
+        unread.append(target.name)
+        return []
+    return [r for r in rows if isinstance(r, dict)]
 
 
 def record_non_session(
@@ -267,14 +276,19 @@ class NonSession:
     run_kind: str | None = None
 
 
-def recent_non_session(rows: list[dict], *, now: datetime) -> NonSession | None:
-    """The newest entry while it is recent (``NON_SESSION_DAYS``), else ``None``. A malformed entry is none."""
+def recent_non_session(
+    rows: list[dict], *, now: datetime, unread: list[str] | None = None
+) -> NonSession | None:
+    """The newest entry while it is recent (``NON_SESSION_DAYS``), else ``None``. A malformed entry is none, and is
+    named in ``unread``."""
+    unread = [] if unread is None else unread
     if not rows:
         return None
     row = rows[0]
     try:
         at = datetime.fromisoformat(str(row["at"]))
     except (KeyError, ValueError):
+        unread.append("the newest entry")
         return None
     if at.tzinfo is None:
         at = at.replace(tzinfo=timezone.utc)

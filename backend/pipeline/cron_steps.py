@@ -1,7 +1,7 @@
 """Reader for the cron steps' status files, one ``<step>.json`` per step in ``data/cron_steps``.
 
 They are files, not rows, so a step that failed because Postgres was down can still report. Reads
-are fail-open: a missing directory is empty and a bad file is skipped. ``failing`` keeps nonzero
+are fail-open: a missing directory is empty and a bad file is named in the caller's ``unread``. ``failing`` keeps nonzero
 exits that are not one of the step's ``REFUSAL_CODES``; ``refused`` keeps those. ``stale`` uses
 display thresholds per cadence, not alarms. ``now`` is the caller's: this module reads no clock.
 """
@@ -13,6 +13,8 @@ import re
 from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
+
+from pipeline.run_files import UnreadFile, names
 
 _DEFAULT_STEPS_DIR = Path(__file__).resolve().parents[2] / "data" / "cron_steps"
 
@@ -93,7 +95,7 @@ def _parse_at(raw: object) -> datetime | None:
     try:
         at = datetime.fromisoformat(raw.replace("Z", "+00:00"))
     except ValueError:
-        return None
+        return None  # quiet: the step then shows as stale, or ``read_steps`` names its file
     if at.tzinfo is None:
         return at.replace(tzinfo=timezone.utc)
     return at.astimezone(timezone.utc)
@@ -105,10 +107,8 @@ def _read_one(path: Path) -> StepStatus | None:
         if path.stat().st_size > _MAX_BYTES:
             return None
         doc = json.loads(path.read_text(encoding="utf-8"))
-    except (
-        Exception
-    ):  # noqa: BLE001 — any unreadable file (a RecursionError from a nested one too) is skipped
-        return None
+    except Exception:  # noqa: BLE001 — any unreadable file (a RecursionError from a nested one too)
+        return None  # quiet: ``read_steps`` names the file
     if not isinstance(doc, dict):
         return None
     step, rc, seconds = doc.get("step"), doc.get("rc"), doc.get("seconds", 0)
@@ -124,18 +124,30 @@ def _read_one(path: Path) -> StepStatus | None:
     return StepStatus(step=step, rc=rc, at=_parse_at(doc.get("at")), seconds=seconds, state=state)
 
 
-def read_steps(dir: Path | str | None = None) -> list[StepStatus]:  # noqa: A002 — the caller's word
-    """Every readable step status in ``dir`` (default ``data/cron_steps``), sorted by step name. Never raises."""
+def read_steps(
+    dir: Path | str | None = None, unread: list[str] | None = None  # noqa: A002 — the caller's word
+) -> list[StepStatus]:
+    """Every readable step status in ``dir`` (default ``data/cron_steps``), sorted by step name. Never raises.
+    ``unread`` collects the step of each file that could not be read, and the folder's name when it could not be
+    opened. A step that never goes stale is named there too when its time did not parse: nothing else would say so.
+    """
     base = Path(dir) if dir is not None else _DEFAULT_STEPS_DIR
-    try:
-        paths = sorted(p for p in base.glob("*.json") if not p.name.startswith("."))
-    except OSError:
-        return []
+    unread = [] if unread is None else unread
+    folder: list[UnreadFile] = []
     out: list[StepStatus] = []
-    for p in paths:
-        st = _read_one(p)
-        if st is not None:
-            out.append(st)
+    for name in names(base, folder):
+        st = _read_one(base / name)
+        if st is None:
+            unread.append(name.removesuffix(".json"))
+            continue
+        if (
+            st.at is None
+            and st.state != "off"
+            and CADENCE.get(st.step) in (None, "on_failure", "boot")
+        ):
+            unread.append(st.step)
+        out.append(st)
+    unread.extend(f.name for f in folder)
     return out
 
 

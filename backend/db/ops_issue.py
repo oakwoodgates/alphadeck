@@ -81,6 +81,8 @@ KINDS: dict[str, IssueKind] = {
     "run_record_not_saved": IssueKind(
         "jobs", False, "Part of a nightly run's record was not saved"
     ),
+    # by job (``pipeline/run_files.py``): Admin then shows the run before it
+    "run_file_not_saved": IssueKind("jobs", False, "A job could not save its run record"),
     "change_stamp_failed": IssueKind("values", False, "A company's change stamp failed"),
     # sign-in and access (``app/access_issues.py``): events, never standing conditions; never typed text, never
     # an address, a token or a URL. A subject is a fixed phrase; the user is the account the attempt named.
@@ -721,6 +723,16 @@ def list_recent(
             )
         )
     return out
+
+
+def last_seen(conn: psycopg.Connection, kind: str, dedupe_key: str) -> datetime | None:
+    """When this one issue was last reported, within the kept rows; ``None`` = never."""
+    with conn.cursor(row_factory=dict_row) as cur:
+        cur.execute(
+            "SELECT max(last_at) AS at FROM ops_issue WHERE kind = %s AND dedupe_key = %s",
+            (kind, dedupe_key),
+        )
+        return cur.fetchone()["at"]
 
 
 def prune(conn: psycopg.Connection, *, keep_days: int = DEFAULT_KEEP_DAYS) -> int:

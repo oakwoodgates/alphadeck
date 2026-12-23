@@ -13,7 +13,6 @@ from __future__ import annotations
 
 import argparse
 import hashlib
-import json
 import re
 import sys
 import urllib.parse
@@ -21,6 +20,7 @@ from collections.abc import Callable, Iterable, Mapping, Sequence
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, field
 from datetime import date, datetime, timedelta, timezone
+from itertools import islice
 from pathlib import Path
 from typing import Any, Protocol
 from uuid import UUID
@@ -33,7 +33,9 @@ from domain.market_time import market_tz
 from domain.settings import get_settings
 from ingest.edgar.client import RECURRING_CACHE_TTL_S, EdgarClient
 from ingest.edgar.fulltext import _EFTS_URL, _check_efts_page
+from pipeline import run_files
 from pipeline.onboarding import window_bounds
+from pipeline.run_files import UnreadFile
 from pipeline.run_lock import (
     EXIT_ALREADY_RUNNING,
     LOCK_ID_TERM_MENTIONS,
@@ -58,6 +60,8 @@ PAGE_SIZE = 100
 FETCH_WORKERS = 4
 # Runtime artifacts beside the other jobs' (the repo's gitignored data/ == the container's /data); tests redirect.
 DEFAULT_RUNS_DIR = Path(__file__).resolve().parents[2] / "data" / "term_mentions"
+JOB = "Term-mentions count"  # the name an unsaved run is reported under
+_HIDDEN_LOOKBACK = 50
 
 _STATUS_FINISHED = "finished"
 _STATUS_STOPPED = "stopped"
@@ -574,45 +578,63 @@ def fetch_group(
 # --- the run ------------------------------------------------------------------------------------------------
 
 
+def tenant_tail(tenant_id: UUID | str | None) -> str:
+    """How a run file's name says whose run it is: the last 8 hex digits of the workspace's id."""
+    return str(tenant_id or "").replace("-", "")[-8:]
+
+
+def _tail_of(name: str) -> str:
+    return name.removesuffix(".json").partition("-")[2]
+
+
 def latest_run(
-    *, runs_dir: Path | None = None, tenant_id: UUID | str | None = None
+    *,
+    runs_dir: Path | None = None,
+    tenant_id: UUID | str | None = None,
+    unread: list[UnreadFile] | None = None,
 ) -> dict[str, Any] | None:
-    """The newest parseable APPLIED run artifact (optionally scoped to ``tenant_id``), or ``None``.
-    Fail-open per file; no DB, no network."""
-    d = runs_dir or DEFAULT_RUNS_DIR
-    if not d.exists():
-        return None
+    """The newest readable APPLIED run artifact (optionally scoped to ``tenant_id``), or ``None``. ``unread``
+    collects the newer files that could not be read, less those named for another workspace. No DB, no network.
+    """
     want = str(tenant_id) if tenant_id is not None else None
-    for p in sorted(d.glob("*.json"), reverse=True):
-        try:
-            doc = json.loads(p.read_text(encoding="utf-8"))
-        except Exception:  # noqa: BLE001 — skip-unreadable, never a failed read
-            continue
-        if isinstance(doc, dict) and doc.get("kind") == PASS_KIND and doc.get("mode") == MODE_APPLY:
+    passed_over: list[UnreadFile] = []
+    found = None
+    for doc in run_files.newest_first(runs_dir or DEFAULT_RUNS_DIR, passed_over):
+        if doc.get("kind") == PASS_KIND and doc.get("mode") == MODE_APPLY:
             if want is not None and doc.get("tenant_id") != want:
                 continue  # quiet: another workspace's run
-            return doc
-    return None
+            found = doc
+            break
+    if unread is not None:
+        mine = ("", tenant_tail(want))
+        unread.extend(f for f in passed_over if want is None or _tail_of(f.name) in mine)
+    return found
+
+
+def hidden_runs(runs_dir: Path | None = None) -> list[UnreadFile]:
+    """The unreadable files that hide some workspace's newest run, over the newest ``_HIDDEN_LOOKBACK`` readable
+    ones: one job run writes a file per workspace, so another's newer file proves nothing."""
+    passed_over: list[UnreadFile] = []
+    docs = list(
+        islice(run_files.newest_first(runs_dir or DEFAULT_RUNS_DIR, passed_over), _HIDDEN_LOOKBACK)
+    )
+    first: dict[str, int] = {}  # a workspace's tail -> the place of its newest readable run
+    for i, doc in enumerate(docs):
+        if doc.get("kind") == PASS_KIND and doc.get("mode") == MODE_APPLY:
+            first.setdefault(tenant_tail(doc.get("tenant_id")), i)
+    return [f for f in passed_over if f.newer <= first.get(_tail_of(f.name), len(docs))]
 
 
 def _write_artifact(doc: dict[str, Any], runs_dir: Path) -> Path | None:
-    """Write one run artifact (``<started>.json``); fail-open — a write fault costs the record, never the run."""
-    try:
-        runs_dir.mkdir(parents=True, exist_ok=True)
+    """Write one run artifact (``<started>-<workspace>.json``). ``None`` = it could not be written
+    (``run_files.save``)."""
+    tail = tenant_tail(doc.get("tenant_id"))
+
+    def name() -> str:
         started = datetime.fromisoformat(doc["started_at"])
-        tenant = str(doc.get("tenant_id") or "").replace("-", "")[
-            -8:
-        ]  # one artifact per workspace's run
-        path = (
-            runs_dir / f"{started.strftime('%Y%m%dT%H%M%SZ')}{'-' + tenant if tenant else ''}.json"
-        )
-        tmp = path.with_name(path.name + ".tmp")
-        tmp.write_text(json.dumps(doc, indent=1, default=str), encoding="utf-8")
-        tmp.replace(path)
-        return path
-    except Exception as e:  # noqa: BLE001
-        print(f"term-mentions: could not write the run artifact ({type(e).__name__}: {e})")
-        return None
+        return f"{started.strftime('%Y%m%dT%H%M%SZ')}{'-' + tail if tail else ''}.json"
+
+    return run_files.save(runs_dir, name, doc, job=JOB, scope=tail, indent=1)
 
 
 def catch_up_due(started: datetime, if_stale_days: float, runs_dir: Path) -> bool:

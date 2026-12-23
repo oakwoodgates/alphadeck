@@ -14,14 +14,8 @@
  "backend/app/llm_routing.py": {
   "except": 2
  },
- "backend/app/routers/admin.py": {
-  "except": 7
- },
  "backend/app/routers/admin_issues.py": {
   "except": 2
- },
- "backend/app/routers/admin_onboarding.py": {
-  "except": 1
  },
  "backend/app/routers/build_studio.py": {
   "continue": 4
@@ -171,17 +165,8 @@
   "continue": 2,
   "except": 2
  },
- "backend/pipeline/cron_steps.py": {
-  "except": 3
- },
  "backend/pipeline/daily.py": {
   "except": 1
- },
- "backend/pipeline/edition_run_log.py": {
-  "except": 2
- },
- "backend/pipeline/extraction_run_log.py": {
-  "except": 2
  },
  "backend/pipeline/fundamentals_failures.py": {
   "continue": 1
@@ -195,15 +180,6 @@
  },
  "backend/pipeline/ingest_fundamentals.py": {
   "except": 1
- },
- "backend/pipeline/nightly_issues.py": {
-  "except": 4
- },
- "backend/pipeline/onboarding.py": {
-  "except": 3
- },
- "backend/pipeline/populate_master.py": {
-  "except": 2
  },
  "backend/pipeline/push_policy.py": {
   "except": 1
@@ -226,12 +202,6 @@
  },
  "backend/pipeline/split_repair.py": {
   "continue": 2
- },
- "backend/pipeline/split_unplaced.py": {
-  "except": 1
- },
- "backend/pipeline/term_mentions.py": {
-  "except": 2
  },
  "backend/pipeline/v2_move.py": {
   "except": 1

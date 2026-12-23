@@ -441,9 +441,10 @@ def artifact_reads() -> ArtifactReads:
     """
     # lazy: the run-artifact module is the nightly's writer; keep this reader's import graph unchanged
     from pipeline.cron_run_log import carried_inventory, list_run_logs
+    from pipeline.run_files import UnreadFile
 
     tally: UnreadTally = SkipTally()
-    unread_files: list[tuple[str, int]] = []
+    unread_files: list[UnreadFile] = []
     logs = list_run_logs(limit=20, unread=unread_files)
     decided_at = _whole_pass_index(logs)
     run_unread = []

@@ -6,6 +6,7 @@ import { ExternalLink, isSecLink } from "../components/ExternalLink";
 import { companyFactsPath } from "../nav";
 import { errText } from "../workbench/format";
 import { Pager } from "./Pager";
+import { RunGapLine } from "./RunGapLine";
 import { pageAt, useAdminParams } from "./queueView";
 import type { SkipView } from "./skipView";
 import { openedSkipView, readSkipView, skipQuery, skipViewEntries, sortedSkipView } from "./skipView";
@@ -21,7 +22,8 @@ import { openedSkipView, readSkipView, skipQuery, skipViewEntries, sortedSkipVie
 // list. It has its own heading and columns, and needs no pass to show. The other filers they found are one quiet
 // count; when SEC's ticker file could not be read the card says so and shows no count as if it were zero. A kind whose
 // `source` is "flags" is a data-flag input the nightly check could not read, so the company's flags say "could not
-// read" too: its own heading, a line only for a kind with one, and a list by company and file.
+// read" too: its own heading, a line only for a kind with one, and a list by company and file. A kind whose `source`
+// is "runs" is a job's newest run record that cannot be read now, listed by job and file: loud while there is one.
 
 const plural = (n: number, one: string, many: string) => (n === 1 ? one : many);
 
@@ -93,7 +95,7 @@ function KindLine({
   open: boolean;
   onToggle: (kind: string | null) => void;
 }) {
-  const loud = k.tone === "loss" && k.new > 0;
+  const loud = k.tone === "loss" && (k.source === "runs" ? k.total : k.new) > 0;
   return (
     <li data-testid={`adm-skip-kind-${k.kind}`} data-loud={loud ? "true" : "false"}>
       <span className={loud ? "adm-loud" : k.tone === "loss" ? undefined : "adm-quiet"}>{k.label}</span>
@@ -231,6 +233,17 @@ function FlagInputRow({ r, here }: { r: AdminSkipRowOut; here: string }) {
   );
 }
 
+/** A job's run record that could not be read, so the job's line shows the run before it. */
+function RunFileRow({ r }: { r: AdminSkipRowOut }) {
+  return (
+    <tr data-testid="adm-skip-row">
+      <td>{r.name ?? "—"}</td>
+      <td>{r.last_found ?? "—"}</td>
+      <td>{r.source ?? "—"}</td>
+    </tr>
+  );
+}
+
 function KindList({
   k,
   view,
@@ -247,31 +260,40 @@ function KindList({
   const loss = k.tone === "loss";
   const companies = k.source === "discovery";
   const inputs = k.source === "flags";
+  const runFiles = k.source === "runs";
   const noun = (n: number) =>
     companies
       ? plural(n, "company", "companies")
       : inputs
         ? plural(n, "input", "inputs")
-        : plural(n, "filing", "filings");
+        : runFiles
+          ? plural(n, "run record", "run records")
+          : plural(n, "filing", "filings");
   const set = (over: Partial<SkipView>) => onView({ ...view, ...over, page: over.page ?? 1 });
   const filtered = Boolean(view.q || view.form || view.since || view.until || view.newOnly);
   return (
     <div className="adm-quietlist" data-testid="adm-skip-list">
       <div className="sf-filters" data-testid="adm-skip-filters">
         <label className="adm-sub">
-          company{" "}
+          {runFiles ? "job" : "company"}{" "}
           <input
             type="search"
             value={view.q}
             maxLength={100}
             placeholder={
-              companies ? "name, ticker or CIK" : inputs ? "ticker, CIK or file" : "ticker, CIK or accession"
+              companies
+                ? "name, ticker or CIK"
+                : inputs
+                  ? "ticker, CIK or file"
+                  : runFiles
+                    ? "job or file"
+                    : "ticker, CIK or accession"
             }
             data-testid="adm-skip-q"
             onChange={(e) => set({ q: e.target.value })}
           />
         </label>{" "}
-        {!inputs && (
+        {!inputs && !runFiles && (
           <>
             <label className="adm-sub">
               form{" "}
@@ -304,15 +326,17 @@ function KindList({
             </label>{" "}
           </>
         )}
-        <label className="adm-sub">
-          <input
-            type="checkbox"
-            checked={view.newOnly}
-            data-testid="adm-skip-new"
-            onChange={(e) => set({ newOnly: e.target.checked })}
-          />{" "}
-          new only
-        </label>
+        {!runFiles && (
+          <label className="adm-sub">
+            <input
+              type="checkbox"
+              checked={view.newOnly}
+              data-testid="adm-skip-new"
+              onChange={(e) => set({ newOnly: e.target.checked })}
+            />{" "}
+            new only
+          </label>
+        )}
         {filtered && (
           <>
             {" "}
@@ -345,32 +369,40 @@ function KindList({
           <div className="adm-tblscroll">
             <table className="sf-table" data-testid="adm-skip-table">
               <thead>
-                <tr>
-                  {companies && <SortHeader col="name" label="Name" view={view} onView={onView} />}
-                  <SortHeader col="company" label={companies ? "Ticker" : "Company"} view={view} onView={onView} />
-                  <SortHeader col="cik" label="CIK" view={view} onView={onView} />
-                  {companies && (
-                    <>
-                      <SortHeader col="found_by" label="Found by" view={view} onView={onView} />
-                      <SortHeader col="last_found" label="Last found" view={view} onView={onView} />
-                    </>
-                  )}
-                  {inputs ? (
-                    <SortHeader col="source" label="File or record" view={view} onView={onView} />
+                {runFiles ? (
+                  <tr>
+                    <SortHeader col="name" label="Job" view={view} onView={onView} />
+                    <SortHeader col="last_found" label="Run started" view={view} onView={onView} />
+                    <SortHeader col="source" label="File" view={view} onView={onView} />
+                  </tr>
+                ) : (
+                  <tr>
+                    {companies && <SortHeader col="name" label="Name" view={view} onView={onView} />}
+                    <SortHeader col="company" label={companies ? "Ticker" : "Company"} view={view} onView={onView} />
+                    <SortHeader col="cik" label="CIK" view={view} onView={onView} />
+                    {companies && (
+                      <>
+                        <SortHeader col="found_by" label="Found by" view={view} onView={onView} />
+                        <SortHeader col="last_found" label="Last found" view={view} onView={onView} />
+                      </>
+                    )}
+                    {inputs ? (
+                      <SortHeader col="source" label="File or record" view={view} onView={onView} />
                   ) : (
-                    <>
-                      <SortHeader col="form" label="Form" view={view} onView={onView} />
-                      <SortHeader col="filed" label="Filed" view={view} onView={onView} />
-                      <SortHeader col="accession" label="Accession" view={view} onView={onView} />
-                    </>
-                  )}
-                  {companies ? null : loss ? (
-                    <SortHeader col="reason" label="Why" view={view} onView={onView} />
+                      <>
+                        <SortHeader col="form" label="Form" view={view} onView={onView} />
+                        <SortHeader col="filed" label="Filed" view={view} onView={onView} />
+                        <SortHeader col="accession" label="Accession" view={view} onView={onView} />
+                      </>
+                    )}
+                    {companies ? null : loss ? (
+                      <SortHeader col="reason" label="Why" view={view} onView={onView} />
                   ) : (
-                    <SortHeader col="other_cik" label="Belongs to" view={view} onView={onView} />
-                  )}
-                  <SortHeader col="new" label="New" view={view} onView={onView} />
-                </tr>
+                      <SortHeader col="other_cik" label="Belongs to" view={view} onView={onView} />
+                    )}
+                    <SortHeader col="new" label="New" view={view} onView={onView} />
+                  </tr>
+                )}
               </thead>
               <tbody>
                 {data.rows.map((r) =>
@@ -378,6 +410,8 @@ function KindList({
                     <CompanyRow key={r.row_id} r={r} />
                   ) : inputs ? (
                     <FlagInputRow key={r.row_id} r={r} here={here} />
+                  ) : runFiles ? (
+                    <RunFileRow key={r.row_id} r={r} />
                   ) : (
                     <Row key={r.row_id} r={r} loss={loss} here={here} />
                   ),
@@ -420,7 +454,8 @@ export function SkippedFilings() {
     const all = data.kinds ?? [];
     const discovery = all.filter((k) => k.source === "discovery");
     const flagInputs = all.filter((k) => k.source === "flags");
-    const kinds = all.filter((k) => k.source !== "discovery" && k.source !== "flags");
+    const runFiles = all.filter((k) => k.source === "runs" && k.total > 0);
+    const kinds = all.filter((k) => !["discovery", "flags", "runs"].includes(k.source ?? ""));
     const losses = kinds.filter((k) => k.tone === "loss");
     const correct = kinds.filter((k) => k.tone !== "loss");
     const open = all.find((k) => k.kind === view.kind && k.rows_recorded && k.total > 0) ?? null;
@@ -456,6 +491,11 @@ export function SkippedFilings() {
     );
     body = (
       <>
+        <RunGapLine
+          gap={{ newer_unreadable: data.newer_unreadable }}
+          shown={data.asof != null}
+          testId="adm-skip-run-gap"
+        />
         {nightly}
         {discovery.length > 0 && (
           <div data-testid="adm-skip-discovery">
@@ -486,6 +526,13 @@ export function SkippedFilings() {
           {flagInputs.length > 0 && lines(flagInputs)}
           {open?.source === "flags" && <KindList k={open} view={view} onView={onView} />}
         </div>
+        {runFiles.length > 0 && (
+          <div data-testid="adm-skip-runs">
+            <div className="adm-line">Job runs whose record could not be read</div>
+            {lines(runFiles)}
+            {open?.source === "runs" && <KindList k={open} view={view} onView={onView} />}
+          </div>
+        )}
       </>
     );
   }

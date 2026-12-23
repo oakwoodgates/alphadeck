@@ -261,7 +261,8 @@ def test_the_newest_non_session_no_op_shows_for_a_week(client, cron_runs_dir):
     )
     assert _issues(client) is None
     path.write_text("not json", encoding="utf-8")
-    assert _issues(client) is None
+    got = _issues(client)  # a damaged record is a failed read, never "none"
+    assert got["read_error"] is True and got["non_session"] is None
 
 
 def test_companies_with_no_sec_fundamentals_are_a_quiet_count_outside_the_block(

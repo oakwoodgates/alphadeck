@@ -373,7 +373,7 @@ def test_runs_newest_first_skip_unreadable_and_limit(client, cron_runs_dir):
 
 
 def test_runs_empty_when_no_artifacts(client):
-    assert client.get("/admin/runs").json() == {"runs": []}
+    assert client.get("/admin/runs").json() == {"runs": [], "unreadable": 0}
 
 
 def test_runs_show_the_WHOLE_pass_time_and_its_slowest_leg_from_the_timings_block(

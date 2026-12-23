@@ -134,6 +134,18 @@ describe("the job's run and the quiet line", () => {
     expect(runWords(null)).toBe("no run of the weekly count on record");
   });
 
+  it("says when the run shown is not the newest, and never 'no run' when its record is unreadable", () => {
+    expect(runWords(RUN, { newer_unreadable: 1 })).toMatch(
+      /· the newest run's record could not be read; showing the run before it$/,
+    );
+    expect(runWords(null, { newer_unreadable: 2 })).toBe(
+      "weekly count: the 2 newest run records could not be read",
+    );
+    expect(workLine(payload({ unsaved_at: "2026-10-31T14:00:00Z" }))).toContain(
+      "a run on 2026-10-31 14:00 UTC could not save its record, so its result is not shown",
+    );
+  });
+
   it("shows the work: terms, months stored, the run, the tape and the cache", () => {
     const line = workLine(data);
     expect(line).toContain("Card A as of Sep 30, 2026");

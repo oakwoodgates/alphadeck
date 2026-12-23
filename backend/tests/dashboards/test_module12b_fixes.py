@@ -203,7 +203,7 @@ def test_narrative_adoption_router_passes_workspace_to_read_last_run(monkeypatch
     monkeypatch.setattr(
         na_router,
         "read_last_run",
-        lambda workspace=None: (seen_workspaces.append(workspace), None)[1],
+        lambda workspace=None, **kw: (seen_workspaces.append(workspace), None)[1],
     )
     monkeypatch.setattr(
         na_router,

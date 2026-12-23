@@ -1,27 +1,27 @@
 """The editions nightly job's run artifact: one JSON file per run in ``data/edition_runs/``.
 
 ``editions.nightly`` writes it; the Admin reads the newest applied run. It lives outside
-``editions/`` so the Admin can read the file with the stdlib alone. A file, not a fact: no DB,
-atomic writes (``tmp`` + ``os.replace``), fail-open (a failed write is a logged ``None``). Its own
+``editions/`` so the Admin can read the file without loading the engine. A file, not a fact, read and
+written through ``pipeline.run_files``. Its own
 directory keeps a nightly-pass reader from mistaking an editions run for a pass. The keys:
 ``editions.nightly.NightlyResult.payload``.
 """
 
 from __future__ import annotations
 
-import json
-import logging
-import os
 from datetime import datetime
 from pathlib import Path
 from typing import Any
 
-_log = logging.getLogger("alphadeck.editions")
+from pipeline import run_files
+from pipeline.run_files import UnreadFile
 
 # the repo's gitignored data/ == the container's /data (the compose `appdata` volume the backend shares)
 EDITION_RUNS_DIR = Path(__file__).resolve().parents[2] / "data" / "edition_runs"
 
 KIND = "editions_nightly"
+JOB = "Editions nightly job"  # the names an unsaved run is reported under
+JOB_CUT = "Editions cut"
 MODE_APPLY = "apply"
 MODE_DRY_RUN = "dry_run"
 
@@ -36,52 +36,56 @@ def artifact_path(base_dir: Path, started_at: datetime, *, tenant_id: str | None
 
 
 def write_edition_run(payload: dict[str, Any], *, base_dir: Path | None = None) -> Path | None:
-    """Write one run artifact atomically. Fail-open: returns ``None`` (logged) when the write fails."""
+    """Write one run artifact. ``None`` = it could not be written (``run_files.save``)."""
     run_dir = base_dir or EDITION_RUNS_DIR
-    try:
-        run_dir.mkdir(parents=True, exist_ok=True)
-        path = artifact_path(
+    return run_files.save(
+        run_dir,
+        lambda: artifact_path(
             run_dir,
             datetime.fromisoformat(payload["started_at"]),
             tenant_id=payload.get("tenant_id"),
-        )
-        tmp = path.with_name(f".{path.name}.tmp")
-        tmp.write_text(json.dumps(payload, indent=1, default=str), encoding="utf-8")
-        os.replace(tmp, path)
-        return path
-    except Exception:  # noqa: BLE001 — the record is best-effort; the pages it describes are not
-        _log.exception("editions run artifact write failed (fail-open)")
-        return None
+        ).name,
+        payload,
+        job=JOB if payload.get("kind") == KIND else JOB_CUT,
+        indent=1,
+    )
+
+
+def _in_batch(f: UnreadFile, batch_id: str) -> bool:
+    """Is this file of the batch, or newer? ``batch_id`` is the instant the batch started."""
+    try:
+        return f.is_since(datetime.fromisoformat(batch_id))
+    except ValueError:
+        return True  # quiet: not ruled out, so the file is still reported
 
 
 def latest_edition_run(
-    *, base_dir: Path | None = None, mode: str = MODE_APPLY
+    *,
+    base_dir: Path | None = None,
+    mode: str = MODE_APPLY,
+    unread: list[UnreadFile] | None = None,
 ) -> dict[str, Any] | None:
-    """The newest parseable artifact of ``mode`` (default: an APPLIED run — a dry run is a look, never what
-    the Admin reports), or ``None``. Fail-open per file (an unreadable one is skipped); no DB, no network.
+    """The newest readable artifact of ``mode`` (default: an APPLIED run; a dry run is a look, never what
+    the Admin reports), or ``None``. A batch (one run, a file per workspace) answers with the file that most needs
+    a look. ``unread`` collects the files of that run, or newer, that could not be read. No DB, no network.
     """
-    run_dir = base_dir or EDITION_RUNS_DIR
-    if not run_dir.exists():
-        return None
+    passed_over: list[UnreadFile] = []
     batch_id: str | None = None
     batch_docs: list[dict[str, Any]] = []
-    for p in sorted(run_dir.glob("*.json"), reverse=True):
-        try:
-            doc = json.loads(p.read_text(encoding="utf-8"))
-        except Exception:  # noqa: BLE001 — skip-unreadable, never a failed read
-            continue
-        if not (isinstance(doc, dict) and doc.get("kind") == KIND and doc.get("mode") == mode):
+    for doc in run_files.newest_first(base_dir or EDITION_RUNS_DIR, passed_over):
+        if not (doc.get("kind") == KIND and doc.get("mode") == mode):
             continue  # quiet: a dry run or another job's file, not the run asked for
         if batch_id is None:
-            doc_batch = doc.get("batch_id")
-            if not doc_batch:
-                return doc
-            batch_id = doc_batch
             batch_docs.append(doc)
+            batch_id = doc.get("batch_id")
+            if not batch_id:
+                break
         elif doc.get("batch_id") == batch_id:
             batch_docs.append(doc)
         else:
             break
+    if unread is not None:
+        unread.extend(f for f in passed_over if not batch_id or _in_batch(f, batch_id))
     if not batch_docs:
         return None
     return max(

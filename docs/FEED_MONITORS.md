@@ -242,7 +242,10 @@ issues is the block on Overview, Cron health ([ADMIN](ADMIN.md), "Cron health");
 | A data flag's input could not be read | Issues, Skipped filings, one line per kind; "could not read" on the company's own flags |
 | More than 10% of the judged companies had no close at the run | Nightly issues; the Cron health verdict; the run row |
 | Part of the block could not be read | Nightly issues says so in one line |
-| A scheduled step failed or is past its cadence (on a stack whose run history shows the cron) | Issues, Open now (`data/cron_steps`) |
+| A scheduled step failed, is past its cadence or its status file could not be read (on a stack whose run history shows the cron) | Issues, Open now (`data/cron_steps`) |
+| The nightly run's newest record could not be read | A Cron health alarm; one line on each panel read from that run |
+| Another job's newest run record could not be read | One line under that job's; Issues, Skipped filings lists the file |
+| A job could not save its run record | One line under that job's; Issues, Last 7 days (the issue log) |
 | The Cron health verdict or alarms are not quiet, or Nightly issues holds anything | Issues, one Open now line linking to the card |
 | A company's change stamp failed after the newest finished pass | Issues, Open now, until a pass finishes |
 | A user's newest Slack delivery to their own webhook failed | Issues, Open now, by email |
