@@ -1,4 +1,5 @@
-"""The in-band failure page (H3) — ``python -m notify.page``: DB-free, never raises, always exits 0.
+"""The in-band failure page — ``python -m notify.page``: DB-free, never raises, exits 0 unless Slack was due the
+page and did not get it.
 
 No DB and no real Slack: the seam is exercised with a fake notifier, the Slack path with a patched
 ``httpx.post`` (the test_slack_notifier recipe), and the true CLI in a subprocess pointed at a dead database
@@ -138,7 +139,7 @@ def test_the_cli_still_exits_0_when_settings_cannot_even_parse():
 def test_send_page_hands_one_health_event_to_the_notifier():
     sink = _RecordingNotifier()
 
-    assert page.send_page(date(2026, 10, 12), "the boot catch-up FAILED", notifier=sink) is True
+    assert page.send_page(date(2026, 10, 12), "the boot catch-up FAILED", notifier=sink) == 0
 
     [event] = sink.health
     assert isinstance(event, HealthEvent)  # rides notify_health on every adapter, unchanged
@@ -182,7 +183,7 @@ def test_the_slack_adapter_pushes_the_page(monkeypatch):
 
     monkeypatch.setattr(httpx, "post", fake_post)
 
-    assert page.send_page(date(2026, 10, 12), "the boot catch-up FAILED") is True
+    assert page.send_page(date(2026, 10, 12), "the boot catch-up FAILED") == 0
 
     assert calls == [
         {"url": _WEBHOOK, "json": {"text": "🚨 cron 2026-10-12: FAILED — the boot catch-up FAILED"}}
@@ -199,27 +200,56 @@ def test_a_slack_outage_is_logged_never_raised(monkeypatch, caplog):
 
     monkeypatch.setattr(httpx, "post", boom)
 
-    assert (
-        page.send_page(date(2026, 10, 12), "x") is True
-    )  # the seam took it; delivery failed loudly
+    assert page.send_page(date(2026, 10, 12), "x") == page.EXIT_UNREACHED
     assert "slack health notify failed" in caplog.text
+
+
+def test_a_page_slack_refuses_exits_with_the_refusal_code(monkeypatch):
+    monkeypatch.setenv("SLACK_WEBHOOK_URL", _WEBHOOK)
+    get_settings.cache_clear()
+    monkeypatch.setattr(
+        httpx, "post", lambda url, **kw: httpx.Response(404, request=httpx.Request("POST", url))
+    )
+    assert page.main(["--asof", "2026-10-12", "--reason", "x"]) == page.EXIT_REFUSED
+
+
+def test_a_reason_from_before_the_post_exits_not_built():
+    assert page._exit_for("could not be written (KeyError)") == page.EXIT_NOT_BUILT
+    assert page._exit_for("no webhook could be read (ValueError)") == page.EXIT_NOT_BUILT
+
+
+def test_every_exit_code_has_its_words_on_admin():
+    from pipeline.cron_steps import PAGE_EXITS
+
+    assert {page.EXIT_NOT_BUILT, page.EXIT_REFUSED, page.EXIT_UNREACHED} <= set(PAGE_EXITS)
+    assert page.EXIT_OK not in PAGE_EXITS
 
 
 def test_without_a_webhook_the_page_is_the_log_notifier_line(caplog):
     caplog.set_level("ERROR")
-    assert page.send_page(date(2026, 10, 12), "x") is True
+    assert page.send_page(date(2026, 10, 12), "x") == 0
     assert "CRON HEALTH cron 2026-10-12: FAILED — x" in caplog.text
 
 
 # --- never raises: a broken seam falls back ---------------------------------------------------------------
 
 
-def test_a_raising_notifier_falls_back_and_never_raises(monkeypatch):
+def _record_fallback(monkeypatch, code: int) -> list[str]:
     posted: list[str] = []
-    monkeypatch.setattr(page, "_fallback_post", posted.append)
+
+    def fake(text: str) -> int:
+        posted.append(text)
+        return code
+
+    monkeypatch.setattr(page, "_fallback_post", fake)
+    return posted
+
+
+def test_a_raising_notifier_falls_back_and_never_raises(monkeypatch):
+    posted = _record_fallback(monkeypatch, page.EXIT_UNREACHED)
 
     sink = _RecordingNotifier(raises=RuntimeError("adapter exploded"))
-    assert page.send_page(date(2026, 10, 12), "x", notifier=sink) is False
+    assert page.send_page(date(2026, 10, 12), "x", notifier=sink) == page.EXIT_UNREACHED
 
     assert posted == ["🚨 cron 2026-10-12: FAILED — x"]
 
@@ -227,14 +257,13 @@ def test_a_raising_notifier_falls_back_and_never_raises(monkeypatch):
 def test_a_seam_that_cannot_be_built_falls_back(monkeypatch):
     """``get_notifier()`` raising (a Settings parse error) lands in the fallback, not in a traceback."""
 
-    def broken() -> LogNotifier:
+    def broken(**kw) -> LogNotifier:
         raise ValueError("Settings could not parse ALPHADECK_EDGAR_RATE_PER_SEC")
 
-    posted: list[str] = []
     monkeypatch.setattr(page, "get_notifier", broken)
-    monkeypatch.setattr(page, "_fallback_post", posted.append)
+    posted = _record_fallback(monkeypatch, page.EXIT_OK)
 
-    assert page.send_page(date(2026, 10, 12), "x") is False
+    assert page.send_page(date(2026, 10, 12), "x") == page.EXIT_OK  # the fallback delivered it
     assert posted == ["🚨 cron 2026-10-12: FAILED — x"]
 
 
@@ -248,7 +277,8 @@ def test_the_fallback_posts_the_raw_webhook_and_swallows_a_network_error(monkeyp
 
     monkeypatch.setattr(urllib.request, "urlopen", fake_urlopen)
 
-    page._fallback_post("🚨 cron 2026-10-12: FAILED — x")  # must not raise
+    code = page._fallback_post("🚨 cron 2026-10-12: FAILED — x")  # must not raise
+    assert code == page.EXIT_UNREACHED
 
     assert seen and seen[0][0] == _WEBHOOK
     assert b"FAILED" in seen[0][1]
@@ -261,16 +291,16 @@ def test_the_fallback_without_a_webhook_only_logs(monkeypatch, caplog):
         raise AssertionError("no webhook configured: nothing may be sent")
 
     monkeypatch.setattr(urllib.request, "urlopen", no_network)
-    page._fallback_post("🚨 x")
+    assert page._fallback_post("🚨 x") == page.EXIT_OK  # nothing was due on Slack
     assert "no SLACK_WEBHOOK_URL" in caplog.text
 
 
-# --- the CLI: always exits 0 -------------------------------------------------------------------------------
+# --- the CLI: its exit code is the record -----------------------------------------------------------------------------
 
 
 def _record_send(monkeypatch) -> list[tuple[date | None, str | None]]:
     sent: list[tuple[date | None, str | None]] = []
-    monkeypatch.setattr(page, "send_page", lambda asof, reason: sent.append((asof, reason)))
+    monkeypatch.setattr(page, "send_page", lambda asof, reason: sent.append((asof, reason)) or 0)
     return sent
 
 
@@ -302,10 +332,10 @@ def test_main_help_exits_0_and_sends_nothing(monkeypatch, capsys):
 
 
 def test_main_survives_a_send_that_raises_anyway(monkeypatch):
-    """Belt-and-suspenders for the exit-0 contract: even a send_page that broke its own promise."""
+    """Even a send_page that broke its own promise ends in an exit code, never a traceback."""
 
     def boom(asof, reason):
         raise RuntimeError("send_page broke its contract")
 
     monkeypatch.setattr(page, "send_page", boom)
-    assert page.main(["--asof", "2026-10-12", "--reason", "x"]) == 0
+    assert page.main(["--asof", "2026-10-12", "--reason", "x"]) == page.EXIT_NOT_BUILT

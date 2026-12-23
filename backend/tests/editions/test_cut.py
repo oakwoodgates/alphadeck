@@ -1219,7 +1219,8 @@ def test_a_failed_announce_on_the_operator_channel_reaches_the_issue_log(
     monkeypatch, ops_issue_sink, unexplained
 ):
     """``notifier=None``: ``_announce`` builds the env notifier with the issue-log hook; Slack answers 503 twice
-    (the one retry), so ONE ``operator_slack_failed`` report with the status only."""
+    (the one retry), so ONE ``operator_slack_failed`` report with the message and the status only.
+    """
     from types import SimpleNamespace
 
     import httpx
@@ -1253,4 +1254,8 @@ def test_a_failed_announce_on_the_operator_channel_reaches_the_issue_log(
     assert len(posts) == 2  # the post and its one retry
     assert res.paged is unexplained and res.notified is not unexplained
     (rep,) = ops_issue_sink.reports
-    assert (rep.kind, rep.subject, rep.message) == ("operator_slack_failed", None, "HTTP 503")
+    assert (rep.kind, rep.subject, rep.message) == (
+        "operator_slack_failed",
+        notify.HEALTH_PAGE if unexplained else notify.EDITION_LINE,
+        "HTTP 503",
+    )

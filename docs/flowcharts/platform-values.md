@@ -1,6 +1,6 @@
 # Platform values flowchart
 
-> **Verified against code, 2026-12-23.** The 42 backend files this chart cites are unchanged since that check (docstrings, comments and whitespace aside).
+> **Code changed since last check** (verified 2026-12-23). Changed since then: `backend/pipeline/daily.py`. Re-check this chart against the code before trusting it (`docs/flowcharts/README.md`, "Re-verify a chart").
 
 How a company's share count or its cash and burn comes to be shown, traced from the code: the nightly extraction step, what the machine writer applies by itself and what it sends to the steward, the state every reader shares, the steward's queue and each click with what it writes, a user's value flag, Massive.com's share evidence, the share audit, and every place the result and the approximate market cap are shown. Read this companion beside the interactive chart, [platform-values.html](./platform-values.html); the owning docs are `docs/PLATFORM_VALUES.md`, `docs/PLATFORM_EXTRACTION.md` and `docs/VALUE_FLAGS.md`.
 

@@ -1,26 +1,42 @@
-"""The operator channel's failure hook (``notify.FailureHook``): a post to the ENV Slack webhook that finally failed
-reaches the steward's issue log (``db.ops_issue.operator_slack_failed``), and nothing else does.
+"""The failure hook (``notify.FailureHook``): a message due on Slack that did not go reaches the steward's issue
+log (``db.ops_issue``), named by its kind and a reason.
 
 No DB: ``httpx.post`` is patched and the autouse ``ops_issue_sink`` records reports in memory. Proven: the hook is
-called once per finally failed post with one fixed phrase ("HTTP 404" or a class name), never with the URL, the
-text or the event's label; it rides only on the env notifier (never a user's own webhook, never ``notify.page``);
-a hook that raises costs no delivery; the editions jobs wire it.
+called once per finally failed post, unwritable text or unreadable webhook, never with the URL, the text or the
+event's label; it rides on the env channel and on users' own webhooks; ``notify.page`` keeps its own; a hook that
+raises costs no delivery; the editions jobs wire it.
 """
 
 from __future__ import annotations
 
 import subprocess
 import sys
+from dataclasses import replace
+from datetime import date
 from pathlib import Path
+from uuid import uuid4
 
 import httpx
 import pytest
 
+import notify
 from db import ops_issue
 from domain.settings import get_settings
 from notify import (
+    ARMED_PUSH,
+    CRASH_PAGE,
+    DIGEST,
+    EDITION_LINE,
+    HEALTH_PAGE,
+    MESSAGES,
+    SPAC_PAGE,
+    ArmedName,
     Delivery,
+    DigestEvent,
+    DigestThesis,
+    EditionCutEvent,
     SlackNotifier,
+    SpacStatusEvent,
     failure_phrase,
     get_notifier,
     notifier_for_workspace,
@@ -39,6 +55,29 @@ def _env_webhook(monkeypatch):
     get_settings.cache_clear()
     yield
     get_settings.cache_clear()
+
+
+def _into(seen: list):
+    return lambda message, reason: seen.append((message, reason))
+
+
+class _Silent:
+    """A log sink that writes nothing, so a broken formatter fails only the Slack text."""
+
+    def __getattr__(self, name):
+        return lambda event: None
+
+
+def _spac() -> SpacStatusEvent:
+    return SpacStatusEvent(
+        cik="0000000001",
+        company_name="Example Acquisition Corp",
+        ticker=None,
+        accession="0000000001-26-000001",
+        filed=date(2026, 6, 10),
+        matches=(),
+        url=None,
+    )
 
 
 def _answer(monkeypatch, answer):
@@ -88,20 +127,20 @@ def test_a_failed_env_post_calls_the_hook_once_with_the_phrase_only(monkeypatch,
     get_notifier(on_failure=lambda *a, **k: seen.append((a, k))).notify(_armed())
     (call,) = seen
     args, kwargs = call
-    assert kwargs == {} and len(args) == 1
-    (received,) = args
-    assert received == phrase
+    assert kwargs == {} and args == (ARMED_PUSH, phrase)
+    received = " ".join(args)
     # what the hook RECEIVED: never the URL's host, the text, the thesis name or the event label
     event = _armed()
-    for leaked in ("example.test", "hooks", "http", event.thesis_name, event.label):
+    for leaked in ("example.test", "hooks", "https:", event.thesis_name, event.label):
         assert leaked not in received, leaked
 
 
 def test_a_delivered_post_calls_no_hook(monkeypatch):
     _answer(monkeypatch, 200)
     seen: list = []
-    get_notifier(on_failure=seen.append).notify(_armed())
-    get_notifier(on_failure=seen.append).notify_health(_freeze())
+    hook = _into(seen)
+    get_notifier(on_failure=hook).notify(_armed())
+    get_notifier(on_failure=hook).notify_health(_freeze())
     assert seen == []
 
 
@@ -109,24 +148,122 @@ def test_the_issue_log_gets_one_operator_slack_failed_report(monkeypatch, ops_is
     _answer(monkeypatch, 404)
     get_notifier(on_failure=ops_issue.operator_slack_failed).notify_health(_freeze())
     (rep,) = ops_issue_sink.reports
-    assert (rep.kind, rep.subject, rep.message) == ("operator_slack_failed", None, "HTTP 404")
+    assert (rep.kind, rep.subject, rep.message) == (
+        "operator_slack_failed",
+        HEALTH_PAGE,
+        "HTTP 404",
+    )
     assert rep.user_id is None and rep.security_id is None
 
 
-def test_the_hook_never_rides_a_users_own_webhook(monkeypatch):
-    _answer(monkeypatch, 404)
-    seen: list = []
-    SlackNotifier((_U1,), on_failure=seen.append).notify(_armed())
-    notifier_for_workspace((_U1,), has_super_admin=True, on_failure=seen.append).notify(_armed())
-    assert seen == []
-
-
-def test_the_workspace_factory_wires_it_only_on_the_env_channel(monkeypatch):
+@pytest.mark.parametrize("urls, posted", [((_U1,), _U1), ((), _ENV)], ids=["users", "env"])
+def test_the_workspace_factory_wires_it_on_both_channels(monkeypatch, urls, posted):
     calls = _answer(monkeypatch, 404)
     seen: list = []
-    notifier_for_workspace((), has_super_admin=True, on_failure=seen.append).notify(_armed())
-    assert calls == [_ENV]  # a 404 is not retried
-    assert seen == ["HTTP 404"]
+    notifier_for_workspace(urls, has_super_admin=True, on_failure=_into(seen)).notify(_armed())
+    assert calls == [posted]  # a 404 is not retried
+    assert seen == [(ARMED_PUSH, "HTTP 404")]
+
+
+def test_every_failed_destination_is_counted_and_the_good_one_is_not(monkeypatch, ops_issue_sink):
+    good = f"{_U1}-good"
+
+    def fake_post(url, **kw):
+        return httpx.Response(200 if url == good else 404, request=httpx.Request("POST", url))
+
+    monkeypatch.setattr(httpx, "post", fake_post)
+    SlackNotifier((_U1, good, f"{_U1}-b"), on_failure=ops_issue.message_not_sent).notify(_armed())
+    reps = ops_issue_sink.reports
+    assert [(r.kind, r.subject, r.message) for r in reps] == [
+        ("message_not_sent", ARMED_PUSH, "HTTP 404")
+    ] * 2
+    assert len({r.dedupe_key for r in reps}) == 1
+
+
+_DIGEST = DigestEvent(
+    asof=date(2026, 6, 10),
+    theses=(DigestThesis(uuid4(), "Secret card", (ArmedName("DEVCO"),)),),
+)
+
+
+@pytest.mark.parametrize(
+    "formatter, send, message",
+    [
+        ("_format", lambda n: n.notify(_armed()), ARMED_PUSH),
+        ("_format_digest", lambda n: n.notify_digest(_DIGEST), DIGEST),
+        ("_format_spac", lambda n: n.notify_spac_status(_spac()), SPAC_PAGE),
+    ],
+    ids=["armed", "digest", "spac"],
+)
+def test_a_message_whose_text_cannot_be_built_is_recorded_and_not_posted(
+    monkeypatch, formatter, send, message
+):
+    calls = _answer(monkeypatch, 200)
+
+    def boom(event):
+        raise KeyError("Secret card")
+
+    monkeypatch.setattr(SlackNotifier, formatter, staticmethod(boom))
+    seen: list = []
+    send(SlackNotifier(on_failure=_into(seen)))
+    assert calls == []
+    assert seen == [(message, "could not be written (KeyError)")]
+
+
+@pytest.mark.parametrize(
+    "send, message",
+    [
+        (lambda n: n.notify_health(_freeze()), HEALTH_PAGE),
+        (lambda n: n.notify_health(replace(_freeze(), crashed="RuntimeError: x")), CRASH_PAGE),
+        (lambda n: n.notify_edition(EditionCutEvent(2, 1, "E2", 3)), EDITION_LINE),
+    ],
+    ids=["health", "crash", "edition"],
+)
+def test_a_page_whose_text_cannot_be_built_is_recorded(monkeypatch, send, message):
+    calls = _answer(monkeypatch, 200)
+    seen: list = []
+    n = SlackNotifier(on_failure=_into(seen))
+    monkeypatch.setattr(n, "_log_sink", _Silent())
+
+    def boom(*a, **k):
+        raise ValueError("bad text")
+
+    monkeypatch.setattr(notify, "one_line", boom)
+    send(n)
+    assert calls == []
+    assert seen == [(message, "could not be written (ValueError)")]
+
+
+def test_an_unreadable_webhook_setting_is_recorded(monkeypatch):
+    seen: list = []
+    n = SlackNotifier(on_failure=_into(seen))
+
+    def boom():
+        raise ValueError("settings")
+
+    monkeypatch.setattr(n, "_urls", boom)
+    n.notify(_armed())
+    assert seen == [(ARMED_PUSH, "no webhook could be read (ValueError)")]
+
+
+@pytest.mark.parametrize(
+    "answer, reason",
+    [(200, "went out without its company names (OperationalError)"), (404, "HTTP 404")],
+    ids=["sent-without-names", "not-sent"],
+)
+def test_a_push_without_its_names_is_recorded_only_when_it_went(monkeypatch, answer, reason):
+    _answer(monkeypatch, answer)
+    seen: list = []
+    event = replace(_armed(), armed=(), names_fault="OperationalError")
+    SlackNotifier(on_failure=_into(seen)).notify(event)
+    assert seen == [(ARMED_PUSH, reason)]
+
+
+def test_the_issue_log_knows_every_message_and_keeps_no_other_subject(ops_issue_sink):
+    assert ops_issue.MESSAGES == MESSAGES
+    ops_issue.message_not_sent("Secret card", "HTTP 404")
+    (rep,) = ops_issue_sink.reports
+    assert rep.subject is None
 
 
 def test_no_hook_by_default(monkeypatch, ops_issue_sink):
@@ -139,7 +276,7 @@ def test_no_hook_by_default(monkeypatch, ops_issue_sink):
 def test_a_hook_that_raises_costs_no_delivery_and_never_raises(monkeypatch):
     calls = _answer(monkeypatch, 404)
 
-    def boom(phrase):
+    def boom(message, reason):
         raise RuntimeError("the hook failed")
 
     n = get_notifier(on_failure=boom)
@@ -148,15 +285,15 @@ def test_a_hook_that_raises_costs_no_delivery_and_never_raises(monkeypatch):
     assert calls == [_ENV, _ENV]
 
 
-def test_the_page_cli_wires_no_hook_and_reports_nothing(monkeypatch, ops_issue_sink):
-    """``notify.page`` (the crash alert) builds its notifier with no hook: a failed page reports nothing."""
+def test_the_page_cli_reports_nothing_to_the_issue_log(monkeypatch, ops_issue_sink):
+    """``notify.page`` needs no database: its record is its exit code (``test_page``)."""
     from notify import page
 
     _answer(monkeypatch, 404)
     page.send_page(None, "a reason")
     assert ops_issue_sink.reports == []
     src = (_BACKEND / "notify" / "page.py").read_text(encoding="utf-8")
-    assert "on_failure" not in src and "ops_issue" not in src
+    assert "ops_issue" not in src
 
 
 def test_the_editions_jobs_wire_the_issue_log_hook():

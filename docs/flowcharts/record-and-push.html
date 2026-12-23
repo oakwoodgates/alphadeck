@@ -289,7 +289,8 @@ window.FLOWCHART_DATA = {
       kicker: "LOUD · armed / upgrade", title: "Red Header, Every Armed Name", sub: "\"ARMED (warming -> armed)\", \"ARMED (first call)\" or \"ARMED ↑ now core / +N names\"",
       summary: "The compact company-level push: the thesis header, every armed name (ticker, else company name, else security id), then each name's trigger kinds and grade. A past or late night says so in the header. With no names (the identity read failed) it falls back to the header alone.",
       details: [
-        "A loud push that listed names marks the thesis covered, so the digest does not repeat them (`covers_names`)."
+        "A loud push that listed names marks the thesis covered, so the digest does not repeat them (`covers_names`).",
+        "A push into Armed that went out without names has no digest line either; the issue log counts it."
       ],
       invariants: ["#6 Explainability", "#7 Inverse loudness"],
       code: ["backend/notify/__init__.py::SlackNotifier._format", "backend/notify/__init__.py::TransitionEvent", "backend/pipeline/push_policy.py::covers_names"]
@@ -309,8 +310,8 @@ window.FLOWCHART_DATA = {
       kicker: "AFTER THE COMMIT · EVERY RECORDED THESIS", title: "Digest Lines: Newly Armed, Left Armed", sub: "push_policy.digest_entry · newly_armed · left_entry",
       summary: "When the baseline and the new card are both Armed, the names armed now that were not armed on the baseline become this thesis's digest line, in card rank order, unless a loud push already listed them. When the baseline was Armed and the card is neither Armed nor Managing (a taken trade), the thesis gets a \"No longer armed\" line: its move and every name the baseline held armed, each with the breakdown label the new card carries for it. When both are Armed and no event was built, the names that de-armed get a \"still armed\" line the same way. A card entering Armed is the transition's news, not the digest's.",
       details: [
-        "Runs whether or not a transition was built; a name a quiet push did not list (a swap, a mixed move) or a loud push that went out thesis-only reaches the user here.",
-        "Never raises: a failed identity read lists the names by security id."
+        "Runs whether or not a transition was built; a name a quiet push did not list (a swap, a mixed move) or an upgrade push that went out thesis-only reaches the user here.",
+        "Never raises: a failed identity read lists the names by security id; a line that cannot be built is counted in the steward's issue log."
       ],
       invariants: ["#7 Inverse loudness", "#9 Recall is sacred"],
       code: ["backend/pipeline/push_policy.py::digest_entry", "backend/pipeline/push_policy.py::newly_armed", "backend/pipeline/push_policy.py::left_entry"]
@@ -333,8 +334,8 @@ window.FLOWCHART_DATA = {
       kicker: "PER WORKSPACE, READ ONCE PER PASS", title: "The Workspace's Notifier", sub: "_WorkspaceNotifiers · notifier_for_workspace",
       summary: "Read once before the loop: every enabled user's own Slack webhook from the Settings page, deduplicated; else the operator's `SLACK_WEBHOOK_URL`, only when the workspace holds an enabled super admin; else the log only. A plain user's workspace never reaches the operator's channel.",
       details: [
-        "A workspace missing from that one read gets the log only, and a failed lookup leaves every workspace on the log: no push goes to an unconfirmed destination.",
-        "The transition is sent outside any open transaction, after the commit; a push that fails is logged and never touches the record. A process that dies between the commit and the send loses that push: the record and the Board are the truth. A record step that raised rolls back and sends nothing; the next pass compares against the same baseline and announces the move once."
+        "A workspace missing from that one read gets the log only, and a failed lookup leaves every workspace on the log, counted once in the steward's issue log: no push goes to an unconfirmed destination.",
+        "The transition is sent outside any open transaction, after the commit; a push that fails is logged and counted in the issue log, and never touches the record. A process that dies between the commit and the send loses that push: the record and the Board are the truth. A record step that raised rolls back and sends nothing; the next pass compares against the same baseline and announces the move once."
       ],
       invariants: ["#7 Inverse loudness", "#12 Two tenant scopes"],
       code: ["backend/pipeline/daily.py::_WorkspaceNotifiers", "backend/pipeline/daily.py::_send_transition", "backend/notify/__init__.py::notifier_for_workspace", "backend/repositories/user_meta_repo.py::webhooks_by_workspace"]
@@ -344,7 +345,7 @@ window.FLOWCHART_DATA = {
       kicker: "SLACK INCOMING WEBHOOK", title: "One POST per URL", sub: "notify.deliver · at most one retry on 429 or 5xx",
       summary: "Every push the class allows is posted once to each of the workspace's URLs; one bad URL never starves the next. Text is made inert at the one chokepoint. Delivery never raises.",
       details: [
-        "A failed post to the operator's channel files one fixed phrase in the steward's issue log, never the URL or the text."
+        "A failed post, on either channel, files the message's kind and one fixed phrase in the steward's issue log, never the URL, the text or a card name."
       ],
       invariants: ["#7 Inverse loudness"],
       code: ["backend/notify/__init__.py::deliver", "backend/notify/__init__.py::SlackNotifier._post"]

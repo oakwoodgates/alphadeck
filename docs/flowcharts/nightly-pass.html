@@ -1266,7 +1266,7 @@ window.FLOWCHART_DATA = {
       summary: "Sent by the shell when no pass lived to say so: a run and its retry both failed, or a catch-up night failed.",
       details: [
         "Also for a failed backup and a bad `RUN_AT`. Needs no database, never raises, names a date and an exit code, never a thesis.",
-        "Bounded at 120 s; its own status file is `failure_page`."
+        "Bounded at 120 s; its exit code says whether Slack got it, and the status file `failure_page` keeps a lost one."
       ],
       invariants: ["#7 Inverse loudness"],
       code: ["backend/notify/page.py::main", "backend/scripts/daily_cron.sh::page"]

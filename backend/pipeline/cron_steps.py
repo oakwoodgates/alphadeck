@@ -183,6 +183,14 @@ def stale(
 
 BACKUP_STEPS = ("backup", "backup_boot")
 FAILED_ALERT_DAYS = 7  # how long a failure page that was not delivered stays on the recent list
+# why, by exit code: ``notify.page``'s own (a test pins them), then the shell's ``timeout``
+PAGE_EXITS: dict[int, str] = {
+    1: "it failed before it reached Slack",
+    3: "Slack refused it",
+    4: "Slack could not be reached",
+    124: "it timed out",
+    137: "it timed out",
+}
 
 
 def _by_step(steps: list[StepStatus]) -> dict[str, StepStatus]:
@@ -215,7 +223,9 @@ def open_failures(steps: list[StepStatus]) -> list[StepStatus]:
 def failed_alert(
     steps: list[StepStatus], now: datetime, *, days: int = FAILED_ALERT_DAYS
 ) -> StepStatus | None:
-    """The ``failure_page`` run when it did not exit 0 and ended within ``days`` of ``now``; else ``None``."""
+    """The ``failure_page`` run when it did not exit 0 and ended within ``days`` of ``now``; else ``None``.
+    The shell keeps a failed one on file over a later page that went, so it is the newest undelivered page.
+    """
     page = _by_step(steps).get("failure_page")
     if page is None or page.rc == 0 or page.at is None:
         return None

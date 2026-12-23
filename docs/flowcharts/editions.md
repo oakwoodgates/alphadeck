@@ -1,6 +1,6 @@
 # Editions flowchart
 
-> **Verified against code, 2026-12-23.** The 20 backend files this chart cites are unchanged since that check (docstrings, comments and whitespace aside).
+> **Code changed since last check** (verified 2026-12-23). Changed since then: `backend/scripts/daily_cron.sh`. Re-check this chart against the code before trusting it (`docs/flowcharts/README.md`, "Re-verify a chart").
 
 What an edition is and how one is made, traced from the code: the engine and its fingerprint, the operator's Edition 1, when the nightly job runs and when it tries a cut, the substance comparison that decides whether to cut (a text-only difference cuts nothing), what a cut writes, the operator's reset into a new generation and the purge with its guards, and what a reader sees after each. Read this companion beside the interactive chart, [editions.html](./editions.html); the owning doc is `docs/EDITIONS.md`.
 

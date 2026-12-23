@@ -37,6 +37,19 @@ AREAS = ("values", "jobs", "notify", "access", "model", "discovery")  # the migr
 MODEL_SEAMS = frozenset({"flag", "decompose", "research", "keyword", "purity"})
 # The discovery runs (``workbench/discovery_issues.py`` ``RUNS``), copied for the same reason; a test pins them equal.
 DISCOVERY_RUNS = frozenset({"Build Studio discovery"})
+# The messages an unsent one is named by (``notify.MESSAGES``), copied for the same reason; a test pins them equal.
+MESSAGES = frozenset(
+    {
+        "Armed push",
+        "Nightly digest",
+        "Health page",
+        "Crash page",
+        "SPAC announcement",
+        "Scoreboard edition line",
+        "Repeated step failure line",
+        "Every workspace's Slack messages",
+    }
+)
 
 
 @dataclass(frozen=True)
@@ -55,7 +68,14 @@ class IssueKind:
 KINDS: dict[str, IssueKind] = {
     "model_call_failed": IssueKind("model", True, "A model call failed", MODEL_SEAMS),
     "model_call_truncated": IssueKind("model", True, "A model reply was cut short", MODEL_SEAMS),
-    "operator_slack_failed": IssueKind("notify", False, "The operator's Slack post failed"),
+    # a message due on Slack that did not go, or went without part of itself, by ``MESSAGES`` and a reason: the
+    # operator's channel, then a workspace's own webhooks
+    "operator_slack_failed": IssueKind(
+        "notify", False, "An operator Slack message was not sent, or not in full"
+    ),
+    "message_not_sent": IssueKind(
+        "notify", True, "A workspace's Slack message was not sent, or not in full", MESSAGES
+    ),
     "scheduled_job_failed": IssueKind("jobs", False, "A scheduled job failed"),
     "change_stamp_failed": IssueKind("values", False, "A company's change stamp failed"),
     # sign-in and access (``app/access_issues.py``): events, never standing conditions; never typed text, never
@@ -583,12 +603,19 @@ def report_now(
             pass  # quiet: the log line itself failed, so nothing is left to write to
 
 
-def operator_slack_failed(phrase: str) -> None:
-    """The operator channel's failure hook (``notify.FailureHook``): count one failed post to the env Slack
-    webhook. ``phrase`` is the fixed "HTTP 404" or an exception class name, never a label. Wired only where the
-    notifier for normal operation is built (never for a user's own webhook, never for ``notify.page``). Never
-    raises."""
-    report("operator_slack_failed", message=phrase)
+def operator_slack_failed(message: str, reason: str) -> None:
+    """The operator channel's failure hook (``notify.FailureHook``): count one unsent message, each message and
+    reason its own issue. Neither may hold a label. Never raises."""
+    _message_failed("operator_slack_failed", message, reason)
+
+
+def message_not_sent(message: str, reason: str) -> None:
+    """The failure hook of a workspace's own webhooks: as ``operator_slack_failed``, and it never says whose."""
+    _message_failed("message_not_sent", message, reason)
+
+
+def _message_failed(kind: str, message: str, reason: str) -> None:
+    report(kind, subject=message, message=reason, dedupe_key=f"{kind}|{message}|{reason}")
 
 
 def flush(timeout_s: float = ATEXIT_FLUSH_S) -> bool:
