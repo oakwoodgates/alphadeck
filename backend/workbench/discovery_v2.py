@@ -38,6 +38,8 @@ from radar.repo import BLANK_CHECKS
 from securities import figi, fund_tickers, master
 from securities.business_type import resolve_business_type
 from securities.origin import resolve_origin
+from skips.kinds import DISCOVERY_NO_ENTRY
+from skips.tally import MissingCompany, SkipTally, listed_date
 from workbench import etf_overlap
 from workbench.enrichment import enrich_for_ciks, identities_for_ciks, overlay_identity
 from workbench.research_runner import ResearchInFlight, run_research
@@ -48,6 +50,10 @@ _STALE_DAYS = 730  # > 24 months before market_today()
 _DEFAULT_TAIL_SWEEP_CACHE_TTL_S = 21600.0  # 6 hours when Settings.llm_research_cache_ttl_s == 0
 LARGE_CAP_CONTEXT_USD = 25_000_000_000.0  # >= $25B -> Tier 1B (Large-Cap / Context Proxies)
 _MAX_ENRICH_CIKS = 200  # Bound live SEC submissions fetches per discovery run (< 60s target)
+# the ``found_by`` words of a company left out for having no company-list entry
+FOUND_BY_EFTS = "filing search"
+FOUND_BY_SPAC = "SPAC radar"
+FOUND_BY_FUND = "fund radar"
 _MAX_GROUND_CANDIDATES = 250  # Bound LLM grounding batch per discovery run
 _IPO_FORMS = frozenset({"S-1", "S-1/A", "F-1", "F-1/A"})
 _ESTABLISHED_PERIODIC_FORMS = frozenset(
@@ -470,7 +476,8 @@ class MultiNetRunReport(DomainModel):
     etf_hits: int = 0
     spac_hits: int = 0
     fund_hits: int = 0
-    # found by a net but with no company-master row: dropped, never guessed (invariant #11), and counted (#9)
+    # found by a net but with no company-master row: dropped, never guessed (invariant #11), and counted (#9);
+    # the companies are ``MultiNetDiscoveryResult.missing_companies``
     efts_unbound_count: int = 0  # full-text-search filers
     spac_unbound_count: int = 0  # SPAC radar matches
     fund_unbound_count: int = 0  # fund radar tickers
@@ -478,13 +485,24 @@ class MultiNetRunReport(DomainModel):
     etf_nameless_count: int = 0  # unresolved fund holdings with no name to show
     # attached ETFs whose holdings were not read, one "TICKER: reason" line each
     etf_unread: list[str] = Field(default_factory=list)
+    # attached ETFs whose CUSIP-to-ticker lookup failed, one "TICKER: reason" line each, with the number of
+    # holdings left unanswered: those stay unresolved, and the holdings that were answered bind as usual
+    etf_lookup_failed: list[str] = Field(default_factory=list)
     # searches that failed in this run, in fixed plain words: the names they would have found are missing
     failed_nets: list[str] = Field(default_factory=list)
     tail_sweep_status: TailSweepStatus = "skipped"
     # bullet lines of the tail-sweep that did not parse: each still surfaced as an unresolved name (#9)
     tail_unparsed_count: int = 0
     tail_unparsed_lines: list[str] = Field(default_factory=list)  # up to ten, clipped
-    enriched_count: int = 0
+    enriched_count: int = 0  # names whose SEC company details were stored (a steward's run) or read
+    # Tier 1 and 2 names whose SEC company details the run asked for (at most ``_MAX_ENRICH_CIKS``) and read
+    enrich_attempted: int = 0
+    enrich_fetched: int = 0
+    # the names asked for and not read, and the Tier 1 and 2 names never asked for ("NAME: reason"): each keeps
+    # its place in the run, on the identity already stored
+    enrich_unread: list[str] = Field(default_factory=list)
+    enrich_skipped: list[str] = Field(default_factory=list)
+    enrich_skipped_count: int = 0
     grounded_count: int = 0
     # names sent to the grounding model (at most ``_MAX_GROUND_CANDIDATES``): fewer grounded than attempted means a
     # batch failed or a row was skipped, and those names carry ``grounded: false`` (never shown as screened, #9)
@@ -492,10 +510,13 @@ class MultiNetRunReport(DomainModel):
 
 
 class MultiNetDiscoveryResult(DomainModel):
-    """Complete output of ``run_multinet_discovery``."""
+    """Complete output of ``run_multinet_discovery``. ``missing_companies`` are the companies a net found
+    that have no company-list entry, for the caller to record (``workbench/discovery_skip_log.py``).
+    """
 
     candidates: list[CandidatePayload] = Field(default_factory=list)
     report: MultiNetRunReport = Field(default_factory=MultiNetRunReport)
+    missing_companies: list[MissingCompany] = Field(default_factory=list)
 
 
 @dataclass
@@ -575,13 +596,28 @@ def _merge_efts_into_accum(
     signal_set: set[str],
     broad_set: set[str],
     term_to_segments: Mapping[str, set[str]],
+    tally: SkipTally[MissingCompany],
 ) -> int:
-    """Bind each EFTS filer by exact CIK; returns how many filers had no master row (dropped, invariant #11)."""
+    """Bind each EFTS filer by exact CIK; a filer with no master row is dropped (invariant #11) and reported
+    to ``tally``. Returns how many were."""
     unbound = 0
     for cik, filer in run.filers.items():
         sid = cik_to_sid.get(cik)
         if sid is None:
             unbound += 1
+            sample = filer.sample_filings[0] if filer.sample_filings else {}
+            tally.add(
+                MissingCompany(
+                    DISCOVERY_NO_ENTRY,
+                    FOUND_BY_EFTS,
+                    cik=cik,
+                    ticker=filer.ticker,
+                    name=filer.name or None,
+                    form=sample.get("form") or filer.latest_form,
+                    filed=listed_date(sample.get("file_date") or filer.latest_filing_date),
+                    accession=sample.get("accession") or None,
+                )
+            )
             continue
         acc = accums.get(sid)
         if acc is None:
@@ -752,9 +788,9 @@ def _run_etf_net(
 ) -> tuple[int, list[CandidatePayload]]:
     """Net 3: ETF N-PORT holdings overlap for attached thematic ETFs (fail-open per ETF).
 
-    An ETF whose holdings are not read is named with its reason in ``report.etf_unread``; a nameless
-    unresolved holding is counted in ``report.etf_nameless_count`` (#9). Unresolved holdings merge on
-    the Inbox's own key for an unbound row (ticker and name, case-insensitive), keeping every fund's
+    An ETF not read is named in ``report.etf_unread``, a failed CUSIP lookup in
+    ``report.etf_lookup_failed``; a nameless unresolved holding is counted (#9). Unresolved holdings merge
+    on the Inbox's own key for an unbound row (ticker and name, case-insensitive), keeping every fund's
     weight."""
     if not etf_ids or edgar is None:
         return 0, []
@@ -763,6 +799,7 @@ def _run_etf_net(
     hits_count = 0
     unresolved_by_key: dict[tuple[str, str], CandidatePayload] = {}
     unread: list[str] = []
+    lookup_failed: list[str] = []
     nameless = 0
 
     for etf_sid in dict.fromkeys(etf_ids):
@@ -797,6 +834,14 @@ def _run_etf_net(
                 ) as exc:  # noqa: BLE001 — keep ticker-bearing holdings on FIGI fault
                     _log.warning(
                         "discovery_v2: OpenFIGI CUSIP map failed for %s: %s", sec.ticker, exc
+                    )
+                    left = len(cusips)
+                    if isinstance(exc, figi.CusipLookupIncomplete):  # use the answers it did get
+                        cusip_tickers = exc.mapped
+                        left = sum(1 for c in cusips if c.strip().upper() in exc.unanswered)
+                    lookup_failed.append(
+                        f"{sec.ticker}: the ticker lookup failed for {left} "
+                        f"holding{'' if left == 1 else 's'}"
                     )
             tickers = [h.ticker for h in holdings_report.holdings if h.ticker] + list(
                 cusip_tickers.values()
@@ -848,7 +893,7 @@ def _run_etf_net(
             existing = unresolved_by_key.get(ukey)
             if existing is not None:
                 existing.evidence_json["etf_weights"].append(weight)
-                continue
+                continue  # quiet: merged into the row that already holds this name
             unresolved_by_key[ukey] = CandidatePayload(
                 security_id=None,
                 ticker=holding.ticker,
@@ -860,6 +905,7 @@ def _run_etf_net(
             )
     if report is not None:
         report.etf_unread.extend(unread)
+        report.etf_lookup_failed.extend(lookup_failed)
         report.etf_nameless_count += nameless
     return hits_count, list(unresolved_by_key.values())
 
@@ -873,9 +919,11 @@ def _run_radar_nets(
     workspace_tenant_id: UUID,
     accums: dict[UUID, _CandidateAccum],
     report: MultiNetRunReport | None = None,
+    tally: SkipTally[MissingCompany] | None = None,
 ) -> tuple[int, int]:
     """Net 4: SPAC Radar DA matches and Fund Radar launches (DB-only, fail-open). A match with no
-    master row is counted and a failed read is named in ``report.failed_nets`` (#9)."""
+    master row is counted and reported to ``tally``, and a failed read is named in
+    ``report.failed_nets`` (#9)."""
     spac_hits = 0
     fund_hits = 0
 
@@ -884,11 +932,14 @@ def _run_radar_nets(
         with _savepoint(conn):
             with conn.cursor() as cur:
                 cur.execute(
-                    "SELECT DISTINCT ON (accession) cik, accession, matched_signal, matched_broad, source_ref, valid_from "
-                    "FROM fact_spac_match "
-                    "WHERE tenant_id = %s AND thesis_id = %s "
-                    "ORDER BY accession, recorded_at DESC",
-                    (workspace_tenant_id, thesis.id),
+                    "SELECT DISTINCT ON (m.accession) m.cik, m.accession, m.matched_signal, m.matched_broad, "
+                    "m.source_ref, m.valid_from, "
+                    "(SELECT e.company_name FROM fact_spac_event e WHERE e.tenant_id = %s AND e.cik = m.cik "
+                    " ORDER BY e.recorded_at DESC, e.id LIMIT 1) AS company_name "
+                    "FROM fact_spac_match m "
+                    "WHERE m.tenant_id = %s AND m.thesis_id = %s "
+                    "ORDER BY m.accession, m.recorded_at DESC",
+                    (data_tenant_id, workspace_tenant_id, thesis.id),
                 )
                 spac_rows = list(cur.fetchall())
             cik_ids = (
@@ -905,6 +956,17 @@ def _run_radar_nets(
                 cik = r.get("cik")
                 sid = cik_ids.get(cik) if cik else None
                 if sid is None:
+                    if tally is not None:
+                        tally.add(
+                            MissingCompany(
+                                DISCOVERY_NO_ENTRY,
+                                FOUND_BY_SPAC,
+                                cik=cik,
+                                name=r.get("company_name"),
+                                filed=r.get("valid_from"),
+                                accession=r.get("accession"),
+                            )
+                        )
                     if report is not None:
                         report.spac_unbound_count += 1
                     continue
@@ -942,24 +1004,41 @@ def _run_radar_nets(
                         sym_by_series.setdefault(sr.series_id, []).append(sr.symbol.upper())
 
                 matched_tickers: dict[str, tuple[list[str], list[str], str]] = {}
+                view_by_ticker: dict[str, fund_repo.SeriesView] = {}
                 for v in views:
                     if v.private_to_public:
-                        continue
+                        continue  # quiet: an old fund going public, not a launch
                     sig_hit, brd_hit = matcher.match_term_set(v.series_name, term_entries)
                     if not sig_hit and not brd_hit:
-                        continue
+                        continue  # quiet: the fund's name matches none of the card's terms
                     tkrs = sym_by_series.get(v.series_id or "", [])
                     for tkr in tkrs:
                         matched_tickers.setdefault(
                             tkr, (list(sig_hit), list(brd_hit), v.source_ref)
                         )
+                        view_by_ticker.setdefault(tkr, v)
                 tkr_ids = (
                     master.ids_for_tickers(conn, matched_tickers.keys(), tenant_id=data_tenant_id)
                     if matched_tickers
                     else {}
                 )
+            unbound_funds = [t for t in matched_tickers if t not in tkr_ids]
+            if tally is not None:
+                for t in unbound_funds:
+                    v = view_by_ticker[t]
+                    tally.add(
+                        MissingCompany(
+                            DISCOVERY_NO_ENTRY,
+                            FOUND_BY_FUND,
+                            ticker=t,
+                            name=v.series_name,
+                            form=v.form,
+                            filed=v.public_date,
+                            accession=v.accession,
+                        )
+                    )
             if report is not None:
-                report.fund_unbound_count += sum(1 for t in matched_tickers if t not in tkr_ids)
+                report.fund_unbound_count += len(unbound_funds)
             for tkr, sid in tkr_ids.items():
                 sig_hit, brd_hit, sref = matched_tickers[tkr]
                 fund_hits += 1
@@ -1229,6 +1308,7 @@ def run_multinet_discovery(
     accums: dict[UUID, _CandidateAccum] = {}
     unresolved: list[CandidatePayload] = []
     report = MultiNetRunReport()
+    missing: SkipTally[MissingCompany] = SkipTally()
     settings = get_settings()
 
     # ------------------------------------------------------------------
@@ -1268,6 +1348,7 @@ def run_multinet_discovery(
             signal_set=signal_set,
             broad_set=broad_set,
             term_to_segments=term_to_segments,
+            tally=missing,
         )
 
     # ------------------------------------------------------------------
@@ -1307,6 +1388,7 @@ def run_multinet_discovery(
         workspace_tenant_id=ws_tenant,
         accums=accums,
         report=report,
+        tally=missing,
     )
     report.spac_hits = spac_hits
     report.fund_hits = fund_hits
@@ -1356,10 +1438,25 @@ def run_multinet_discovery(
     pre_ranked.sort(key=lambda r: (r[0], r[1], r[2], (r[4].ticker or r[4].name or "").upper()))
     cik_for_enrich: dict[str, UUID] = {}
     for pre_tier, _, _, sid, acc in pre_ranked:
-        if pre_tier not in (1, 2) or not acc.cik:
+        if pre_tier not in (1, 2):
+            continue  # quiet: a Tier 3 row spends no SEC fetch by design
+        label = acc.ticker or acc.name or str(sid)
+        if not acc.cik:
+            report.enrich_skipped.append(f"{label}: no SEC number")
             continue
+        # one company, two lines: the read lands on one of them (the later, while there is room)
+        sibling = cik_for_enrich.get(acc.cik)
+        other = accums[sibling].ticker or accums[sibling].name if sibling is not None else None
         if len(cik_for_enrich) >= _MAX_ENRICH_CIKS:
-            break
+            why = (
+                f"past the {_MAX_ENRICH_CIKS}-name limit"
+                if sibling is None
+                else f"read for {other}, the same company"
+            )
+            report.enrich_skipped.append(f"{label}: {why}")
+            continue
+        if sibling is not None:
+            report.enrich_skipped.append(f"{other}: read for {label}, the same company")
         cik_for_enrich[acc.cik] = sid
 
     _emit(
@@ -1423,6 +1520,13 @@ def run_multinet_discovery(
         tail_sweep = f_sweep.result()
 
     report.tail_sweep_status = tail_sweep.status
+    report.enrich_attempted = len(cik_for_enrich)
+    report.enrich_skipped_count = len(report.enrich_skipped)
+    for sid in cik_for_enrich.values():
+        if sid in fetched_identities:
+            report.enrich_fetched += 1
+        else:
+            report.enrich_unread.append(accums[sid].ticker or accums[sid].name or str(sid))
 
     # Persist enriched identities sequentially on the caller thread when steward=True (via the single
     # allowlisted enrichment writer so plain-user paths never touch shared security_master).
@@ -1768,7 +1872,9 @@ def run_multinet_discovery(
             "grounded": report.grounded_count,
         },
     )
-    return MultiNetDiscoveryResult(candidates=candidates, report=report)
+    return MultiNetDiscoveryResult(
+        candidates=candidates, report=report, missing_companies=list(missing.rows())
+    )
 
 
 __all__ = [

@@ -78,7 +78,8 @@ UNRESOLVED_KEYS = (
     "tail_sweep_listing",
     "tail_sweep_line",
 )
-# the report as the default reply carries it: every count and list but the unread tail-sweep lines (section=report)
+# the report as the default reply carries it: every count and list but the unread tail-sweep lines
+# and the names whose company details were not read or not asked for (section=report)
 REPORT_KEYS = (
     "tier1_count",
     "tier2_count",
@@ -91,6 +92,7 @@ REPORT_KEYS = (
     "empty_terms",
     "failed_nets",
     "etf_unread",
+    "etf_lookup_failed",
     "efts_unbound_count",
     "spac_unbound_count",
     "fund_unbound_count",
@@ -105,8 +107,11 @@ REPORT_KEYS = (
     "grounding_attempted",
     "grounded_count",
     "enriched_count",
+    "enrich_attempted",
+    "enrich_fetched",
+    "enrich_skipped_count",
 )
-FULL_REPORT_KEYS = REPORT_KEYS + ("tail_unparsed_lines",)
+FULL_REPORT_KEYS = REPORT_KEYS + ("tail_unparsed_lines", "enrich_unread", "enrich_skipped")
 TERM_KEYS = ("term", "tier", "scope_segment", "authored_by", "source")
 
 RUNS_SHOWN = 5
@@ -349,6 +354,7 @@ def view(
         key = "unresolved"
     elif req.section == "report":
         report = _report(run, FULL_REPORT_KEYS)
+        report["enrich_skipped"] = (report.get("enrich_skipped") or [])[req.cursor :]
         reply["report"] = report
         reply["term_hits"] = {
             kind: [
@@ -381,6 +387,6 @@ def view(
         key = "terms"
     else:
         raise ViewError(f"Unknown section {req.section!r}.")
-    if key is None:
-        return fit(reply, BUDGET, [])
+    if key is None:  # one line per name past the enrichment limit: long only on a wide run
+        return fit(reply, BUDGET, [TrimRule(("report", "enrich_skipped"), start=req.cursor)])
     return fit(reply, BUDGET, [TrimRule((key,), min_keep=1, start=req.cursor, hint="cursor")])

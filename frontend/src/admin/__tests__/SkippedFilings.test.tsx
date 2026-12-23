@@ -3,7 +3,7 @@ import { MemoryRouter, useLocation } from "react-router";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import type { AdminSkipKindOut, AdminSkipRowsOut, AdminSkipsOut } from "../../api/hooks";
-import { SkippedFilings, countWords, partialWords } from "../SkippedFilings";
+import { SkippedFilings, countWords, discoveryWords, partialWords } from "../SkippedFilings";
 
 // The Skipped filings card over mocked reads, typed against the generated wire shapes (what
 // backend/tests/app/test_admin_skips_api.py serves). The gates: only a NEW loss is loud; a correct skip is quiet;
@@ -26,6 +26,7 @@ vi.mock("../../api/hooks", () => ({
 
 const kind = (over: Partial<AdminSkipKindOut> = {}): AdminSkipKindOut => ({
   kind: "form4_unparseable",
+  source: "nightly",
   label: "Form 4s that could not be read",
   detail: "Retried every night.",
   tone: "loss",
@@ -39,6 +40,12 @@ const readout = (kinds: AdminSkipKindOut[]): AdminSkipsOut => ({
   asof: "2099-01-02",
   started_at: "2099-01-03T03:30:00Z",
   partial: false,
+  discovery_runs: 0,
+  discovery_newest: null,
+  discovery_unreadable: 0,
+  discovery_no_ticker: 0,
+  discovery_unchecked: 0,
+  discovery_file_at: null,
   kinds,
 });
 
@@ -56,6 +63,7 @@ const rows = (over: Partial<AdminSkipRowsOut> = {}): AdminSkipRowsOut => ({
   unreadable: 0,
   rows: [
     {
+      row_id: "0000000101-26-000003",
       accession: "0000000101-26-000003",
       security_id: "s-1",
       ticker: "AAA",
@@ -68,6 +76,7 @@ const rows = (over: Partial<AdminSkipRowsOut> = {}): AdminSkipRowsOut => ({
       filing_url: "https://www.sec.gov/Archives/edgar/data/101/000000010126000003/0000000101-26-000003-index.htm",
     },
     {
+      row_id: "0000000202-26-000001",
       accession: "0000000202-26-000001",
       security_id: "s-2",
       ticker: "BBB",
@@ -212,6 +221,100 @@ describe("SkippedFilings", () => {
     expect(search).toBe("?sk.kind=form4_unparseable");
   });
 
+  it("companies discovery found with no entry show with their own columns, before any pass has run", () => {
+    const missing = kind({
+      kind: "discovery_no_entry",
+      source: "discovery",
+      label: "Listed companies discovery found that are not in the company list",
+      total: 2,
+      new: 1,
+    });
+    h.skips = {
+      data: { ...readout([missing]), asof: null, started_at: null, discovery_runs: 3 },
+      isError: false,
+      error: null,
+    };
+    h.rows = {
+      data: rows({
+        rows: [
+          {
+            row_id: "cik:0000000808",
+            accession: "0000000808-26-000001",
+            security_id: null,
+            name: "Stray Widgets Inc",
+            ticker: "SWGT",
+            cik: "0000000808",
+            found_by: "SPAC radar, filing search",
+            last_found: "2026-05-02",
+            form: "10-K",
+            filed: "2026-03-04",
+            new: true,
+            filing_url: null,
+          },
+          { row_id: "ticker:WGLY", name: "Widget Lattice Fund", ticker: "WGLY", new: false, filing_url: null },
+        ],
+      }),
+      isError: false,
+      error: null,
+    };
+    renderCard("/admin/issues?sk.kind=discovery_no_entry");
+    const block = screen.getByTestId("adm-skip-discovery");
+    expect(block).toHaveTextContent("From 3 discovery runs; new means first found by the newest run.");
+    expect(screen.getByTestId("adm-skip-kind-discovery_no_entry").dataset.loud).toBe("true");
+    const [first] = within(block).getAllByTestId("adm-skip-row");
+    expect(first).toHaveTextContent("Stray Widgets IncSWGT0000000808SPAC radar, filing search2026-05-02");
+    expect(within(first).queryByRole("link")).toBeNull(); // no company page exists for it
+    expect(screen.getByTestId("adm-skip-matched")).toHaveTextContent("2 companies");
+    for (const col of ["name", "found_by", "last_found"]) {
+      fireEvent.click(screen.getByTestId(`adm-skip-sort-${col}`));
+      expect(search).toContain(`sk.sort=${col}`);
+    }
+    expect(screen.queryByTestId("adm-skip-sort-reason")).toBeNull();
+  });
+
+  it("filers with no listed stock are one quiet count with no list", () => {
+    const none = kind({ kind: "discovery_no_entry", source: "discovery", tone: "loss", total: 0, new: 0 });
+    h.skips = {
+      data: {
+        ...readout([none]),
+        discovery_runs: 1,
+        discovery_no_ticker: 1741,
+        discovery_file_at: "2026-05-03T01:00:00Z",
+      },
+      isError: false,
+      error: null,
+    };
+    renderCard();
+    const line = screen.getByTestId("adm-skip-no-ticker");
+    expect(line).toHaveTextContent("1,741 other filers with no listed stock matched in SEC's ticker file (copy of 2026-05-03)");
+    expect(line).toHaveClass("adm-quiet");
+    expect(within(line).queryByRole("button")).toBeNull();
+    expect(screen.getByTestId("adm-skip-kind-discovery_no_entry").dataset.loud).toBe("false");
+    expect(screen.queryByTestId("adm-skip-unchecked")).toBeNull();
+  });
+
+  it("an unreadable ticker file says it could not check, never zero or no listed stock", () => {
+    const none = kind({
+      kind: "discovery_no_entry",
+      source: "discovery",
+      tone: "loss",
+      total: 0,
+      new: 0,
+      rows_recorded: false,
+    });
+    h.skips = {
+      data: { ...readout([none]), discovery_runs: 1, discovery_unchecked: 12 },
+      isError: false,
+      error: null,
+    };
+    renderCard();
+    expect(screen.getByTestId("adm-skip-unchecked")).toHaveTextContent(
+      "Could not check: SEC's ticker file is missing or unreadable, so 12 filers",
+    );
+    expect(screen.queryByTestId("adm-skip-kind-discovery_no_entry")).toBeNull();
+    expect(screen.queryByTestId("adm-skip-no-ticker")).toBeNull();
+  });
+
   it("has no control that changes data", () => {
     renderCard("/admin/issues?sk.kind=form4_unparseable");
     const labels = screen.getAllByRole("button").map((b) => b.textContent ?? "");
@@ -225,6 +328,15 @@ describe("countWords", () => {
   it("names the new part only when there is one", () => {
     expect(countWords({ total: 5, new: 0 })).toBe("5 standing");
     expect(countWords({ total: 5, new: 2 })).toBe("5 standing · 2 new");
+  });
+});
+
+describe("discoveryWords", () => {
+  it("says when nothing is recorded and counts what could not be read", () => {
+    expect(discoveryWords({ discovery_runs: 0, discovery_unreadable: 0 })).toContain("No discovery run");
+    expect(discoveryWords({ discovery_runs: 1, discovery_unreadable: 2 })).toContain(
+      "From 1 discovery run; new means first found by the newest run. 2 stored lists or rows could not be read.",
+    );
   });
 });
 

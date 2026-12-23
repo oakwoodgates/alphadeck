@@ -1229,6 +1229,21 @@ describe("PuritySprintModal — reactive queue advancement", () => {
       { etf_unread: ["ZZQE: no N-PORT holdings filing found"] },
       /1 attached ETF not read \(ZZQE: no N-PORT holdings filing found\)/i,
     ],
+    [
+      "a failed ticker lookup",
+      { etf_lookup_failed: ["ZZQE: the ticker lookup failed for 3 holdings"] },
+      /no ticker looked up \(ZZQE: the ticker lookup failed for 3 holdings; kept under Unresolved\)/i,
+    ],
+    [
+      "company details not read",
+      { enrich_attempted: 40, enrich_fetched: 39, enrich_unread: ["AAAW"] },
+      /company details read for 39 of 40 names.*1 name whose company details could not be read/i,
+    ],
+    [
+      "names past the company-details limit",
+      { enrich_attempted: 200, enrich_fetched: 200, enrich_skipped: ["AAAW: past the 200-name limit", "BBBW: no SEC number"] },
+      /2 names whose company details were not looked up/i,
+    ],
     ["a corpus hit with no id", { corpus_no_id_count: 2 }, /2 business-text hits with no company id/i],
     ["a nameless fund holding", { etf_nameless_count: 1 }, /1 fund holding with no name/i],
   ])("%s is a gap: the strip goes loud (#9)", (label, patch, text) => {

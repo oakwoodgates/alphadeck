@@ -14,12 +14,14 @@ from uuid import uuid4
 from domain.enums import TermTier
 from domain.market_time import market_today
 from domain.scopes import DATA_TENANT_ID
-from domain.security import Security
+from domain.security import Security, SecurityIdentity
 from domain.thesis import Segment, TermSetEntry, Thesis
 from ingest.edgar import nport
 from ingest.edgar.fulltext import _cache_key
 from radar.fund_repo import SOURCE_SEC, SeriesView, SymbolRow
+from securities.figi import CusipLookupIncomplete
 from securities.fund_tickers import FundIdentity
+from skips.tally import SkipTally
 from workbench import discovery_issues, discovery_v2
 from workbench.discovery_v2 import MultiNetRunReport, run_multinet_discovery
 
@@ -115,6 +117,109 @@ def test_an_efts_filer_with_no_master_row_is_counted_never_bound(monkeypatch):
     )
     assert [c.ticker for c in res.candidates] == ["BWGT"]  # the stray filer is never guessed (#11)
     assert res.report.efts_unbound_count == 1  # ... and never silent (#9)
+    [missing] = res.missing_companies
+    assert (missing.cik, missing.name, missing.ticker) == (unbound_cik, "Stray Widgets Inc", "SWGT")
+    assert (missing.found_by, missing.form, missing.filed) == (
+        "filing search",
+        "10-K",
+        market_today(),
+    )
+
+
+def _enrich_run(monkeypatch, secs: list[Security], fetched) -> MultiNetRunReport:
+    """A run whose filing search finds every company of ``secs``; ``fetched`` stands in for the SEC read."""
+    by_id = {s.id: s for s in secs}
+    by_cik: dict[str, Any] = {}
+    for s in secs:
+        by_cik.setdefault(s.cik or f"none-{s.ticker}", s.id)
+    pages = {
+        _cache_key("widget lattice", 0): {
+            "hits": {
+                "total": {"value": len(by_cik)},
+                "hits": [
+                    _hit(c, by_id[i].name or "", by_id[i].ticker or "") for c, i in by_cik.items()
+                ],
+            }
+        }
+    }
+
+    def corpus(conn, thesis, terms, *, accums, **kw):
+        for s in secs:  # every line of a company, not only the one its CIK binds to
+            acc = accums.setdefault(s.id, discovery_v2._CandidateAccum(security_id=s.id))
+            acc.discovery_sources.add("corpus_fts")
+        return len(secs)
+
+    monkeypatch.setattr(
+        discovery_v2.master,
+        "ids_for_ciks",
+        lambda conn, ciks, tenant_id=DATA_TENANT_ID: {
+            c: by_cik[c] for c in ciks if by_id[by_cik[c]].cik
+        },
+    )
+    monkeypatch.setattr(
+        discovery_v2.master, "get_many", lambda conn, ids, tenant_id=DATA_TENANT_ID: by_id
+    )
+    monkeypatch.setattr(discovery_v2, "identities_for_ciks", fetched)
+    monkeypatch.setattr(discovery_v2, "_run_corpus_net", corpus)
+    monkeypatch.setattr(discovery_v2, "_run_radar_nets", lambda *a, **kw: (0, 0))
+    monkeypatch.setattr(discovery_v2, "_load_corpus_profiles", lambda *a, **kw: {})
+    monkeypatch.setattr(discovery_v2, "ground_candidates", lambda *a, **kw: {})
+    res = run_multinet_discovery(
+        object(),  # type: ignore[arg-type]
+        edgar=_Efts(pages),
+        research_llm=None,
+        decompose_llm=None,
+        thesis=Thesis(id=uuid4(), name="Widgets", narrative="n", tenant_id=DATA_TENANT_ID),
+        terms=[TermSetEntry(term="widget lattice", tier=TermTier.SIGNAL)],
+        include_tail_sweep=False,
+    )
+    assert len(res.candidates) == len(secs)  # every name stays in the run (#9)
+    return res.report
+
+
+def _sec(ticker: str, cik: str | None) -> Security:
+    return Security(
+        id=uuid4(), tenant_id=DATA_TENANT_ID, ticker=ticker, name=f"{ticker} Widgets", cik=cik
+    )
+
+
+def test_the_report_says_which_names_enrichment_left_out_and_which_it_could_not_read(monkeypatch):
+    monkeypatch.setattr(discovery_v2, "_MAX_ENRICH_CIKS", 2)
+    secs = [
+        _sec("AAAW", "0000005001"),
+        _sec("BBBW", "0000005002"),
+        _sec("BBBX", "0000005002"),  # the same company's other line
+        _sec("CCCW", "0000005003"),
+        _sec("DDDW", None),
+    ]
+    identity = SecurityIdentity(status="active")
+    report = _enrich_run(
+        monkeypatch,
+        secs,
+        lambda edgar, ciks: {sid: identity for c, sid in ciks.items() if c != "0000005001"},
+    )
+    assert (report.enrich_attempted, report.enrich_fetched) == (2, 1)
+    assert report.enrich_unread == ["AAAW"]
+    assert len(report.enrich_skipped) == report.enrich_skipped_count == 3
+    assert set(report.enrich_skipped) == {
+        "BBBX: read for BBBW, the same company",
+        "CCCW: past the 2-name limit",
+        "DDDW: no SEC number",
+    }
+    assert discovery_issues.build_studio_gaps(report)[:2] == [
+        "company details read for 1 of 2 names",
+        "company details not looked up for 3 names",
+    ]
+
+
+def test_a_company_with_two_lines_names_the_line_left_without_details(monkeypatch):
+    secs = [_sec("BBBW", "0000005002"), _sec("BBBX", "0000005002")]
+    identity = SecurityIdentity(status="active")
+    report = _enrich_run(
+        monkeypatch, secs, lambda edgar, ciks: {sid: identity for sid in ciks.values()}
+    )
+    assert (report.enrich_attempted, report.enrich_fetched) == (1, 1)
+    assert report.enrich_skipped == ["BBBW: read for BBBX, the same company"]
 
 
 def test_business_text_hits_with_no_id_and_a_failed_query_are_on_the_report(monkeypatch):
@@ -203,6 +308,7 @@ def test_radar_matches_with_no_master_row_are_counted(monkeypatch):
         {"cik": None, "accession": "a3", "matched_signal": []},
     ]
     report = MultiNetRunReport()
+    tally = SkipTally()
     spac_hits, fund_hits = discovery_v2._run_radar_nets(
         _Conn(rows),  # type: ignore[arg-type]
         Thesis(id=uuid4(), name="Widgets", narrative="n", tenant_id=DATA_TENANT_ID),
@@ -211,8 +317,14 @@ def test_radar_matches_with_no_master_row_are_counted(monkeypatch):
         workspace_tenant_id=DATA_TENANT_ID,
         accums={},
         report=report,
+        tally=tally,
     )
     assert (spac_hits, fund_hits) == (1, 1)
+    assert [(m.found_by, m.company) for m in tally] == [
+        ("SPAC radar", "cik:0000004002"),
+        ("SPAC radar", "filing:a3"),
+        ("fund radar", "ticker:WGLY"),
+    ]
     assert report.spac_unbound_count == 2
     assert report.fund_unbound_count == 1  # WGLY: the launch's other class, not in the master
     assert report.failed_nets == []
@@ -298,7 +410,11 @@ def test_the_etf_net_reports_unread_funds_and_keeps_every_funds_weight(monkeypat
             holdings=holdings[xml.removeprefix("acc-")],
         ),
     )
-    monkeypatch.setattr(discovery_v2.figi, "map_cusip", lambda cusips, allow_live=False: {})
+
+    def map_cusip(cusips, allow_live=False):
+        raise CusipLookupIncomplete({}, frozenset(cusips))
+
+    monkeypatch.setattr(discovery_v2.figi, "map_cusip", map_cusip)
 
     report = MultiNetRunReport()
     hits, unresolved = discovery_v2._run_etf_net(
@@ -319,12 +435,85 @@ def test_the_etf_net_reports_unread_funds_and_keeps_every_funds_weight(monkeypat
     weights = rows[(None, "Zeta Gadgets Ltd")].evidence_json["etf_weights"]
     assert [(w["etf_ticker"], w["pct_val"]) for w in weights] == [("GOOD1", 2.0), ("GOOD2", 3.0)]
     assert report.etf_nameless_count == 1
+    # a failed ticker lookup is on the report, and its holdings stay as unresolved rows (above)
+    assert report.etf_lookup_failed == [
+        "GOOD1: the ticker lookup failed for 1 holding",
+        "GOOD2: the ticker lookup failed for 1 holding",
+    ]
     assert report.etf_unread == [
         "NOSER: no fund series found for the ticker",
         "NOFIL: no N-PORT holdings filing found",
         "an attached ETF: not in the company master",
         "BROKE: the holdings could not be read",
     ]
+
+
+def test_a_lookup_that_fails_partway_binds_the_holdings_it_answered(monkeypatch):
+    """The answered holding is a matched company in the same run; the unanswered ones stay unresolved, and
+    the report counts the holdings (one CUSIP held on two lines is two)."""
+    etf, sid = uuid4(), uuid4()
+
+    def holding(name: str, cusip: str) -> nport.Holding:
+        return nport.Holding(
+            name=name, cusip=cusip, isin=None, ticker=None, val_usd=None, pct_val=1.0
+        )
+
+    holdings = [
+        holding("Answered Widgets", "AAA111111"),
+        holding("Unanswered Widgets", "bbb222222"),
+        holding("Unanswered Widgets", "bbb222222"),
+    ]
+    sec = Security(id=etf, tenant_id=DATA_TENANT_ID, ticker="ZZQE", name="Widget Fund")
+    monkeypatch.setattr(discovery_v2.master, "get_many", lambda *a, **kw: {etf: sec})
+    monkeypatch.setattr(
+        discovery_v2.master,
+        "ids_for_tickers",
+        lambda conn, tickers, tenant_id=DATA_TENANT_ID: {t: sid for t in tickers if t == "AWGT"},
+    )
+    monkeypatch.setattr(
+        discovery_v2.fund_tickers,
+        "resolve",
+        lambda ticker, *, allow_live=False: FundIdentity(
+            trust_cik="0000005000", series_id="S1", class_id="C1"
+        ),
+    )
+    monkeypatch.setattr(
+        discovery_v2.nport,
+        "latest_nport_accession",
+        lambda edgar, series_id: nport.NportFilingRef(
+            accession="acc-S1",
+            filed=date(2026, 9, 1),
+            trust_cik="0000005000",
+            is_amendment=False,
+            index_url="https://www.sec.gov/S1",
+        ),
+    )
+    monkeypatch.setattr(discovery_v2.nport, "fetch_nport", lambda edgar, cik, acc: acc)
+    monkeypatch.setattr(
+        discovery_v2.nport,
+        "parse_nport_holdings",
+        lambda xml: nport.NportReport(
+            series_id="S1", report_date=date(2026, 8, 31), series_name=None, holdings=holdings
+        ),
+    )
+
+    def map_cusip(cusips, allow_live=False):
+        raise CusipLookupIncomplete({"AAA111111": "AWGT"}, frozenset({"BBB222222"}))
+
+    monkeypatch.setattr(discovery_v2.figi, "map_cusip", map_cusip)
+    report = MultiNetRunReport()
+    accums: dict[Any, Any] = {}
+    hits, unresolved = discovery_v2._run_etf_net(
+        _Conn(),  # type: ignore[arg-type]
+        _Efts({}),
+        [etf],
+        data_tenant_id=DATA_TENANT_ID,
+        accums=accums,
+        report=report,
+    )
+    assert hits == 1 and set(accums) == {sid}
+    assert [u.name for u in unresolved] == ["Unanswered Widgets"]
+    assert report.etf_lookup_failed == ["ZZQE: the ticker lookup failed for 2 holdings"]
 
 
 def test_the_new_counts_reach_the_issue_log_as_counts_only():

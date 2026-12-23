@@ -64,6 +64,8 @@ cannot enumerate the universe fails.
   with the counts; below it, the gap rides the report's coverage.
 - An error body is a failed page, never an empty one. EFTS sometimes answers success with an error body; every page
   is validated and a bad one raises `EftsErrorBody`, takes the retry, and lands in `failed_terms` if still bad.
+  A page that states more hits than its offset and lists none is a failed page like any other: retried once, then named
+  in `failed_terms` and counted toward the degraded ratio.
   `empty_terms` means a valid page 0 with zero hits, and the client never caches a bad body
   (`tests/ingest/test_fulltext.py::test_an_error_body_on_page0_is_RETRIED_and_recovered_never_reported_empty`).
 
@@ -91,9 +93,12 @@ sweep, shown loud); `skipped` (no key, or not asked for; quiet). Build Studio's 
 
 A run with any gap is one event in the steward's issue log when its final state is stored
 (`workbench/discovery_issues.py`, area `discovery`): failed search pages, capped terms, a tail-sweep cut off, failed
-or busy, unread sweep lines, a failed net, an attached ETF not read, and a corpus hit or fund holding left out for
-having no id or no name. A name left out for having no master row rides its run report only
-([BUILD_STUDIO](BUILD_STUDIO.md) "Multi-net discovery and grounding"). A run that failed on too many pages
+or busy, unread sweep lines, a failed net, an attached ETF not read or whose ticker lookup failed, company details
+not read, not stored or not looked up, and a corpus hit or fund holding left out for having no id or no name. A name
+left out for having no master row is not a gap of the run: it rides the run report
+([BUILD_STUDIO](BUILD_STUDIO.md) "Multi-net discovery and grounding") and Admin's Skipped filings card. The job
+writes those companies once, to one file per run under `data/discovery_skips/`, with no card, user or term; a write
+that fails is a gap. A run that failed on too many pages
 (`DiscoveryDegraded`) is its own kind. The event names the user's id, the run kind and the counts; never the card, a
 term, a seed or a company. A clean run reports nothing.
 
@@ -124,7 +129,8 @@ write wipes it. Members older than the column keep it blank.
 - Status is a listing heuristic (a current ticker and exchange read `active`, else `inactive`), never a delisting
   verdict; the user sees a hedged guess.
 - Only a genuine submissions document, one that echoes a top-level `cik`, enriches, so a bad fetch cannot harden into
-  a false `inactive`. A fault skips that one name, never the run (`tests/workbench/test_enrichment.py`).
+  a false `inactive`. A fault skips that one name, never the run (`tests/workbench/test_enrichment.py`), and the
+  run report names it.
 - Writers: a steward's discovery run (`enrich_for_ciks`), `python -m pipeline.enrich_identity`, and the steward's
   successor-CIK adoption on Admin. A plain user's run reads the same submissions through `identities_for_ciks` and
   overlays them for that run only (`overlay_identity`), because the master is shared data only a steward writes.
@@ -145,7 +151,7 @@ write wipes it. Members older than the column keep it blank.
   only through `thesis_repo.upsert`, by Build Studio's commit, candidate transitions, manual add, link operations and
   spin-out, and by the Radar's attach.
 - `term_repo.replace_terms` is the one writer of the term set.
-- A file under `data/draft_runs/` is never a fact and never read on the call path.
+- A file under `data/draft_runs/` or `data/discovery_skips/` is never a fact and never read on the call path.
 - Every change to discovery, classification, caps, tiers or filters re-scores the recall answer key
   (`tests/fixtures/recall_answer_key.py`) with the `recall-rescore` skill before it merges.
 

@@ -283,8 +283,9 @@ shows as an email, a company as ticker and CIK, never a card.
 
 ### Skipped filings
 
-The filings the nightly legs did not store, from the newest finished live pass (`GET /admin/skips`,
-`admin_skips.py`, read by `pipeline/skip_list.py`). Read-only, nothing owed. One line per kind from the registry
+The filings the nightly legs did not store, from the newest finished live pass, and the listed companies Build
+Studio discovery found that the shared company list does not have (`GET /admin/skips`, `admin_skips.py`, read by
+`pipeline/skip_list.py`). Read-only, nothing owed. One line per kind from the registry
 (`skips/kinds.py`): its plain label, how many stand on the pass and how many are new (not skipped on the pass
 before). Two tones:
 
@@ -292,6 +293,7 @@ before). Two tones:
 |---|---|---|
 | `form4_unparseable` | Loss | A Form 4 or 4/A that failed to fetch or parse; its trades are missing; retried nightly |
 | `schedule13_identity` | Loss | A 13D/G stored with no filer or stake because the filer could not be read; retried nightly |
+| `discovery_no_entry` | Loss | A company a Build Studio search or radar found that has a ticker at SEC and no company-list entry, so it never reached an Inbox |
 | `form4_other_issuer` | Correct | A Form 4 the company filed as reporting owner of another issuer; it belongs to that issuer |
 | `schedule13_outbound` | Correct | A 13D the company filed about another company; it belongs to that company |
 
@@ -305,6 +307,17 @@ leaves the list once a later pass reads the filing. A pass written before the li
 says the list starts with the next run. A catch-up pass that walked only some theses holds only their skips: the
 card flags it above the counts ("Partial pass: this catch-up walked N of M theses") and on the list, and the next
 full pass lists them all.
+
+`discovery_no_entry` has its own heading and needs no nightly pass. It merges every discovery run's list
+(`workbench/discovery_skip_log.py`), one row per company: name, ticker, CIK, the searches that found it, the newest
+run that did, and a filing it was found in. New means first found by the newest run. A company is listed only when
+SEC's ticker file (the cached copy the company-list refresh writes; opening the card asks SEC for nothing) shows a
+ticker for its exact CIK (invariant 11), and it leaves once the company list has it. Every other filer found is in
+one quiet count with no list: subsidiaries, private issuers, funds, people, and a fund launch known only by symbol,
+which has no CIK to match. When the file is missing or unreadable the card says it could not check, in place of both.
+The file is read when the card is, so a filer that lists later shows without another run, but not as new. The
+steward sees the company, never the card, the user or the term (invariant 12), and it adds no Nightly issues line.
+Runs from before the list existed gave counts only, so their companies show after the next run that finds them.
 
 ### Run daily now
 
@@ -329,7 +342,7 @@ Wire shapes: `backend/openapi.json`. Every route below is steward-only.
 | `GET /admin/status` | Record freshness, Cron health | the summary; writes nothing |
 | `GET /admin/runs` | Run history | finished passes, newest first |
 | `GET /admin/issues` | Issues | open now, the last days, facts; writes nothing |
-| `GET /admin/skips`, `GET /admin/skips/{kind}` | Skipped filings | one line per kind; the list under a kind, filtered, sorted and paged; writes nothing |
+| `GET /admin/skips`, `GET /admin/skips/{kind}` | Skipped filings | one line per kind, the listed companies discovery found with no company-list entry included; the list under a kind, filtered, sorted and paged; writes nothing |
 | `GET /admin/stale-companies`, `POST /admin/stale-companies/{security_id}/decide`, `POST /admin/stale-companies/decisions/{decision_id}/reopen` | Stale companies | the tab; record a reason or decide; reopen |
 | `POST /admin/run-daily`, `GET /admin/run-daily/jobs/{job_id}` | Run daily now | start and poll |
 | `POST /admin/backup`, `GET /admin/backup/jobs/{job_id}`, `GET /admin/backups` | Backups | start, poll, list |
@@ -395,6 +408,7 @@ The feed thresholds are in [FEED_MONITORS](FEED_MONITORS.md); why "no" means the
 - The Skipped filings list rides every live run artifact (one compact row per filing, a few hundred KiB a night at
   today's counts), so a read that parses the newest twenty artifacts parses twenty lists; only the newest is shown.
   A filing's first-seen date is not kept: "new" means only "not on the pass before".
+- The discovery lists are never pruned: the card reads every run's file, so the read grows with the number of runs.
 
 ## Related
 

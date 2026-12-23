@@ -1124,7 +1124,17 @@ export function BuildStudio({
         const etfUnread = Array.isArray(r.etf_unread) ? (r.etf_unread as string[]) : [];
         const corpusNoId = num(r.corpus_no_id_count);
         const etfNameless = num(r.etf_nameless_count);
+        // Tier 1 and 2 names whose SEC company details the run asked for and could not read, or never asked for
+        // (past its limit): each keeps its place, on what was already stored (#9)
+        const lines = (v: unknown) => (Array.isArray(v) ? (v as string[]) : []);
+        const enrichAttempted = num(r.enrich_attempted);
+        const enrichUnread = lines(r.enrich_unread);
+        const enrichSkipped = lines(r.enrich_skipped);
+        const etfLookupFailed = lines(r.etf_lookup_failed);
         const hasGap =
+          enrichUnread.length > 0 ||
+          enrichSkipped.length > 0 ||
+          etfLookupFailed.length > 0 ||
           failedNets.length > 0 ||
           etfUnread.length > 0 ||
           corpusNoId > 0 ||
@@ -1148,6 +1158,9 @@ export function BuildStudio({
               ? `${groundedCount} of ${groundingAttempted} LLM-screened`
               : `${groundedCount} LLM-screened`,
           );
+        }
+        if (enrichAttempted > 0) {
+          summaryParts.push(`company details read for ${num(r.enrich_fetched)} of ${enrichAttempted} names`);
         }
         if (tailStatus) {
           summaryParts.push(`tail-sweep ${tailStatus}`);
@@ -1228,6 +1241,33 @@ export function BuildStudio({
                     {etfUnread.length} attached ETF{etfUnread.length === 1 ? "" : "s"} not read
                   </strong>{" "}
                   ({etfUnread.join("; ")})
+                </>
+              )}
+              {etfLookupFailed.length > 0 && (
+                <>
+                  {" · "}
+                  <strong>Fund holdings with no ticker looked up</strong> ({etfLookupFailed.join("; ")}; kept
+                  under Unresolved)
+                </>
+              )}
+              {enrichUnread.length > 0 && (
+                <>
+                  {" · "}
+                  <strong title={enrichUnread.join("\n")}>
+                    {enrichUnread.length} name{enrichUnread.length === 1 ? "" : "s"} whose company details
+                    could not be read
+                  </strong>{" "}
+                  (kept, tiered on what was stored)
+                </>
+              )}
+              {enrichSkipped.length > 0 && (
+                <>
+                  {" · "}
+                  <strong title={enrichSkipped.join("\n")}>
+                    {enrichSkipped.length} name{enrichSkipped.length === 1 ? "" : "s"} whose company details
+                    were not looked up
+                  </strong>{" "}
+                  (kept, tiered on what was stored)
                 </>
               )}
               {corpusNoId > 0 && (

@@ -12,11 +12,11 @@
 <script>
 window.FLOWCHART_DATA = {
   verified: {
-    date: "2026-12-19",
-    fingerprint: "60d65084b02d3883",
+    date: "2026-12-22",
+    fingerprint: "423fa3a62863b3ef",
     files: {
       "backend/agent_tools/views/research/build_studio.py": "c884e6fe1d0a",
-      "backend/app/routers/build_studio.py": "fafe32f7a87f",
+      "backend/app/routers/build_studio.py": "997acd9aced9",
       "backend/dashboards/etfs.py": "0c402811cf0b",
       "backend/domain/thesis.py": "dcff19db5da9",
       "backend/ingest/edgar/client.py": "295e18489286",
@@ -25,11 +25,11 @@ window.FLOWCHART_DATA = {
       "backend/pipeline/populate_master.py": "1a448f3329aa",
       "backend/radar/funds.py": "c48f9bc159ac",
       "backend/repositories/candidate_repo.py": "bf76a13ddbc7",
-      "backend/securities/figi.py": "f2e2395bb9e2",
+      "backend/securities/figi.py": "e9b242343e86",
       "backend/securities/fund_tickers.py": "b2aabf3b1163",
       "backend/securities/master.py": "7d250c0bf9f3",
       "backend/signals/display/etf_flow.py": "0d396eddfc52",
-      "backend/workbench/discovery_v2.py": "90d1244f6c3e",
+      "backend/workbench/discovery_v2.py": "f07e7b5b0d60",
       "backend/workbench/etf_overlap.py": "fd0a14268976",
     }
   },
@@ -259,7 +259,7 @@ window.FLOWCHART_DATA = {
         "Strict alphanumeric allowlist `_CUSIP_RE = ^[A-Z0-9]{1,20}$` rejects malformed/path-traversal inputs.",
         "Caches BOTH positive matches AND negative no-match answers (`ticker: null`) in `data/figi_cache/cusip-{CUSIP}.json` so repeat clicks resolve offline.",
         "Live misses batch-POST with adaptive rate/chunking: 100 jobs @ 4.0 req/s with `OPENFIGI_API_KEY`, or 10 jobs @ 0.4 req/s keyless. Compose passes the key to the API only; unset, the stack runs keyless.",
-        "Answers are written to the cache only after every chunk returns: a fault on a later chunk discards the chunks already answered, and the next pull asks for them again.",
+        "A fault stops the asking at that chunk: the chunks already answered are cached first, then `CusipLookupIncomplete` carries those answers and the ids left unanswered, and the next pull asks only for those.",
         "Unmapped CUSIPs (foreign locals, cash/repo lines) are simply omitted -> land in `unresolved` (#9)."
       ],
       invariants: ["#3 Deterministic triggers", "#9 Recall is sacred", "#11 Exact membership"],
@@ -267,22 +267,22 @@ window.FLOWCHART_DATA = {
     },
     {
       id: "D_FIGI", stage: "S4", kind: "decision", x: 1092, y: 1480, w: 360, h: 76,
-      kicker: "DECISION · FAULT POLICY", title: "OpenFIGI Request Failed?", sub: "Net 3 degrades to filing tickers",
+      kicker: "DECISION · FAULT POLICY", title: "OpenFIGI Request Failed?", sub: "filing tickers + answers received",
       summary: "Decides what Net 3 does when OpenFIGI cannot be reached for uncached CUSIPs.",
       details: [
         "On success: passes `{cusip: ticker}` crosswalk to `master.ids_for_tickers` and `etf_overlap.classify`.",
-        "On exception: routes to `ERR_FIGI`."
+        "On exception: routes to `ERR_FIGI`, which keeps the answers received before the fault."
       ],
       invariants: ["#6 Explainability"],
       code: ["backend/workbench/discovery_v2.py::_run_etf_net"]
     },
     {
       id: "ERR_FIGI", stage: "S4", kind: "skip", x: 1092, y: 1636, w: 360, h: 80,
-      kicker: "FAULT · DEGRADE", title: "Net 3 Degrades", sub: "ticker-only matching",
-      summary: "Lets multi-net discovery keep the filing-stamped tickers. The CUSIP-only holdings then fall to `unresolved` candidates, and nothing on the candidate records that the lookup failed rather than found no match.",
+      kicker: "FAULT · DEGRADE", title: "Net 3 Degrades", sub: "filing tickers + answers received",
+      summary: "Lets multi-net discovery keep the filing-stamped tickers. The CUSIP-only holdings left unanswered then fall to `unresolved` candidates, and the run report names the ETF (`etf_lookup_failed`); nothing on the candidate itself says the lookup failed rather than found no match.",
       details: [
-        "Build Studio Net 3: logs a warning and continues into `M_LOOKUP` with `cusip_tickers = {}` (keeping any holdings that carried `h.ticker`).",
-        "The fault is not named in `etf_unread` or anywhere in the run report: only the server log shows it, so the run strip reads as a clean ETF net."
+        "Build Studio Net 3: names the ETF and continues into `M_LOOKUP` with whatever was answered, often nothing (keeping any holdings that carried `h.ticker`). The answers OpenFIGI gave before the fault are used: `CusipLookupIncomplete.mapped` is the crosswalk.",
+        "The fault is a gap: `etf_lookup_failed` holds one line per ETF with its number of holdings left unanswered, the run strip goes loud and the steward's issue log gets the count."
       ],
       invariants: ["#6 Explainability", "#9 Recall is sacred"],
       code: ["backend/workbench/discovery_v2.py::_run_etf_net"]
@@ -426,7 +426,7 @@ window.FLOWCHART_DATA = {
       name: "OpenFIGI Fault (Net 3 Fallback)",
       tone: "warn",
       dot: "amber",
-      summary: "When OpenFIGI fails on uncached CUSIPs, Discovery Net 3 logs a warning and continues with filing-stamped tickers only.",
+      summary: "When OpenFIGI fails on uncached CUSIPs, Discovery Net 3 names the ETF in `etf_lookup_failed` and continues with filing-stamped tickers and the answers received before the fault.",
       steps: ["D_TK","F_FIGI","D_FIGI","ERR_FIGI","M_LOOKUP","P_PART","OUT_BS"],
       edges: ["e_DTK_FIGI","e_FIGI_DFIGI","e_DFIGI_ERR","e_ERRFIGI_MLOOK","e_MLOOK_PART","e_PART_BS"]
     },
@@ -476,7 +476,7 @@ window.FLOWCHART_DATA = {
     { stage: "Discover", name: "No-lookahead & amendment winner", cond: "`asof` set (`filed > asof` dropped); same-day `NPORT-P` vs `NPORT-P/A`", out: "Only `filed <= asof` eligible; newest `(filed, is_amendment, accession)` wins; empty -> skip (Net 3)", dial: "Settings.sec_browse_edgar_url", node: "D_REF" },
     { stage: "Verify", name: "Series ID verification", cond: "`report.series_id != ident.series_id` or fetch/XML parse error", out: "Net 3 skips the fund (logs a warning on a fetch or parse exception)", dial: "Fixed (#6, #11)", node: "D_SER" },
     { stage: "Crosswalk", name: "CUSIP-to-ticker OpenFIGI leg", cond: "Holdings exist with `not h.ticker and h.cusip`", out: "Batch `figi.map_cusip()` cache-first (incl. negative cache); skipped (0 calls) when all holdings carry tickers", dial: "OPENFIGI_API_KEY, Settings.openfigi_url", node: "D_TK" },
-    { stage: "Crosswalk", name: "OpenFIGI fault policy", cond: "Exception during live OpenFIGI POST", out: "Net 3 logs a warning and degrades to filing-stamped tickers only", dial: "Fixed (#6, #9)", node: "D_FIGI" },
+    { stage: "Crosswalk", name: "OpenFIGI fault policy", cond: "Exception during live OpenFIGI POST", out: "Net 3 names the ETF in `etf_lookup_failed` and degrades to filing-stamped tickers plus the answers received before the fault", dial: "Fixed (#6, #9)", node: "D_FIGI" },
     { stage: "Match", name: "Exact master allowlist & partition", cond: "`effective_ticker` in `master.ids_for_tickers(DATA_TENANT_ID)`", out: "Exact partition into `held`, `available`, and `unresolved` (never joins `master.cusip`, zero fuzzy name guesses, zero drops)", dial: "Fixed (#9, #11)", node: "P_PART" },
     { stage: "Stage", name: "Build Studio stratification", cond: "Discovery Net 3 hit (`etf_holdings`)", out: "`stratify_tier` Tier 1 for enrichment/LLM grounding; stores `2a` (Tier 2) if ETF-only or `1a` (Tier 1) if corroborated (`2b`/`3c` off-thesis, `3a` funds, `3b` inactive or shells); the Inbox read shows `1b` for a large cap; unmatched -> `state='unresolved'`, Tier 2", dial: "LARGE_CAP_CONTEXT_USD (code constant)", node: "OUT_BS" },
     { stage: "Call", name: "A person's placement", cond: "Accept to `voting` (a real link)", out: "The company votes through its own signals; a `silent` placement or no click leaves the call untouched", dial: "Fixed (#3, #10)", node: "CALL_GATE" }

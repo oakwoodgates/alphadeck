@@ -1,9 +1,9 @@
 """The tally a handler reports its skips to, and the one record of a skip.
 
-A handler calls ``SkipReporter.skip`` (or ``SkipTally.add``) and writes nothing: no print, no row, no
-log line. Its caller returns ``SkipTally.rows()`` upward, and the edge (the nightly pass, a CLI) decides
-what prints and what is recorded. A key is ``<kind>:<accession>``; one filing is one row however many
-times it is reported. Pure.
+A handler calls ``SkipReporter.skip`` (or ``SkipTally.add``) and writes nothing. Its caller returns
+``SkipTally.rows()`` upward, and the edge (the nightly pass, a job, a CLI) decides what prints and what
+is recorded. A skipped filing is a ``Skip``; a company with no company-list entry is a
+``MissingCompany``. One ``key`` is one row however many times it is reported. Pure.
 """
 
 from __future__ import annotations
@@ -11,6 +11,7 @@ from __future__ import annotations
 from collections.abc import Collection, Iterable, Iterator
 from dataclasses import dataclass
 from datetime import date
+from typing import Generic, Protocol, TypeVar
 from uuid import UUID
 
 from skips.kinds import kind_of
@@ -61,6 +62,47 @@ class Skip:
         return f"  skip [{self.kind}]: {self.ticker or self.security_id} {form} {self.accession}{when}: {self.reason}"
 
 
+@dataclass(frozen=True)
+class MissingCompany:
+    """A company discovery found that has no entry in the shared company list, so it has no security id.
+    ``found_by`` is the search that found it; ``form``, ``filed`` and ``accession`` are a filing it was
+    found in, where the search states one. At least one of ``cik``, ``ticker`` and ``accession`` is set.
+    """
+
+    kind: str
+    found_by: str
+    cik: str | None = None
+    ticker: str | None = None
+    name: str | None = None
+    form: str | None = None
+    filed: date | None = None
+    accession: str | None = None
+
+    @property
+    def company(self) -> str:
+        """The company's identity across searches and runs: its CIK, else its ticker, else the filing."""
+        if self.cik:
+            return f"cik:{self.cik}"
+        return f"ticker:{self.ticker}" if self.ticker else f"filing:{self.accession}"
+
+    @property
+    def key(self) -> str:
+        return f"{self.kind}:{self.found_by}:{self.company}"
+
+
+class Reported(Protocol):
+    """What a tally holds: a registered ``kind`` and the ``key`` that makes two reports one row."""
+
+    @property
+    def kind(self) -> str: ...
+
+    @property
+    def key(self) -> str: ...
+
+
+R = TypeVar("R", bound=Reported)
+
+
 def dedup_skips(skips: Iterable[Skip]) -> dict[str, Skip]:
     """``key -> skip``, first occurrence wins: one filing is ONE row even when two theses hold the name."""
     out: dict[str, Skip] = {}
@@ -69,18 +111,18 @@ def dedup_skips(skips: Iterable[Skip]) -> dict[str, Skip]:
     return out
 
 
-class SkipTally:
+class SkipTally(Generic[R]):
     """An append-only collection of skips, deduped by key, in the order first reported. ``add`` refuses
     an unregistered kind."""
 
     def __init__(self) -> None:
-        self._rows: dict[str, Skip] = {}
+        self._rows: dict[str, R] = {}
 
-    def add(self, skip: Skip) -> None:
+    def add(self, skip: R) -> None:
         kind_of(skip.kind)
         self._rows.setdefault(skip.key, skip)
 
-    def extend(self, skips: Iterable[Skip]) -> None:
+    def extend(self, skips: Iterable[R]) -> None:
         for s in skips:
             self.add(s)
 
@@ -88,13 +130,13 @@ class SkipTally:
         """A handle bound to one company, for a handler that knows only the filing."""
         return SkipReporter(self, security_id, ticker)
 
-    def rows(self) -> tuple[Skip, ...]:
+    def rows(self) -> tuple[R, ...]:
         return tuple(self._rows.values())
 
     def __len__(self) -> int:
         return len(self._rows)
 
-    def __iter__(self) -> Iterator[Skip]:
+    def __iter__(self) -> Iterator[R]:
         return iter(self.rows())
 
 
@@ -102,7 +144,7 @@ class SkipTally:
 class SkipReporter:
     """A ``SkipTally`` bound to one company; what a per-company handler is handed."""
 
-    tally: SkipTally
+    tally: SkipTally[Skip]
     security_id: UUID
     ticker: str | None
 
@@ -124,13 +166,13 @@ class SkipReporter:
                 self.ticker,
                 clip_reason(reason),
                 form=form,
-                filed=_date(filed),
+                filed=listed_date(filed),
                 other_cik=other_cik,
             )
         )
 
 
-def _date(value: date | str | None) -> date | None:
+def listed_date(value: date | str | None) -> date | None:
     """A listed filing date, or ``None`` when absent or malformed (the skip is still recorded)."""
     if value is None or isinstance(value, date):
         return value

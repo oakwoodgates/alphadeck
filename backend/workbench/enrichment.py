@@ -77,16 +77,18 @@ def enrich_for_ciks(
 
 def identities_for_ciks(edgar, cik_to_sid: Mapping[str, UUID]) -> dict[UUID, SecurityIdentity]:
     """The identity ``enrich_for_ciks`` would store, per master id, without storing it (a plain
-    user's draft). The same fetch and genuine-document rule; a fault logs and leaves that name out.
-    Touches no database."""
+    user's draft). The same fetch and genuine-document rule; a fault leaves that name out of the result,
+    and the caller reports every name left out. Touches no database."""
     out: dict[UUID, SecurityIdentity] = {}
     for cik, sid in cik_to_sid.items():
         try:
             subs = fetch_submissions(edgar, cik)
             if not subs.get("cik"):
-                continue
+                continue  # quiet: left out of the result, which the caller compares with what it asked for
             out[sid] = parse_identity(subs)
-        except Exception:
+        except (
+            Exception
+        ):  # quiet: left out of the result, which the caller compares with what it asked for
             _log.warning(
                 "identity: submissions read failed for CIK %s; left un-enriched", cik, exc_info=True
             )

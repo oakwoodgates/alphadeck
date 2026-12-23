@@ -6,15 +6,24 @@ written by the REAL artifact writer into the conftest-redirected run home; DB-ba
 from __future__ import annotations
 
 import json
+import os
 import uuid
 from datetime import date, datetime, timezone
+
+import pytest
 
 from db.session import DEFAULT_TENANT_ID
 from pipeline.cron_run_log import write_cron_run_log
 from pipeline.ingest_skips import diff_skips
-from skips.kinds import FORM4_OTHER_ISSUER, FORM4_UNPARSEABLE, SCHEDULE13_OUTBOUND
-from skips.tally import Skip
+from skips.kinds import (
+    DISCOVERY_NO_ENTRY,
+    FORM4_OTHER_ISSUER,
+    FORM4_UNPARSEABLE,
+    SCHEDULE13_OUTBOUND,
+)
+from skips.tally import MissingCompany, Skip
 from tests.pipeline.catchup_pass_stubs import Name, covered, skipped
+from workbench.discovery_skip_log import write_missing
 
 _START = datetime(2099, 1, 3, 3, 30, tzinfo=timezone.utc)
 _END = datetime(2099, 1, 3, 4, 0, tzinfo=timezone.utc)
@@ -44,6 +53,10 @@ def _write(run_dir, skips, previous, *, started=_START, results=()):
     )
 
 
+def _missing(found_by: str = "filing search", **kw) -> MissingCompany:
+    return MissingCompany(DISCOVERY_NO_ENTRY, found_by, **kw)
+
+
 def _kinds(client) -> dict:
     r = client.get("/admin/skips")
     assert r.status_code == 200, r.text
@@ -55,7 +68,8 @@ def test_no_pass_yet_reads_every_kind_at_zero(client):
     assert r.status_code == 200
     body = r.json()
     assert body["asof"] is None
-    assert [k["total"] for k in body["kinds"]] == [0, 0, 0, 0]
+    assert [k["total"] for k in body["kinds"]] == [0, 0, 0, 0, 0]
+    assert (body["discovery_runs"], body["discovery_newest"]) == (0, None)
     rows = client.get(f"/admin/skips/{FORM4_UNPARSEABLE}").json()
     assert rows["rows"] == [] and rows["rows_recorded"] is False
 
@@ -81,6 +95,7 @@ def test_one_line_per_kind_and_the_sorted_filtered_paged_list(client, db, cron_r
 
     kinds = _kinds(client)
     assert list(kinds) == [
+        DISCOVERY_NO_ENTRY,
         FORM4_UNPARSEABLE,
         "schedule13_identity",
         FORM4_OTHER_ISSUER,
@@ -214,3 +229,85 @@ def test_a_catch_up_that_walked_some_theses_is_flagged_partial(client, db, cron_
     body = client.get("/admin/skips").json()
     assert (body["partial"], body["theses_covered"], body["theses_total"]) == (False, 2, 2)
     assert client.get(f"/admin/skips/{FORM4_UNPARSEABLE}").json()["partial"] is False
+
+
+def test_only_listed_companies_with_no_entry_are_listed_the_rest_are_one_count(
+    client, db, sec_ticker_file
+):
+    """Listed: SEC's ticker file has the exact CIK and the shared company list does not. The rest is a count."""
+    sec_ticker_file((707, "OLDR"), (808, "SWGT"), (808, "SWGT-B"), (909, "HELD"), (9999, "WGLY"))
+    _security(db, "HELD", "0000000909")
+    write_missing(
+        [_missing(cik="0000000707", name="Older Stray Inc", form="S-1", filed=date(2026, 1, 9))]
+    )
+    write_missing(
+        [
+            _missing(
+                cik="0000000808",
+                name="Stray Widgets Inc",
+                form="10-K",
+                filed=date(2026, 3, 4),
+                accession="0000000808-26-000001",
+            ),
+            _missing(cik="0000000606", name="Stray Subsidiary LLC", ticker="SWGT"),
+            _missing("fund radar", ticker="WGLY", name="Widget Lattice Fund"),  # no CIK to match by
+            _missing(cik="0000000909", name="Now Held Inc"),
+            _missing("fund radar", ticker="HELD", name="Held By Ticker"),
+        ]
+    )
+    body = client.get("/admin/skips").json()
+    line = next(k for k in body["kinds"] if k["kind"] == DISCOVERY_NO_ENTRY)
+    assert (line["source"], line["tone"]) == ("discovery", "loss")
+    assert (line["total"], line["new"], line["rows_recorded"]) == (2, 1, True)
+    assert (body["discovery_no_ticker"], body["discovery_unchecked"]) == (2, 0)
+    assert body["discovery_file_at"] is not None
+    assert body["discovery_runs"] == 2 and body["asof"] is None  # no nightly pass is needed
+
+    def names(query: str) -> list[str]:
+        r = client.get(f"/admin/skips/{DISCOVERY_NO_ENTRY}?{query}")
+        assert r.status_code == 200, r.text
+        return [x["name"].split()[0] for x in r.json()["rows"]]
+
+    assert names("sort=name&dir=asc") == ["Older", "Stray"]
+    assert names("sort=cik&dir=desc") == ["Stray", "Older"]
+    assert names("q=stray+widgets") == ["Stray"]
+    assert names("form=S-1") == ["Older"]
+    assert names("new_only=true") == ["Stray"]
+    row = client.get(f"/admin/skips/{DISCOVERY_NO_ENTRY}?q=0000000808").json()["rows"][0]
+    assert row["security_id"] is None and row["found_by"] == "filing search"
+    assert row["ticker"] == "SWGT"  # the file's own first ticker
+    assert row["filing_url"].endswith("/808/000000080826000001/0000000808-26-000001-index.htm")
+    assert client.get("/admin/status").json()["nightly_issues"] is None  # not a nightly problem
+
+
+@pytest.mark.parametrize("damage", ["missing", "not json", "empty"])
+def test_a_ticker_file_that_cannot_be_read_is_not_checked_never_no_ticker(
+    client, sec_ticker_file, damage
+):
+    write_missing([_missing(cik="0000000707", name="Stray Inc"), _missing(cik="0000000808")])
+    if damage == "empty":
+        sec_ticker_file()
+    elif damage == "not json":
+        sec_ticker_file((707, "STRY")).write_text("{", encoding="utf-8")
+    body = client.get("/admin/skips").json()
+    assert (body["discovery_unchecked"], body["discovery_no_ticker"]) == (2, 0)
+    line = next(k for k in body["kinds"] if k["kind"] == DISCOVERY_NO_ENTRY)
+    assert (line["total"], line["rows_recorded"]) == (0, False)
+    got = client.get(f"/admin/skips/{DISCOVERY_NO_ENTRY}").json()
+    assert (got["total"], got["rows_recorded"]) == (0, False)
+
+
+def test_a_company_that_lists_later_shows_and_leaves_once_the_company_list_has_it(
+    client, db, sec_ticker_file
+):
+    def total() -> int:
+        return client.get(f"/admin/skips/{DISCOVERY_NO_ENTRY}").json()["total"]
+
+    write_missing([_missing(cik="0000000707", name="Stray Inc")])
+    sec_ticker_file((1, "OTHR"))
+    assert total() == 0
+    path = sec_ticker_file((1, "OTHR"), (707, "STRY"))
+    os.utime(path, ns=(1, 1))  # the reader keys on the file's time
+    assert total() == 1
+    _security(db, "STRY", "0000000707")
+    assert total() == 0

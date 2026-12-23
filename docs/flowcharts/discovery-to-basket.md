@@ -1,6 +1,6 @@
 # Discovery to basket flowchart
 
-> **Verified against code, 2026-12-19.** The 27 backend files this chart cites are unchanged since that check (docstrings, comments and whitespace aside).
+> **Verified against code, 2026-12-22.** The 28 backend files this chart cites are unchanged since that check (docstrings, comments and whitespace aside).
 
 How a thesis becomes a placed basket in Build Studio, traced from the code: the Blueprint and the commit that create a card and its term set, the discovery job (`run_multinet_discovery`) with its five nets, entity resolution, tiers and the model's screen, how a name lands in the Inbox and in which state, the per-name reads, and triage through every candidate state into the basket. It ends where a basket add starts the member load, which the `onboarding` chart draws. Read this companion beside the interactive chart, [discovery-to-basket.html](./discovery-to-basket.html); the owning docs are `docs/BUILD_STUDIO.md` and `docs/DISCOVERY.md`.
 
@@ -92,8 +92,8 @@ How a thesis becomes a placed basket in Build Studio. The Blueprint drafts links
 | Anchor resolution | Exact ticker in the master | Member and manual candidate; else skipped (named in the Blueprint's cut_notes) | `D_ANCHOR` |
 | Start | Discovery already running on the card; running jobs at the cap | 409; 429; else 202 and one chain_draft unit | `DISC_START` |
 | Term source | Any thesis_term rows; a link scope | thesis_term else term_set; scoped terms else card-wide | `TERM_SRC` |
-| CIK bind | EFTS filer CIK has a master row | Bound; else dropped and counted (`efts_unbound_count`) | `D_CIK` |
-| Enrichment queue | Pre-tier 1 or 2 with a CIK, best first | Enriched up to 200; rest kept un-enriched | `PRE_TIER` |
+| CIK bind | EFTS filer CIK has a master row | Bound; else dropped, counted (`efts_unbound_count`) and shown on Admin | `D_CIK` |
+| Enrichment queue | Pre-tier 1 or 2 with a CIK, best first | Enriched up to 200; the rest kept un-enriched and listed (`enrich_skipped`) | `PRE_TIER` |
 | Tail-sweep bind | Bare or US-exchange ticker in the master | Bound with source tail_sweep; else unresolved | `D_TAIL` |
 | Who is screened | Tier 1 or 2, status not inactive, top 250 by evidence | Sent in batches of 10; else `evidence_json.grounded` false | `POOL` |
 | Sub-tier | Fund; shell, inactive, no ticker, stale; boilerplate; off_thesis; core evidence; cap | 3a; 3b; 3c; 2b (Conflict) or 3c; 1a (1b, market cap $25B or more, only on the Inbox read, which has the market cap); else 2a (Verify) or 3c | `SUBTIER` |
@@ -156,7 +156,7 @@ How a thesis becomes a placed basket in Build Studio. The Blueprint drafts links
 ## Known limits
 
 - A typed anchor not in the master is named in the Blueprint's `cut_notes`, but the commit's response gives only a count of anchors added, so an anchor typed into a request that skipped the Blueprint is skipped with no message.
-- Still uncounted: a fund launch whose series matches the terms but has no symbol on file, or whose series is flagged private-to-public, is skipped with no count; a tail-sweep line that is not a bullet is never read; a saved-run load's unresolved rows and ids no longer in the master. The names past the 200 enrichment cap stay in the run, but the report gives `enriched_count`, not the shortfall.
+- Still uncounted: a fund launch whose series matches the terms but has no symbol on file, or whose series is flagged private-to-public, is skipped with no count; a tail-sweep line that is not a bullet is never read; a saved-run load's unresolved rows and ids no longer in the master.
 - Unresolved holdings with one name and no ticker share one Inbox row even when their CUSIPs differ (the Inbox keys an unbound row on ticker and name); every weight is kept on the row with its CUSIP and ISIN.
 - A later run never re-binds an `unresolved` row: once the company binds, it gets a second row and the unresolved one stays. A manual add of it does the same.
 - The corpus net builds one query per link, the three fixed silent links included, and never adds the card-wide terms to a query when the card has links.

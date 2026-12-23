@@ -23,6 +23,16 @@ _CUSIP_RATE_NO_KEY = 0.4  # 25 requests / minute
 _CUSIP_RE = re.compile(r"^[A-Z0-9]{1,20}$")
 
 
+class CusipLookupIncomplete(RuntimeError):
+    """OpenFIGI failed before every CUSIP was answered. ``mapped`` holds the tickers that were (cached ids
+    included), ``unanswered`` the ids that were not; each answer is already cached, so a later call asks only
+    for the rest."""
+
+    def __init__(self, mapped: dict[str, str], unanswered: frozenset[str]) -> None:
+        self.mapped, self.unanswered = mapped, unanswered
+        super().__init__(f"OpenFIGI left {len(unanswered)} CUSIP(s) unanswered")
+
+
 def map_ticker(
     ticker: str,
     *,
@@ -53,18 +63,18 @@ def map_cusip(
     cache_dir: Path | None = None,
     allow_live: bool = False,
 ) -> dict[str, str]:
-    """Batch-resolve CUSIPs to their US ticker via OpenFIGI (``idType: ID_CUSIP``): a deterministic
-    identifier map for ETF holdings that carry no ticker. Returns ``{cusip: ticker}`` for the mapped
-    subset only; an unplaced CUSIP is omitted. Cache-first per CUSIP, the no-match answer cached
-    too; uncached ids with ``allow_live=False`` raise ``CacheMiss``. Live misses are batched and
-    rate-limited."""
+    """Batch-resolve CUSIPs to their US ticker via OpenFIGI, for ETF holdings that carry no ticker.
+    Returns ``{cusip: ticker}`` for the mapped subset only. Cache-first per CUSIP, the no-match answer
+    cached too; uncached ids with ``allow_live=False`` raise ``CacheMiss``. Live misses are batched and
+    rate-limited; a failed batch raises ``CusipLookupIncomplete`` after the answers so far are cached.
+    """
     cache_dir = cache_dir or _DEFAULT_CACHE
     wanted: list[str] = []
     seen: set[str] = set()
     for c in cusips:
         cu = (c or "").strip().upper()
         if not cu or not _CUSIP_RE.fullmatch(cu) or cu in seen:
-            continue
+            continue  # quiet: no usable id, or a repeat; the caller still holds the holding by name
         seen.add(cu)
         wanted.append(cu)
     result: dict[str, str] = {}
@@ -83,7 +93,7 @@ def map_cusip(
                 f"no cached OpenFIGI CUSIP mapping for {len(misses)} ids "
                 f"(first: {misses[0]!r}; live pulls disabled)"
             )
-        fetched = _fetch_cusips_live(misses)
+        fetched, fault = _fetch_cusips_live(misses)
         cache_dir.mkdir(parents=True, exist_ok=True)
         for cu, ticker in fetched.items():
             (cache_dir / f"cusip-{cu}.json").write_text(
@@ -91,6 +101,8 @@ def map_cusip(
             )
             if ticker:
                 result[cu] = ticker
+        if fault is not None:
+            raise CusipLookupIncomplete(result, frozenset(misses) - fetched.keys()) from fault
     return result
 
 
@@ -116,9 +128,10 @@ def _fetch_live(ticker: str) -> dict[str, str | None]:
     }
 
 
-def _fetch_cusips_live(cusips: list[str]) -> dict[str, str | None]:
-    """POST the uncached CUSIPs to OpenFIGI /mapping in key-sized chunks; ``None`` = no US-line match
-    (cached as the negative answer). The response array is position-parallel to the jobs array."""
+def _fetch_cusips_live(cusips: list[str]) -> tuple[dict[str, str | None], Exception | None]:
+    """POST the uncached CUSIPs to OpenFIGI in key-sized chunks; ``None`` = no US-line match. The response
+    is position-parallel to the jobs, so a short one fails its chunk. Stops at the first failed chunk (an
+    outage would cost a timeout per chunk) and returns the answers so far with that error."""
     import httpx
 
     from ingest.http import RateLimiter
@@ -135,10 +148,14 @@ def _fetch_cusips_live(cusips: list[str]) -> dict[str, str | None]:
         chunk = cusips[i : i + batch]
         rate.acquire()
         body = [{"idType": "ID_CUSIP", "idValue": cu, "exchCode": "US"} for cu in chunk]
-        resp = httpx.post(s.openfigi_url, json=body, headers=headers, timeout=s.http_timeout_s)
-        resp.raise_for_status()
-        for cu, item in zip(chunk, resp.json()):
-            matches = (item or {}).get("data") or []
-            ticker = (matches[0].get("ticker") or None) if matches else None
-            out[cu] = ticker
-    return out
+        try:
+            resp = httpx.post(s.openfigi_url, json=body, headers=headers, timeout=s.http_timeout_s)
+            resp.raise_for_status()
+            answered: dict[str, str | None] = {}
+            for cu, item in zip(chunk, resp.json(), strict=True):
+                matches = (item or {}).get("data") or []
+                answered[cu] = (matches[0].get("ticker") or None) if matches else None
+        except Exception as exc:
+            return out, exc  # quiet: map_cusip raises it with the count of ids left unanswered
+        out.update(answered)
+    return out, None

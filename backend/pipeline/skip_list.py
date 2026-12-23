@@ -1,9 +1,9 @@
 """Admin's read of the skipped filings: one line per kind, and the sorted, filtered page under a kind.
 
 Reads the newest finished live pass (``newest_skip_pass``): its ``ingest_skips`` counts and its
-``ingest_skip_rows`` list (``pipeline/ingest_skips.py``). A pass from before the list has counts and
-no rows (``rows_recorded`` false). A catch-up that walked only some theses holds only their skips
-(``coverage``), flagged on the card. Pure: the caller hands in the artifacts and the company CIKs.
+``ingest_skip_rows`` list. A pass from before the list has no rows (``rows_recorded`` false); a catch-up
+that walked only some theses holds only their skips (``coverage``). The page also serves the companies
+discovery found with no company-list entry (``missing_rows``). Pure: the caller hands in the artifacts.
 """
 
 from __future__ import annotations
@@ -16,8 +16,21 @@ from typing import Any
 from pipeline.cron_run_log import is_finished, thesis_covered
 from pipeline.ingest_skips import ROW_COLUMNS, ROWS_KEY
 from skips.kinds import NIGHTLY_ISSUES, RUN_REPORT, SkipKind, kinds_showing
+from workbench.discovery_skip_log import FoundCompany
 
-SORTS = ("company", "cik", "form", "filed", "accession", "other_cik", "reason", "new")
+SORTS = (
+    "company",
+    "name",
+    "cik",
+    "form",
+    "filed",
+    "accession",
+    "other_cik",
+    "reason",
+    "found_by",
+    "last_found",
+    "new",
+)
 PAGE_SIZE_MAX = 200
 
 
@@ -107,8 +120,13 @@ def new_loss_lines(payloads: Iterable[Mapping[str, Any]]) -> list[KindLine]:
 
 @dataclass(frozen=True)
 class SkipRow:
-    accession: str
-    security_id: str
+    """One row of a kind's list. ``row_id`` is unique within the kind: the accession of a skipped filing,
+    or the company's identity for a company with no company-list entry (``security_id`` ``None``; only
+    those rows have ``name``, ``found_by`` and ``last_found``)."""
+
+    row_id: str
+    accession: str | None
+    security_id: str | None
     ticker: str | None
     cik: str | None
     form: str | None
@@ -116,6 +134,9 @@ class SkipRow:
     other_cik: str | None
     reason: str | None
     new: bool
+    name: str | None = None
+    found_by: str | None = None
+    last_found: date | None = None
 
 
 def _date(v: object) -> date | None:
@@ -160,6 +181,7 @@ def to_rows(raw: Iterable[Mapping[str, Any]], ciks: Mapping[str, str | None]) ->
             continue
         out.append(
             SkipRow(
+                row_id=acc,
                 accession=acc,
                 security_id=sid,
                 ticker=_str(r.get("ticker")),
@@ -174,9 +196,31 @@ def to_rows(raw: Iterable[Mapping[str, Any]], ciks: Mapping[str, str | None]) ->
     return out
 
 
+def missing_rows(companies: Iterable[FoundCompany]) -> list[SkipRow]:
+    """The companies discovery found with no company-list entry, as rows of the same list."""
+    return [
+        SkipRow(
+            row_id=c.latest.company,
+            accession=c.latest.accession,
+            security_id=None,
+            ticker=c.latest.ticker,
+            cik=c.latest.cik,
+            form=c.latest.form,
+            filed=c.latest.filed,
+            other_cik=None,
+            reason=None,
+            new=c.new,
+            name=c.latest.name,
+            found_by=", ".join(c.found_by),
+            last_found=c.last_found.date(),
+        )
+        for c in companies
+    ]
+
+
 @dataclass(frozen=True)
 class RowQuery:
-    """The list view: ``q`` matches ticker, CIK or accession (case-insensitive substring); ``form`` is
+    """The list view: ``q`` matches ticker, name, CIK or accession (case-insensitive substring); ``form`` is
     exact; ``since`` and ``until`` bound the filed date, inclusive (a row with no date never matches a
     bound); ``new_only`` keeps the new. ``sort`` is one of ``SORTS``; ``page`` counts from 1."""
 
@@ -194,7 +238,7 @@ class RowQuery:
 def _matches(r: SkipRow, qy: RowQuery) -> bool:
     if qy.q:
         needle = qy.q.strip().lower()
-        hay = " ".join(x for x in (r.ticker, r.cik, r.accession, r.other_cik) if x).lower()
+        hay = " ".join(x for x in (r.ticker, r.name, r.cik, r.accession, r.other_cik) if x).lower()
         if needle not in hay:
             return False
     if qy.form and (r.form or "") != qy.form:
@@ -211,14 +255,17 @@ def _key(sort: str):
         v: object
         if sort == "company":
             v = (r.ticker or "").upper()
-        elif sort == "filed":
-            v = r.filed.isoformat() if r.filed else ""
+        elif sort in ("filed", "last_found"):
+            day = getattr(r, sort)
+            v = day.isoformat() if day else ""
+        elif sort == "name":
+            v = (r.name or "").upper()
         elif sort == "new":
             v = r.new
         else:
             v = getattr(r, sort) or ""
-        # a blank sorts last either way round only for the primary key; the accession breaks ties
-        return (v == "", v, r.accession)
+        # a blank sorts last either way round only for the primary key; the row id breaks ties
+        return (v == "", v, r.row_id)
 
     return k
 
@@ -236,7 +283,7 @@ def query_rows(rows: list[SkipRow], qy: RowQuery) -> RowPage:
     hit = [r for r in rows if _matches(r, qy)]
     blank = [r for r in hit if _key(sort)(r)[0]]
     full = sorted((r for r in hit if not _key(sort)(r)[0]), key=_key(sort), reverse=qy.desc)
-    ordered = full + sorted(blank, key=lambda r: r.accession)
+    ordered = full + sorted(blank, key=lambda r: r.row_id)
     size = min(max(qy.page_size, 1), PAGE_SIZE_MAX)
     start = (max(qy.page, 1) - 1) * size
     forms = sorted({r.form for r in rows if r.form})
