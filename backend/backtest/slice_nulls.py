@@ -511,7 +511,7 @@ def main(argv: list[str] | None = None) -> int:
     try:
         slice_ = SliceSpec.parse(args.slice)
     except SliceKeyError as exc:
-        print(f"ERROR: {exc}", file=sys.stderr)
+        print(f"ERROR: {exc}", file=sys.stderr)  # quiet: printed to the operator, with exit code 2
         return 2
 
     root = Path(args.root or store.DEFAULT_ROOT)
@@ -556,7 +556,7 @@ def main(argv: list[str] | None = None) -> int:
     try:
         result = analyze_pass(dirs, mirror, slice_, pass_id=pass_id)
     except SliceKeyError as exc:
-        print(f"ERROR: {exc}", file=sys.stderr)
+        print(f"ERROR: {exc}", file=sys.stderr)  # quiet: printed to the operator, with exit code 2
         return 2
 
     print(result.render())

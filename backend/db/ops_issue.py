@@ -271,7 +271,7 @@ def _write(conn: psycopg.Connection, rep: Report) -> None:
             cur.execute(_UPSERT_SQL, _params(rep))
         conn.commit()
     except psycopg.errors.ForeignKeyViolation:
-        conn.rollback()
+        conn.rollback()  # quiet: written again without the unknown ids, so the report is kept
         with conn.cursor() as cur:
             cur.execute(_UPSERT_SQL, _params(rep, drop_ids=True))
         conn.commit()
@@ -371,7 +371,7 @@ class DatabaseSink:
                 self._q.put(None, timeout=max(0.1, timeout_s))
                 t.join(timeout_s)
         except Exception:  # noqa: BLE001
-            pass
+            pass  # quiet: the tests' shutdown; a report not written stays in the pending count
 
     def stats(self) -> dict[str, int]:
         with self._done:
@@ -409,19 +409,21 @@ class DatabaseSink:
                     except psycopg.OperationalError:
                         _log.warning(
                             "ops issue writer: connection failed (attempt %d)", attempt + 1
-                        )
+                        )  # quiet: tried again; a report given up is counted as failed below
                         conn = _close(conn)
                         time.sleep(backoff)
                         backoff = min(backoff * 2, BACKOFF_MAX_S)
                     except Exception as exc:  # noqa: BLE001 — any other error: drop this report
-                        _log.warning("ops issue writer: write failed (%s)", type(exc).__name__)
+                        _log.warning(
+                            "ops issue writer: write failed (%s)", type(exc).__name__
+                        )  # quiet: counted as failed below
                         try:
                             conn.rollback()  # type: ignore[union-attr]
                         except Exception:  # noqa: BLE001
-                            conn = _close(conn)
+                            conn = _close(conn)  # quiet: the next report reconnects
                         break
             except BaseException:  # noqa: BLE001 — the writer thread never dies
-                conn = _close(conn)
+                conn = _close(conn)  # quiet: counted as failed below, which Admin Issues shows
             finally:
                 with self._done:
                     if ok:
@@ -437,7 +439,7 @@ def _close(conn: psycopg.Connection | None) -> None:
         try:
             conn.close()
         except Exception:  # noqa: BLE001
-            pass
+            pass  # quiet: the connection is being thrown away
     return None
 
 
@@ -535,7 +537,7 @@ def report(
         try:
             _log.warning("ops issue report failed (fail-open)", exc_info=True)
         except Exception:  # noqa: BLE001
-            pass
+            pass  # quiet: the log line itself failed, so nothing is left to write to
 
 
 def report_skips(skips: Iterable[Skip]) -> None:
@@ -578,7 +580,7 @@ def report_now(
         try:
             _log.warning("ops issue report failed (fail-open)", exc_info=True)
         except Exception:  # noqa: BLE001
-            pass
+            pass  # quiet: the log line itself failed, so nothing is left to write to
 
 
 def operator_slack_failed(phrase: str) -> None:
@@ -594,7 +596,7 @@ def flush(timeout_s: float = ATEXIT_FLUSH_S) -> bool:
     try:
         return bool(_sink.flush(timeout_s))
     except Exception:  # noqa: BLE001
-        return False
+        return False  # quiet: False tells the caller that reports may still be waiting
 
 
 # --- the reads and the prune (the Admin package and the nightly) ---------------------------------------------

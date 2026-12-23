@@ -137,7 +137,7 @@ def _index_lock(root: str | Path | None = None, *, timeout_s: float = 30.0) -> I
     while fd is None:
         try:
             fd = os.open(path, os.O_CREAT | os.O_EXCL | os.O_WRONLY)
-        except FileExistsError:
+        except FileExistsError:  # quiet: another run holds the lock; the loop waits and tries again
             if time.monotonic() > deadline:
                 # abandoned, not contended: break it and take the lock on the next turn
                 try:
@@ -145,7 +145,7 @@ def _index_lock(root: str | Path | None = None, *, timeout_s: float = 30.0) -> I
                     if age > timeout_s:
                         path.unlink(missing_ok=True)
                 except OSError:
-                    pass
+                    pass  # quiet: the lock file moved under us; the loop tries again
                 deadline = time.monotonic() + timeout_s
             time.sleep(0.05)
     try:

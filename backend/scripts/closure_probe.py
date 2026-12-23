@@ -191,7 +191,9 @@ def main(
     try:
         args = _parser().parse_args(own)
     except SystemExit as exc:
-        return 0 if exc.code == 0 else 2
+        return (
+            0 if exc.code == 0 else 2
+        )  # quiet: argparse has already printed the usage error or the help
     pytest_args = pytest_args or list(DEFAULT_PYTEST_ARGS)
     if any(a.startswith(("--junitxml", "--junit-xml")) for a in pytest_args):
         print("closure_probe: the probe sets --junitxml itself", file=sys.stderr)

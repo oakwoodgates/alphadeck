@@ -144,7 +144,7 @@ class RecordingClient(EdgarClient):
                 st = path.stat()
                 size, mtime = st.st_size, round(st.st_mtime, 3)
             except OSError:
-                pass
+                pass  # quiet: the read is still recorded, without its size and time
         self.reads.append({"key": key, "status": status, "size": size, "mtime": mtime})
 
     def get_text(
@@ -269,11 +269,11 @@ def universe(conn: psycopg.Connection, tickers: Sequence[str] = ()) -> Universe:
     for sid, m in masters.items():
         t = (m.get("ticker") or "").upper()
         if want and t not in want:
-            continue
+            continue  # quiet: not one of the tickers asked for
         seen.add(t)
         if not extractable(m):
             etfs.append(m.get("ticker") or str(sid))
-            continue
+            continue  # quiet: named in the universe's ETF list
         out.append(
             Company(
                 security_id=sid,
@@ -303,7 +303,7 @@ def _require_today_seam(extract: Callable[..., Any]) -> None:
     try:
         params = inspect.signature(extract).parameters
     except (TypeError, ValueError):  # pragma: no cover - a builtin
-        return
+        return  # quiet: a callable with no signature cannot be checked here; a wrong one fails when called
     if "today" not in params:
         raise VerifyRefused(
             "this checkout's extract_with_annual_fallback takes no today= argument (the verify kit's seam); merge "
@@ -399,16 +399,18 @@ def snapshot(
         rows.append(entry)
         if not c.cik or not str(c.cik).strip().isdigit():
             entry["status"] = NO_CIK
-            continue
+            continue  # quiet: the row carries the no-CIK status
         client.reads = []
         try:
             result = extract(client, str(c.cik).strip(), values_only=True, today=today)
-        except CacheMiss as exc:
+        except CacheMiss as exc:  # quiet: the row carries the not-cached status and the reason
             entry["status"], entry["error"] = NOT_CACHED, error_reason(exc)
         except (
             Exception
         ) as exc:  # noqa: BLE001 — every company's fault is its own row, counted and listed
-            entry["status"], entry["error"] = f"error:{type(exc).__name__}", error_reason(exc)
+            entry["status"], entry["error"] = f"error:{type(exc).__name__}", error_reason(
+                exc
+            )  # quiet: the row carries the error status and the reason
         else:
             entry["empty_reason"] = result.empty_reason
             entry["runway_empty_reason"] = result.runway_empty_reason
@@ -641,7 +643,7 @@ def load_answer_key(
                         event_date=_iso(cand.get("event_date")),
                     )
                 )
-            continue
+            continue  # quiet: a dismissal writes no value; it is kept in the entry's dismissals
         fact = facts.get(str(d["fact_id"])) if d["fact_id"] is not None else None
         if fact is None:
             continue

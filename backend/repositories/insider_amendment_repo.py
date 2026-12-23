@@ -557,7 +557,7 @@ def items(
         for acc, link in latest.items():
             f = filings.get((sid, acc))
             if f is None:
-                continue  # a link without its filing record cannot be shown honestly
+                continue  # quiet: cannot happen: the filing record and its link are written in one transaction
             link_d, verdict = standing.get(acc, (None, None))
             eff = effect_of(link, link_d, verdict)
             if sid not in held_cache:
@@ -880,7 +880,7 @@ def sweep(
         decisions = _decisions(conn, it.security_id, it.accession)
         eff, _, _ = _state(links, decisions, it.accession)
         if decisions or eff.disposition != it.effective.disposition:
-            continue  # decided (or re-linked) since the read: the newer state wins
+            continue  # quiet: decided or re-linked since the read: the newer state wins
         v = system_decision_values(
             tenant_id=links[-1]["tenant_id"],
             security_id=it.security_id,
@@ -901,7 +901,7 @@ def sweep(
         decisions = _decisions(conn, it.security_id, it.accession)
         latest = latest_by_accession(links, "amendment_accession")[it.accession]
         if decisions or str(latest["disposition"]) != AMBIGUOUS:
-            continue  # decided (or re-linked) since the read: the newer state wins
+            continue  # quiet: decided or re-linked since the read: the newer state wins
         with conn.cursor() as cur:
             write_pick(
                 cur,
@@ -1029,11 +1029,11 @@ def relink_plan(
         recs = [filings.get((sid, acc)) for acc in latest]
         first = next((f for f in recs if f is not None), None)
         if first is None:
-            continue
+            continue  # quiet: cannot happen: every link is written with its filing record
         idx = index(sid, first.get("member_cik"))
         if idx is None:
             plan.no_index.append((first.get("ticker"), sid, len(latest)))
-            continue
+            continue  # quiet: listed in the plan's no_index just above
         held = stored_rows_by_accession(conn, sid, tenant_id=first["tenant_id"])
         # the stored rows alone — the view every link was computed on before the linker saw held rows; read
         # only for a security with a held Form 4 row (otherwise the two views are the same)
@@ -1045,7 +1045,7 @@ def relink_plan(
         for acc in sorted(latest):
             f = filings.get((sid, acc))
             if f is None:
-                continue  # a link without its filing record cannot be judged honestly
+                continue  # quiet: cannot happen: every link is written with its filing record
             plan.considered += 1
             link = latest[acc]
             facts = facts_from_record(f)
@@ -1063,7 +1063,7 @@ def relink_plan(
                     plan.drift.append(
                         (f.get("ticker"), acc, link_identity(link), link_identity(fresh))
                     )
-                continue
+                continue  # quiet: the stored link stands; one that reads differently is listed as drift
             item = RelinkItem(
                 security_id=sid,
                 ticker=f.get("ticker"),
@@ -1306,10 +1306,10 @@ def rederive_plan(
             link_d, verdict = standing.get(acc, (None, None))
             eff = effect_of(link, link_d, verdict)
             if not is_legacy_whole(eff, verdict):
-                continue
+                continue  # quiet: not a legacy whole-original decision, the only kind this plan moves
             f = filings.get((sid, acc))
             if f is None:
-                continue  # a link without its filing record cannot be judged honestly
+                continue  # quiet: cannot happen: every link is written with its filing record
             plan.considered += 1
             if held is None:
                 held = stored_rows_by_accession(conn, sid, tenant_id=link["tenant_id"])
@@ -1357,7 +1357,7 @@ def rederive_plan(
             else:
                 candidates.append(item)
         if not candidates:
-            continue
+            continue  # quiet: nothing to move here; held and unresolved ones are listed above
         tenant = latest[candidates[0].accession]["tenant_id"]
         inputs = load_inputs(conn, [sid], known_at=_FAR_KNOWN_AT, tenant_id=tenant)
         key = str(sid)

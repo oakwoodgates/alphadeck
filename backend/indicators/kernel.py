@@ -91,7 +91,7 @@ def windowed(values: Sequence[T | None], window: int, fn: Callable[[Sequence[T]]
             last_gap = t
         start = t - window + 1
         if start < 0 or last_gap >= start:
-            continue
+            continue  # quiet: the slot stays None: a short run or a gap in it
         out[t] = fn(values[start : t + 1])  # type: ignore[arg-type]
     return out
 
@@ -120,7 +120,7 @@ def _clean_windows(values: Sequence[object | None], window: int):
             last_gap = t
         start = t - window + 1
         if start < 0 or last_gap >= start:
-            continue
+            continue  # quiet: the same slots windowed leaves None
         yield start, t
 
 

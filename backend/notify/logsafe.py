@@ -69,7 +69,7 @@ def _clean_arg(value: object) -> object:
     except (
         Exception
     ):  # noqa: BLE001 - its own formatting will fail the same way; the others still get cleaned
-        return value
+        return value  # quiet: left as it is; its own formatting will fail the same way
     clean = redact(text)
     return value if clean == text else clean
 
@@ -78,7 +78,7 @@ def _safe_text(value: object) -> str:
     try:
         return str(value)
     except Exception:  # noqa: BLE001 - an object with no text is named by its type
-        return f"<{type(value).__name__}>"
+        return f"<{type(value).__name__}>"  # quiet: named by its type instead
 
 
 def _args_text(args: object) -> str:
@@ -103,7 +103,7 @@ def scrub(record: logging.LogRecord) -> None:
             except (
                 Exception
             ):  # noqa: BLE001 - format and arguments do not match: keep the line, redacted
-                text = f"{_safe_text(record.msg)} {_args_text(args)}"
+                text = f"{_safe_text(record.msg)} {_args_text(args)}"  # quiet: the line is kept, rebuilt from its parts and redacted
                 record.msg, record.args = redact(text), None
             else:
                 clean = redact(message)
@@ -118,7 +118,7 @@ def scrub(record: logging.LogRecord) -> None:
                     except (
                         Exception
                     ):  # noqa: BLE001 - cannot prove the cleaned arguments are enough: collapse
-                        same = False
+                        same = False  # quiet: the redacted text replaces the whole line below
                     if same:
                         record.args = cleaned  # type: ignore[assignment]
                     else:

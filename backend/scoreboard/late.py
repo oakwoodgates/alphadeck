@@ -85,7 +85,7 @@ def judge_late_nights(stamps: Iterable[Mapping], *, tz: tzinfo) -> list[LateNigh
     for (thesis_id, asof), rows in by_night.items():
         late = [r for r in rows if _late(r, tz)]
         if not late:
-            continue
+            continue  # quiet: no late row that night
         kept = [r for r in rows if not r["reconstructed"] and not _late(r, tz)]
         winner = max(kept, key=lambda r: r["seq"]) if kept else None
         out.append(

@@ -76,12 +76,14 @@ def main(argv: list[str] | None = None) -> int:
         for name in names:
             if args.dry_run:
                 log.info("would drop %s", name)
-                continue
+                continue  # quiet: a dry run; the line above names the database
             try:
                 _drop(conn, name)
                 log.info("dropped %s", name)
             except psycopg.errors.ObjectInUse:  # never force-terminate a peer worktree's sessions
-                log.info("skipped %s (in use by another session)", name)
+                log.info(
+                    "skipped %s (in use by another session)", name
+                )  # quiet: named to the operator here
     return 0
 
 

@@ -139,7 +139,7 @@ def attach_operator_track(
         for e in episodes:
             start, end = _episode_window(e, asof)
             if not (start <= d <= end):
-                continue
+                continue  # quiet: the day falls outside this episode
             if sid is not None and e.episode.security_id == sid:
                 return e
             if sid is None and headline_ok and e.episode.is_headline:
@@ -164,7 +164,7 @@ def attach_operator_track(
                 thesis_level=take["security_id"] is None,
                 **priced,
             )
-            continue
+            continue  # quiet: answered on its episode, so it is not off the record
         stance = take["call_state"]
         off_record.append(
             OperatorSpan(

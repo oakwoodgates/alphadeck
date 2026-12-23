@@ -63,10 +63,10 @@ def check_rosters(
         if e.member_ids:
             # the roster IS the manifest's; nothing to ask anyone
             out.append(RosterCheck(e.thesis_id, e.name, e.roster_hash, e.roster_hash, "recorded"))
-            continue
+            continue  # quiet: the row above records it as recorded
         if live is None or e.thesis_id not in live:
             out.append(RosterCheck(e.thesis_id, e.name, e.roster_hash, None, "gone"))
-            continue
+            continue  # quiet: the row above records it as gone
         h = mf.roster_hash(list(live[e.thesis_id]))
         out.append(
             RosterCheck(

@@ -102,11 +102,13 @@ def name_session(conn: psycopg.Connection, name: str) -> None:
         if not conn.autocommit:
             conn.commit()
     except Exception:  # noqa: BLE001 — a name is a convenience, never a reason to fail
-        logging.getLogger("alphadeck.db").debug("naming the session failed", exc_info=True)
+        logging.getLogger("alphadeck.db").debug(
+            "naming the session failed", exc_info=True
+        )  # quiet: only the name is lost
         try:
             conn.rollback()  # never hand the caller an aborted transaction
         except Exception:  # noqa: BLE001
-            pass
+            pass  # quiet: the connection is broken, and the caller's next statement says so
 
 
 def set_statement_timeout(conn: psycopg.Connection, seconds: float) -> None:

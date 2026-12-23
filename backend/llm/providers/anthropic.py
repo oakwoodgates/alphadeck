@@ -110,19 +110,19 @@ class AnthropicProvider:
             return ModelCheck("unverified", NO_KEY)
         try:
             import anthropic  # lazy, as in _live_client
-        except ImportError:
+        except ImportError:  # quiet: the answer is unverified, with this reason shown
             return ModelCheck("unverified", "The Anthropic SDK is not installed.")
         kwargs: dict[str, Any] = {"api_key": self.api_key, "timeout": timeout_s, "max_retries": 0}
         if self.base_url:
             kwargs["base_url"] = self.base_url
         try:
             anthropic.Anthropic(**kwargs).models.retrieve(model)
-        except anthropic.APITimeoutError:
+        except anthropic.APITimeoutError:  # quiet: the answer says the provider timed out
             return ModelCheck("unverified", no_answer(timeout_s))
-        except anthropic.APIConnectionError:
+        except anthropic.APIConnectionError:  # quiet: the answer says the provider was unreachable
             return ModelCheck("unverified", UNREACHABLE)
         except anthropic.APIStatusError as e:
-            status = getattr(e, "status_code", None)
+            status = getattr(e, "status_code", None)  # quiet: every branch below answers
             if status == 404 and getattr(e, "type", None) == "not_found_error":
                 return ModelCheck("not_found", not_found_words(self.name, model))
             if isinstance(status, int):
@@ -131,7 +131,9 @@ class AnthropicProvider:
         except (
             Exception
         ) as e:  # noqa: BLE001 - a check never raises; only the error's class is logged
-            _log.warning("Anthropic model check failed: %s", type(e).__name__)
+            _log.warning(
+                "Anthropic model check failed: %s", type(e).__name__
+            )  # quiet: the answer below is unverified, with its reason shown
             return ModelCheck("unverified", "The check failed before the provider answered.")
         return ModelCheck("found", found_words(self.name, model))
 
