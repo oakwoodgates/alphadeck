@@ -13,9 +13,9 @@
 window.FLOWCHART_DATA = {
   verified: {
     date: "2026-12-23",
-    fingerprint: "764623780687235b",
+    fingerprint: "5c307c158a78ba82",
     files: {
-      "backend/app/routers/admin.py": "9f4b6c2d5ecd",
+      "backend/app/routers/admin.py": "473d50cb5f14",
       "backend/app/routers/admin_issues.py": "28ac9da9cd01",
       "backend/db/change_stamp.py": "d255a169cd92",
       "backend/db/housekeeping.py": "341323abf3ed",
@@ -30,12 +30,13 @@ window.FLOWCHART_DATA = {
       "backend/pipeline/backup.py": "5b706e94b410",
       "backend/pipeline/bounded_pass.py": "a0243eb211b9",
       "backend/pipeline/call_for_thesis.py": "51e2e51e173d",
-      "backend/pipeline/cron_run_log.py": "884c47329438",
+      "backend/pipeline/cron_run_log.py": "a24e587fa674",
       "backend/pipeline/cron_steps.py": "9d5eb537739b",
-      "backend/pipeline/daily.py": "4a1181daeb25",
+      "backend/pipeline/daily.py": "2369c4a74bb5",
       "backend/pipeline/daily_job.py": "d428a1e584e0",
       "backend/pipeline/detect_splits.py": "1021694a5ead",
       "backend/pipeline/edgar_coverage.py": "c97aa05a3232",
+      "backend/pipeline/flag_inputs.py": "f0bab71aeb18",
       "backend/pipeline/fund_shares_ahead.py": "a7ea737a2e5e",
       "backend/pipeline/ingest_benchmarks.py": "5f204b34a1a7",
       "backend/pipeline/ingest_fundamentals.py": "ca109c8e2153",
@@ -182,7 +183,7 @@ window.FLOWCHART_DATA = {
       sub: "POST /admin/run-daily · bounded child",
       summary: "A steward's button runs the same `run_daily_pass` in a spawned child process, as run kind `manual`, bounded by `Settings.cron_run_timeout_s`.",
       details: [
-        "It goes straight to the pass: none of the CLI's refusals or the catch-up guard (its own refusal: a day that is not a session gets HTTP 409), and none of the sidecar's post-pass steps (no backup, no editions page, no prunes, no audit). All six late steps run, as in any pass.",
+        "It goes straight to the pass: none of the CLI's refusals or the catch-up guard (its own refusal: a day that is not a session gets HTTP 409), and none of the sidecar's post-pass steps (no backup, no editions page, no prunes, no audit). The late steps run as in any pass, except the retry of first loads, which only the cron's pass runs.",
         "No exit code and no sidecar retry: `main` is bypassed, so the job ends `done` with the run-history row (its health verdict shows a partial or empty night) or `failed` on a crash or timeout. Then the API asks for its own dashboard warm-up (`warm_hook.request_warm`).",
         "One job at a time in the API process (`daily_job`; a second gets HTTP 409). Another process's pass is refused by the call-of-record lock (the job fails with the holder named).",
         "On a timeout or an early death the parent marks the start artifact `crashed`, pages once and fails the job.",
@@ -979,7 +980,7 @@ window.FLOWCHART_DATA = {
       summary: "Finalizes this pass's start artifact as `finished` with every thesis's result, the monitors, the audit, the run identity and the timings.",
       details: [
         "Write-only, no database, fail-open.",
-        "Later steps add blocks to the same file: `audit_submissions`, `platform_extraction`, `onboarding_retry`, `passenger_failures` and the final timings.",
+        "Later steps add blocks to the same file: `audit_submissions`, `flag_inputs`, `platform_extraction`, `onboarding_retry`, `passenger_failures` and the final timings.",
         "Every later pass's baselines and the catch-up guard read these files; so do Admin's run history, status and Nightly issues."
       ],
       invariants: ["#6 Explainability"],
@@ -1073,10 +1074,11 @@ window.FLOWCHART_DATA = {
       summary: "Caches the complete submission of each filing a steward cited that the share-count audit cannot read from the cache, capped a night.",
       details: [
         "Through the recurring client; stops near the pass's time bound or after three failed fetches in a row.",
-        "Its block goes on the artifact; a failed fetch or an early stop is a passenger failure. A `--no-live` pass writes a skipped block."
+        "Its block goes on the artifact; a failed fetch or an early stop is a passenger failure. A `--no-live` pass writes a skipped block.",
+        "Then `_flag_inputs_leg` runs the data flags' own reads over every active card's companies (disk and database only, live passes only) and puts what could not be read on the artifact (`flag_inputs`), for Admin's Skipped filings card. An unread input is not a failure; a check that could not run is."
       ],
       invariants: [],
-      code: ["backend/pipeline/daily.py::_audit_submissions_leg", "backend/pipeline/audit_submissions.py::run"]
+      code: ["backend/pipeline/daily.py::_audit_submissions_leg", "backend/pipeline/audit_submissions.py::run", "backend/pipeline/daily.py::_flag_inputs_leg", "backend/pipeline/flag_inputs.py::run"]
     },
     {
       id: "EXTRACT",
@@ -1734,7 +1736,7 @@ window.FLOWCHART_DATA = {
       name: "Admin Run Daily Now",
       tone: "good",
       dot: "green",
-      summary: "A steward starts a pass from Admin. It runs `run_daily_pass` in a bounded child process as run kind `manual`: the same body, artifact, health page and all six late steps (shell sweep, SPAC radar, fund radar, the audit's missing filings, extraction, vendor share evidence). `main` is bypassed, so there is no exit code and no sidecar retry, and none of the post-pass steps run; the job ends `done` with the run-history row, then the API asks for its own dashboard warm-up.",
+      summary: "A steward starts a pass from Admin. It runs `run_daily_pass` in a bounded child process as run kind `manual`: the same body, artifact, health page and seven of the eight late steps (shell sweep, SPAC radar, fund radar, the audit's missing filings, the data flags' inputs, extraction, vendor share evidence; the retry of first loads is the cron's only). `main` is bypassed, so there is no exit code and no sidecar retry, and none of the post-pass steps run; the job ends `done` with the run-history row, then the API asks for its own dashboard warm-up.",
       steps: ["ADMIN", "LOCK", "START", "BENCH", "BASE", "AMEND", "SPLITS", "GROUPED", "GAPSRC", "SETUP", "SKIP", "INGEST", "FUND", "STALE", "GATE", "CALL", "PUSH", "DIGEST", "DIFFS", "SPLITSCAN", "CALLOFF", "MISSING", "XCHECK", "MREF", "JUMPS", "RENAME", "ADOPT", "SUCC", "AMSCAN", "HOLDS", "AUDIT", "COVER", "ART", "HEALTH", "SHELL", "SPAC", "FRADAR", "AUDSUB", "EXTRACT", "PASS", "VSE", "RUNLOG"],
       edges: ["e_ADMIN_LOCK", "e_LOCK_START", "e_START_BENCH", "e_BENCH_BASE", "e_BASE_AMEND", "e_AMEND_SPLITS", "e_SPLITS_GROUPED", "e_GROUPED_GAPSRC", "e_GAPSRC_SETUP", "e_SETUP_SKIP", "e_SKIP_INGEST", "e_INGEST_FUND", "e_FUND_STALE", "e_STALE_GATE", "e_GATE_CALL", "e_CALL_PUSH", "e_PUSH_DIGEST", "e_DIGEST_DIFFS", "e_DIFFS_SPLITSCAN", "e_SPLITSCAN_CALLOFF", "e_CALLOFF_MISSING", "e_MISSING_XCHECK", "e_XCHECK_MREF", "e_MREF_JUMPS", "e_JUMPS_RENAME", "e_RENAME_ADOPT", "e_ADOPT_SUCC", "e_SUCC_AMSCAN", "e_AMSCAN_HOLDS", "e_HOLDS_AUDIT", "e_AUDIT_COVER", "e_COVER_ART", "e_ART_HEALTH", "e_HEALTH_SHELL", "e_SHELL_SPAC", "e_SPAC_FRADAR", "e_FRADAR_AUDSUB", "e_AUDSUB_EXTRACT", "e_EXTRACT_PASS", "e_PASS_VSE", "e_ART_RUNLOG"]
     }
@@ -1742,7 +1744,7 @@ window.FLOWCHART_DATA = {
   dataRows: [
     { src: "The pass's start", raw: "started_at, asof, mode, catch_up, run_kind, code sha, config hash, env fingerprint", col: "`data/cron_runs/<started-at>.json`, status `running`", note: "Timings checkpointed after each thesis; re-marked `crashed` on a crash.", node: "START" },
     { src: "The pass's results", raw: "per thesis: recorded, skipped, withheld reason, errors, transition, ingest counts; monitors; audit; coverage", col: "The same file, status `finished`", note: "The catch-up guard, every baseline and Admin read it.", node: "ART" },
-    { src: "The late steps", raw: "audit_submissions, platform_extraction, onboarding_retry, passenger_failures, final timings", col: "Blocks added to the finished artifact", note: "`platform_extraction` or `passenger_failures` present means the late steps ran to their end.", node: "PASS" },
+    { src: "The late steps", raw: "audit_submissions, flag_inputs, platform_extraction, onboarding_retry, passenger_failures, final timings", col: "Blocks added to the finished artifact", note: "`platform_extraction` or `passenger_failures` present means the late steps ran to their end.", node: "PASS" },
     { src: "Each thesis's card", raw: "state, verdict, grade, triggers, provenance", col: "`calls` (append-only): `ingest_fresh`, `ingest_errors`, `code_sha`, `config_hash`, `run_kind`", note: "Appended only when the card changed (`record_if_changed`).", node: "CALL" },
     { src: "A sidecar non-session no-op", raw: "asof, invocation shape, why, run kind", col: "`cron_non_session.json` beside the artifacts", note: "Shown on Nightly issues for seven days.", node: "CLI" },
     { src: "Each sidecar step", raw: "step, rc, at, seconds, state (ran or off)", col: "`data/cron_steps/<step>.json`", note: "Rewritten after every run, success included; read by the Issues tab.", node: "ISSUES" },
@@ -1777,7 +1779,7 @@ window.FLOWCHART_DATA = {
     { resp: "The lock", mod: "backend/pipeline/run_lock.py", sym: "acquire_pass_lock, PassAlreadyRunning, EXIT_ALREADY_RUNNING", node: "LOCK" },
     { resp: "The run artifact and its readers", mod: "backend/pipeline/cron_run_log.py", sym: "write_run_start, write_cron_run_log, amend_run_block, mark_run_crashed, already_ran_live, night_fully_recorded, RunLogs, list_run_logs", node: "ART" },
     { resp: "Admin's Run daily now", mod: "backend/pipeline/bounded_pass.py, backend/pipeline/daily_job.py", sym: "run_admin_pass, start_daily_job", node: "ADMIN" },
-    { resp: "The late steps", mod: "backend/radar/shell_sweep.py, backend/radar/spac.py, backend/radar/funds.py, backend/pipeline/audit_submissions.py, backend/pipeline/nightly_extraction.py, backend/pipeline/onboard_retry.py, backend/pipeline/vendor_share_evidence.py", sym: "run_shell_sweep, run_spac_radar, run_fund_radar, run, run_nightly_extraction, run_vendor_share_evidence", node: "SHELL" },
+    { resp: "The late steps", mod: "backend/radar/shell_sweep.py, backend/radar/spac.py, backend/radar/funds.py, backend/pipeline/audit_submissions.py, backend/pipeline/flag_inputs.py, backend/pipeline/nightly_extraction.py, backend/pipeline/onboard_retry.py, backend/pipeline/vendor_share_evidence.py", sym: "run_shell_sweep, run_spac_radar, run_fund_radar, run, run_nightly_extraction, run_vendor_share_evidence", node: "SHELL" },
     { resp: "Where it shows", mod: "backend/pipeline/nightly_issues.py, backend/pipeline/cron_steps.py, backend/app/routers/admin_issues.py", sym: "passenger_issues, late_steps_done, read_steps, get_admin_issues", node: "NIGHTLY" },
     { resp: "The shell's failure page", mod: "backend/notify/page.py", sym: "main", node: "PAGE" }
   ],

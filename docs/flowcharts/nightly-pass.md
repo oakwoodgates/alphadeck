@@ -1,6 +1,6 @@
 # Nightly pass flowchart
 
-> **Verified against code, 2026-12-23.** The 58 backend files this chart cites are unchanged since that check (docstrings, comments and whitespace aside).
+> **Verified against code, 2026-12-23.** The 59 backend files this chart cites are unchanged since that check (docstrings, comments and whitespace aside).
 
 What one night does, in order, traced from the code: what starts it (the cron sidecar, `backend/scripts/daily_cron.sh`, with its retry and catch-ups), the CLI's guards, the call-of-record lock and the run artifact, every step of `run_daily_pass` in the order it runs, what the sidecar runs after the pass and on its other schedules, and where the operator sees each failure. A step that has its own chart links there instead of repeating it.
 
@@ -147,7 +147,7 @@ The cron sidecar fires `python -m pipeline.daily` at `RUN_AT` on every market se
 | The lock | `backend/pipeline/run_lock.py` | `acquire_pass_lock, PassAlreadyRunning, EXIT_ALREADY_RUNNING` | `LOCK` |
 | The run artifact and its readers | `backend/pipeline/cron_run_log.py` | `write_run_start, write_cron_run_log, amend_run_block, mark_run_crashed, already_ran_live, night_fully_recorded, RunLogs, list_run_logs` | `ART` |
 | Admin's Run daily now | `backend/pipeline/bounded_pass.py, backend/pipeline/daily_job.py` | `run_admin_pass, start_daily_job` | `ADMIN` |
-| The late steps | `backend/radar/shell_sweep.py, backend/radar/spac.py, backend/radar/funds.py, backend/pipeline/audit_submissions.py, backend/pipeline/nightly_extraction.py, backend/pipeline/onboard_retry.py, backend/pipeline/vendor_share_evidence.py` | `run_shell_sweep, run_spac_radar, run_fund_radar, run, run_nightly_extraction, run_vendor_share_evidence` | `SHELL` |
+| The late steps | `backend/radar/shell_sweep.py, backend/radar/spac.py, backend/radar/funds.py, backend/pipeline/audit_submissions.py, backend/pipeline/flag_inputs.py, backend/pipeline/nightly_extraction.py, backend/pipeline/onboard_retry.py, backend/pipeline/vendor_share_evidence.py` | `run_shell_sweep, run_spac_radar, run_fund_radar, run, run_nightly_extraction, run_vendor_share_evidence` | `SHELL` |
 | Where it shows | `backend/pipeline/nightly_issues.py, backend/pipeline/cron_steps.py, backend/app/routers/admin_issues.py` | `passenger_issues, late_steps_done, read_steps, get_admin_issues` | `NIGHTLY` |
 | The shell's failure page | `backend/notify/page.py` | `main` | `PAGE` |
 

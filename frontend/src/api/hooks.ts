@@ -575,6 +575,7 @@ export type MemberDataFlagsOut = components["schemas"]["MemberDataFlagsOut"];
 export type DataFlagOut = components["schemas"]["DataFlagOut"];
 export type DataFlagSplitOut = components["schemas"]["DataFlagSplitOut"];
 export type DataNoteOut = components["schemas"]["DataNoteOut"];
+export type DataFlagUnreadOut = components["schemas"]["DataFlagUnreadOut"];
 
 /** One thesis's flags at `asof` (the Cockpit table, the NamePanel, the Scoreboard drawer chart). The same
  *  policy as the display read: cached for the window, keep the previous marks up through a scrub. */

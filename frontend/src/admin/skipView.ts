@@ -19,6 +19,7 @@ export const SKIP_SORTS: readonly AdminSkipSort[] = [
   "reason",
   "found_by",
   "last_found",
+  "source",
   "new",
 ];
 const DEFAULT_SORT: AdminSkipSort = "filed";
@@ -40,6 +41,7 @@ export const SKIP_DEFAULT_DIR: Record<AdminSkipSort, "asc" | "desc"> = {
   reason: "asc",
   found_by: "asc",
   last_found: "desc",
+  source: "asc",
   new: "desc",
 };
 

@@ -39,8 +39,8 @@ function Row({ m }: { m: MemberDataFlagsOut }) {
  *  (an old split, a stale tail outside every window) sit in a collapsed quiet list. Read-only: what clears
  *  each flag is named on it (the split review above, the price-feed repairs, the split repair). No alert,
  *  ever (#7). The names with only a quiet MARKER (a price history under a year — information, not a defect)
- *  sit last, in their own collapsed list, never counted as flagged. Renders nothing when nothing is flagged
- *  or marked. */
+ *  sit last, in their own collapsed list, never counted as flagged. Checks that could not be read get one line
+ *  with no count: the Skipped filings card counts and lists them. Renders nothing when there is none of these. */
 export function DataFlagList() {
   // the server's current night (F1, clock.ts): the date every other default view reads, read live
   const q = useDataFlags(useAppClock().currentNight);
@@ -53,7 +53,8 @@ export function DataFlagList() {
     );
   }
   const all = q.data?.members ?? [];
-  if (all.length === 0) return null;
+  const unread = (q.data?.unread ?? []).length > 0 || all.some((m) => (m.unread ?? []).length > 0);
+  if (all.length === 0 && !unread) return null;
   // a marker is not a flag: the names with flags are counted and listed; a marker-only name sits apart
   const members = all.filter((m) => (m.flags ?? []).length > 0);
   const notedOnly = all.filter((m) => (m.flags ?? []).length === 0 && (m.notes ?? []).length > 0);
@@ -100,6 +101,12 @@ export function DataFlagList() {
             ))}
           </ul>
         </details>
+      )}
+      {unread && (
+        <div className="adm-line" data-testid="adm-flags-unread">
+          Some checks could not be read, so a name missing here is not proof it is clean. They are listed under
+          Issues, Skipped filings.
+        </div>
       )}
       <div className="adm-sub">
         Computed on read for today, never stored, never a call input. In doubt = the number is shown grayed; known

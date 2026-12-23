@@ -2,8 +2,8 @@
 every card's names (``GET /data-flags``, slow, so the reply states ``compute_s``).
 
 The API lists only the names that carry a flag, a note or a split: ``names_total`` is its count of
-the card's names, ``listed`` the rows it returned (never a count of clean names). Every value is
-copied from the API's JSON.
+the card's names, ``listed`` the rows it returned (never a count of clean names). ``unread`` holds the
+checks whose input could not be read: not the same as no flag. Values are copied from the API's JSON.
 """
 
 from __future__ import annotations
@@ -37,6 +37,8 @@ def _member(m: dict[str, Any], *, cross_card: bool) -> dict[str, Any]:
         "notes": len(m.get("notes") or []),
         "splits": len(m.get("splits") or []),
     }
+    if m.get("unread"):
+        out["unread"] = [{"label": u.get("label"), "reason": u.get("reason")} for u in m["unread"]]
     if cross_card:
         out["cards"] = [
             {"id": t.get("id"), "name": (t.get("name") or "")[:CARD_NAME_LIMIT]}
@@ -66,6 +68,11 @@ def view_data_flags(
         "call_affected": sum(
             1 for m in members if any(f.get("call_affected") for f in m.get("flags") or [])
         ),
+        "members_unread": sum(1 for m in members if m.get("unread")),
+        "unread": [
+            {"label": u.get("label"), "reason": u.get("reason")}
+            for u in payload.get("unread") or []
+        ],
         "members": [_member(m, cross_card=cross_card) for m in members[cursor:]],
     }
     if compute_s is not None:

@@ -2376,12 +2376,17 @@ class AdminTapeOut(BaseModel):
     is absent from ``newly_stale``. ``newly_stale`` are the display labels that PAGED that night — the diff
     against the previous evaluated pass, so a known-dead feed does not re-page forever, and a closed tape
     (an expected event, not a feed gap) is never in it (#7/WB#3).
+
+    ``unreadable`` counts the stale rows of the artifact that could not be read, so a stopped feed may be missing
+    from ``stale``; ``massive_unreadable`` counts the unread rows of the same pass's Massive.com check.
     """
 
     asof: date
     ran_at: str
     stale_days: int
     fund_shares_stale_days: int = 0
+    unreadable: int = 0
+    massive_unreadable: int = 0
     stale: list[AdminStaleTapeOut] = []
     newly_stale: list[str] = []
 

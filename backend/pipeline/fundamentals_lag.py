@@ -1,10 +1,10 @@
 """The "fundamentals not current" reading: SEC's own companyfacts is behind a filed report.
 
-An upstream lag, so a quiet data flag that clears when SEC catches up. ``judge`` (pure) flags a
+A quiet data flag that clears when SEC catches up. ``judge`` (pure) flags a
 company when its latest 10-Q / 10-K is at least ``MIN_AGE_DAYS`` old, our cached companyfacts was
 written at least ``ACCEPTANCE_GRACE_S`` after its acceptance, and no carried report or amendment
-covers its period or a later one. Reads only the cached submissions and companyfacts files, never
-SEC. Display-only.
+covers its period or a later one. Reads only cached files; one it needs and cannot read goes on the
+caller's ``unread`` list. Display-only.
 """
 
 from __future__ import annotations
@@ -24,6 +24,14 @@ from ingest.edgar.companyfacts_gate import ACCEPTANCE_GRACE_S
 # The EDGAR cache the nightly writes (``ingest.edgar.client._DEFAULT_CACHE``) — a local copy so this read path
 # names the directory without building a client; pinned equal by test.
 DEFAULT_EDGAR_CACHE = Path(__file__).resolve().parents[2] / "data" / "edgar_cache"
+
+# The suffix the client writes beside a cache key SEC answered with a 404 (``ingest.edgar.client._NOT_FOUND_SUFFIX``);
+# a local copy for the same reason, pinned equal by test.
+NOT_FOUND_SUFFIX = ".404"
+
+# What an ``unread`` entry says of its file.
+MISSING = "missing"
+DAMAGED = "damaged"
 
 # "The latest report": an original quarterly or annual report. Amendments only ever count as CARRYING a period.
 PERIODIC = ("10-Q", "10-K")
@@ -113,6 +121,15 @@ def periodic_filings(submissions: Mapping[str, Any] | None) -> list[PeriodicFili
     return out
 
 
+def _latest_due(filings: Sequence[PeriodicFiling], asof: date) -> PeriodicFiling | None:
+    """The latest original report, when it is old enough to judge."""
+    originals = [f for f in filings if f.form in PERIODIC and f.filed <= asof]
+    if not originals:
+        return None
+    latest = max(originals, key=lambda f: (f.filed, f.period))
+    return None if latest.filed > asof - timedelta(days=MIN_AGE_DAYS) else latest
+
+
 def judge(
     cik: str,
     filings: Sequence[PeriodicFiling],
@@ -125,11 +142,8 @@ def judge(
     answers "does SEC's companyfacts hold a row from this accession?"; ``fetched_at`` = when our cached
     companyfacts was written. ``None`` = nothing to flag (current, too new to judge, or our copy is the one
     that may be behind)."""
-    originals = [f for f in filings if f.form in PERIODIC and f.filed <= asof]
-    if not originals:
-        return None
-    latest = max(originals, key=lambda f: (f.filed, f.period))
-    if latest.filed > asof - timedelta(days=MIN_AGE_DAYS):
+    latest = _latest_due(filings, asof)
+    if latest is None:
         return None
     # ``periodic_filings`` always dates a row (its filing-date bound when the listed time is unreadable)
     if latest.accepted is None or fetched_at < latest.accepted + timedelta(
@@ -172,6 +186,7 @@ def _sig(path: Path) -> tuple[int, int] | None:
 
 
 def _cached_filings(path: Path) -> list[PeriodicFiling] | None:
+    """The company's periodic filings from its cached index; ``None`` = the file is missing or damaged."""
     sig = _sig(path)
     if sig is None:
         return None
@@ -184,7 +199,9 @@ def _cached_filings(path: Path) -> list[PeriodicFiling] | None:
         doc = json.loads(path.read_text(encoding="utf-8"))
     except (OSError, ValueError):
         return None
-    filings = periodic_filings(doc if isinstance(doc, dict) else None)
+    if not isinstance(doc, dict) or not isinstance(doc.get("filings"), dict):
+        return None
+    filings = periodic_filings(doc)
     with _LOCK:
         _SUBS_MEMO[key] = (sig, filings)
     return filings
@@ -192,8 +209,8 @@ def _cached_filings(path: Path) -> list[PeriodicFiling] | None:
 
 def _carried(path: Path, sig: tuple[int, int]) -> Callable[[str], bool]:
     """ "Does this companyfacts document hold a row from ``accession``?", answered from the file's
-    mapped bytes and memoized per file version. An unreadable file raises ``_Unreadable``, so
-    ``read_lag`` flags only on a real scan.
+    mapped bytes and memoized per file version. An unreadable file, or one that is not a whole JSON
+    object, raises ``_Unreadable``, so ``read_lag`` flags only on a real scan.
     """
     key = str(path)
 
@@ -205,11 +222,12 @@ def _carried(path: Path, sig: tuple[int, int]) -> Callable[[str], bool]:
         needle = b'"' + accession.encode("ascii", "ignore") + b'"'
         try:
             with path.open("rb") as fh:
-                if sig[1] == 0:
-                    found = False
-                else:
-                    with mmap.mmap(fh.fileno(), 0, access=mmap.ACCESS_READ) as mm:
-                        found = mm.find(needle) >= 0
+                with mmap.mmap(fh.fileno(), 0, access=mmap.ACCESS_READ) as mm:  # empty: ValueError
+                    if not mm[:64].lstrip().startswith(b"{") or not mm[-64:].rstrip().endswith(
+                        b"}"
+                    ):
+                        raise ValueError("not a whole JSON object")
+                    found = mm.find(needle) >= 0
         except (OSError, ValueError):
             raise _Unreadable from None
         with _LOCK:
@@ -223,39 +241,65 @@ def _carried(path: Path, sig: tuple[int, int]) -> Callable[[str], bool]:
 
 
 class _Unreadable(Exception):
-    """The cached companyfacts could not be read mid-judgment (replaced or removed under us)."""
+    """The cached companyfacts could not be read mid-judgment (damaged, or removed under us)."""
 
 
 def read_lag(
-    cik: str | int, *, asof: date, cache_dir: Path | None = None
+    cik: str | int,
+    *,
+    asof: date,
+    cache_dir: Path | None = None,
+    unread: list[tuple[str, str]] | None = None,
 ) -> FundamentalsLag | None:
-    """One company's reading from the EDGAR cache on disk (``None`` = nothing to flag, or nothing cached to
-    judge on). Never a network request."""
+    """One company's reading from the EDGAR cache on disk, never a network request. ``None`` = nothing to
+    flag, or a file it needed could not be read: that one adds ``(cache key, MISSING | DAMAGED)`` to
+    ``unread``. A company SEC has no companyfacts for, or with no report old enough to judge, needs none.
+    """
     root = cache_dir or DEFAULT_EDGAR_CACHE
     cik10 = f"{int(cik):010d}"
     name = f"CIK{cik10}.json"
     facts_path = root / "companyfacts" / name
     sig = _sig(facts_path)
+    if sig is None and no_companyfacts(facts_path):
+        return None
+    subs_path = root / "submissions" / name
+    filings = _cached_filings(subs_path)
+    if filings is None:
+        if unread is not None:
+            unread.append((f"submissions/{name}", DAMAGED if subs_path.exists() else MISSING))
+        return None
+    if _latest_due(filings, asof) is None:
+        return None
     if sig is None:
-        return None  # no cached companyfacts: nothing says what SEC carries
-    filings = _cached_filings(root / "submissions" / name)
-    if not filings:
+        if unread is not None:
+            unread.append((f"companyfacts/{name}", MISSING))
         return None
     fetched_at = datetime.fromtimestamp(sig[0] / 1e9, tz=timezone.utc)
     try:
         return judge(cik10, filings, _carried(facts_path, sig), asof=asof, fetched_at=fetched_at)
     except _Unreadable:
-        return None  # a file we could not read says nothing about SEC's data
+        if unread is not None:
+            unread.append((f"companyfacts/{name}", DAMAGED))
+        return None
+
+
+def no_companyfacts(facts_path: Path) -> bool:
+    """Did SEC answer this companyfacts key with a 404 (the client's marker beside it)?"""
+    return facts_path.with_name(facts_path.name + NOT_FOUND_SUFFIX).exists()
 
 
 __all__ = [
     "AMENDMENTS",
+    "DAMAGED",
     "DEFAULT_EDGAR_CACHE",
     "FundamentalsLag",
     "MIN_AGE_DAYS",
+    "MISSING",
+    "NOT_FOUND_SUFFIX",
     "PERIODIC",
     "PeriodicFiling",
     "judge",
+    "no_companyfacts",
     "periodic_filings",
     "read_lag",
 ]

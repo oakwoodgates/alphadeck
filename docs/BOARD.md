@@ -159,6 +159,13 @@ each with the reason on hover. A row gets a quiet ⚑ only when a flag reaches o
 Board too. Flags apply only once the view's display and scored reads have landed. Unnamed cells borrow the
 state of named cells whose windows contain theirs (`DERIVED_CELL_REACH`). A flag never alerts.
 
+A flag whose input could not be read says so instead of reading as no flag. The panel's data section shows "could not
+read", the check's name and why (`unread` on the member); it marks no row and grays no cell. It covers a missing or
+damaged SEC file behind the fundamentals and predecessor flags, a failed read of stored fundamentals, a lost
+stopped-feed reason (only while that feed is flagged) and a damaged split repair record (only beside a split it could
+have corrected). A damaged nightly run record touches every name, so it is one line under the table (`unread` on the
+response). A company SEC answered "none" for is read, not unread. Files and run records are read on today's view only.
+
 The steward's insider history flag (`insider_history_mixed`, `until` = its cutoff; set on [ADMIN](ADMIN.md),
 Insiders tab, for one SEC filer's several stocks) grays the insider cells while their window reaches before the
 cutoff. Everything dated before it carries the tag "may include another security's trade": Form 4 filing rows (every

@@ -19,7 +19,9 @@ import { openedSkipView, readSkipView, skipQuery, skipViewEntries, sortedSkipVie
 // every count and on the list, so a part never reads as the whole. A kind whose `source` is "discovery" comes from
 // the Build Studio runs instead of a pass: the listed companies they found that have no entry in the shared company
 // list. It has its own heading and columns, and needs no pass to show. The other filers they found are one quiet
-// count; when SEC's ticker file could not be read the card says so and shows no count as if it were zero.
+// count; when SEC's ticker file could not be read the card says so and shows no count as if it were zero. A kind whose
+// `source` is "flags" is a data-flag input the nightly check could not read, so the company's flags say "could not
+// read" too: its own heading, a line only for a kind with one, and a list by company and file.
 
 const plural = (n: number, one: string, many: string) => (n === 1 ? one : many);
 
@@ -65,6 +67,14 @@ export function uncheckedWords(d: Pick<AdminSkipsOut, "discovery_unchecked">): s
     `${plural(n, "filer", "filers")} discovery found may include listed companies. ` +
     "The company-list refresh writes that file."
   );
+}
+
+/** The nightly check of the data flags' inputs: when it ran, and a newer check that failed. */
+export function flagInputWords(d: Pick<AdminSkipsOut, "flag_inputs_asof" | "flag_inputs_error">, unread: boolean): string {
+  const failed = d.flag_inputs_error ? ` The last run could not check: ${d.flag_inputs_error}` : "";
+  if (!d.flag_inputs_asof) return `No live pass has checked them yet.${failed}`;
+  const what = unread ? "new means not unread on the check before." : "every input was read.";
+  return `From the ${d.flag_inputs_asof} pass; ${what}${failed}`;
 }
 
 /** "3 standing · 1 new", the new part only when there is one. */
@@ -200,6 +210,27 @@ function Row({ r, loss, here }: { r: AdminSkipRowOut; loss: boolean; here: strin
   );
 }
 
+/** A data-flag input that could not be read. With no company it is a record every company's flags read. */
+function FlagInputRow({ r, here }: { r: AdminSkipRowOut; here: string }) {
+  return (
+    <tr data-testid="adm-skip-row" data-new={r.new ? "true" : "false"}>
+      <td>
+        {r.security_id ? (
+          <Link className="adm-link" to={companyFactsPath(r.security_id, null, here)}>
+            {r.ticker ?? r.security_id}
+          </Link>
+        ) : (
+          "not one company's"
+        )}
+      </td>
+      <td>{r.cik ?? "—"}</td>
+      <td>{r.source ?? "—"}</td>
+      <td>{r.reason ?? "—"}</td>
+      <td>{r.new ? <b>new</b> : ""}</td>
+    </tr>
+  );
+}
+
 function KindList({
   k,
   view,
@@ -215,7 +246,13 @@ function KindList({
   const data = q.data;
   const loss = k.tone === "loss";
   const companies = k.source === "discovery";
-  const noun = (n: number) => (companies ? plural(n, "company", "companies") : plural(n, "filing", "filings"));
+  const inputs = k.source === "flags";
+  const noun = (n: number) =>
+    companies
+      ? plural(n, "company", "companies")
+      : inputs
+        ? plural(n, "input", "inputs")
+        : plural(n, "filing", "filings");
   const set = (over: Partial<SkipView>) => onView({ ...view, ...over, page: over.page ?? 1 });
   const filtered = Boolean(view.q || view.form || view.since || view.until || view.newOnly);
   return (
@@ -227,40 +264,46 @@ function KindList({
             type="search"
             value={view.q}
             maxLength={100}
-            placeholder={companies ? "name, ticker or CIK" : "ticker, CIK or accession"}
+            placeholder={
+              companies ? "name, ticker or CIK" : inputs ? "ticker, CIK or file" : "ticker, CIK or accession"
+            }
             data-testid="adm-skip-q"
             onChange={(e) => set({ q: e.target.value })}
           />
         </label>{" "}
-        <label className="adm-sub">
-          form{" "}
-          <select value={view.form} data-testid="adm-skip-form" onChange={(e) => set({ form: e.target.value })}>
-            <option value="">any</option>
-            {(data?.forms ?? []).map((f) => (
-              <option key={f} value={f}>
-                {f}
-              </option>
-            ))}
-          </select>
-        </label>{" "}
-        <label className="adm-sub">
-          filed from{" "}
-          <input
-            type="date"
-            value={view.since}
-            data-testid="adm-skip-since"
-            onChange={(e) => set({ since: e.target.value })}
-          />
-        </label>{" "}
-        <label className="adm-sub">
-          to{" "}
-          <input
-            type="date"
-            value={view.until}
-            data-testid="adm-skip-until"
-            onChange={(e) => set({ until: e.target.value })}
-          />
-        </label>{" "}
+        {!inputs && (
+          <>
+            <label className="adm-sub">
+              form{" "}
+              <select value={view.form} data-testid="adm-skip-form" onChange={(e) => set({ form: e.target.value })}>
+                <option value="">any</option>
+                {(data?.forms ?? []).map((f) => (
+                  <option key={f} value={f}>
+                    {f}
+                  </option>
+                ))}
+              </select>
+            </label>{" "}
+            <label className="adm-sub">
+              filed from{" "}
+              <input
+                type="date"
+                value={view.since}
+                data-testid="adm-skip-since"
+                onChange={(e) => set({ since: e.target.value })}
+              />
+            </label>{" "}
+            <label className="adm-sub">
+              to{" "}
+              <input
+                type="date"
+                value={view.until}
+                data-testid="adm-skip-until"
+                onChange={(e) => set({ until: e.target.value })}
+              />
+            </label>{" "}
+          </>
+        )}
         <label className="adm-sub">
           <input
             type="checkbox"
@@ -312,9 +355,15 @@ function KindList({
                       <SortHeader col="last_found" label="Last found" view={view} onView={onView} />
                     </>
                   )}
-                  <SortHeader col="form" label="Form" view={view} onView={onView} />
-                  <SortHeader col="filed" label="Filed" view={view} onView={onView} />
-                  <SortHeader col="accession" label="Accession" view={view} onView={onView} />
+                  {inputs ? (
+                    <SortHeader col="source" label="File or record" view={view} onView={onView} />
+                  ) : (
+                    <>
+                      <SortHeader col="form" label="Form" view={view} onView={onView} />
+                      <SortHeader col="filed" label="Filed" view={view} onView={onView} />
+                      <SortHeader col="accession" label="Accession" view={view} onView={onView} />
+                    </>
+                  )}
                   {companies ? null : loss ? (
                     <SortHeader col="reason" label="Why" view={view} onView={onView} />
                   ) : (
@@ -327,6 +376,8 @@ function KindList({
                 {data.rows.map((r) =>
                   companies ? (
                     <CompanyRow key={r.row_id} r={r} />
+                  ) : inputs ? (
+                    <FlagInputRow key={r.row_id} r={r} here={here} />
                   ) : (
                     <Row key={r.row_id} r={r} loss={loss} here={here} />
                   ),
@@ -334,7 +385,7 @@ function KindList({
               </tbody>
             </table>
           </div>
-          {data.rows.length === 0 && <div className="adm-sub">No {companies ? "company" : "filing"} matches these filters.</div>}
+          {data.rows.length === 0 && <div className="adm-sub">No {noun(1)} matches these filters.</div>}
           <Pager
             offset={(view.page - 1) * view.size}
             size={view.size}
@@ -368,7 +419,8 @@ export function SkippedFilings() {
   } else {
     const all = data.kinds ?? [];
     const discovery = all.filter((k) => k.source === "discovery");
-    const kinds = all.filter((k) => k.source !== "discovery");
+    const flagInputs = all.filter((k) => k.source === "flags");
+    const kinds = all.filter((k) => k.source !== "discovery" && k.source !== "flags");
     const losses = kinds.filter((k) => k.tone === "loss");
     const correct = kinds.filter((k) => k.tone !== "loss");
     const open = all.find((k) => k.kind === view.kind && k.rows_recorded && k.total > 0) ?? null;
@@ -394,10 +446,10 @@ export function SkippedFilings() {
         )}
         <div className="adm-line">Filings the platform is missing</div>
         {lines(losses)}
-        {open && open.source !== "discovery" && open.tone === "loss" && <KindList k={open} view={view} onView={onView} />}
+        {open && kinds.includes(open) && open.tone === "loss" && <KindList k={open} view={view} onView={onView} />}
         <div className="adm-line adm-quiet">Correct skips: filings that belong to another company</div>
         <div className="adm-quietrows">{lines(correct)}</div>
-        {open && open.source !== "discovery" && open.tone !== "loss" && (
+        {open && kinds.includes(open) && open.tone !== "loss" && (
           <KindList k={open} view={view} onView={onView} />
         )}
       </>
@@ -424,6 +476,16 @@ export function SkippedFilings() {
             )}
           </div>
         )}
+        <div data-testid="adm-skip-flags">
+          <div className={flagInputs.length > 0 ? "adm-line" : "adm-line adm-quiet"}>
+            Data flag checks that could not be read
+          </div>
+          <div className={data.flag_inputs_error ? "adm-sub adm-loud" : "adm-sub"}>
+            {flagInputWords(data, flagInputs.length > 0)}
+          </div>
+          {flagInputs.length > 0 && lines(flagInputs)}
+          {open?.source === "flags" && <KindList k={open} view={view} onView={onView} />}
+        </div>
       </>
     );
   }

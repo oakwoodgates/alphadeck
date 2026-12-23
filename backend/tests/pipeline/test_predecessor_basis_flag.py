@@ -144,3 +144,22 @@ def test_member_flags_carries_it_and_the_read_finds_a_real_link(db, tmp_path):
     predecessor_link_repo.undo(db, link.id, basis="test: wrong predecessor")
     db.commit()
     assert df.predecessor_bases(db, [sid], cache_dir=tmp_path) == {}
+
+
+def test_a_document_missing_or_damaged_is_reported(tmp_path):
+    from pipeline.fundamentals_lag import DAMAGED, MISSING, NOT_FOUND_SUFFIX
+
+    def read():
+        rows: list[tuple[str, str]] = []
+        return read_bases(CURRENT, [PRED], cache_dir=tmp_path, unread=rows), rows
+
+    _write(tmp_path, CURRENT, _doc(CURRENT, []))
+    pred = f"companyfacts/CIK{PRED}.json"
+    assert read() == ((), [(pred, MISSING)])
+    path = _write(tmp_path, PRED, PRED_DOC)
+    path.write_text("{", encoding="utf-8")
+    assert read() == ((), [(pred, DAMAGED)])
+    # SEC has none for it: an answer, not an unread file
+    path.unlink()
+    path.with_name(path.name + NOT_FOUND_SUFFIX).write_text("", encoding="utf-8")
+    assert read() == ((), [])

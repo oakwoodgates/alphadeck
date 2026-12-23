@@ -955,6 +955,19 @@ export function Admin({ header, tab, onSelectTab }: Props) {
                     }
                   />
                 )}
+                {/* rows of the pass's stopped-feed list that could not be read: said here, where they would show */}
+                {status.tape && (status.tape.unreadable ?? 0) > 0 && (
+                  <div className="adm-line" data-testid="adm-tape-unreadable">
+                    {status.tape.unreadable} of the stopped-feed rows on the {status.tape.asof} pass could not be
+                    read, so a stopped feed may be missing from this list.
+                  </div>
+                )}
+                {status.tape && (status.tape.massive_unreadable ?? 0) > 0 && (
+                  <div className="adm-line" data-testid="adm-tape-massive-unreadable">
+                    Massive.com's answer could not be read for {status.tape.massive_unreadable} stopped price
+                    feed(s) on the {status.tape.asof} pass, so a row may not say its symbol traded.
+                  </div>
+                )}
                 {/* MISSING CLOSES — a quiet line every night once a live pass has run the check, loud only for an
                     older session's close still missing after a later session's pass; an older backend omits it */}
                 {status.missing_closes && <MissingClosesBlock mc={status.missing_closes} />}

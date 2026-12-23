@@ -3,7 +3,8 @@
 Reads the newest finished live pass (``newest_skip_pass``): its ``ingest_skips`` counts and its
 ``ingest_skip_rows`` list. A pass from before the list has no rows (``rows_recorded`` false); a catch-up
 that walked only some theses holds only their skips (``coverage``). The page also serves the companies
-discovery found with no company-list entry (``missing_rows``). Pure: the caller hands in the artifacts.
+discovery found with no company-list entry (``missing_rows``) and the data flags' unread inputs
+(``unread_rows``). Pure.
 """
 
 from __future__ import annotations
@@ -29,6 +30,7 @@ SORTS = (
     "reason",
     "found_by",
     "last_found",
+    "source",
     "new",
 )
 PAGE_SIZE_MAX = 200
@@ -121,8 +123,9 @@ def new_loss_lines(payloads: Iterable[Mapping[str, Any]]) -> list[KindLine]:
 @dataclass(frozen=True)
 class SkipRow:
     """One row of a kind's list. ``row_id`` is unique within the kind: the accession of a skipped filing,
-    or the company's identity for a company with no company-list entry (``security_id`` ``None``; only
-    those rows have ``name``, ``found_by`` and ``last_found``)."""
+    the company's identity for a company with no company-list entry (``security_id`` ``None``; only those
+    rows have ``name``, ``found_by`` and ``last_found``), or an unread flag input's key (only those rows have
+    ``source``, the file or record)."""
 
     row_id: str
     accession: str | None
@@ -137,6 +140,7 @@ class SkipRow:
     name: str | None = None
     found_by: str | None = None
     last_found: date | None = None
+    source: str | None = None
 
 
 def _date(v: object) -> date | None:
@@ -218,9 +222,34 @@ def missing_rows(companies: Iterable[FoundCompany]) -> list[SkipRow]:
     ]
 
 
+def unread_rows(
+    raw: Iterable[Mapping[str, Any]],
+    tickers: Mapping[str, str | None],
+    ciks: Mapping[str, str | None],
+) -> list[SkipRow]:
+    """The data flags' unread inputs (``pipeline.flag_inputs``), as rows of the same list. A row with no
+    ``security_id`` is a record that is not one company's."""
+    return [
+        SkipRow(
+            row_id=str(r["key"]),
+            accession=None,
+            security_id=(sid := _str(r.get("security_id"))),
+            ticker=tickers.get(sid or ""),
+            cik=ciks.get(sid or ""),
+            form=None,
+            filed=None,
+            other_cik=None,
+            reason=_str(r.get("reason")),
+            new=r.get("new") is True,
+            source=_str(r.get("source")),
+        )
+        for r in raw
+    ]
+
+
 @dataclass(frozen=True)
 class RowQuery:
-    """The list view: ``q`` matches ticker, name, CIK or accession (case-insensitive substring); ``form`` is
+    """The list view: ``q`` matches ticker, name, CIK, accession or source (case-insensitive substring); ``form`` is
     exact; ``since`` and ``until`` bound the filed date, inclusive (a row with no date never matches a
     bound); ``new_only`` keeps the new. ``sort`` is one of ``SORTS``; ``page`` counts from 1."""
 
@@ -238,7 +267,9 @@ class RowQuery:
 def _matches(r: SkipRow, qy: RowQuery) -> bool:
     if qy.q:
         needle = qy.q.strip().lower()
-        hay = " ".join(x for x in (r.ticker, r.name, r.cik, r.accession, r.other_cik) if x).lower()
+        hay = " ".join(
+            x for x in (r.ticker, r.name, r.cik, r.accession, r.other_cik, r.source) if x
+        ).lower()
         if needle not in hay:
             return False
     if qy.form and (r.form or "") != qy.form:

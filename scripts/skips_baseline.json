@@ -66,8 +66,8 @@
   "except": 1
  },
  "backend/app/routers/admin.py": {
-  "continue": 8,
-  "except": 28
+  "continue": 7,
+  "except": 26
  },
  "backend/app/routers/admin_insider_amendments.py": {
   "except": 1
@@ -646,7 +646,7 @@
  },
  "backend/pipeline/cron_run_log.py": {
   "continue": 24,
-  "except": 14
+  "except": 13
  },
  "backend/pipeline/cron_steps.py": {
   "continue": 2,
@@ -658,10 +658,6 @@
  },
  "backend/pipeline/daily_job.py": {
   "except": 1
- },
- "backend/pipeline/data_flags.py": {
-  "continue": 23,
-  "except": 12
  },
  "backend/pipeline/detect_splits.py": {
   "continue": 12,
@@ -698,12 +694,12 @@
   "except": 4
  },
  "backend/pipeline/fundamentals_failures.py": {
-  "continue": 8,
-  "except": 4
+  "continue": 6,
+  "except": 2
  },
  "backend/pipeline/fundamentals_lag.py": {
   "continue": 2,
-  "except": 4
+  "except": 3
  },
  "backend/pipeline/gardener.py": {
   "continue": 5,
@@ -762,7 +758,6 @@
   "except": 11
  },
  "backend/pipeline/predecessor_basis.py": {
-  "continue": 2,
   "except": 2
  },
  "backend/pipeline/price_feed.py": {

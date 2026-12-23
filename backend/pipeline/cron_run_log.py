@@ -1218,10 +1218,16 @@ class RunLogs(Sequence[dict]):
         return self._all()[index]
 
 
-def list_run_logs(*, base_dir: Path | None = None, limit: int | None = None) -> list[dict]:
+def list_run_logs(
+    *,
+    base_dir: Path | None = None,
+    limit: int | None = None,
+    unread: list[tuple[str, int]] | None = None,
+) -> list[dict]:
     """Parsed run artifacts, newest first (the file name is the started-at instant, so name order is
     time order). An unreadable or non-object file is skipped; a missing directory is an empty
-    history. ``limit`` bounds how many are returned (``None`` = all). Pure file read."""
+    history. ``limit`` bounds how many are returned (``None`` = all). ``unread`` collects each skipped
+    file as ``(file name, how many newer artifacts were read)``. Pure file read."""
     run_dir = base_dir or _DEFAULT_CRON_RUNS
     if not run_dir.exists():
         return []
@@ -1232,7 +1238,11 @@ def list_run_logs(*, base_dir: Path | None = None, limit: int | None = None) -> 
         try:
             doc = json.loads(p.read_text(encoding="utf-8"))
         except Exception:  # noqa: BLE001 — skip-unreadable, never a failed read
+            if unread is not None:
+                unread.append((p.name, len(out)))
             continue
         if isinstance(doc, dict):
             out.append(doc)
+        elif unread is not None:
+            unread.append((p.name, len(out)))
     return out

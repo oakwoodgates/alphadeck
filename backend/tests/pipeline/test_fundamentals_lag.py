@@ -240,3 +240,42 @@ def test_the_local_constants_mirror_their_sources():
 
     assert fl.DEFAULT_EDGAR_CACHE == _DEFAULT_CACHE
     assert ONBOARDING_DONE == STATUS_DONE
+
+
+def _unread(cache, tk: str = "PYPL"):
+    """``(reading, unread)`` for one company."""
+    rows: list[tuple[str, str]] = []
+    return fl.read_lag(_CIK[tk], asof=ASOF, cache_dir=cache, unread=rows), rows
+
+
+def test_a_missing_or_damaged_file_is_reported_and_never_a_flag(cache):
+    """No reading either way, but the caller is told which file and what is wrong with it. An empty companyfacts
+    is damaged, not "SEC's data lacks the report"."""
+    name = f"CIK{_CIK['PYPL']}.json"
+    facts, subs = cache / "companyfacts" / name, cache / "submissions" / name
+    lag, rows = _unread(cache)
+    assert lag is not None and rows == []
+
+    whole = facts.read_bytes()
+    for damaged in (b"", b"[]", whole[: len(whole) // 2]):
+        facts.write_bytes(damaged)
+        os.utime(facts, (_FETCHED["PYPL"], _FETCHED["PYPL"]))
+        assert _unread(cache) == (None, [(f"companyfacts/{name}", fl.DAMAGED)])
+    facts.unlink()
+    assert _unread(cache) == (None, [(f"companyfacts/{name}", fl.MISSING)])
+
+    subs.write_text("{", encoding="utf-8")
+    assert _unread(cache) == (None, [(f"submissions/{name}", fl.DAMAGED)])
+    subs.unlink()
+    assert _unread(cache) == (None, [(f"submissions/{name}", fl.MISSING)])
+
+
+def test_a_company_sec_has_no_companyfacts_for_is_read_not_unread(cache):
+    """The EDGAR client's own not-found marker: SEC answered, so nothing was left unread."""
+    from ingest.edgar import client
+
+    assert fl.NOT_FOUND_SUFFIX == client._NOT_FOUND_SUFFIX
+    facts = cache / "companyfacts" / f"CIK{_CIK['PYPL']}.json"
+    facts.unlink()
+    facts.with_name(facts.name + fl.NOT_FOUND_SUFFIX).write_text("", encoding="utf-8")
+    assert _unread(cache) == (None, [])

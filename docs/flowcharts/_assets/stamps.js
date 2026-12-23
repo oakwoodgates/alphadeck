@@ -70,7 +70,7 @@ window.FLOWCHART_STAMPS = {
   "nightly-pass": {
     "state": "verified",
     "date": "2026-12-23",
-    "count": 58,
+    "count": 59,
     "changed": []
   },
   "onboarding": {
@@ -153,7 +153,7 @@ window.FLOWCHART_STAMPS = {
   },
   "views-and-decisions": {
     "state": "verified",
-    "date": "2026-12-19",
+    "date": "2026-12-23",
     "count": 27,
     "changed": []
   }

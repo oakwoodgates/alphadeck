@@ -139,14 +139,16 @@ def histories(
     return out
 
 
-def last_failures(payloads: Iterable[Mapping[str, Any]]) -> dict[UUID, RefreshFailure]:
+def last_failures(
+    payloads: Iterable[Mapping[str, Any]], *, unread: list[str] | None = None
+) -> dict[UUID, RefreshFailure]:
     """``security_id -> RefreshFailure`` for every security whose newest listing pass lists it as failing (the
-    data flag's rule)."""
+    data flag's rule). ``unread`` collects each listed id that is not one."""
     out: dict[UUID, RefreshFailure] = {}
     for key, seen in histories(payloads, depth=1).items():
         state, row, on = seen[0]
         if state != FAILED or row is None:
-            continue
+            continue  # quiet: its newest listing is not a failure
         try:
             out[UUID(key)] = RefreshFailure(
                 error=str(row.get("error") or ""),
@@ -154,6 +156,8 @@ def last_failures(payloads: Iterable[Mapping[str, Any]]) -> dict[UUID, RefreshFa
                 ticker=row.get("ticker") if isinstance(row.get("ticker"), str) else None,
             )
         except ValueError:
+            if unread is not None:
+                unread.append(key)
             continue
     return out
 
@@ -171,21 +175,24 @@ class NewlyMissing:
 
 
 def missing_walk(
-    payloads: Iterable[Mapping[str, Any]],
+    payloads: Iterable[Mapping[str, Any]], *, unread: list[str] | None = None
 ) -> tuple[dict[UUID, NewlyMissing], dict[UUID, date | None]]:
     """``(found, unproven)`` over securities whose newest listing is ABSENT (``payloads`` newest
     first). ``found``: a CLEAN listing is older in the walk (FAILED listings between are passed
     over). ``unproven``: no clean listing in the walk; id -> the first 404 of its current run.
+    ``unread`` collects each listed id that is not one.
     """
     docs = list(payloads)
     found: dict[UUID, NewlyMissing] = {}
     unproven: dict[UUID, date | None] = {}
     for key, seen in histories(docs, depth=len(docs) + 1).items():
         if seen[0][0] != ABSENT:
-            continue
+            continue  # quiet: its newest listing is not a 404
         try:
             sid = UUID(key)
         except ValueError:
+            if unread is not None:
+                unread.append(key)
             continue
         first_absent, contiguous, clean = seen[0][2], True, None
         for state, _row, on in seen[1:]:

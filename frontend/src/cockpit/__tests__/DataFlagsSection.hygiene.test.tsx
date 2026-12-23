@@ -59,4 +59,26 @@ describe("NamePanel data section — fundamentals flag and short-history marker"
     );
     expect(container.textContent).toBe("");
   });
+
+  it("a check that could not be read renders alone, in words, and never marks the row", () => {
+    const m = member({
+      unread: [{ kind: "k", label: "Fundamentals checks", reason: "The copy of SEC's data file is missing." }],
+    });
+    render(
+      <>
+        <DataFlagsSection member={m} />
+        <DataFlagMark member={m} />
+      </>,
+    );
+    const row = screen.getByTestId("np-unread");
+    expect(row).toHaveTextContent("could not read");
+    expect(row).toHaveTextContent("Fundamentals checks");
+    expect(row).toHaveTextContent("The copy of SEC's data file is missing.");
+    expect(screen.queryByTestId("data-flag-mark")).toBeNull();
+  });
+
+  it("a name whose inputs were all read, with nothing to say, still renders nothing", () => {
+    const { container } = render(<DataFlagsSection member={member({ unread: [] })} />);
+    expect(container).toBeEmptyDOMElement();
+  });
 });

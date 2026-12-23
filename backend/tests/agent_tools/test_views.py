@@ -896,3 +896,19 @@ def test_lookup_ticker_copies_not_yet_created_so_a_zero_row_reply_is_explained()
     page["cards"]["not_yet_created"] = 2
     reply = ticker_view.view_ticker(page, resolved=fx.ticker_resolve(), asof=fx.ASOF)
     assert reply["cards"]["not_yet_created"] == 2
+
+
+def test_get_data_flags_says_what_could_not_be_read():
+    """An unread check is told apart from no flag, on the name and on the whole card."""
+    payload = fx.data_flags_one()
+    clean = flags_view.view_data_flags(payload, asof=fx.ASOF, thesis=THESIS)
+    assert (clean["members_unread"], clean["unread"]) == (0, [])
+    said = {"kind": "k", "label": "Fundamentals checks", "reason": "The file is missing."}
+    payload["members"][0]["unread"] = [said]
+    payload["unread"] = [{**said, "label": "Nightly run records"}]
+    reply = flags_view.view_data_flags(payload, asof=fx.ASOF, thesis=THESIS)
+    assert reply["members_unread"] == 1
+    assert reply["members"][0]["unread"] == [
+        {"label": "Fundamentals checks", "reason": "The file is missing."}
+    ]
+    assert reply["unread"][0]["label"] == "Nightly run records"

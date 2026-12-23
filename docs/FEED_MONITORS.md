@@ -233,6 +233,7 @@ issues is the block on Overview, Cron health ([ADMIN](ADMIN.md), "Cron health");
 | Any skipped filing, standing or new, loss or correct skip | Issues, Skipped filings: one line per kind, the list under it |
 | A company discovery found has a ticker at SEC and no entry in the shared company list | Issues, Skipped filings, until it has one; loud when the newest discovery run found it first |
 | SEC's cached ticker file is missing or unreadable, so those companies could not be told from unlisted filers | Issues, Skipped filings: "Could not check" |
+| A data flag's input could not be read | Issues, Skipped filings, one line per kind; "could not read" on the company's own flags |
 | More than 10% of the judged companies had no close at the run | Nightly issues; the Cron health verdict; the run row |
 | Part of the block could not be read | Nightly issues says so in one line |
 | A scheduled step failed or is past its cadence (on a stack whose run history shows the cron) | Issues, Open now (`data/cron_steps`) |
@@ -275,7 +276,7 @@ can outlast a transient SEC 404 by up to a week: the cached 404 is re-asked on a
 ([DATA_SOURCES](DATA_SOURCES.md), "Cache freshness").
 
 The passenger legs after the artifact (the shell sweep, the SPAC radar, the fund radar, the audit's missing filings,
-platform extraction) add a `passenger_failures` block to the finished artifact when one raised or reported item
+the data flags' inputs, platform extraction) add a `passenger_failures` block to the finished artifact when one raised or reported item
 errors: per leg, whether it raised (with the one-line error), its item error count and the first few item
 errors. The Admin run row shows it
 on its own field, never as a `problems` line. A first failure never pages. A leg that raised on the previous

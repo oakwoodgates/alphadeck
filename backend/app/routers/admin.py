@@ -497,20 +497,22 @@ def _tape_out(payloads: list[dict], names: _NameGuard | None = None) -> AdminTap
     """The feed freshness panel (price tapes, fund shares) from the run artifacts, not a DB scan,
     so "stale" means what the page fired on. Rows come from ``cron_run_log.carried_inventory``.
     ``None`` means no pass has evaluated recency. Rows dedup by ``kind`` + ``security_id``; a
-    closed or ticker-less row is kept (invariant #9); a malformed row is skipped."""
+    closed or ticker-less row is kept (invariant #9); a malformed row is counted in ``unreadable``.
+    """
     settings = get_settings()
     inv = carried_inventory(payloads, evaluated_key="tape_evaluated")
     if inv is not None:
         doc = inv.newest
-        traded = _massive_traded(doc)
+        traded, massive_unread = _massive_traded(doc)
         rows: dict[str, AdminStaleTapeOut] = {}
+        unread: set[str] = set()  # by content: one bad row under two cards is one
         for t in inv.entries():
             for s in t.get("tape_stale") or []:
                 try:
                     kind = feed_kind(s.get("kind")).key
                     key = f"{kind}:{s['security_id']}"
-                    if key in rows:  # same feed + security under a second thesis — one dead feed
-                        continue
+                    if key in rows:
+                        continue  # quiet: same feed + security under a second thesis, one dead feed
                     rows[key] = AdminStaleTapeOut(
                         security_id=UUID(str(s["security_id"])),
                         ticker=s.get("ticker"),
@@ -547,7 +549,8 @@ def _tape_out(payloads: list[dict], names: _NameGuard | None = None) -> AdminTap
                             massive_ref_out(s.get("massive_ref")) if kind == PRICE.key else None
                         ),
                     )
-                except Exception:  # noqa: BLE001 — skip a malformed row, never blank the panel
+                except Exception:  # noqa: BLE001 — one malformed row never blanks the panel
+                    unread.add(repr(s))
                     continue
         # the newly-stale entries are {kind, label} objects or bare strings. Either way this field
         # is the LABELS — stringifying the objects would put raw dicts on the wire.
@@ -562,29 +565,33 @@ def _tape_out(payloads: list[dict], names: _NameGuard | None = None) -> AdminTap
             fund_shares_stale_days=_threshold(
                 doc, "fund_shares_stale_days", settings.fund_shares_stale_days
             ),
+            unreadable=len(unread),
+            massive_unreadable=massive_unread,
             stale=list(rows.values()),
             newly_stale=newly,
         )
     return None
 
 
-def _massive_traded(doc: Mapping) -> dict[str, dict]:
-    """``{security_id: {massive_traded, massive_close}}`` for each open stale price row the pass's
-    Massive.com cross-check found TRADED that session (``tape_crosscheck.stale_traded``); ``{}`` for an artifact
-    without the block, a check that did not run, or a malformed block (never blanks the panel)."""
+def _massive_traded(doc: Mapping) -> tuple[dict[str, dict], int]:
+    """``({security_id: {massive_traded, massive_close}}, unread rows)`` for each open stale price row the
+    pass's Massive.com cross-check found TRADED that session (``tape_crosscheck.stale_traded``); ``({}, 0)`` for
+    an artifact without the block or a check that did not run."""
     block = doc.get("tape_crosscheck")
     out: dict[str, dict] = {}
+    unread = 0
     if not isinstance(block, Mapping) or not block.get("evaluated"):
-        return out
+        return out, unread
     for r in block.get("stale_traded") or ():
         try:
             out[str(UUID(str(r["security_id"])))] = {
                 "massive_traded": date.fromisoformat(str(r["session"])),
                 "massive_close": float(r["close"]),
             }
-        except Exception:  # noqa: BLE001 — skip a malformed row
+        except Exception:  # noqa: BLE001 — one malformed row never blanks the panel
+            unread += 1
             continue
-    return out
+    return out, unread
 
 
 _CROSS_KINDS = ("disagree", "vendor_gap", "no_trade", "unmapped")

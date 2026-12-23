@@ -856,6 +856,19 @@ describe("Admin — honest loudness on the freshness widget", () => {
     expect(screen.getByTestId("adm-fresh").textContent).toContain("current");
   });
 
+  it("stale rows that could not be read are said even when no row is left to list", () => {
+    h.status = {
+      ...h.status,
+      data: {
+        ...STATUS_CURRENT,
+        tape: { ...TAPE_TWO_STALE, stale: [], newly_stale: [], unreadable: 2, massive_unreadable: 1 },
+      },
+    };
+    renderAdmin();
+    expect(screen.getByTestId("adm-tape-unreadable")).toHaveTextContent("2 of the stopped-feed rows");
+    expect(screen.getByTestId("adm-tape-massive-unreadable")).toHaveTextContent("Massive.com's answer");
+  });
+
   it("a stopped FUND-SHARES tape renders its own block, with its own threshold and repair", () => {
     // F1: the two feeds stop the same silent way but are repaired differently — a price tape by pointing
     // the vendor symbol at the renamed listing, a fund-shares tape by checking the fund/ticker/source. So
