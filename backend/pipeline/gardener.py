@@ -92,7 +92,7 @@ def _load_term_repo() -> Any | None:
         from repositories import term_repo
 
         return term_repo
-    except ImportError:
+    except ImportError:  # quiet: the card's own signal terms are read instead
         return None
 
 
@@ -111,7 +111,7 @@ def _load_scoped_signal_terms(conn: Any, thesis: Any) -> list[ScopedTerm]:
                     raw_tier.value if hasattr(raw_tier, "value") else str(raw_tier or "")
                 ).lower()
                 if tier != "signal":
-                    continue
+                    continue  # quiet: only signal-tier terms are matched against filings
                 term = str(get("term") or "").strip()
                 if term:
                     out.append(ScopedTerm(term=term, scope_segment=get("scope_segment")))
@@ -501,7 +501,7 @@ def run_gardener(
 
             events = lifecycle_by_cik[cik]
             if not events:
-                continue
+                continue  # quiet: this company filed no lifecycle event in the window
             result.lifecycle_events_detected += len(events)
             if apply:
                 try:
@@ -530,11 +530,11 @@ def run_gardener(
                     conn.rollback()
                     break
                 if annual is None:
-                    continue
+                    continue  # quiet: fewer than two annual profiles, so there is no earlier one to compare
                 prior_text, current_text, current_accession = annual
                 drop = detect_mention_drop(prior_text, current_text, signal_term_strings)
                 if drop is None:
-                    continue
+                    continue  # quiet: the latest annual report still mentions the terms
                 result.mention_drops_detected += 1
                 if apply:
                     try:

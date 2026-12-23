@@ -301,7 +301,7 @@ def _pull(
         src = source or YahooPriceSource(cache_dir=Path(tmp), range_=range_)
         for t in targets:
             if t.symbol in bars:
-                continue
+                continue  # quiet: another target already pulled this symbol
             try:
                 bars[t.symbol] = src.get_bars(t.symbol, allow_live=True, force_refresh=True)
             except Exception as e:  # noqa: BLE001 — fail-visible: reported; --apply writes nothing
@@ -427,7 +427,7 @@ def _run(
         stamp = now or db_now(conn)
         for t in targets:
             if t.ticker in result.fetch_errors:
-                continue
+                continue  # quiet: listed under fetch_errors; --apply then writes nothing
             bars = vendor[t.symbol]
             stored = stored_versions(conn, t.security_id, t.dates, tenant_id=tenant_id)
             planned = plan_repairs(t.ticker, t.security_id, t.dates, vendor=bars, stored=stored)
@@ -564,7 +564,7 @@ def write_payload(payload: dict[str, Any], base_dir: Path | None = None) -> Path
         path = run_dir / f"{stamp}-{suffix}.json"
         path.write_text(json.dumps(payload, indent=2), encoding="utf-8")
         return path
-    except Exception:  # noqa: BLE001 — fail-open by contract
+    except Exception:  # noqa: BLE001  # quiet: the repair journal row then names no file
         _log.exception("repair provenance write failed (fail-open — the appends are committed)")
         return None
 
@@ -640,7 +640,7 @@ def _parse_bars(raw: str) -> list[tuple[str, date]]:
     out: list[tuple[str, date]] = []
     for part in (p.strip() for p in raw.split(",")):
         if not part:
-            continue
+            continue  # quiet: an empty entry from a stray comma
         ticker, sep, d = part.rpartition(":")
         if not sep or not ticker.strip():
             raise ValueError(f"{part!r} is not TICKER:YYYY-MM-DD")
@@ -683,7 +683,7 @@ def main(argv: list[str] | None = None) -> None:
             dates = _parse_dates(args.dates)
             if args.ticker is not None:
                 pairs = [(args.ticker.strip().upper(), d) for d in dates]
-    except ValueError as exc:
+    except ValueError as exc:  # quiet: p.error prints it and exits
         p.error(f"{'--bars' if args.bars is not None else '--dates'}: {exc}")
 
     mode = "APPLY" if args.apply else "DRY-RUN (read-only connection; nothing written)"

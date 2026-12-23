@@ -105,7 +105,7 @@ def ingest_fundamentals_for_securities(
     results: list[NameResult] = []
     for sec in securities:
         if sec.id in memo.securities:
-            continue  # already handled this pass (a name held by two theses)
+            continue  # quiet: already handled this pass (a name held by two theses)
         memo.securities.add(sec.id)
         cik = int(sec.cik) if sec.cik else None
         if cik is not None and memo.companies.get(cik) is not None:
@@ -120,7 +120,7 @@ def ingest_fundamentals_for_securities(
                     absent=cik in memo.absent_ciks,
                 )
             )
-            continue
+            continue  # quiet: the result above repeats the company's failure; no second request
         # a successor issuer's confirmed predecessors (``securities/cik_lineage.py``) are read with
         # it; each predecessor CIK is pulled at most once per pass too
         preds = cik_lineage.predecessor_ciks(conn, [sec.id]).get(sec.id, ()) if cik else ()
@@ -138,7 +138,7 @@ def ingest_fundamentals_for_securities(
         if pred_failed is not None:
             p, (perr, _absent) = pred_failed
             results.append(NameResult(sec.ticker, sec.id, error=f"predecessor CIK {p}: {perr}"))
-            continue
+            continue  # quiet: the result above names the failed predecessor
         # The per-company write lock (`db/write_lock.py`): the store is a read-compare-append on this
         # security's `fact_fundamentals` versions, so it runs only while this connection holds the company —
         # a concurrent writer (a hand-run CLI vs the nightly) can never interleave with it. A company still
@@ -150,7 +150,7 @@ def ingest_fundamentals_for_securities(
             conn.commit()  # never wait for a lock "idle in transaction" (every name already committed)
         try:
             lock = acquire_company_lock(conn, sec.id, wait_s=get_settings().ingest_lock_wait_s)
-        except CompanyLockBusy as busy:
+        except CompanyLockBusy as busy:  # quiet: the name's result carries it as an error
             memo.securities.discard(sec.id)  # a later thesis holding it this pass may try again
             results.append(NameResult(sec.ticker, sec.id, error=f"not refreshed: {busy}"))
             continue
@@ -180,7 +180,7 @@ def ingest_fundamentals_for_securities(
                     held_out=res.held_out,
                 )
             )
-        except Exception as e:  # noqa: BLE001 — fail-visible: capture, roll back, keep going
+        except Exception as e:  # noqa: BLE001  # quiet: the name's result carries the error
             conn.rollback()
             known = isinstance(e, CachedNotFound)
             # a 404 on the exception itself; its cause only when the exception carries no response of its own
@@ -296,7 +296,7 @@ def _pull_companyfacts(client: EdgarClient, cik: int) -> Exception | None:
         timed("fundamentals")(client.get_text)(companyfacts_url(cik), key)
     except (
         Exception
-    ) as exc:  # noqa: BLE001 — handed back: the serial step meets it in place of its read
+    ) as exc:  # noqa: BLE001  # quiet: returned; the loop raises it in place of its own read
         return exc
     return None
 
@@ -330,7 +330,7 @@ def _marker_mtime(client: EdgarClient, cik: int) -> float | None:
     marker = Path(client.cache_dir) / (_companyfacts_key(cik) + ".404")
     try:
         return marker.stat().st_mtime
-    except OSError:
+    except OSError:  # quiet: no marker to put back; without one the next read just asks SEC again
         return None
 
 
@@ -353,10 +353,10 @@ def _prefetch_companyfacts(
     seen: set[UUID] = set()
     for sec in securities:
         if sec.id in memo.securities or sec.id in seen or not sec.cik:
-            continue
+            continue  # quiet: handled or planned already, or it has no CIK to pull
         seen.add(sec.id)
         if int(sec.cik) in memo.companies:
-            continue  # pulled earlier this pass (read from that copy), or failed (reported without a read)
+            continue  # quiet: pulled earlier this pass, or failed and reported without a read
         pending.append(sec)
     if not pending:
         return _Prefetch()
@@ -366,14 +366,14 @@ def _prefetch_companyfacts(
     try:
         lineage = cik_lineage.predecessor_ciks(conn, [s.id for s in pending])
         conn.commit()
-    except Exception as exc:  # noqa: BLE001 — a planning read failed: every company is read in line
+    except Exception as exc:  # noqa: BLE001  # quiet: every company is read in line instead
         conn.rollback()
         print(f"  warn: fundamentals prefetch not planned ({type(exc).__name__}: {exc})")
         return _Prefetch()
     ciks: list[int] = []
     for sec in pending:
         if any(memo.companies.get(int(p)) is not None for p in lineage.get(sec.id, ())):
-            continue  # a predecessor already failed this pass: the loop reports it without a read
+            continue  # quiet: a predecessor already failed; the loop reports it without a read
         k = int(sec.cik)
         if k not in ciks:
             ciks.append(k)
@@ -382,7 +382,7 @@ def _prefetch_companyfacts(
         try:
             if client.would_fetch(_companyfacts_key(k)):
                 due.append(k)
-        except OSError:
+        except OSError:  # quiet: the file moved under the check; the loop's own read decides
             continue  # a cache file that moved under the check: the loop's own read decides
     if not due:
         return _Prefetch()
@@ -398,7 +398,7 @@ def _prefetch_companyfacts(
         for k, fut in futures:
             try:
                 error, child = fut.result()
-            except Exception:  # noqa: BLE001 — nothing known about this pull: read in line
+            except Exception:  # noqa: BLE001  # quiet: this company is read in line instead
                 continue
             pass_timings.absorb(child)
             pulled.outcomes[k] = error
@@ -439,12 +439,12 @@ def ingest_fundamentals(
         secs: list[Security] = []
         for m in thesis.basket:
             if m.security_id is None or m.security_id in memo.securities:
-                continue  # unresolved placement, or a name already pulled from another basket
+                continue  # quiet: the basket member names no company yet, or this run already read it
             sec = master.get(conn, m.security_id, tenant_id=DATA_TENANT_ID)  # DATA (domain.scopes)
             if sec is None:
                 memo.securities.add(m.security_id)
                 results.append(NameResult(m.ticker, m.security_id, error="not in tenant master"))
-                continue
+                continue  # quiet: the result above reports it as not in the master
             secs.append(sec)
         results += ingest_fundamentals_for_securities(
             conn, secs, client=client, tenant_id=DATA_TENANT_ID, memo=memo

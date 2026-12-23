@@ -59,7 +59,7 @@ def peak_rss_kb(*, children: bool = False) -> int | None:
         who = resource.RUSAGE_CHILDREN if children else resource.RUSAGE_SELF
         value = int(resource.getrusage(who).ru_maxrss)
         return value // 1024 if sys.platform == "darwin" else value
-    except Exception:  # noqa: BLE001 — a missing measurement is null, never a crash
+    except Exception:  # noqa: BLE001  # quiet: a missing measurement prints as n/a
         return None
 
 
@@ -71,7 +71,7 @@ def current_rss_kb() -> int | None:
         with open("/proc/self/statm", encoding="ascii") as f:
             resident_pages = int(f.read().split()[1])
         return resident_pages * os.sysconf("SC_PAGE_SIZE") // 1024
-    except Exception:  # noqa: BLE001 — a missing measurement is null, never a crash
+    except Exception:  # noqa: BLE001  # quiet: a missing measurement is null in the timings block
         return None
 
 
@@ -160,7 +160,7 @@ class PassTimer:
                 self.errors.append(f"{what}: {type(exc).__name__}{': ' + msg if msg else ''}")
             elif len(self.errors) == _MAX_ERRORS:
                 self.errors.append("... further timing errors not recorded")
-        except Exception:  # noqa: BLE001 — the error log itself can never raise
+        except Exception:  # noqa: BLE001  # quiet: only a timing note is lost
             pass
 
     # --- the frame stack (may raise) -------------------------------------------------------------------
@@ -312,7 +312,7 @@ def start(clock: Callable[[], float] | None = None) -> PassTimer | None:
     """A new meter for one pass, or ``None`` if even that failed (the pass then runs unmeasured)."""
     try:
         return PassTimer(clock)
-    except Exception:  # noqa: BLE001 — measurement never costs the pass
+    except Exception:  # noqa: BLE001  # quiet: the pass runs the same; its artifact has no timings
         _log.exception("pass timer could not start (fail-open — the pass runs unmeasured)")
         return None
 
@@ -328,7 +328,7 @@ def activate(timer: PassTimer | None) -> Token | None:
         return None
     try:
         return ACTIVE.set(timer)
-    except Exception:  # noqa: BLE001
+    except Exception:  # noqa: BLE001  # quiet: the pass runs the same, with no leg timed
         return None
 
 
@@ -338,10 +338,10 @@ def deactivate(token: Token | None) -> None:
         return
     try:
         ACTIVE.reset(token)
-    except Exception:  # noqa: BLE001 — a foreign-context token: clear rather than raise
+    except Exception:  # noqa: BLE001  # quiet: another context's token; the meter is cleared
         try:
             ACTIVE.set(None)
-        except Exception:  # noqa: BLE001
+        except Exception:  # noqa: BLE001  # quiet: a meter left on only times code
             pass
 
 
@@ -445,7 +445,7 @@ def _throttled_by_host(counts: Any) -> dict[str, float]:
         return out
     for kinds in counts.values():
         if not isinstance(kinds, dict):
-            continue
+            continue  # quiet: a leg with no counts block has no 429s to add
         for kind, n in kinds.items():
             if (
                 isinstance(kind, str)
@@ -496,5 +496,5 @@ def summary_line(timings: Any) -> str | None:
         if isinstance(errors, list) and errors:
             parts.append(f"{len(errors)} timing error(s) — see the run artifact")
         return " · ".join(parts)
-    except Exception:  # noqa: BLE001 — the line is best-effort
+    except Exception:  # noqa: BLE001  # quiet: the artifact still holds the timings
         return None

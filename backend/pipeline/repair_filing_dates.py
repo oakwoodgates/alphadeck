@@ -180,7 +180,7 @@ class Cache:
                     )
                 )
                 self._covers[k] = cover_rows(doc)
-            except (OSError, ValueError):
+            except (OSError, ValueError):  # quiet: its share counts are listed as not judged
                 self._covers[k] = None
         return self._covers[k]
 
@@ -261,7 +261,7 @@ def scan_filings(conn: psycopg.Connection, group: str, cache: Cache, result: Rep
         if r.get("accepted") is not None:
             base.accepted = r["accepted"]
             result.rows.append(base)
-            continue
+            continue  # quiet: its acceptance time is already stored
         filer = cik_of_source_ref(r.get("source_ref") or "")
         cik = (filer or r["_cik"]) if group == INDEX else (r["_cik"] or filer)
         status, at, source, listed, new = judge_filing(
@@ -318,11 +318,11 @@ def scan_revenue(conn: psycopg.Connection, cache: Cache, result: RepairResult) -
         carried = [v["accepted"] for v in vs if v.get("accepted") is not None]
         if carried:
             row.accepted = carried[-1]
-            continue
+            continue  # quiet: its acceptance time is already stored
         froms = {v["valid_from"] for v in vs}
         if len(froms) != 1:  # one filing stored at two dates before any acceptance: never guessed
             row.status = OTHER_FILING
-            continue
+            continue  # quiet: listed with status OTHER_FILING
         stored_from = next(iter(froms))
         row.filed = stored_from  # a revenue row's valid_from IS its filing date before the rule
         status, at, source, listed, new = judge_filing(
@@ -337,14 +337,14 @@ def scan_revenue(conn: psycopg.Connection, cache: Cache, result: RepairResult) -
         )
         row.evening = _is_evening(at)
         if status != MOVE:
-            continue
+            continue  # quiet: its status says why it does not move
         live = [v for v in vs if v["id"] not in aside]
         if not live:
             row.status = SET_ASIDE
-            continue
+            continue  # quiet: listed with status SET_ASIDE
         if (tenant, sid, period, new) in plain_dates:
             row.status = COLLISION
-            continue
+            continue  # quiet: listed with status COLLISION
         row.latest = live[-1]  # the filing's current reading (latest recorded, not set aside)
         row.old_versions = [v["id"] for v in live]
 
@@ -382,22 +382,22 @@ def scan_shares(conn: psycopg.Connection, cache: Cache, result: RepairResult) ->
         # read by nobody: never judged, never written
         if guard.outside_data_tenant(latest["tenant_id"]):
             row.status = OUTSIDE
-            continue
+            continue  # quiet: listed with status OUTSIDE
         # the steward's: never restated (an undone value stays undone)
         if guard.is_stewards(vs, named):
             row.status = STEWARD
-            continue
+            continue  # quiet: listed with status STEWARD
         if is_steward_email(latest.get("ratified_by")):
             row.steward_value = latest["ratified_by"]
         if latest.get("filing_accepted") is not None:
             row.accepted = latest["filing_accepted"]
             row.publication_accession = latest.get("filing_accession")
-            continue
+            continue  # quiet: its filing's acceptance is already stored
         cik = latest["_cik"] or cik_of_source_ref(ref)
         rows = cache.covers(cik)
         if rows is None:
             row.status = NOT_JUDGED
-            continue
+            continue  # quiet: listed with status NOT_JUDGED
         accession, at = count_publication(
             rows,
             cache.listings(cik),
@@ -407,7 +407,7 @@ def scan_shares(conn: psycopg.Connection, cache: Cache, result: RepairResult) ->
         )
         if accession is None:
             row.status = NO_COVER
-            continue
+            continue  # quiet: listed with status NO_COVER
         row.status, row.accepted, row.publication_accession = PUBLISH, at, accession
         row.evening = _is_evening(at)
 
@@ -601,7 +601,7 @@ def write_payload(payload: dict[str, Any], base_dir: Path | None = None) -> Path
         path = base / f"{stamp}-repair-filing-dates.json"
         path.write_text(json.dumps(payload, indent=2), encoding="utf-8")
         return path
-    except OSError:
+    except OSError:  # quiet: the repair journal row then names no file
         _log.exception("provenance write failed (fail-open — the rows are committed)")
         return None
 

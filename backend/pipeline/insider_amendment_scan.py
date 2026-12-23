@@ -264,7 +264,7 @@ def run_amendment_sweep(
             raise
         finally:
             conn.close()
-    except Exception as e:  # noqa: BLE001 — a sweep fault is reported, never a failed pass
+    except Exception as e:  # noqa: BLE001  # quiet: the outcome's error carries it
         return SweepOutcome(error=_err(e), ran=True)
     return SweepOutcome(applied=len(res.applied), by_basis=dict(res.by_basis), ran=True)
 
@@ -300,7 +300,7 @@ def run_amendment_scan(
             conn.rollback()
         finally:
             conn.close()
-    except Exception as e:  # noqa: BLE001 — a monitor fault is reported, never a failed pass
+    except Exception as e:  # noqa: BLE001  # quiet: the scan's error carries it
         return AmendmentScan(
             error=_err(e),
             duration_s=clock() - t0,
@@ -348,7 +348,7 @@ def previous_amendment_keys(
             or not block.get("evaluated")
             or not is_finished(doc)
         ):
-            continue
+            continue  # quiet: not a finished live scan; the newest one that is becomes the baseline
         return keys_of(doc)
     return None
 

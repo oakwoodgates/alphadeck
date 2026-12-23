@@ -276,7 +276,7 @@ def _tolerable_filing_error(e: Exception) -> bool:
         return True
     try:
         import httpx  # lazy, mirroring the clients — the package imports without it
-    except ImportError:  # pragma: no cover — with httpx absent, no httpx error can have been raised
+    except ImportError:  # pragma: no cover  # quiet: without httpx none of its errors can be raised
         return False
     return isinstance(e, httpx.HTTPError)
 
@@ -286,7 +286,7 @@ def _is_not_found(e: Exception) -> bool:
     failure the nightly may excuse; anything else stays an error."""
     try:
         import httpx  # lazy, mirroring the clients — the package imports without it
-    except ImportError:  # pragma: no cover — with httpx absent, no httpx error can have been raised
+    except ImportError:  # pragma: no cover  # quiet: without httpx none of its errors can be raised
         return False
     return isinstance(e, httpx.HTTPStatusError) and e.response.status_code == 404
 
@@ -376,7 +376,7 @@ def _form4_filer(
     filed_by = filed_dates(originals, skips)  # accession -> filing date (evidence on a held row)
     for f in originals:
         if f["accession"] in seen:
-            continue  # already have this filing's txns — skip (no duplicate append)
+            continue  # quiet: this filing's transactions are already stored or read
         url = form4_doc_url(filer, f["accession"], f["primary_doc"])
         doc = f["primary_doc"].rsplit("/", 1)[-1]
         try:
@@ -686,7 +686,7 @@ def ingest_thesis(
                     onboarding=window.status,
                     onboarding_deferred=True,
                 )
-                continue
+                continue  # quiet: its result lists it as deferred; the onboarding job loads it
             handoff = None
             if ahead is not None:
                 # a clean (never an aborted) transaction for the planning reads
@@ -695,7 +695,7 @@ def ingest_thesis(
             _end_transaction(conn)
             try:
                 lock = acquire_company_lock(conn, m.security_id, wait_s=0)
-            except CompanyLockBusy:
+            except CompanyLockBusy:  # quiet: the second pass below waits for it
                 # deferred: its handed-over reads are dropped — after the wait its legs read for
                 # themselves, like the serial walk always did
                 deferred.append(i)
@@ -720,7 +720,7 @@ def ingest_thesis(
         if sid not in busy:
             try:
                 lock = timed("company_lock")(acquire_company_lock)(conn, sid, wait_s=wait_s)
-            except CompanyLockBusy as exc:
+            except CompanyLockBusy as exc:  # quiet: its result names the holder as lock_busy
                 busy[sid] = exc
         if sid in busy:
             held = _held_result(conn, client, m, busy[sid], tenant_id=DATA_TENANT_ID)
@@ -729,7 +729,7 @@ def ingest_thesis(
             if window is not None:
                 held.onboarding = window.status
             results[i] = held
-            continue
+            continue  # quiet: the result above lists it as held by another writer
         with lock:
             r = one(m)
             r.edgar_completed += deferred_completed.get(i, 0)
@@ -825,7 +825,7 @@ def _tape_edge(conn: psycopg.Connection, sec: Security, *, tenant_id: UUID) -> d
     """
     try:
         return latest_bar_date(conn, sec.id, tenant_id=tenant_id)
-    except Exception as e:  # noqa: BLE001 — a monitor read never costs a name its result
+    except Exception as e:  # noqa: BLE001  # quiet: no edge reads as a stopped tape: loud
         print(f"  warn: {sec.ticker or sec.id} tape-edge read failed: {e}")
         return None
 
@@ -841,7 +841,7 @@ def _stop_facts(client: EdgarClient, sec: Security, tally: SkipTally) -> _StopFa
         return _StopFacts()
     try:
         mapped = sec_tickers.cached_tickers_for_cik(sec.cik)
-    except Exception:  # noqa: BLE001 — a monitor input; "not read" is the safe default
+    except Exception:  # noqa: BLE001  # quiet: not read; the stopped tape stays on the stale list
         mapped = None
     skips = tally.reporter(security_id=sec.id, ticker=sec.ticker)
     try:
@@ -873,7 +873,7 @@ def _fund_edge(
         return None, False
     try:
         return latest_shares_date(conn, sec.id, tenant_id=tenant_id), True
-    except Exception as e:  # noqa: BLE001 — same degrade-to-None discipline as the tape edge
+    except Exception as e:  # noqa: BLE001  # quiet: no edge reads as a stopped series: loud
         print(f"  warn: {sec.ticker or sec.id} fund-shares-edge read failed: {e}")
         return None, True
 
@@ -977,7 +977,7 @@ def _ingest_one(
         )
         conn.commit()
         skips.extend(fi_skips)
-    except Exception as e:  # noqa: BLE001 — a passenger: recorded, rolled back, never a name error
+    except Exception as e:  # noqa: BLE001  # quiet: kept on the result as filing_index_error
         conn.rollback()
         fi = FilingIndexResult()  # nothing it counted was stored
         fi_error = str(e) or type(e).__name__
@@ -1329,7 +1329,7 @@ def fills_of(results: Iterable[NameResult]) -> dict[str, dict]:
         deferred = bool(getattr(r, "price_fill_deferred", False))
         error = getattr(r, "price_fill_error", None)
         if not (filled or deferred or error):
-            continue
+            continue  # quiet: no bar was filled or put off for this name, and no fill failed
         key = str(r.security_id)
         cur = out.setdefault(
             key,
@@ -1393,7 +1393,7 @@ def split_reads_of(results: Iterable[NameResult]) -> dict[str, dict]:
         refused = tuple(getattr(r, "price_split_refused", ()) or ())
         stamp = getattr(r, "price_split_stamp", None)
         if not (counts or first or rebased or refused or stamp):
-            continue
+            continue  # quiet: no split touched this name's bars
         key = str(r.security_id)
         cur = out.setdefault(key, {"ticker": r.ticker or key, "reasons": {}, "first_night": []})
         for k, n in counts.items():

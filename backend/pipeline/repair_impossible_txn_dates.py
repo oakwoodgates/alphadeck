@@ -74,7 +74,7 @@ def find_impossible_rows(conn: psycopg.Connection) -> list[ImpossibleRow]:
     for r in rows:
         reason = implausible_txn_date(r["valid_from"], r["accession"])
         if reason is None:  # the pre-filter is a superset — the imported rule is the authority
-            continue
+            continue  # quiet: the wide pre-filter caught a date the rule accepts
         out.append(
             ImpossibleRow(
                 row_id=r["id"],

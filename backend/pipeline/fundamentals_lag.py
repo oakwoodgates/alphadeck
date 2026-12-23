@@ -81,7 +81,7 @@ class FundamentalsLag:
 def _day(v: Any) -> date | None:
     try:
         return date.fromisoformat(str(v)[:10]) if v else None
-    except ValueError:
+    except ValueError:  # quiet: periodic_filings puts the undated report on unread
         return None
 
 
@@ -102,7 +102,7 @@ def periodic_filings(
     out: list[PeriodicFiling] = []
     for i, form in enumerate(forms):
         if form not in PERIODIC and form not in AMENDMENTS:
-            continue
+            continue  # quiet: not a 10-Q, a 10-K or an amendment of one
         filed, period, accession = (
             _day(col("filingDate", i)),
             _day(col("reportDate", i)),
@@ -188,7 +188,7 @@ _FACTS_MEMO: dict[str, tuple[tuple[int, int], dict[str, bool]]] = {}
 def _sig(path: Path) -> tuple[int, int] | None:
     try:
         st = path.stat()
-    except OSError:
+    except OSError:  # quiet: read_lag lists the missing file as unread
         return None
     return st.st_mtime_ns, st.st_size
 
@@ -213,7 +213,7 @@ def _cached_filings(path: Path) -> tuple[list[PeriodicFiling], bool] | None:
         return hit[1], hit[2]
     try:
         doc = json.loads(path.read_text(encoding="utf-8"))
-    except (OSError, ValueError):
+    except (OSError, ValueError):  # quiet: read_lag lists the damaged file as unread
         return None
     if not isinstance(doc, dict) or not isinstance(doc.get("filings"), dict):
         return None

@@ -70,15 +70,15 @@ def carried_refs(payloads: Iterable[dict]) -> dict[UUID, MassiveRef]:
         for s in t.get("tape_stale") or ():
             try:
                 if not isinstance(s, dict) or feed_kind(s.get("kind")).key != PRICE.key:
-                    continue
+                    continue  # quiet: not a stale price row, so it has no overview read to carry
                 ref = MassiveRef.from_json(s.get("massive_ref"))
                 if ref is None or ref.read_on is None:
-                    continue
+                    continue  # quiet: no earlier pass read this symbol; tonight's plan may
                 sid = UUID(str(s["security_id"]))
                 prev = out.get(sid)
                 if prev is None or (prev.read_on or date.min) < ref.read_on:
                     out[sid] = ref
-            except Exception:  # noqa: BLE001 — a malformed row is skipped, never a raise
+            except Exception:  # noqa: BLE001  # quiet: not carried, so it is read again
                 continue
     return out
 
@@ -150,7 +150,7 @@ def run_massive_reference(
                 found = src.overview(n.massive, day=asof, allow_live=True)
             except (
                 Exception
-            ) as e:  # noqa: BLE001 — a failed read stops tonight's reads, never the pass
+            ) as e:  # noqa: BLE001  # quiet: run.failed says why; the unread names are listed as deferred
                 # the reader's own message is key-scrubbed and names the status; anything else by its type
                 run.failed = (
                     " ".join(str(e).split())[:_ERROR_CLIP]
@@ -182,7 +182,7 @@ def run_massive_reference(
             if ref is not None:
                 evidence[n.security_id] = ref
         attach(results, evidence)
-    except Exception as e:  # noqa: BLE001 — the unit's fault is reported, never a failed pass
+    except Exception as e:  # noqa: BLE001  # quiet: the run's status is failed, with the error
         return ReferenceRun(status=STATUS_FAILED, error=_fault(e))
     return run
 
