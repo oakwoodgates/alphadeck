@@ -363,9 +363,9 @@ def _current_assets_heading(text: str, lo: int, hi: int) -> re.Match[str] | None
     last = None
     for m in _CURRENT_ASSETS_HEADING_RE.finditer(text, lo, hi):
         if not _HEADING_BEFORE_RE.search(text[max(0, m.start() - 12) : m.start()]):
-            continue
+            continue  # quiet: not at the start of a line, so not a heading
         if _HEADING_AFTER_VETO_RE.match(text, m.end()):
-            continue
+            continue  # quiet: a total or a held-for-sale line, not the section heading
         last = m
     return last
 
@@ -537,7 +537,7 @@ def _comma_tokens(window: str) -> list[float]:
     for m in _COMMA_TOKEN_RE.finditer(window):
         tok = m.group(0)
         if "," not in tok and "." not in tok and len(tok) == 4 and _YEAR_RE.fullmatch(tok):
-            continue
+            continue  # quiet: a year in the header, not a value
         out.append(_signed(window, m, ","))
     return out
 
@@ -565,10 +565,10 @@ def _cells(window: str) -> list[float | None]:
     for m in _CELL_RE.finditer(window):
         if m.group("dash"):
             out.append(None)
-            continue
+            continue  # quiet: kept as an empty cell
         tok = m.group("num")
         if "," not in tok and "." not in tok and len(tok) == 4 and _YEAR_RE.fullmatch(tok):
-            continue
+            continue  # quiet: a year in the header, not a cell
         pre = window[max(0, m.start() - 4) : m.start()]
         sign = -1.0 if ("(" in pre or re.search(r"(?<![-–—])-\s*$", pre)) else 1.0
         out.append(sign * float(tok.replace(",", "")))
@@ -714,7 +714,7 @@ def _header_currency(
         code = _CURRENCY_OF_GROUP[m.lastgroup or ""]
         if code is None:
             bare = bare or m.group(0)
-            continue
+            continue  # quiet: a bare "$" names no currency; kept for the note
         explicit.append((m.start(), code, re.sub(r"\s+", " ", m.group(0))))
     codes = list(dict.fromkeys(code for _, code, _ in explicit))
     if not codes:
@@ -770,9 +770,9 @@ def _breakdown_cue(text: str, region_start: int, row_start: int) -> str | None:
         word = m.group(0).lower()
         pre = text[max(0, m.start() - 30) : m.start()]
         if word.startswith("subsidiar") and _AND_SUBSIDIARIES_RE.search(pre):
-            continue  # "XYZ Ltd. and its subsidiaries" titles the consolidated statement
+            continue  # quiet: "XYZ Ltd. and its subsidiaries" titles the consolidated statement
         if word == "parent" and _OF_THE_PARENT_RE.search(pre):
-            continue  # "owners of the parent" is an IFRS equity line, not a parent-only table
+            continue  # quiet: "owners of the parent" is an IFRS equity line, not a parent-only table
         return re.sub(r"\s+", " ", m.group(0))
     return None
 
@@ -951,9 +951,9 @@ def _cash_sites(text: str) -> list[tuple[int, int, int, str]]:
                     (h for h in reversed(headings) if h < m.start() <= h + _REGION_SPAN), None
                 )
                 if region is None:
-                    continue
+                    continue  # quiet: outside any balance sheet or cash-flow statement
                 if _CASH_PRECEDING_VETO_RE.search(text[max(0, m.start() - 16) : m.start()]):
-                    continue
+                    continue  # quiet: the words are part of another row's label
                 end = m.end()
                 if not _VALUE_GATE_RE.search(text[end : end + 18]):
                     # "Cash and cash equivalents (including restricted cash of $1,200) 12,345"
@@ -962,11 +962,11 @@ def _cash_sites(text: str) -> list[tuple[int, int, int, str]]:
                     if paren is None or not _VALUE_GATE_RE.search(
                         text[paren.end() : paren.end() + 18]
                     ):
-                        continue
+                        continue  # quiet: no figure follows: a mention, not a row
                     end = paren.end()
                 restricted = _label_restricted(text, m.start(), m.end(), end)
                 if restricted == "restricted":
-                    continue  # restricted cash is never the company's cash, nor a rival row
+                    continue  # quiet: restricted cash is never the company's cash, nor a rival row
                 own = _own_row(text, m.start(), 60)
                 kind = "flow" if _CASH_FLOW_ROW_RE.search(own) else "balance"
                 if restricted == "unsure" and kind == "balance":
@@ -980,11 +980,11 @@ def _cash_sites(text: str) -> list[tuple[int, int, int, str]]:
             (h for h in reversed(any_headings) if h < m.start() <= h + _REGION_SPAN), None
         )
         if region is None or not _VALUE_GATE_RE.search(text[m.end() : m.end() + 18]):
-            continue
+            continue  # quiet: no statement heading above it, or no figure after it
         if _CASH_FLOW_ROW_RE.search(_own_row(text, m.start(), 60)):
-            continue
+            continue  # quiet: a movement in cash, not a balance
         if _label_restricted(text, m.start(), m.end(), m.end()) != "clean":
-            continue  # a closing balance is only a fallback: an unsure one is simply not offered
+            continue  # quiet: only a fallback; with no cash row the candidate is flagged ``cash-unread``
         sites.append((m.start(), m.end(), region, "closing"))
     return sorted(sites)
 
@@ -1073,7 +1073,7 @@ def _ocf_sites(text: str) -> list[tuple[int, int, int]]:
         lo = h.start()
         sites = _region_ocf_sites(text, lo)
         if not sites:
-            continue
+            continue  # quiet: no operating total in this part of the filing
         netted = [s for s in sites if s[0]] or sites
         _, start, end = netted[0]
         by_start[start] = (start, end, lo)
@@ -1086,9 +1086,9 @@ def _region_ocf_sites(text: str, lo: int) -> list[tuple[bool, int, int]]:
     sites: list[tuple[bool, int, int]] = []
     for m in _OCF_LABEL_RE.finditer(text, lo, lo + _REGION_SPAN):
         if not _VALUE_GATE_RE.search(text[m.end() : m.end() + 14]):
-            continue
+            continue  # quiet: no figure follows the operating total's label
         if _is_notes_line(text, m.start()):
-            continue
+            continue  # quiet: a notes line that mentions the total, not the statement's row
         sites.append((bool(m.group("net")), m.start(), m.end()))
     return sites
 
@@ -1256,13 +1256,13 @@ def _cf_rows(
         units = facts.get(taxonomy, {}).get(concept, {}).get("units", {}) or {}
         for u, rows in units.items():
             if unit is not None and u != unit:
-                continue
+                continue  # quiet: another unit than the one asked for
             for r in rows:
                 if bool(r.get("start")) != duration or "end" not in r or "val" not in r:
-                    continue
+                    continue  # quiet: a balance where a flow is wanted, or the reverse
                 row_end = date.fromisoformat(r["end"])
                 if end is not None and row_end != end:
-                    continue
+                    continue  # quiet: another date than the one asked for
                 start = date.fromisoformat(r["start"]) if r.get("start") else None
                 out.append(
                     _CfRow(
@@ -1588,7 +1588,7 @@ def _sti_rows(text: str, cash: _Row, report_year: int) -> list[_Row]:
         a, b = sorted((m.start(), cash.start))
         deposit = _DEPOSIT_LABEL_RE.search(m.group(0)) is not None and m.start() > cash.start
         if (_DEPOSIT_BOUNDARY_RE if deposit else _STI_BOUNDARY_RE).search(text, a, b):
-            continue
+            continue  # quiet: past the section's total, or in the cash-flow statement
         if m.group("securities") and (
             _ASSET_SECTION_RE.search(text, a, b) or _INV_SECTION_RE.search(text, a, b)
         ):
@@ -1596,15 +1596,15 @@ def _sti_rows(text: str, cash: _Row, report_year: int) -> list[_Row]:
             # "Non-Current" heading is a section change too
             continue
         if _STI_PRE_VETO_RE.search(text[max(0, m.start() - 40) : m.start()]):
-            continue
+            continue  # quiet: restricted, a flow, or the combined cash line the cash row covers
         if _LONG_BEFORE_RE.search(text[max(0, m.start() - 20) : m.start()]):
-            continue
+            continue  # quiet: a long-term line, never counted as cash
         # ("Marketable securities (amortized cost of $ 83,542 and $ 268,129 , as of ...) 83,632"):
         # a parenthetical that holds words belongs to the label, never to the figures
         paren = _LABEL_PAREN_RE.match(text, m.end())
         end = paren.end() if paren else m.end()
         if not _STI_VALUE_GATE_RE.search(text[end : end + 18]):
-            continue
+            continue  # quiet: no figure follows the investments label
         out.append(_read_row(text, m.start(), end, cash.region, report_year))
     return out
 
@@ -1627,12 +1627,12 @@ def _other_investment_rows(
         own = re.sub(r"\s+", " ", head + m.group(0)).strip()
         own_start = m.start() - len(head)
         if any(r.start < m.end() and r.label_end > own_start for r in taken):
-            continue  # a deposits, short-term investments or marketable securities line: ``_sti_rows``
+            continue  # quiet: a line ``_sti_rows`` already read
         a, b = sorted((m.start(), cash.start))
         if _STI_BOUNDARY_RE.search(text, a, b) or _INV_SECTION_RE.search(text, a, b):
-            continue
+            continue  # quiet: in another section, so not a current investment
         if _OTHER_INV_VETO_RE.search(own):
-            continue
+            continue  # quiet: a stake, a restricted or long-term holding, a flow, or a line with cash in it
         out.append((_read_row(text, m.start(), m.end(), cash.region, report_year), own))
     return out
 
@@ -1820,7 +1820,7 @@ def _note_discontinued(
     seen: list[str] = []
     for m in _OCF_SPLIT_LABEL_RE.finditer(text, ocf.region, ocf.region + _REGION_SPAN):
         if not _VALUE_GATE_RE.search(text[m.end() : m.end() + 14]):
-            continue
+            continue  # quiet: no figure follows the operating line's label
         row = _read_row(text, m.start(), m.end(), ocf.region, report_year)
         if row.raw is None:
             continue
@@ -1845,7 +1845,7 @@ def _note_discontinued(
         split_rows = []
     for r in split_rows:
         if r.start is None or abs(_inclusive_days(r.start, r.end) - doc_span) > 31:
-            continue
+            continue  # quiet: another period's span
         if abs(r.val - doc_ocf) > 0.5 * (scale or 1.0):
             kind = "discontinued" if "Discontinued" in r.concept else "continuing"
             seen.append(f"companyfacts tags {kind} operations {_fmt(r.val)} ({r.where})")
@@ -2306,7 +2306,7 @@ def extract_annual_runway(
                 notes.append(
                     f"a “{label}” row reads a dash in the {report_year} column: nothing is added for it"
                 )
-                continue
+                continue  # quiet: the note says the row reads a dash
             if verdict.value is None:
                 quoted_sti = True
                 flag("investments-unconfirmed")
@@ -2315,7 +2315,7 @@ def extract_annual_runway(
                     f"INVESTMENTS UNCONFIRMED: a “{label}” row was seen (“{quote} …”) but NOT counted — "
                     f"{verdict.reason}; author it from the filing if it is a separate current asset"
                 )
-                continue
+                continue  # quiet: quoted and flagged ``investments-unconfirmed``
             part = verdict.value * (c_scale or 1.0)
             parts_sti.append(part)
             composition.append(
@@ -2373,7 +2373,7 @@ def extract_annual_runway(
         # (when fresher companyfacts wins the cash, the older statement's lines are not quoted)
         for row, own, verdict in [] if cf_wins else others:
             if verdict.dash:
-                continue  # an empty current-year cell: nothing left out
+                continue  # quiet: an empty current-year cell: nothing left out
             quoted_sti = True
             flag("investments-unconfirmed")
             # the amount is only QUOTED, so a cell in the cash value's own column may stand in when the

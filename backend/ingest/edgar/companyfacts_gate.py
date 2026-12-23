@@ -132,7 +132,7 @@ def companyfacts_due(
     since = fetched_at - ACCEPTANCE_GRACE_S
     for i, form in enumerate(forms):
         if form not in XBRL_FORMS:
-            continue
+            continue  # quiet: this form carries no XBRL facts
         at = _row_instant(
             accepts[i] if i < len(accepts) else None, dates[i] if i < len(dates) else None
         )

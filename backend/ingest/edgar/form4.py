@@ -151,7 +151,7 @@ def held_rows(
     out: dict[int, str] = {}
     for i, t in enumerate(rows):
         if t.get("txn_date") is None:
-            continue
+            continue  # quiet: this rule judges dates only, and a missing date is not an impossible one
         code = implausible_txn_date_code(
             t["txn_date"], accession, accepted=accepted, signature_date=signature_date
         )
@@ -167,7 +167,7 @@ def signature_date_of(xml: str) -> date | None:
         text = hold_evidence(xml).signature_date
         return _txn_date(text) if text else None
     except (ET.ParseError, ValueError):
-        return None
+        return None  # quiet: the check then reads the acceptance time alone
 
 
 def filing_held_rows(
@@ -249,7 +249,7 @@ def _shares_owned_after(t: Element) -> float | None:
     try:
         v = float(raw) if raw else None
     except ValueError:
-        return None
+        return None  # quiet: the trade is kept; the joint-report rule never merges it
     return v if v is not None and math.isfinite(v) else None
 
 
@@ -286,7 +286,7 @@ def _filing_natures(root: Element) -> list[str]:
     out: list[str] = []
     for el in root.findall("nonDerivativeTable/*"):
         if _direct_indirect(el) != "I":
-            continue
+            continue  # quiet: the owner's own shares have no indirect nature
         nature = _ownership_nature(el)
         if nature and nature not in out:
             out.append(nature)
@@ -583,7 +583,7 @@ def ingest_form4(
                         hold_reason_text(t, accession, held[i], xml, accepted),
                     )
                 )
-            continue
+            continue  # quiet: held in ``insider_txn_hold``, listed on Admin
         values = {
             "tenant_id": tenant_id,
             "security_id": security_id,

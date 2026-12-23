@@ -133,9 +133,9 @@ def documents(cache_dir: Path, accession: str) -> list[Document] | None:
     out = []
     for p in sorted(folder.iterdir(), key=lambda p: p.name):
         if not p.is_file() or _DOCUMENT.fullmatch(p.name) is None:
-            continue
+            continue  # quiet: a folder, or a name ``_path`` refuses too
         if p.resolve().parent != folder:  # a link out of the folder is not a cached document
-            continue
+            continue  # quiet: a link out of the folder is not a cached document
         out.append(Document(name=p.name, size_bytes=p.stat().st_size, text=is_text(p.name)))
     return out
 

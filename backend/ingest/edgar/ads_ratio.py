@@ -79,7 +79,7 @@ def _paren_value(s: str) -> Fraction | None:
     try:
         return Fraction(s)
     except ValueError:
-        return None
+        return None  # quiet: the phrase is then refused, so the ratio reads unread
 
 
 def parse_ratio_phrase(chunk: str) -> Parsed | None:
@@ -105,14 +105,14 @@ def parse_ratio_phrase(chunk: str) -> Parsed | None:
     for i, t in enumerate(tokens):
         if t == "and" and seen:
             used = i + 1
-            continue
+            continue  # quiet: the "and" inside a number
         if t[0].isdigit() and not words:
             if seen:
                 break
             try:
                 current = Fraction(t.replace(",", ""))  # type: ignore[assignment]
             except ValueError:
-                return None
+                return None  # quiet: the caller keeps the passage with no value
             seen = digits = True
         elif t in _UNITS:
             current += _UNITS[t]
@@ -269,7 +269,7 @@ def _amounts(sentence: str) -> list[Amount]:
     end = -1
     for start, stop, m in found:
         if start < end:
-            continue  # overlaps the amount before it ("... shares to one (1) ADS" inside a from/to pair)
+            continue  # quiet: overlaps the amount before it ("... shares to one (1) ADS" inside a from/to pair)
         end = stop
         v = _shares_per_ads(m)
         g = m.groupdict()
@@ -311,10 +311,10 @@ def read_changes(text: str) -> ChangeRead:
     for cue in _RATIO_WORD.finditer(text):
         s, e = sentence_at(text, cue.start())
         if any(a <= cue.start() < b for a, b in spans):
-            continue
+            continue  # quiet: this sentence is already read
         sentence = text[s:e]
         if not _ADS_MENTION.search(sentence) or not _CHANGE_WORD.search(sentence):
-            continue
+            continue  # quiet: not a sentence about an ADS ratio change
         amounts = _amounts(sentence)
         if not amounts:
             continue
@@ -349,7 +349,7 @@ def read_changes(text: str) -> ChangeRead:
                     month_only=month_only,
                 )
             )
-            continue
+            continue  # quiet: kept as a readable change
         for a in amounts:
             loose.append((a.value, a.both_forms, s + a.start, words[:300]))  # type: ignore[arg-type]
     return ChangeRead(tuple(changes), tuple(loose), tuple(unparseable), tuple(spans))
@@ -437,7 +437,7 @@ def read_terminations(text: str) -> list[AdrTermination]:
         s, e = sentence_at(text, m.start())
         sentence = text[s:e]
         if _NOT_DONE.search(sentence):
-            continue
+            continue  # quiet: "may", "will" or "if": the program has not ended
         when = _termination_date(sentence, m.end() - s)
         if when is None or (s, e, when) in seen:
             continue

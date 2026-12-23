@@ -76,7 +76,7 @@ def parse_structured_cover(xml_text: str) -> dict[str, Any]:
         local = elem.tag.rsplit("}", 1)[-1]
         text = (elem.text or "").strip()
         if not text:
-            continue
+            continue  # quiet: an element with no text of its own
         if local == "reportingPersonName" and filer_name is None:
             filer_name = text
         elif local == "reportingPersonCIK" and filer_cik is None:
@@ -260,7 +260,7 @@ def ingest_schedule13(
             and prior["filer_name"] == filer_name
             and _pct(prior["pct_owned"]) == pct_owned
         ):
-            continue  # the tape already says this — no duplicate append
+            continue  # quiet: the stored row already says this
         accepted = filing_acceptance(f, filed, prior, cache_dir)
         values = {
             "tenant_id": tenant_id,

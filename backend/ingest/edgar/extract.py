@@ -66,7 +66,7 @@ def _newest(
     for tax, concept in candidates:
         rows = _rows(facts, tax, concept, unit)
         if not rows:
-            continue
+            continue  # quiet: companyfacts has no rows under this label
         end = max(r["end"] for r in rows)
         if best is None or end > best[0]:  # strictly newer: a tie keeps the earlier-listed concept
             best = (end, concept, rows)
@@ -147,7 +147,7 @@ def _segment_passages(
         while (i := low.find(al, s)) >= 0:
             s = i + len(al)
             if any(abs(i - j) < window for j in taken):
-                continue  # overlaps a window already taken — skip the near-duplicate
+                continue  # quiet: overlaps a window already taken
             taken.append(i)
             excerpt = re.sub(r"\s+", " ", text[max(0, i - window) : i + window]).strip()
             scored.append((len(_SEG_NUM_RE.findall(excerpt)), i, excerpt, a))
@@ -1409,7 +1409,7 @@ def _across_tags_prior(facts: dict, concept: str, row: dict) -> dict | None:
     ).isoformat()
     for tax, node in facts.items():
         if not isinstance(node, dict):
-            continue
+            continue  # quiet: not a taxonomy's facts
         for name, body in node.items():
             low = name.lower()
             if ("discontinuedoperations" in low or "disposalgroup" in low) and any(
@@ -1529,7 +1529,7 @@ def _detect_one_time(
     lines: list[tuple[str, float]] = []
     for concept in facts.get("us-gaap", {}):
         if not _is_one_time_candidate(concept, cfg):
-            continue
+            continue  # quiet: a routine line, never a one-time one
         v = (
             _value_for_period(facts, concept, start, end)
             if ytd_start is None
@@ -1668,9 +1668,9 @@ def _tagged_figure(
     s, e = date.fromisoformat(start), date.fromisoformat(end)
     for f in inline_xbrl.read_facts(raw, frozenset({concept}), contexts):
         if not (_own(f) and f.context.start == s and f.context.end == e and f.value is not None):
-            continue
+            continue  # quiet: another period, or a segment's figure
         if abs(abs(f.value) - abs(v)) >= 0.5:
-            continue
+            continue  # quiet: another value than the one to locate
         at = len(clean_filing_text(raw[: f.offset]))
         m = _shown_re(f.shown).search(text, max(0, at - 2))
         if m and m.start() <= at + 2:
@@ -1686,7 +1686,7 @@ def _printed_figure(text: str, v: float) -> tuple[int, str] | None:
     printed = (f"{n:,}", f"{n // 1000:,}", f"{n / 1e6:.1f}", f"{n / 1e6:,.1f}")
     for shown in dict.fromkeys(printed):
         if shown in ("0", "0.0"):
-            continue
+            continue  # quiet: rounds to zero at this scale
         m = _shown_re(shown).search(text)
         if m:
             return m.start(), shown
@@ -1907,7 +1907,7 @@ def _compose(
             if eq is not None:
                 why = f"equals the same-dated equity securities {eq} {_m(v)} (equity securities are never cash)"
                 excluded.append((t, v, why, name))
-                continue
+                continue  # quiet: named in ``excluded``, which the note states
             not_equity.append((t, v))
             if v and t in outside:
                 why = (
@@ -1915,7 +1915,7 @@ def _compose(
                     " deferred-tax table (a tax-note line, not a balance), so it is quoted, not counted"
                 )
                 excluded.append((t, v, why, name))
-                continue
+                continue  # quiet: named in ``excluded`` with its reason, which the note states
             kept.append((t, v))
         before = _Composition._largest(not_equity)
         after = _Composition._largest(kept)
@@ -2524,15 +2524,15 @@ def _filing_cash(
     for f in _usd_facts(raw, contexts, _filing_instants(cfg) | durations):
         c = f.context
         if not _own(f):
-            continue
+            continue  # quiet: another registrant's or a segment's figure
         if f.concept in durations:
             if c.end != period_end or c.start is None:
-                continue
+                continue  # quiet: a span that does not end on the period's last day
             k: tuple[str, str | None] = (f.concept, c.start.isoformat())
         elif c.instant == period_end:
             k = (f.concept, None)
         else:
-            continue
+            continue  # quiet: another date's balance
         found.setdefault(k, set()).add(f.value)  # type: ignore[arg-type]
     us = dict(facts.get("us-gaap", {}))
     added = _add_rows(facts, us, found, pe, filed.isoformat() if filed else "")
@@ -2957,7 +2957,7 @@ def _takes_annual_path(subs: dict[str, Any]) -> bool:
     for form in _PERIODIC_FORMS + _ANNUAL_FORMS:
         row = next(iter(filings_of(subs, form)), None)
         if row is None:
-            continue
+            continue  # quiet: the company filed none of this form
         at = _public_at(row)
         if newest is None or at > newest[0]:  # strictly newer: a tie keeps the earlier-listed form
             newest = (at, form)
@@ -3137,7 +3137,7 @@ def lineage_filer(client: EdgarClient, ciks: list[str] | tuple[str, ...]) -> int
         subs = fetch_submissions(client, int(c))
         rows = [r for form in _PERIODIC_FORMS + _ANNUAL_FORMS for r in filings_of(subs, form)[:1]]
         if not rows:
-            continue
+            continue  # quiet: no filing of this form; the next form is tried
         newest = max(_public_at(r) for r in rows)
         if best is None or newest > best[0]:
             best = (newest, int(c))
@@ -3186,7 +3186,7 @@ def _annual_purity_for_subs(
     for form in _ANNUAL_FORMS:
         hits = filings_of(subs, form)
         if not hits:
-            continue
+            continue  # quiet: this predecessor filed none of these forms
         row = hits[0]
         d = date.fromisoformat(row.get("report_date") or row["filed"])
         if best is None or d > best[0]:

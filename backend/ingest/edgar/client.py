@@ -106,7 +106,7 @@ def _error_reply(text: str) -> str | None:
     try:
         doc = json.loads(s)
     except ValueError:
-        return None  # not JSON at all: not this guard's call (the caller's own parse decides)
+        return None  # quiet: not JSON at all; the caller's own parse decides
     if isinstance(doc, dict) and "errorType" in doc:
         return str(doc.get("errorType"))
     return None
@@ -210,7 +210,7 @@ class EdgarClient:
         try:
             subs = json.loads((self.cache_dir / "submissions" / name).read_text(encoding="utf-8"))
         except (OSError, ValueError):
-            subs = None
+            subs = None  # quiet: no readable filing list: companyfacts is fetched again
         if not isinstance(subs, dict):
             subs = None
         return companyfacts_due(fetched_at=fetched_at, now=_now(), submissions=subs).due
@@ -226,7 +226,7 @@ class EdgarClient:
         try:
             day = datetime.strptime(m.group(1), "%Y%m%d").date()
         except ValueError:
-            return False  # not a real date -> stays mutable
+            return False  # quiet: not a real date, so the file keeps its normal expiry
         tz = market_tz()
         today: date = datetime.fromtimestamp(_now(), tz).date()
         if not day < today:
@@ -289,7 +289,7 @@ class EdgarClient:
                 if not self.allow_live:
                     raise  # a poisoned copy is never served, and never reads as a silent CacheMiss
                 # a poisoned copy is a MISS: re-fetched below (and overwritten if the new body is good)
-                cached = False
+                cached = False  # quiet: fetched again below, over the bad copy
             else:
                 note("sec_cached")  # a request answered from the disk cache (no network)
                 return text

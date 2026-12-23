@@ -301,7 +301,7 @@ def _subdivides_issued(sent: str) -> bool:
             cut = max(subject.rfind(";"), subject.lower().rfind(", and"))
             phrase = subject[cut + 1 :] + phrase
         if _UNISSUED.search(phrase) and not _STANDALONE_ISSUED.search(phrase):
-            continue
+            continue  # quiet: subdivides unissued shares only
         return True
     return False
 
@@ -839,7 +839,7 @@ def _other_issuers_releases(docs: list[FilingDocument]) -> set[int]:
     out: set[int] = set()
     for d in docs:
         if _exhibit_number(d.type) is not None:
-            continue  # only the form's own document speaks for the filer
+            continue  # quiet: only the form's own document speaks for the filer
         text = document_text(d.raw).translate(_MATCH_MAP)
         for s, e in _sentences(text):
             sent = text[s:e]
@@ -854,7 +854,7 @@ def _other_issuers_releases(docs: list[FilingDocument]) -> set[int]:
                     if named:
                         if n in named:
                             out.add(i)
-                        continue
+                        continue  # quiet: the sentence names other exhibits by number
                     lead = _TICKER.search(document_text(docs[i].raw)[:_LEAD_CHARS])
                     if lead is not None and lead.group("ticker") == m.group("ticker"):
                         out.add(i)
@@ -882,7 +882,7 @@ def _words_value(words: str) -> Decimal | None:
     seen = False
     for w in re.split(r"[\s-]+", words.lower()):
         if not w or w == "and":
-            continue
+            continue  # quiet: the "and" that joins number words
         if w in _UNITS:
             current += _UNITS[w]
             seen = True
@@ -904,7 +904,7 @@ def _digits(s: str) -> Decimal | None:
     try:
         return Decimal(s.replace(",", ""))
     except (InvalidOperation, ValueError):
-        return None
+        return None  # quiet: the patterns pass digits only, so each one reads as a number
 
 
 def _side(m: re.Match, prefix: str) -> tuple[Decimal | None, bool]:
@@ -938,7 +938,7 @@ def _parse_date(m: re.Match) -> date | None:
             return None
         return date(int(year), _MONTHS[mon[:3].lower()], int(day))
     except (ValueError, KeyError):
-        return None
+        return None  # quiet: not a real date; a split left undated is listed on Splits as unplaced
 
 
 def _dates(text: str, *, dating: bool = False) -> list[tuple[int, date]]:
@@ -949,12 +949,12 @@ def _dates(text: str, *, dating: bool = False) -> list[tuple[int, date]]:
     for m in _DATE.finditer(text):
         d = _parse_date(m)
         if d is None:
-            continue
+            continue  # quiet: not a real date, so it dates nothing here
         before = text[max(0, m.start() - _MEETING_LOOKBACK) : m.start()]
         if _MEETING_BEFORE.search(before):
-            continue
+            continue  # quiet: the day of a meeting, not of the split
         if dating and _names_something_else(before, text[m.end() : m.end() + 160]):
-            continue
+            continue  # quiet: the date belongs to something else the sentence names
         out.append((m.start(), d))
     return out
 
@@ -970,17 +970,17 @@ def _date_spans(text: str) -> list[tuple[int, int, date]]:
         d = _parse_date(m)
         before = text[max(0, m.start() - _MEETING_LOOKBACK) : m.start()]
         if d is None or _MEETING_BEFORE.search(before):
-            continue
+            continue  # quiet: not a real date, or a meeting's
         if not _names_something_else(before, text[m.end() : m.end() + 160]):
             out.append((m.start(), m.end(), d))
     for m in _MONTH_YEAR.finditer(text):
         if any(s < m.end() and m.start() < e for s, e in full):
-            continue
+            continue  # quiet: part of a full date already read
         before = text[max(0, m.start() - _MEETING_LOOKBACK) : m.start()]
         if _MEETING_BEFORE.search(before) or _names_something_else(
             before, text[m.end() : m.end() + 160]
         ):
-            continue
+            continue  # quiet: a meeting's day, or one that belongs to something else
         y, mo = int(m.group("y")), _MONTHS[m.group("m")[:3].lower()]
         out.append((m.start(), m.end(), date(y, mo, calendar.monthrange(y, mo)[1])))
     return sorted(out)
@@ -998,7 +998,7 @@ def _own_clause(
     for ds, de, d in spans:
         gap = ds - end if ds >= end else start - de
         if gap < 0 or gap > _OWN_DATE_REACH:
-            continue
+            continue  # quiet: too far from the ratio, or overlaps it
         if best is None or gap < best[0]:
             best = (gap, ds, de, d)
     if best is None:
@@ -1045,7 +1045,7 @@ def _sentences(text: str) -> list[tuple[int, int]]:
     for m in _SENTENCE_END.finditer(text):
         end = m.end()
         if text[m.start()] == "." and _ABBREV.search(text[max(start, m.start() - 12) : m.start()]):
-            continue
+            continue  # quiet: an abbreviation's period, not a sentence's end
         if end - start > 1:
             spans.append((start, end))
         start = end
@@ -1168,14 +1168,14 @@ def _mentions(docs: list[_Doc], doc_direction: str | None) -> list[_Mention]:
                 if about or _HELD.search(sent, m.start(), m.end() + _HELD_REACH)
             ]
             if not about and not extra:
-                continue
+                continue  # quiet: the sentence is not about a split
             direction = _direction(sent, doc_direction)
             found: list[tuple[int, int, Decimal | None, Decimal | None, str, str]] = []
             for m in extra:
                 # "A additional shares for each share": one old share -> 1 + A new (a forward split)
                 a, ca = _side(m, "a")
                 if not _plausible(a, no_year=False):
-                    continue
+                    continue  # quiet: no shares, or over 100,000 for one, is not a stock dividend's size
                 kind = "conflict" if ca else "explicit"
                 found.append((m.start(), m.end(), Decimal(1), a + 1, kind, m.group(0)))  # type: ignore[operator]
             scan = sent if about else ""  # a sentence with no split word states only that form
@@ -1183,10 +1183,10 @@ def _mentions(docs: list[_Doc], doc_direction: str | None) -> list[_Mention]:
                 if not _COMBINE_VERB.search(m.group("fill")) and not _CONSOLIDATION_OF.search(
                     scan[max(0, m.start() - 20) : m.start()]
                 ):
-                    continue
+                    continue  # quiet: no combining verb between the numbers: not a consolidation
                 (a, ca), (b, cb) = _side(m, "a"), _side(m, "b")
                 if not (_plausible(a, no_year=False) and _plausible(b, no_year=False)):
-                    continue
+                    continue  # quiet: zero or over 100,000 is no side of a consolidation
                 kind = "conflict" if ca or cb else "explicit"
                 if kind == "explicit" and _EVERY_RANGE.match(m.group("fill")):
                     # "every two (2) to two hundred and fifty (250) Ordinary Shares shall be
@@ -1195,28 +1195,28 @@ def _mentions(docs: list[_Doc], doc_direction: str | None) -> list[_Mention]:
                 found.append((m.start(), m.end(), a, b, kind, m.group(0)))
             for m in _SUCH_SHARES.finditer(scan if _REVERSE_CUE.search(scan) else ""):
                 if not _SUCH_LEAD.search(scan[max(0, m.start() - 40) : m.start()]):
-                    continue
+                    continue  # quiet: the lead-in is not the terms of a reverse split
                 (a, ca), (b, cb) = _side(m, "a"), _side(m, "b")
                 if not (_plausible(a, no_year=False) and _plausible(b, no_year=False)):
-                    continue
+                    continue  # quiet: zero or over 100,000 "such shares" is no split ratio
                 if not (ca or cb) and not a > b:  # type: ignore[operator]
-                    continue  # a reverse split's wording: more old shares than new
+                    continue  # quiet: a reverse split's wording: more old shares than new
                 kind = "conflict" if ca or cb else "explicit"
                 found.append((m.start(), m.end(), a, b, kind, m.group(0)))
             for m in _FOR_EVERY.finditer(scan):
                 if _RIGHTS_SHARES.search(m.group(0)):
-                    continue  # a rights offering's "Rights Shares for every ... Share", not a split
+                    continue  # quiet: a rights offering's "Rights Shares for every ... Share", not a split
                 (a, ca), (b, cb) = _side(m, "a"), _side(m, "b")
                 if not (_plausible(a, no_year=False) and _plausible(b, no_year=False)):
-                    continue
+                    continue  # quiet: zero or over 100,000 for every share is no split ratio
                 if ca or cb:
                     found.append((m.start(), m.end(), a, b, "conflict", m.group(0)))
-                    continue
+                    continue  # quiet: kept as a conflict, which abstains
                 whole = m.group(0)
                 if _ADDITIONAL.search(whole[: whole.lower().rfind("for")]):
                     # "A additional shares for every B": B old shares -> A + B new (a forward split)
                     found.append((m.start(), m.end(), b, a + b, "explicit", whole))  # type: ignore[operator]
-                    continue
+                    continue  # quiet: kept as a forward split
                 o = _for_every_oriented(m, sent, a, b, direction)  # type: ignore[arg-type]
                 if o is None:
                     found.append((m.start(), m.end(), a, b, "undirected", m.group(0)))
@@ -1224,14 +1224,14 @@ def _mentions(docs: list[_Doc], doc_direction: str | None) -> list[_Mention]:
                     found.append((m.start(), m.end(), o[0], o[1], "explicit", m.group(0)))
             for m in [*_FOR.finditer(scan), *_TO_BASIS.finditer(scan)]:
                 if any(fs <= m.start() < fe for fs, fe, *_ in found):
-                    continue  # already read as "N share for every M"
+                    continue  # quiet: already read as "N share for every M"
                 plain = m.group("sep").strip().lower() in ("for", "to")
                 (a, ca), (b, cb) = _side(m, "a"), _side(m, "b")
                 if not (_plausible(a, no_year=plain) and _plausible(b, no_year=plain)):
-                    continue
+                    continue  # quiet: a pair of years, zero or over 100,000: not a ratio
                 if ca or cb:
                     found.append((m.start(), m.end(), a, b, "conflict", m.group(0)))
-                    continue
+                    continue  # quiet: words and digits disagree: kept as a conflict, which abstains
                 o = _oriented(a, b, direction)  # type: ignore[arg-type]
                 if o is None:
                     found.append((m.start(), m.end(), a, b, "undirected", m.group(0)))
@@ -1241,10 +1241,10 @@ def _mentions(docs: list[_Doc], doc_direction: str | None) -> list[_Mention]:
                 before = sent[max(0, m.start() - 40) : m.start()]
                 after = sent[m.end() : m.end() + 30]
                 if not (_COLON_CUE_BEFORE.search(before) or _COLON_AFTER.match(after)):
-                    continue
+                    continue  # quiet: no ratio word beside the colon, such as a clock time
                 a, b = _digits(m.group("ad")), _digits(m.group("bd"))
                 if not (_plausible(a, no_year=True) and _plausible(b, no_year=True)):
-                    continue
+                    continue  # quiet: a year, zero or over 100,000 beside a colon: not a ratio
                 o = _oriented(a, b, direction)  # type: ignore[arg-type]
                 if o is None:
                     found.append((m.start(), m.end(), a, b, "undirected", m.group(0)))
@@ -1253,7 +1253,7 @@ def _mentions(docs: list[_Doc], doc_direction: str | None) -> list[_Mention]:
             paired = (s, e) in paired_spans
             for start, _end, old, new, kind, raw in sorted(found, key=lambda f: f[0]):
                 if old is None or new is None or old == new:
-                    continue  # unreadable, or "one-for-one" (an exchange, not a split)
+                    continue  # quiet: "one-for-one" is an exchange, not a split
                 look = sent[max(0, start - _RANGE_LOOKBACK) : start]
                 if kind in ("explicit", "undirected") and _RANGE_CUE.search(look):
                     # a ceiling is one whichever way it points ("no more than 4.0:1.0")
@@ -1293,33 +1293,33 @@ def _cued_dates(
     for di, d in enumerate(docs):
         for s, e in d.spans:
             if (di, (s, e)) in skip:
-                continue
+                continue  # quiet: a call-off sentence dates nothing; the call-off itself is reported
             sent = d.match[s:e]
             about = _SPLIT_CUE.search(sent) is not None
             cm = cue.search(sent)
             if cm is None and need_trading and about:
                 cm = _TRADING_START.search(sent)  # "begin trading … after … the reverse split"
             if cm is None:
-                continue
+                continue  # quiet: nothing in the sentence says what the date is for
             if need_trading and not (about or _SPLIT_TRADING_CUE.search(sent)):
-                continue  # a ticker change, a listing: trading, but no split's
+                continue  # quiet: a ticker change or a listing: trading, but no split's
             if need_trading and not (
                 _TRADING_WORD.search(sent)
                 or (about and _SESSION_CUE.search(sent) and not _PLAN_CHANGED.search(sent))
             ):
-                continue
+                continue  # quiet: no trading or session words, so no first split-adjusted session
             if need_trading and _LAST_SESSION.search(sent):
-                continue  # the last session at the old price
+                continue  # quiet: the last session at the old price
             if not need_trading and not about:
-                continue
+                continue  # quiet: a legal date for something other than a split
             if _NOT_YET_EFFECTIVE.search(sent) and _STANDARD.search(sent):
-                continue  # an accounting standard's effective date
+                continue  # quiet: an accounting standard's effective date
             ds = _dates(sent, dating=True)
             if not ds:
-                continue
+                continue  # quiet: no date in the sentence; an undated split is listed on Splits as unplaced
             if len({x for _, x in ds}) == 1:
                 out.append((ds[0][1], di, (s, e), s + ds[0][0]))
-                continue
+                continue  # quiet: the sentence's one date is kept
             after = [(pos, x) for pos, x in ds if pos >= cm.start()]
             if after:
                 out.append((after[0][1], di, (s, e), s + after[0][0]))
@@ -1487,7 +1487,7 @@ def _ads_termination(docs: list[_Doc]) -> _Part | None:
             if m:
                 return (di, (s, e), s + m.start())
             if first is not None or _CONDITIONAL.search(sent):
-                continue
+                continue  # quiet: only supposes an ending, or one is already found
             m = _ADS_PROGRAM_ENDS.search(sent) or (
                 _MANDATORY_EXCHANGE.search(sent) if _ADS_MENTION.search(sent) else None
             )
@@ -1523,7 +1523,7 @@ def _own_factor(sentence: str) -> Fraction | None:
     end = -1
     for start, stop, v in found:
         if start < end:
-            continue  # overlaps the amount before it
+            continue  # quiet: overlaps the amount before it
         if v is None:
             return None
         end = stop
@@ -1553,7 +1553,7 @@ def _ads_ratio_change(
             if _SHARES_UNTOUCHED.search(sent):
                 return None
             if _CONDITIONAL.search(sent):
-                continue
+                continue  # quiet: only supposes the change
             m = _ADS_RATIO_WORDS.search(sent)
             if m and _RATIO_CHANGED.search(sent) and not _RATIO_KEPT.search(sent):
                 stated.append((bool(_CHANGE_VERB.search(sent)), (di, (s, e), s + m.start())))
@@ -1616,21 +1616,21 @@ def _set_known_aside(
 
     for k in known:
         if Decimal(k.ratio_from) <= 0 or Decimal(k.ratio_to) <= 0 or k.ratio_from == k.ratio_to:
-            continue
+            continue  # quiet: no usable ratio to match with a known split
         if effective is not None and near(effective, k.first_session):
-            continue  # the filing dates THIS split as its own event: it is its evidence, not a restatement
+            continue  # quiet: the filing dates this split as its own event: evidence, not a restatement
         factor = Fraction(k.ratio_from) / Fraction(k.ratio_to)
         same: list[tuple[_Mention, str]] = []
         for mt in mentions:
             if mt.kind not in ("operative", "undirected") or mt.key() not in (factor, 1 / factor):
-                continue
+                continue  # quiet: another ratio, or a mention already set aside
             c = clause(mt)
             ds = [x for _, x in _dates(c)]
             if ds and not any(near(x, k.first_session) for x in ds):
-                continue  # dated, but away from the known split: another split of the same ratio
+                continue  # quiet: dated away from the known split: another split of the same ratio
             same.append((mt, c))
         if not any(_states_done(c) for _, c in same):
-            continue  # the filing never says the known split is done: it is not restating it
+            continue  # quiet: the filing never says the known split is done, so it is not restating it
         for mt, c in same:
             if _states_done(c) or (effective is None and not _FUTURE.search(c)):
                 mt.kind = "historical"
@@ -1728,7 +1728,7 @@ def _read(
     date_at: _Part | None = None
     for cand, k in ((trading, "trading"), (legal, "legal")):
         if not cand:
-            continue
+            continue  # quiet: no date of this kind; the next kind is tried
         distinct_dates = sorted({c[0] for c in cand})
         if len(distinct_dates) == 1:
             effective, kind = distinct_dates[0], k
@@ -1758,7 +1758,7 @@ def _read(
         ratios_at.setdefault((mt.doc, mt.sentence), []).append(span)
     for mt in mentions:
         if mt.kind not in ("operative", "undirected"):
-            continue  # a past split's ratio is past whichever way it points
+            continue  # quiet: already read as a range, a past split or a conflict
         s, e = mt.sentence
         own = docs[mt.doc].match[s:e]
         if filed is not None:
@@ -1772,9 +1772,9 @@ def _read(
             oc = _own_clause(own, at, at + len(mt.raw), others)
             if oc is not None and _past(oc[0], filed) and _states_done(oc[1]):
                 mt.kind = "historical"
-                continue
+                continue  # quiet: set aside as a past split's, and named in the abstain reason
         if strict and _FUTURE.search(own):
-            continue  # what WILL happen is never a past split's
+            continue  # quiet: what will happen is never a past split's
         ds = [x for _, x in _dates(own)]
         if not ds and strict:
             # "… had the same effect as a one-for-fifty reverse ADS split. The change in the ADS
@@ -1783,7 +1783,7 @@ def _read(
             spans = docs[mt.doc].spans
             for j in (i - 1, i + 1):
                 if not 0 <= j < len(spans):
-                    continue
+                    continue  # quiet: no sentence on that side
                 near = cued_by_sentence.get((mt.doc, spans[j]))
                 if near and not _FUTURE.search(docs[mt.doc].match[spans[j][0] : spans[j][1]]):
                     ds.extend(near)
@@ -1809,7 +1809,7 @@ def _read(
                 # same ratio, never the past one: a filing restating an old one-for-twenty beside
                 # "the Board approved a 1-for-20 reverse stock split, which is expected to enable
                 # the Company to regain compliance"
-                continue
+                continue  # quiet: a new split of the same ratio, not the past one
             if mt.kind == "operative" and mt.key() in dated_past:
                 mt.kind = "historical"
             elif mt.kind == "undirected" and frozenset((mt.old, mt.new)) in past_pairs:

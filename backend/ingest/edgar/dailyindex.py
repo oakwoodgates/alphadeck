@@ -59,10 +59,10 @@ def parse_master_idx(
     for line in text.splitlines():
         parts = line.split("|")
         if len(parts) != 5:
-            continue
+            continue  # quiet: a header or separator line, not a filing
         cik, company, form, filed, filename = (p.strip() for p in parts)
         if not cik.isdigit() or not filename:
-            continue
+            continue  # quiet: the column headings, which carry no CIK
         cik = str(int(cik))
         reporter = None
         if tally is not None and (wanted is None or wanted(cik, company, form)):
