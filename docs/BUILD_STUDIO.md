@@ -136,6 +136,11 @@ Loading a past run leaves human-decided states (`voting`, `silent`, `excluded`, 
 untouched, validates `security_id` against `security_master`, and adapts legacy `v1` `draft.placements` (splitting
 matched terms by tier and mapping discovery sources) into the Build Studio Inbox schema.
 
+The reply accounts for every row of the file: `row_count` is `loaded_count` plus `skipped_decided_count` plus the
+`left_out` counts, and the strip above the Inbox shows them. A row is left out as `damaged` (the row or its company
+id could not be read), `unresolved` (the run never matched the name to a company), `not_listed` (the company is not
+in `security_master`) or `repeated` (an earlier row named the same company).
+
 ### Inbox decision matrix
 
 Every `inbox` candidate is classified deterministically by `classify_inbox_sub_tier` in

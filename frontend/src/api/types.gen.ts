@@ -1318,6 +1318,7 @@ export interface paths {
          * @description Load a saved Build Studio (`v2`) or legacy Workbench (`v1`) discovery run into Inbox.
          *
          *     Human-decided states (`voting`, `silent`, `excluded`, `retired`) are NEVER overwritten or cleared.
+         *     Every row of the file is counted in the reply: loaded, kept as decided, or left out by reason.
          */
         post: operations["load_saved_run_build_theses__thesis_id__runs__run_id__load_post"];
         delete?: never;
@@ -19389,7 +19390,11 @@ export interface components {
             /** Changes Recall */
             changes_recall: boolean;
         };
-        /** LoadSavedRunOut */
+        /**
+         * LoadSavedRunOut
+         * @description What a load did with every row of the file: ``row_count`` is ``loaded_count`` plus
+         *     ``skipped_decided_count`` (names the user already decided, kept as they are) plus the ``left_out`` counts.
+         */
         LoadSavedRunOut: {
             /** Run Id */
             run_id: string;
@@ -19403,12 +19408,15 @@ export interface components {
              * @enum {string}
              */
             mode: "replace_inbox" | "merge";
+            /** Row Count */
+            row_count: number;
             /** Loaded Count */
             loaded_count: number;
             /** Cleared Inbox Count */
             cleared_inbox_count: number;
             /** Skipped Decided Count */
             skipped_decided_count: number;
+            left_out: components["schemas"]["SavedRunLeftOutOut"];
         };
         /** LoadSavedRunRequest */
         LoadSavedRunRequest: {
@@ -24193,6 +24201,35 @@ export interface components {
             accession?: string | null;
             /** Url */
             url?: string | null;
+        };
+        /**
+         * SavedRunLeftOutOut
+         * @description The rows of a saved run a load left out, each counted once under the first reason that applies:
+         *     ``damaged`` (the row or its company id could not be read), ``unresolved`` (the run never matched the name
+         *     to a company), ``not_listed`` (not in the shared company list), ``repeated`` (an earlier row named the
+         *     company).
+         */
+        SavedRunLeftOutOut: {
+            /**
+             * Damaged
+             * @default 0
+             */
+            damaged: number;
+            /**
+             * Unresolved
+             * @default 0
+             */
+            unresolved: number;
+            /**
+             * Not Listed
+             * @default 0
+             */
+            not_listed: number;
+            /**
+             * Repeated
+             * @default 0
+             */
+            repeated: number;
         };
         /**
          * ScoreboardCellOut
