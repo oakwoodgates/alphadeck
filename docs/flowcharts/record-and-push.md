@@ -1,6 +1,6 @@
 # Record and push flowchart
 
-> **Code changed since last check** (verified 2026-12-23). Changed since then: `backend/pipeline/cron_run_log.py`. Re-check this chart against the code before trusting it (`docs/flowcharts/README.md`, "Re-verify a chart").
+> **Verified against code, 2026-12-23.** The 13 backend files this chart cites are unchanged since that check (docstrings, comments and whitespace aside).
 
 What happens to an assembled call, traced from the code: which nights and theses a pass records, the recording gate, what `calls_repo.record_if_changed` counts as a change, how a state or verdict move, a newly armed name or an Armed first call becomes a loud, quiet or never-posted push, the pass-end digest, where each workspace's pushes go, and how the live card, the record and the user's decision log relate. Read this companion beside the interactive chart, [record-and-push.html](./record-and-push.html); the owning docs are `docs/FEED_LOOP.md` and `docs/BOARD.md`.
 

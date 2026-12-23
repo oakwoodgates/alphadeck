@@ -14,12 +14,10 @@ window.FLOWCHART_STAMPS = {
     "changed": []
   },
   "companyfacts-xbrl": {
-    "state": "stale",
+    "state": "verified",
     "date": "2026-12-23",
     "count": 54,
-    "changed": [
-      "backend/agent_tools/views/admin/status.py"
-    ]
+    "changed": []
   },
   "daily-index": {
     "state": "verified",
@@ -40,37 +38,22 @@ window.FLOWCHART_STAMPS = {
     "changed": []
   },
   "form-25-and-15": {
-    "state": "stale",
+    "state": "verified",
     "date": "2026-12-23",
     "count": 24,
-    "changed": [
-      "backend/app/routers/admin.py",
-      "backend/app/routers/admin_price_feed.py",
-      "backend/ingest/edgar/submissions.py",
-      "backend/pipeline/cron_run_log.py"
-    ]
+    "changed": []
   },
   "form-4-and-4a": {
-    "state": "stale",
+    "state": "verified",
     "date": "2026-12-23",
     "count": 66,
-    "changed": [
-      "backend/app/routers/admin_insider_amendments.py",
-      "backend/dashboards/theme_leaderboard.py",
-      "backend/ingest/edgar/submissions.py",
-      "backend/repositories/insider_amendment_repo.py"
-    ]
+    "changed": []
   },
   "form-8k": {
-    "state": "stale",
+    "state": "verified",
     "date": "2026-12-23",
     "count": 59,
-    "changed": [
-      "backend/app/routers/admin_price_feed.py",
-      "backend/ingest/edgar/submissions.py",
-      "backend/pipeline/split_unplaced.py",
-      "backend/pipeline/successor_cik.py"
-    ]
+    "changed": []
   },
   "form-nport": {
     "state": "verified",
@@ -79,94 +62,58 @@ window.FLOWCHART_STAMPS = {
     "changed": []
   },
   "monitors-to-admin": {
-    "state": "stale",
+    "state": "verified",
     "date": "2026-12-23",
     "count": 29,
-    "changed": [
-      "backend/app/routers/admin.py",
-      "backend/app/routers/admin_insider_amendments.py",
-      "backend/app/routers/admin_price_feed.py",
-      "backend/pipeline/cron_run_log.py",
-      "backend/pipeline/missing_closes.py",
-      "backend/pipeline/split_unplaced.py",
-      "backend/pipeline/successor_cik.py",
-      "backend/pipeline/tape_crosscheck.py"
-    ]
+    "changed": []
   },
   "nightly-pass": {
-    "state": "stale",
+    "state": "verified",
     "date": "2026-12-23",
     "count": 59,
-    "changed": [
-      "backend/app/routers/admin.py",
-      "backend/pipeline/cron_run_log.py",
-      "backend/pipeline/missing_closes.py",
-      "backend/pipeline/successor_cik.py",
-      "backend/pipeline/tape_crosscheck.py"
-    ]
+    "changed": []
   },
   "onboarding": {
-    "state": "stale",
+    "state": "verified",
     "date": "2026-12-23",
     "count": 30,
-    "changed": [
-      "backend/ingest/edgar/submissions.py",
-      "backend/pipeline/missing_closes.py"
-    ]
+    "changed": []
   },
   "periodic-filings": {
-    "state": "stale",
+    "state": "verified",
     "date": "2026-12-23",
     "count": 57,
-    "changed": [
-      "backend/app/routers/admin_share_audit.py",
-      "backend/dashboards/ticker_lookup.py",
-      "backend/platform_values/audit_artifact.py"
-    ]
+    "changed": []
   },
   "platform-values": {
-    "state": "stale",
+    "state": "verified",
     "date": "2026-12-23",
     "count": 42,
-    "changed": [
-      "backend/app/routers/admin_share_audit.py",
-      "backend/platform_values/audit_artifact.py"
-    ]
+    "changed": []
   },
   "price-data": {
-    "state": "stale",
+    "state": "verified",
     "date": "2026-12-23",
     "count": 51,
-    "changed": [
-      "backend/app/routers/admin.py",
-      "backend/app/routers/admin_price_feed.py",
-      "backend/pipeline/missing_closes.py",
-      "backend/pipeline/tape_crosscheck.py"
-    ]
+    "changed": []
   },
   "product-map": {
-    "state": "stale",
+    "state": "verified",
     "date": "2026-12-23",
     "count": 40,
-    "changed": [
-      "backend/ingest/edgar/submissions.py"
-    ]
+    "changed": []
   },
   "record-and-push": {
-    "state": "stale",
+    "state": "verified",
     "date": "2026-12-23",
     "count": 13,
-    "changed": [
-      "backend/pipeline/cron_run_log.py"
-    ]
+    "changed": []
   },
   "schedule-13d-13g": {
-    "state": "stale",
+    "state": "verified",
     "date": "2026-12-23",
     "count": 34,
-    "changed": [
-      "backend/ingest/edgar/submissions.py"
-    ]
+    "changed": []
   },
   "scoreboard": {
     "state": "verified",
@@ -175,56 +122,39 @@ window.FLOWCHART_STAMPS = {
     "changed": []
   },
   "sec-efts": {
-    "state": "stale",
+    "state": "verified",
     "date": "2026-12-23",
     "count": 35,
-    "changed": [
-      "backend/dashboards/theme_leaderboard.py"
-    ]
+    "changed": []
   },
   "sec-ticker-files": {
-    "state": "stale",
+    "state": "verified",
     "date": "2026-12-23",
     "count": 34,
-    "changed": [
-      "backend/app/company_list_conflicts.py",
-      "backend/app/routers/admin.py",
-      "backend/app/routers/admin_company_list.py",
-      "backend/app/routers/admin_price_feed.py",
-      "backend/pipeline/successor_cik.py"
-    ]
+    "changed": []
   },
   "side-flows": {
-    "state": "stale",
+    "state": "verified",
     "date": "2026-12-23",
     "count": 44,
-    "changed": [
-      "backend/app/routers/admin_company_list.py",
-      "backend/app/routers/dashboards/ticker_lookup.py"
-    ]
+    "changed": []
   },
   "sign-in-and-workspaces": {
-    "state": "stale",
+    "state": "verified",
     "date": "2026-12-23",
     "count": 24,
-    "changed": [
-      "backend/app/routers/admin.py"
-    ]
+    "changed": []
   },
   "submissions-json": {
-    "state": "stale",
+    "state": "verified",
     "date": "2026-12-23",
     "count": 40,
-    "changed": [
-      "backend/ingest/edgar/submissions.py"
-    ]
+    "changed": []
   },
   "views-and-decisions": {
-    "state": "stale",
+    "state": "verified",
     "date": "2026-12-23",
     "count": 27,
-    "changed": [
-      "backend/app/routers/dashboards/ticker_lookup.py"
-    ]
+    "changed": []
   }
 };

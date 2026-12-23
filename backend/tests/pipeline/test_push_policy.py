@@ -27,6 +27,7 @@ import pytest
 
 from db.session import DEFAULT_TENANT_ID
 from domain.call import CallCard
+from domain.enums import State
 from domain.scopes import WORKSPACE_ANY
 from domain.settings import get_settings
 from notify import DigestEvent, SlackNotifier
@@ -434,7 +435,50 @@ def test_the_re_arm_read_IS_one_query_for_the_pass(db, monkeypatch):
 # --- fail-open: a digest fault never costs a record or another push -----------------------------------------
 
 
-def test_a_raising_digest_delivery_costs_nothing(db, monkeypatch):
+@pytest.mark.parametrize(
+    "broken, seqs, night, reason",
+    [
+        (
+            "newly_armed",
+            (1410, 1422),
+            16,
+            "a card's newly armed line could not be built (KeyError)",
+        ),
+        ("DigestLeft", None, 16, "a card's no longer armed line could not be built (KeyError)"),
+    ],
+    ids=["newly-armed", "no-longer-armed"],
+)
+def test_a_digest_line_that_cannot_be_built_goes_to_the_failure_hook(
+    db, monkeypatch, broken, seqs, night, reason
+):
+    """The hook gets the message and the reason, never the card's name."""
+
+    def boom(*a, **k):
+        raise KeyError("The Everything Exchange")
+
+    prior, card = _card(1410), _card(1422)
+    _seed(db, (1410, 1422))
+    thesis = thesis_repo.get(db, card.thesis_id, workspace=WORKSPACE_ANY)
+    monkeypatch.setattr(push_policy, broken, boom)
+    seen: list = []
+
+    def hook(message, why):
+        seen.append((message, why))
+
+    if broken == "newly_armed":
+        assert (
+            push_policy.digest_entry(db, thesis, prior, card, covered=False, on_failure=hook)
+            is None
+        )
+    else:
+        gone = card.model_copy(update={"state": State.WARMING})
+        assert (
+            push_policy.left_entry(db, thesis, prior, gone, evented=True, on_failure=hook) is None
+        )
+    assert seen == [("Nightly digest", reason)]
+
+
+def test_a_raising_digest_delivery_costs_nothing(db, monkeypatch, ops_issue_sink):
     nxt = _seed(db, (1404, 1416), (1410, 1422))
 
     class _Boom(_Capture):
@@ -452,6 +496,12 @@ def test_a_raising_digest_delivery_costs_nothing(db, monkeypatch):
     )
 
     assert all(r.recorded is True and r.error is None for r in by.values())  # both records landed
+    (rep,) = ops_issue_sink.reports
+    assert (rep.kind, rep.subject, rep.message) == (
+        "message_not_sent",
+        "Nightly digest",
+        "was not sent (RuntimeError)",
+    )
 
 
 def test_a_failed_identity_read_still_LISTS_the_name_by_its_security_id(db, monkeypatch):

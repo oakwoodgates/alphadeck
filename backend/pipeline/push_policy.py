@@ -20,15 +20,18 @@ from domain.enums import Kind, State
 from domain.scopes import DATA_TENANT_ID
 from domain.thesis import Thesis
 from notify import (
+    DIGEST,
     NO_PRIOR,
     ArmedName,
     DigestEvent,
     DigestLeft,
     DigestThesis,
+    FailureHook,
     Notifier,
     Timing,
     TransitionEvent,
     name_label,
+    note_failure,
 )
 from securities import master
 
@@ -139,6 +142,7 @@ def transition_event(
     dropped = [s for s in prior_ids if s not in set(card_ids)] if both_armed else []
     armed_payload: tuple[ArmedName, ...] = ()
     reasons: tuple[str, ...] = ()
+    names_fault = ""
     if card_ids or dropped:
         try:
             # SAVEPOINT: isolate the enrichment read from the record's transaction (the module docstring).
@@ -149,7 +153,8 @@ def transition_event(
                 armed_payload = tuple(_armed_name(m, ident) for m in card.armed_members)
             if both_armed and prior is not None:
                 reasons = _reasons(prior, card, dropped, ident)
-        except Exception:  # noqa: BLE001 — enrichment never risks the record
+        except Exception as exc:  # noqa: BLE001 — enrichment never risks the record
+            names_fault = type(exc).__name__  # quiet: the notifier records it once the push is out
             _log.warning(
                 "armed-notify enrichment failed for %s (fail-open)", thesis.id, exc_info=True
             )
@@ -179,15 +184,15 @@ def transition_event(
         from_armed=len(prior_ids),
         to_armed=len(card_ids),
         reasons=reasons,
+        names_fault=names_fault,
         first_call=prior is None,
     )
 
 
 def covers_names(event: TransitionEvent | None) -> bool:
-    """Did this thesis-level push already LIST the thesis's armed names? An entering-Armed or upgrade push does
-    (its company lines name every armed member), so the digest must not repeat them — unless its enrichment
-    failed open and the push went out thesis-only (then the digest still carries them). A quiet push names
-    only what it lost, never what armed."""
+    """Did this thesis-level push already list the armed names, so the digest must not repeat them? A loud
+    push does, unless it went out thesis-only (``names_fault``): then the digest names an upgrade's newly armed
+    names, but no message names those of a card entering Armed (``newly_armed``)."""
     return event is not None and event.loud and bool(event.armed)
 
 
@@ -215,11 +220,12 @@ def digest_entry(
     card: CallCard,
     *,
     covered: bool,
+    on_failure: FailureHook | None = None,
 ) -> DigestThesis | None:
     """This thesis's line for the pass-end digest, or ``None`` (nothing newly armed, or ``covered``:
-    the pass's thesis-level push already listed the names). ``prior`` is the row
-    ``record_if_changed`` compared against. Called after the thesis's commit; never raises (a failed
-    identity read lists the names by security id).
+    already listed by a push). ``prior`` is the row ``record_if_changed`` compared against. Called
+    after the thesis's commit; never raises: a failed identity read lists the names by security id, and
+    a line that cannot be built goes to ``on_failure``.
     """
     try:
         if covered:
@@ -241,7 +247,12 @@ def digest_entry(
             thesis_name=thesis.name,
             names=tuple(_armed_name(m, ident) for m in members),
         )
-    except Exception:  # noqa: BLE001 — the digest never costs the pass anything
+    except Exception as exc:  # noqa: BLE001 — the digest never costs the pass anything
+        note_failure(
+            on_failure,
+            DIGEST,
+            f"a card's newly armed line could not be built ({type(exc).__name__})",
+        )
         _log.warning("digest entry failed for %s (fail-open)", thesis.id, exc_info=True)
         return None
 
@@ -253,11 +264,12 @@ def left_entry(
     card: CallCard,
     *,
     evented: bool,
+    on_failure: FailureHook | None = None,
 ) -> DigestLeft | None:
     """This thesis's "No longer armed" digest line, or ``None``. ``prior`` Armed and ``card`` neither
     Armed nor Managing (a taken trade is not news): every name ``prior`` held armed. Both Armed with
     no event built (``evented`` false): the names that de-armed. Each name carries ``card``'s de-arm
-    signal. Called after the commit; never raises (a failed identity read lists security ids)."""
+    signal. Called after the commit; never raises, as ``digest_entry``."""
     try:
         if prior is None or prior.state is not State.ARMED or card.state is State.MANAGING:
             return None
@@ -292,7 +304,12 @@ def left_entry(
             to_verdict=card.verdict.value,
             names=tuple(names),
         )
-    except Exception:  # noqa: BLE001 — the digest never costs the pass anything
+    except Exception as exc:  # noqa: BLE001 — the digest never costs the pass anything
+        note_failure(
+            on_failure,
+            DIGEST,
+            f"a card's no longer armed line could not be built ({type(exc).__name__})",
+        )
         _log.warning("left-armed digest entry failed for %s (fail-open)", thesis.id, exc_info=True)
         return None
 
@@ -363,11 +380,12 @@ def send_digest(
     asof: date,
     timing: Timing,
     left: Iterable[DigestLeft] = (),
+    on_failure: FailureHook | None = None,
 ) -> DigestEvent | None:
     """Emit one quiet digest for the pass, or nothing when no name newly armed and no thesis left
     Armed. Reads the re-arm history once (``ever_armed``) when a name newly armed; if that read
-    fails, every name is a first-time arm and the failure is logged. Returns the event sent, or
-    ``None``. Never raises."""
+    fails, every name is a first-time arm. Returns the event sent, or ``None``. Never raises: a digest
+    that was not sent goes to ``on_failure``."""
     try:
         entries = tuple(e for e in entries if e.all_names)
         left = tuple(left)
@@ -388,6 +406,7 @@ def send_digest(
         event = DigestEvent(asof=asof, theses=split_rearms(entries, ever), timing=timing, left=left)
         notifier.notify_digest(event)
         return event
-    except Exception:  # noqa: BLE001 — a digest fault never costs a record or another push
+    except Exception as exc:  # noqa: BLE001 — a digest fault never costs a record or another push
+        note_failure(on_failure, DIGEST, f"was not sent ({type(exc).__name__})")
         _log.warning("the newly-armed digest failed (fail-open)", exc_info=True)
         return None

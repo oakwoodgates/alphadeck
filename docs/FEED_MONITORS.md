@@ -241,8 +241,9 @@ issues is the block on Overview, Cron health ([ADMIN](ADMIN.md), "Cron health");
 | The Cron health verdict or alarms are not quiet, or Nightly issues holds anything | Issues, one Open now line linking to the card |
 | A company's change stamp failed after the newest finished pass | Issues, Open now, until a pass finishes |
 | A user's newest Slack delivery to their own webhook failed | Issues, Open now, by email |
-| A model call failed or was cut short; the operator's Slack post failed | Issues, Last 7 days (the issue log) |
-| The failure alert itself was not delivered | Issues, Last 7 days, for seven days |
+| A model call failed or was cut short | Issues, Last 7 days (the issue log) |
+| A Slack message that was due did not go, or went without part of itself (an Armed push, a digest or one of its lines, a health or crash page, a SPAC, edition or repeated-failure line, or every workspace's messages) | Issues, Last 7 days (the issue log), by message kind and reason |
+| The failure alert itself was not delivered | Issues, Last 7 days, for seven days, with why |
 | A step is off or refused; the newest dump on disk; step files with no scheduler | Issues, Facts (records, not issues) |
 | The tape cross-check found a disagreement, a missing close or a stopped tape that traded; or could not run | Overview, Record freshness, until the stored close for that night agrees; a check that could not run, until the next pass |
 | Massive.com's word on a plain stopped tape; a failed auto-adopt; a fault of the call-off check, jump scan, Form 4/A scan, held-row scan or Massive.com reference read | No Admin page: the cron log, and for some the artifact, only. An open issue for the operator |

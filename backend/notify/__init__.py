@@ -117,6 +117,9 @@ class TransitionEvent:
     # and the confirmation key's own detail when its grade moved. Deterministic text off the card, never an
     # LLM's (#3); empty when the card carries no reason — then the push says only what moved.
     reasons: tuple[str, ...] = ()
+    # The class name of the fault that left ``armed`` or ``reasons`` without their company names; "" = none.
+    # Read by ``SlackNotifier.notify`` only, once the push went out.
+    names_fault: str = ""
     # The thesis's first call of record (no row at or before its as-of): ``from_state`` and
     # ``from_verdict`` hold ``NO_PRIOR``; the cron builds one only for an Armed first call.
     first_call: bool = False
@@ -771,12 +774,53 @@ RECORDED_KINDS: dict[str, str] = {"notify": "armed_call", "digest": "digest"}
 # transaction; ``SlackNotifier`` swallows anything it raises.
 DeliveryRecorder = Callable[[str, str, Delivery], None]
 
-# Called once per post to the ENV (operator) webhook that finally failed (after ``deliver``'s one retry), with ONE
-# fixed phrase: ``failure_phrase``'s "HTTP 404" or an exception class name. Never the URL, the text, the event's
-# label or its subject (a label carries thesis names). The callers of normal operation wire the steward's issue
-# log here (``db.ops_issue.operator_slack_failed``); this package imports no ``db`` module. ``SlackNotifier``
-# swallows anything it raises.
-FailureHook = Callable[[str], None]
+# The messages a steward's record names: fixed words, never an event's label (a label carries thesis names).
+ARMED_PUSH = "Armed push"
+DIGEST = "Nightly digest"
+HEALTH_PAGE = "Health page"
+CRASH_PAGE = "Crash page"
+SPAC_PAGE = "SPAC announcement"
+EDITION_LINE = "Scoreboard edition line"
+REPEAT_LINE = "Repeated step failure line"
+EVERY_WORKSPACE = "Every workspace's Slack messages"
+MESSAGES = frozenset(
+    {
+        ARMED_PUSH,
+        DIGEST,
+        HEALTH_PAGE,
+        CRASH_PAGE,
+        SPAC_PAGE,
+        EDITION_LINE,
+        REPEAT_LINE,
+        EVERY_WORKSPACE,
+    }
+)
+
+# Called once per message that was due on Slack and did not go, or went without part of itself: ``(message,
+# reason)``. ``message`` is one of ``MESSAGES``; ``reason`` a fixed phrase, with at most an HTTP status or an
+# exception class name. Never the URL, the text, or the event's label or subject. The callers of normal operation
+# wire the steward's issue log here (``db.ops_issue``); this package imports no ``db`` module.
+FailureHook = Callable[[str, str], None]
+
+UNWRITTEN = "could not be written"  # the reason's head when a message's own text could not be built
+
+
+def note_failure(on_failure: FailureHook | None, message: str, reason: str) -> None:
+    """Hand one unsent message to ``on_failure`` (``None`` = nothing was due on Slack, or the caller keeps no
+    record). Never raises."""
+    if on_failure is None:
+        return
+    try:
+        on_failure(message, reason)
+    except Exception:  # noqa: BLE001 — the record of a lost message never costs the next one
+        _log.warning(
+            "slack failure hook failed for the %s (fail-open)", message
+        )  # quiet: the record itself failed; this line is what is left
+
+
+def unwritten(exc: BaseException) -> str:
+    """The ``FailureHook`` reason for a message whose text could not be built."""
+    return f"{UNWRITTEN} ({type(exc).__name__})"
 
 
 def failure_phrase(outcome: Delivery) -> str:
@@ -818,9 +862,9 @@ class SlackNotifier:
         )
         # the users' last-delivery record (``DeliveryRecorder``): only with the users' own URLs, never the env one
         self._recorder = recorder if webhook_urls is not None else None
-        # the operator channel's failure hook (``FailureHook``): only with the ENV webhook, never a user's own URL
-        # (those have their delivery record above)
-        self._on_failure = on_failure if webhook_urls is None else None
+        # every message this notifier could not send (``FailureHook``), on the users' URLs as on the env one: the
+        # delivery record above keeps only a user's newest message, so a later success would hide a lost push
+        self._on_failure = on_failure
 
     def _urls(self) -> tuple[str, ...]:
         """The webhooks this notifier posts to: the ones it was given; else the env ``SLACK_WEBHOOK_URL`` when
@@ -839,14 +883,21 @@ class SlackNotifier:
             if event.push_kind == "record_only":
                 return
             text = self._format(event)
-        except Exception:  # noqa: BLE001 — a formatting fault never breaks the cron/record
+        except Exception as exc:  # noqa: BLE001 — a formatting fault never breaks the cron/record
+            note_failure(self._on_failure, ARMED_PUSH, unwritten(exc))
             _log.warning(
                 "slack notify could not format %s (fail-open, logged only)",
                 _subject(event),
                 exc_info=True,
             )
             return
-        self._post(text, "notify", _subject(event))
+        sent = self._post(text, "notify", ARMED_PUSH, _subject(event))
+        if sent and event.names_fault:
+            note_failure(
+                self._on_failure,
+                ARMED_PUSH,
+                f"went out without its company names ({event.names_fault})",
+            )
 
     def notify_digest(self, event: DigestEvent) -> None:
         """O4 — the pass-end QUIET digest of names newly armed inside already-armed theses. Records first,
@@ -857,10 +908,11 @@ class SlackNotifier:
             if not event.theses and not event.left:
                 return
             text = self._format_digest(event)
-        except Exception:  # noqa: BLE001 — a formatting fault never breaks the cron
+        except Exception as exc:  # noqa: BLE001 — a formatting fault never breaks the cron
+            note_failure(self._on_failure, DIGEST, unwritten(exc))
             _log.warning("slack digest could not format (fail-open, logged only)", exc_info=True)
             return
-        self._post(text, "digest", f"asof {event.asof}")
+        self._post(text, "digest", DIGEST, f"asof {event.asof}")
 
     def notify_edition(self, event: EditionCutEvent) -> None:
         """The quiet line that a new Scoreboard edition was cut: record first, then one plain push.
@@ -868,23 +920,27 @@ class SlackNotifier:
         self._log_sink.notify_edition(event)
         try:
             text = one_line(event.label, limit=None)
-        except Exception:  # noqa: BLE001 — a formatting fault never breaks the editions job
+        except Exception as exc:  # noqa: BLE001 — a formatting fault never breaks the editions job
+            note_failure(self._on_failure, EDITION_LINE, unwritten(exc))
             _log.warning(
                 "slack edition line could not format (fail-open, logged only)", exc_info=True
             )
             return
-        self._post(text, "edition", f"Edition {event.number}")
+        self._post(text, "edition", EDITION_LINE, f"Edition {event.number}")
 
-    def _post(self, text: str, what: str, subject: str) -> None:
-        """The one best-effort fan-out every push shares: ONE POST per URL (``post_text``), each fail-open on its
-        own, so one bad URL never starves the next. NEVER raises: a Slack outage / bad URL / network error /
-        4xx-5xx is logged (without the URL, a credential) and swallowed, so it can never corrupt the record.
-        """
+    def _post(self, text: str, what: str, message: str, subject: str) -> bool:
+        """The one best-effort fan-out every push shares: one POST per URL, each fail-open on its own, so one bad
+        URL never starves the next. Never raises: a failed post is logged (without the URL, a credential) and
+        handed to ``on_failure`` as ``message``. True when at least one URL took it."""
         try:
             urls = self._urls()
-        except Exception:  # noqa: BLE001 — a settings fault never breaks the cron/record
-            _log.warning("slack %s skipped for %s (fail-open, logged only)", what, subject)
-            return
+        except Exception as exc:  # noqa: BLE001 — a settings fault never breaks the cron/record
+            note_failure(
+                self._on_failure, message, f"no webhook could be read ({type(exc).__name__})"
+            )
+            _log.warning("slack %s skipped for %s (fail-open)", what, subject)
+            return False
+        sent = False
         kind = RECORDED_KINDS.get(what) if self._recorder is not None else None
         for i, url in enumerate(urls):  # no webhook => no push (the event is already logged)
             outcome = deliver(url, text)
@@ -897,12 +953,9 @@ class SlackNotifier:
                     len(urls),
                     outcome.detail,
                 )
-                if self._on_failure is not None:
-                    # the phrase only: never the URL, the text, ``what`` or ``subject`` (a label names theses)
-                    try:
-                        self._on_failure(failure_phrase(outcome))
-                    except Exception:  # noqa: BLE001 — fail-open, like every push
-                        _log.warning("slack %s failure hook failed (fail-open)", what)
+                # never the URL, the text or ``subject`` (a label names theses)
+                note_failure(self._on_failure, message, failure_phrase(outcome))
+            sent = sent or outcome.delivered
             if kind is not None and self._recorder is not None:
                 # after the POST returned; the recorder runs its own short transaction. A fault is swallowed:
                 # the record of a delivery never costs the delivery, the next URL or the pass
@@ -914,18 +967,21 @@ class SlackNotifier:
                         what,
                         i + 1,
                         len(urls),
-                    )
+                    )  # quiet: a failed post was handed to the failure hook above
+        return sent
 
     def notify_health(self, event: HealthEvent) -> None:
         """The page on a bad cron night. Every health event pushes, because one is emitted only when
         something is notable. Records first, then pushes best-effort; never raises."""
         self._log_sink.notify_health(event)  # (1) record — always, before any push
+        message = CRASH_PAGE if event.crashed else HEALTH_PAGE
         try:
             text = f"🚨 {one_line(event.push_text(), limit=None)}"
-        except Exception:  # noqa: BLE001 — a formatting fault never breaks the cron
+        except Exception as exc:  # noqa: BLE001 — a formatting fault never breaks the cron
+            note_failure(self._on_failure, message, unwritten(exc))
             _log.warning("slack health page could not format (fail-open, logged only)")
             return
-        self._post(text, "health notify", f"'{_subject(event)}'")
+        self._post(text, "health notify", message, f"'{_subject(event)}'")
 
     def notify_spac_status(self, event: SpacStatusEvent) -> None:
         """A thesis-matched SPAC shell reached ``announced``: one push per announcement. Records
@@ -934,14 +990,15 @@ class SlackNotifier:
         self._log_sink.notify_spac_status(event)  # (1) record — always, before any push
         try:
             text = self._format_spac(event)
-        except Exception:  # noqa: BLE001 — a formatting fault never breaks the radar/cron
+        except Exception as exc:  # noqa: BLE001 — a formatting fault never breaks the radar/cron
+            note_failure(self._on_failure, SPAC_PAGE, unwritten(exc))
             _log.warning(
                 "slack spac-status page could not format %s (fail-open, logged only)",
                 _subject(event),
                 exc_info=True,
             )
             return
-        self._post(text, "spac-status notify", _subject(event))
+        self._post(text, "spac-status notify", SPAC_PAGE, _subject(event))
 
     @staticmethod
     def _format(event: TransitionEvent) -> str:
@@ -1086,10 +1143,10 @@ def notifier_for_workspace(
     """The notifier for one workspace's pushes: one Slack adapter over the users' own webhooks when
     any is set (deduplicated, sorted); else the env ``SLACK_WEBHOOK_URL`` only when
     ``has_super_admin``; else a ``LogNotifier``. ``recorder`` rides only on the users' URLs,
-    ``on_failure`` only on the env channel."""
+    ``on_failure`` on either channel."""
     unique = tuple(sorted({u for u in urls if u}))
     if unique:
-        return SlackNotifier(unique, recorder=recorder)
+        return SlackNotifier(unique, recorder=recorder, on_failure=on_failure)
     if has_super_admin and get_settings().slack_webhook_url:
         return SlackNotifier(on_failure=on_failure)
     return LogNotifier()
@@ -1098,8 +1155,8 @@ def notifier_for_workspace(
 def get_notifier(*, on_failure: FailureHook | None = None) -> Notifier:
     """The configured notifier: the Slack adapter when ``SLACK_WEBHOOK_URL`` is set, else the LogNotifier
     fallback (the log record stays regardless). One env-selected branch — a future channel (Telegram, …) slots
-    in here as one more same-shape adapter, nothing else changes. ``on_failure`` (``FailureHook``) is for the
-    normal operation's callers; ``notify.page`` (the crash alert, which loads no database module) passes none.
+    in here as one more same-shape adapter, nothing else changes. ``on_failure`` (``FailureHook``) is the
+    steward's issue log for normal operation; ``notify.page``, which loads no database module, passes its own.
     """
     if get_settings().slack_webhook_url:
         return SlackNotifier(on_failure=on_failure)

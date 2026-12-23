@@ -158,13 +158,7 @@
  "backend/llm/providers/openai_responses.py": {
   "except": 1
  },
- "backend/notify/__init__.py": {
-  "except": 8
- },
  "backend/notify/logsafe.py": {
-  "except": 1
- },
- "backend/notify/page.py": {
   "except": 1
  },
  "backend/pipeline/audit_identity.py": {
@@ -190,7 +184,7 @@
   "except": 3
  },
  "backend/pipeline/daily.py": {
-  "except": 7
+  "except": 4
  },
  "backend/pipeline/detect_splits.py": {
   "except": 3
@@ -227,7 +221,7 @@
   "except": 4
  },
  "backend/pipeline/push_policy.py": {
-  "except": 5
+  "except": 1
  },
  "backend/pipeline/reingest_fundamentals.py": {
   "continue": 1

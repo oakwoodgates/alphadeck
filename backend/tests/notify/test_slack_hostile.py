@@ -214,7 +214,7 @@ def test_the_edition_line_is_inert(posted):
 
 
 def test_the_failure_page_is_inert(posted):
-    assert page.send_page(date(2026, 11, 12), f"{THESIS} {COMPANY}") is True
+    assert page.send_page(date(2026, 11, 12), f"{THESIS} {COMPANY}") == 0
     assert len(posted) == 1
     _assert_inert(posted[0])
 
@@ -235,11 +235,11 @@ def test_the_failure_page_fallback_post_is_inert(monkeypatch):
 
     monkeypatch.setattr(urllib.request, "urlopen", fake_urlopen)
 
-    def broken():
+    def broken(**kw):
         raise RuntimeError("no seam")
 
     monkeypatch.setattr(page, "get_notifier", broken)
-    assert page.send_page(date(2026, 11, 12), f"{THESIS} {COMPANY}") is False
+    assert page.send_page(date(2026, 11, 12), f"{THESIS} {COMPANY}") == 0
     assert len(sent) == 1
     _assert_inert(json.loads(sent[0])["text"])
 

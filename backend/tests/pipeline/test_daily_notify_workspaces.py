@@ -14,10 +14,12 @@ from datetime import date
 import httpx
 import pytest
 
+from db import ops_issue
 from domain.settings import get_settings
 from notify import ArmedName, DigestEvent, DigestThesis, LogNotifier, SlackNotifier
 from pipeline import daily
 from repositories import user_meta_repo
+from tests.notify.test_fanout import _armed
 from tests.pipeline.test_daily import _armed_card, _no_network
 from tests.workspaces import new_workspace
 
@@ -223,7 +225,7 @@ def test_the_pass_start_read_is_one_query_then_a_pure_lookup(db):
     assert counting.executes == 1
 
 
-def test_a_failed_pass_start_read_leaves_every_workspace_log_only(db, monkeypatch):
+def test_a_failed_pass_start_read_leaves_every_workspace_log_only(db, monkeypatch, ops_issue_sink):
     monkeypatch.setenv("SLACK_WEBHOOK_URL", _ENV_URL)
     get_settings.cache_clear()
     ws = new_workspace(db, "ws fail")
@@ -235,6 +237,62 @@ def test_a_failed_pass_start_read_leaves_every_workspace_log_only(db, monkeypatc
     monkeypatch.setattr(user_meta_repo, "webhooks_by_workspace", boom)
     notifiers = daily._WorkspaceNotifiers(db)  # never raises
     assert isinstance(notifiers.for_workspace(ws), LogNotifier)
+    assert notifiers.failure_hook(ws) is None  # the one report below covers its messages
+    (rep,) = ops_issue_sink.reports
+    assert (rep.kind, rep.subject) == ("message_not_sent", "Every workspace's Slack messages")
+    assert "(RuntimeError)" in rep.message and "the read failed" not in rep.message
+
+
+def test_each_workspace_records_an_unsent_message_by_its_own_channel(db, monkeypatch):
+    monkeypatch.setenv("SLACK_WEBHOOK_URL", _ENV_URL)
+    get_settings.cache_clear()
+    own, env, none = (new_workspace(db, f"ws hook {n}") for n in ("own", "env", "none"))
+    _user_in(db, own, url=_URL_A1)
+    _user_in(db, env, "super_admin")
+    _user_in(db, none)
+    notifiers = daily._WorkspaceNotifiers(db)
+    assert notifiers.failure_hook(own) is ops_issue.message_not_sent
+    assert notifiers.failure_hook(env) is ops_issue.operator_slack_failed
+    assert notifiers.failure_hook(none) is None  # nothing was due on Slack
+
+
+def test_a_lost_armed_push_stays_on_record_after_the_digest_is_delivered(
+    db, monkeypatch, ops_issue_sink
+):
+    """The user's last-delivery record keeps only the newest message; the issue log keeps the lost one, even
+    when that record cannot be written."""
+    ws = new_workspace(db, "ws lost push")
+    uid = _user_in(db, ws, url=_URL_A1)
+    notifier = daily._WorkspaceNotifiers(db).for_workspace(ws)
+    _capture(monkeypatch, failing=(_URL_A1,))
+    with monkeypatch.context() as m:
+        m.setattr(user_meta_repo, "record_slack_delivery", lambda *a, **k: 1 / 0)
+        notifier.notify(_armed())
+    _capture(monkeypatch)
+    notifier.notify_digest(_digest())
+    assert _delivery(db, uid)["slack_last_delivered"] is True
+    (rep,) = ops_issue_sink.reports
+    assert (rep.kind, rep.subject, rep.message) == (
+        "message_not_sent",
+        "Armed push",
+        "ConnectError",
+    )
+
+
+def test_a_push_the_notifier_could_not_take_is_recorded_only_where_one_was_due(ops_issue_sink):
+    class _Broken(SlackNotifier):
+        def notify(self, event):
+            raise RuntimeError("Synthetic card")
+
+    class _BrokenLog(LogNotifier):
+        def notify(self, event):
+            raise RuntimeError("Synthetic card")
+
+    daily._send_transition(_BrokenLog(), _armed())
+    assert ops_issue_sink.reports == []
+    daily._send_transition(_Broken((_URL_A1,)), _armed())
+    (rep,) = ops_issue_sink.reports
+    assert (rep.subject, rep.message) == ("Armed push", "was not sent (RuntimeError)")
 
 
 def test_an_explicit_override_answers_for_every_workspace(db):

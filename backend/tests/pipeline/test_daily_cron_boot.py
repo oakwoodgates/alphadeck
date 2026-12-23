@@ -52,6 +52,7 @@ case "$1 $2" in
   "-m notify.page")
     shift 2
     echo "page $*" >> "$STUB_DIR/log"
+    [ -f "$STUB_DIR/page_rc" ] && exit "$(cat "$STUB_DIR/page_rc")"
     ;;
   "-m pipeline.backup")
     shift 2
@@ -673,6 +674,33 @@ def test_a_failed_boot_backup_writes_its_rc_and_still_pages(tmp_path):
     assert _status(steps, "backup_boot")["rc"] == 2
     assert _status(steps, "failure_page")["rc"] == 0
     assert [s.step for s in cron_steps.failing(cron_steps.read_steps(steps))] == ["backup_boot"]
+
+
+@needs_sh
+@pytest.mark.parametrize("page_rc, kept", [("0", 3), ("4", 4)], ids=["later-went", "later-lost"])
+def test_an_undelivered_page_stays_on_file_until_a_newer_one_is_lost(tmp_path, page_rc, kept):
+    steps = tmp_path / "cron_steps"
+    steps.mkdir()
+    (steps / "failure_page.json").write_text(
+        '{"step": "failure_page", "rc": 3, "at": "2026-12-10T03:31:00Z", "seconds": 1, "state": "ran"}\n',
+        encoding="utf-8",
+        newline="\n",
+    )
+    stub = _stub_dir(tmp_path, ["1", "1"])
+    (stub / "page_rc").write_text(page_rc, encoding="utf-8", newline="\n")
+    env, _ = _env(tmp_path, stub)
+    r = subprocess.run(
+        [sh_path(), SCRIPT_PATH.as_posix()],
+        capture_output=True,
+        text=True,
+        timeout=240,
+        env=env,
+        cwd=BACKEND,
+    )
+    assert r.returncode == 0, r.stdout + r.stderr
+    log = (stub / "log").read_text(encoding="utf-8").splitlines()
+    assert len([ln for ln in log if ln.startswith("page ")]) == 1, log
+    assert _status(steps, "failure_page")["rc"] == kept
 
 
 @needs_sh

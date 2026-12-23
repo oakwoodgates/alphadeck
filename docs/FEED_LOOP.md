@@ -208,7 +208,7 @@ digest POST to a user's own webhook returns, the pass records it as that user's 
 `slack_last_*`, migration 0239; shown on the Settings page, [AUTH](AUTH.md) "The Settings page"): every enabled user
 who saved that URL in that workspace, in its own short commit on the pass connection, and only when that connection is idle, so it
 never runs inside a thesis's record transaction or holds a lock during a POST. A failure to record is logged and
-never costs the push or the pass. Not recorded: the env channel (not the user's webhook), the SPAC radar's
+never costs the push or the pass. Not in that record: the env channel (not the user's webhook), the SPAC radar's
 announced page, and the health, crash and editions pages. Health and crash pages always use the env notifier
 and carry counts and labels, never a card name; the labels name companies from every workspace's cards by ticker, or by id when there is none (failed names, stale tapes, split defects, successor CIKs).
 
@@ -232,6 +232,14 @@ re-announces.
 
 A push is sent only after its record commits, so a process that dies between the two, or a push that still fails
 after its one retry, loses that push: the record and the Board are the truth, the push is a courtesy.
+
+A message that was due on Slack and did not go is counted in the steward's issue log by message kind and reason,
+never a card name (`notify.FailureHook`; Admin, Issues, Last 7 days): a failed post on either channel, a text that
+could not be built, a digest line or a whole digest that failed, and the start-of-pass webhook read failing, which
+sends every workspace to the log. A push that went out without its company names, because their read failed, is
+counted too. After an upgrade the digest still lists the newly armed names; a card entering Armed has no digest
+line, so no message names its companies. A process that dies before the send records nothing, and a failure while
+Postgres is down reaches only the container log.
 
 Every push lists names (the ticker, else the company name, else the security id), never a count. A push for a
 past or late night says so in its header (`TransitionEvent.timing`). The SPAC radar sends one push per

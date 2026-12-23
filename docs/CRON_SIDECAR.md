@@ -115,7 +115,7 @@ a dashboard's cache, so the cache it fills is the one the morning visit reads; t
 | Pass exits 4 (not a session by Python's calendar: the shell's check fell back to Mon to Fri) | One log line; no ping, no retry, no page; Admin's Nightly issues shows it for seven days |
 | Pass exits 3 (newly partial: some theses recorded, some did not) | The heartbeat pings and nothing pages. The scheduled run and the boot catch-up get one `--catch-up --retry-partial --late-ok` after `RETRY_DELAY_S`; its failure or another 3 is one log line and the shell does not page; the retry pass sends its own health page if theses are still missing. A retry or a late-wake catch-up that exits 3 pings and is not retried |
 | Pass hangs | `timeout` stops it at `RUN_TIMEOUT_S` (exit 124; 137 for a kill), which flows into the same retry |
-| Retry, boot catch-up retry, or a catch-up night fails; a backup fails | `python -m notify.page`: no database, never raises, sends through the env notifier, names a date and an exit code, never a thesis |
+| Retry, boot catch-up retry, or a catch-up night fails; a backup fails | `python -m notify.page`: no database, never raises, sends through the env notifier, names a date and an exit code, never a thesis. Its own exit code says whether Slack got it (0 also when no webhook is set) and goes in the `failure_page` status file, which a later delivered page does not overwrite; Admin's Issues tab shows a lost one for seven days |
 | The whole box is down | Only the external heartbeat can tell |
 | A background job or post-pass step fails | One log line; the loop goes on |
 
