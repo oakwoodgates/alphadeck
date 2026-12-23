@@ -1804,13 +1804,14 @@ def _identities(
 
 
 def _artifact_ciks(payloads: list[dict]) -> dict[str, str]:
-    """The artifact's own CIK for a failing company (the failure row carries it), for a company the list lacks."""
+    """The artifact's own CIK for a failing or skipped company (its row carries it), for one the list lacks."""
     out: dict[str, str] = {}
     for doc in payloads:
-        rows = doc.get(fund_failures.FAILURES_KEY) if isinstance(doc, dict) else None
-        for r in rows if isinstance(rows, list) else []:
-            if isinstance(r, dict) and r.get("security_id") and isinstance(r.get("cik"), str):
-                out.setdefault(str(r["security_id"]), r["cik"])
+        for key in (fund_failures.FAILURES_KEY, fund_failures.SKIPPED_KEY):
+            rows = doc.get(key) if isinstance(doc, dict) else None
+            for r in rows if isinstance(rows, list) else []:
+                if isinstance(r, dict) and r.get("security_id") and isinstance(r.get("cik"), str):
+                    out.setdefault(str(r["security_id"]), r["cik"])
     return out
 
 
@@ -1846,6 +1847,7 @@ def _nightly_reads(
     )
     not_evaluated = safe("evaluation", lambda: nightly_issues.not_evaluated_since(live), None)
     failed = safe("refresh failures", lambda: fund_failures.last_failures(payloads), {})
+    skipped = safe("refresh skips", lambda: fund_failures.last_skips(payloads), {})
     found, unproven = safe("newly missing", lambda: fund_failures.missing_walk(payloads), ({}, {}))
     # the SAME reads the data flag makes (``pipeline.data_flags``): stored rows decide past the walk, and a company
     # the steward decided gone for good (a standing permanent Stale companies reason) moves to the quiet line
@@ -1876,7 +1878,9 @@ def _nightly_reads(
     no_facts = [*no_facts, *moved]
     row_cik = safe("artifact CIKs", lambda: _artifact_ciks(payloads), {})
     tickers, ciks = safe(
-        "company list", lambda: _identities(conn, [*failed, *missing, *no_facts]), ({}, {})
+        "company list",
+        lambda: _identities(conn, [*failed, *skipped, *missing, *no_facts]),
+        ({}, {}),
     )
     raw_at = get_settings().cron_run_at
     fallback = safe("cron time", lambda: nightly_issues.run_at_falls_back(raw_at), False)
@@ -1906,6 +1910,13 @@ def _nightly_reads(
         ),
         key=order,
     )
+    refresh_skipped = sorted(
+        (
+            company(sid, ticker=s.ticker, since=s.asof, error=_bounded(s.held_by, _ERROR_CHARS))
+            for sid, s in skipped.items()
+        ),
+        key=order,
+    )
     newly_missing = sorted(
         (
             company(sid, since=m.since, last_clean=m.last_clean, beyond_walk=m.beyond_walk)
@@ -1930,6 +1941,7 @@ def _nightly_reads(
         thesis_fundamentals_errors_asof=errors_asof if errors else None,
         fundamentals_not_evaluated_since=not_evaluated,
         refresh_failed=refresh_failed,
+        refresh_skipped=refresh_skipped,
         newly_missing=newly_missing,
         cron_at_fallback=fallback,
         cron_at_configured=one_line(raw_at, _CRON_AT_CHARS) if fallback else None,
@@ -1955,6 +1967,7 @@ def _nightly_reads(
         or out.thesis_fundamentals_errors
         or out.fundamentals_not_evaluated_since
         or out.refresh_failed
+        or out.refresh_skipped
         or out.newly_missing
         or out.cron_at_fallback
         or out.non_session

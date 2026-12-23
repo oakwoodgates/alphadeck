@@ -16,6 +16,7 @@ from pipeline import cron_run_log, daily, ingest_fundamentals
 from pipeline import data_flags as df
 from pipeline import fundamentals_failures as ff
 from pipeline.ingest_fundamentals import NameResult as FundResult
+from pipeline.ingest_thesis import NameResult as IngestResult
 
 ASOF = date(2026, 11, 2)
 STARTED = datetime(2026, 11, 3, 3, 30, tzinfo=timezone.utc)
@@ -73,13 +74,55 @@ def test_the_artifact_lists_failures_with_cik_and_clean_ids_deduped_by_security(
     # the 404 is absent, never a failure; the busy name counts by its clean retry
     assert sorted(doc["fundamentals_clean"]) == sorted([str(good), str(busy)])
     assert doc["fundamentals_absent"] == [str(absent)]
+    assert doc["fundamentals_skipped"] == []  # the retry reached it: not skipped that night
 
 
-def test_a_lock_busy_result_with_no_retry_is_in_neither_list():
+def test_a_lock_busy_result_with_no_retry_is_only_on_the_skipped_list():
     busy = uuid.uuid4()
-    doc = _payload([_result("T", FundResult("DDD", busy, error="not refreshed: held"))])
+    doc = _payload(
+        [
+            _result(
+                "T",
+                FundResult("DDD", busy, error="not refreshed: held\nby a CLI run"),
+                ciks={busy: "0000000004"},
+            )
+        ]
+    )
     assert doc["fundamentals_failures"] == [] and doc["fundamentals_clean"] == []
     assert doc["fundamentals_absent"] == []
+    assert doc["fundamentals_skipped"] == [
+        {
+            "security_id": str(busy),
+            "ticker": "DDD",
+            "cik": "0000000004",
+            "held_by": "held by a CLI run",
+        }
+    ]
+
+
+def _held_at_ingest(sid, ticker="DDD", **kw):
+    return IngestResult(ticker, sid, 0, 0, lock_busy="another writer holds this company", **kw)
+
+
+def test_a_company_held_at_the_ingest_walk_is_skipped_too_unless_a_later_thesis_reached_it():
+    held, retried = uuid.uuid4(), uuid.uuid4()
+    t1 = _result("T1")
+    t1.ingested = [_held_at_ingest(held), _held_at_ingest(retried, "EEE")]
+    t2 = _result("T2", FundResult("EEE", retried, appended=1))
+    doc = _payload([t1, t2])
+    (row,) = doc["fundamentals_skipped"]
+    assert row["security_id"] == str(held)
+    assert row["held_by"] == "another writer holds this company"
+
+
+def test_a_held_company_with_nothing_to_refresh_is_not_a_skip():
+    no_cik, no_master = uuid.uuid4(), uuid.uuid4()
+    t = _result("T", ciks={no_cik: None})
+    t.ingested = [
+        _held_at_ingest(no_cik),
+        _held_at_ingest(no_master, "EEE", error="not in tenant master"),
+    ]
+    assert _payload([t])["fundamentals_skipped"] == []
 
 
 def test_the_error_text_is_one_line_and_bounded():
@@ -118,6 +161,7 @@ def _doc(
     failures=(),
     clean=(),
     absent=(),
+    skipped=(),
     mode="live",
     evaluated=True,
     status="finished",
@@ -134,6 +178,10 @@ def _doc(
         ],
         "fundamentals_clean": [str(s) for s in clean],
         "fundamentals_absent": [str(s) for s in absent],
+        "fundamentals_skipped": [
+            {"security_id": str(s), "ticker": "AAA", "cik": None, "held_by": "a CLI run"}
+            for s in skipped
+        ],
     }
 
 
@@ -176,6 +224,65 @@ def test_passes_that_cannot_speak_are_skipped_and_no_listing_means_no_flag():
     assert set(ff.last_failures(docs)) == {a}
     assert ff.last_failures([_doc("2026-11-02")]) == {}
     assert ff.last_failures([]) == {}
+
+
+# --- the walk (the skipped flag's rule) ---------------------------------------------------------------------
+
+
+def test_the_newest_skip_stands_until_a_later_pass_reaches_the_company():
+    a = uuid.uuid4()
+    skips = [_doc("2026-11-03", skipped=[a]), _doc("2026-11-02", skipped=[a])]
+    got = ff.last_skips(skips)
+    assert set(got) == {a}
+    assert got[a].asof == date(2026, 11, 3) and got[a].held_by == "a CLI run"
+    # a pass that never walked it says nothing; each outcome ends the skip, the failed flag taking over a failure
+    assert set(ff.last_skips([_doc("2026-11-04"), *skips])) == {a}
+    assert ff.last_skips([_doc("2026-11-04", clean=[a]), *skips]) == {}
+    assert ff.last_skips([_doc("2026-11-04", absent=[a]), *skips]) == {}
+    failed = [_doc("2026-11-04", failures=[(a, "HTTP 503")]), *skips]
+    assert ff.last_skips(failed) == {} and set(ff.last_failures(failed)) == {a}
+
+
+def test_a_night_that_reached_the_company_on_either_pass_did_not_skip_it():
+    a = uuid.uuid4()
+    first, retry = "2026-11-03T03:30:00+00:00", "2026-11-03T04:30:00+00:00"
+    after = [
+        _doc("2026-11-02", clean=[a], started=retry),
+        _doc("2026-11-02", skipped=[a], started=first),
+    ]
+    before = [
+        _doc("2026-11-02", skipped=[a], started=retry),
+        _doc("2026-11-02", clean=[a], started=first),
+    ]
+    older = _doc("2026-11-01", skipped=[a])
+    assert ff.last_skips(after) == {} and ff.last_skips([*before, older]) == {}
+
+
+def test_a_skip_leaves_the_other_flags_walks_as_they_were():
+    failed, gone = uuid.uuid4(), uuid.uuid4()
+    history = [
+        _doc("2026-11-02", failures=[(failed, "boom")], absent=[gone]),
+        _doc("2026-11-01", clean=[failed, gone]),
+    ]
+    docs = [_doc("2026-11-03", skipped=[failed, gone]), *history]
+    assert set(ff.last_skips(docs)) == {failed, gone}
+    assert ff.last_failures(docs) == ff.last_failures(history)
+    assert ff.newly_missing(docs) == ff.newly_missing(history)
+    assert ff.no_facts(docs) == ff.no_facts(history)
+
+
+def test_an_old_or_malformed_artifact_names_no_skip():
+    a = uuid.uuid4()
+    old = _doc("2026-11-02", failures=[(a, "boom")])
+    del old["fundamentals_skipped"]
+    assert ff.last_skips([old]) == {} and set(ff.last_failures([old])) == {a}
+    for bad in ("nope", {"a": 1}, [None, 3, {}]):
+        assert ff.last_skips([{**_doc("2026-11-02"), "fundamentals_skipped": bad}]) == {}
+    unread: list[str] = []
+    assert ff.last_skips([_doc("2026-11-02", skipped=["not-an-id"])], unread=unread) == {}
+    assert unread == ["not-an-id"]
+    # a pass that cannot speak about the refresh names none either
+    assert ff.last_skips([_doc("2026-11-02", skipped=[a], evaluated=False)]) == {}
 
 
 # --- the health page: two failing passes running ----------------------------------------------------------
@@ -329,6 +436,44 @@ def test_member_flags_adds_the_refresh_flag_only_when_given():
     assert "fundamentals_refresh_failed" not in [f.kind for f in without.flags]
     # it marks no row: the row's mark is the same with it as without it
     assert with_it.marked == without.marked
+
+
+def test_the_skipped_flag_says_why_and_which_night_and_reaches_no_cell():
+    sid = uuid.uuid4()
+    skip = ff.RefreshSkip(held_by="pid 41 workbench-ingest", asof=date(2026, 11, 3))
+    base = dict(bars=[], split_rows=[], asof=date(2026, 11, 4), stale_days=10)
+    with_it = df.member_flags(sid, "AAA", refresh_skip=skip, **base)
+    without = df.member_flags(sid, "AAA", **base)
+    (f,) = [x for x in with_it.flags if x.kind == "fundamentals_refresh_skipped"]
+    assert f.label == "fundamentals refresh skipped" and f.level == "in_doubt"
+    assert f.columns == () and f.since == date(2026, 11, 3) and not f.call_affected
+    assert f.reason == (
+        "The nightly fundamentals refresh skipped this company on the 2026-11-03 pass because another job "
+        "held it. The stored fundamentals stay as last refreshed."
+    )
+    assert "pid" not in f.reason  # who held it is the steward's to see
+    assert with_it.marked == without.marked
+    assert [x for x in with_it.flags if x is not f] == list(without.flags)
+
+
+def test_a_skipped_night_never_pages_nor_counts_on_the_run_row():
+    a = uuid.uuid4()
+    docs: list[dict] = []
+    busy = [_result("T", FundResult("AAA", a, error="not refreshed: held"))]
+    for night in range(3):
+        for r in busy:
+            r.edgar_fetches = r.edgar_fetches_completed = 10
+        page = _run(docs, busy, night)
+        assert page.paged == () and page.failures == () and page.missing == ()
+        assert len(page.skipped) == 1
+    row = _admin_run_out(docs[0])
+    assert row.healthy is True and row.problems == []
+    assert (row.fundamentals_refresh.new, row.fundamentals_refresh.known) == (0, 0)
+    # and it leaves the two-failing-nights rule as it was: a failure either side of a skip still pages
+    docs = []
+    _run(docs, _fail(a), 0)
+    _run(docs, busy, 1)
+    assert _run(docs, _fail(a), 2).paged == ("AAA",)
 
 
 def test_the_artifact_reads_hand_the_flag_the_walk_and_reading_twice_is_the_same(

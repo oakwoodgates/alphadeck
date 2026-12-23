@@ -235,6 +235,7 @@ def _nightly(block: dict[str, Any] | None) -> dict[str, Any] | None:
         return None
     out = _nightly_scalars(block)
     head(out, "refresh_failed", _companies(block.get("refresh_failed")), NIGHTLY_COMPANIES_SHOWN)
+    head(out, "refresh_skipped", _companies(block.get("refresh_skipped")), NIGHTLY_COMPANIES_SHOWN)
     head(out, "newly_missing", _companies(block.get("newly_missing")), NIGHTLY_COMPANIES_SHOWN)
     # the loss kinds of skipped filing with new filings on the newest pass: a few kinds, each a count
     out["skipped_filings_new"] = [
@@ -330,6 +331,7 @@ def _default(payload: dict[str, Any], req: ResearchRequest) -> dict[str, Any]:
         TrimRule(path, min_keep=0, hint=hint)
         for path, hint in (
             (("nightly_issues", "refresh_failed"), "section=nightly_issues"),
+            (("nightly_issues", "refresh_skipped"), "section=nightly_issues"),
             (("nightly_issues", "newly_missing"), "section=nightly_issues"),
             (("fundamentals_no_sec_facts", "companies"), "section=no_sec_facts"),
         )
@@ -477,6 +479,7 @@ def view(payload: dict[str, Any], req: ResearchRequest) -> dict[str, Any]:
         reply.update(_nightly_scalars(block))
         lists = [
             ("refresh_failed", _companies(block.get("refresh_failed"))),
+            ("refresh_skipped", _companies(block.get("refresh_skipped"))),
             ("newly_missing", _companies(block.get("newly_missing"))),
         ]
         return paged(reply, lists, req.cursor, section)

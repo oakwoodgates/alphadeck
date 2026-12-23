@@ -13,9 +13,9 @@
 window.FLOWCHART_DATA = {
   verified: {
     date: "2026-12-23",
-    fingerprint: "a5170a4b480d3547",
+    fingerprint: "3336a0cf29f12a06",
     files: {
-      "backend/agent_tools/views/admin/status.py": "47e3a980bcf3",
+      "backend/agent_tools/views/admin/status.py": "5ef30ca4377a",
       "backend/app/deps.py": "32b0df9e01a8",
       "backend/app/routers/workbench.py": "f9b7fa9b559a",
       "backend/calls/assembler.py": "13c37d59e279",
@@ -47,10 +47,10 @@ window.FLOWCHART_DATA = {
       "backend/ingest/fundamentals.py": "dedd3afabdb4",
       "backend/ingest/sec_budget.py": "8ee5d084cde8",
       "backend/ingest/shares.py": "cc3c9481cdd9",
-      "backend/pipeline/daily.py": "59997d09e52f",
-      "backend/pipeline/data_flags.py": "d07db5935e6a",
+      "backend/pipeline/daily.py": "3405c64ba4b1",
+      "backend/pipeline/data_flags.py": "9a734bc0ac4d",
       "backend/pipeline/extract_values.py": "d491f6e5a8f1",
-      "backend/pipeline/fundamentals_failures.py": "da088d528485",
+      "backend/pipeline/fundamentals_failures.py": "a7501843eaab",
       "backend/pipeline/fundamentals_lag.py": "234d8c132714",
       "backend/pipeline/ingest_fundamentals.py": "ca109c8e2153",
       "backend/pipeline/nightly_extraction.py": "f381a0e2b8b9",
@@ -116,7 +116,7 @@ window.FLOWCHART_DATA = {
       summary: "Runs per thesis on live nightly passes immediately AFTER `ingest_thesis` re-pulled tonight's submissions indexes and BEFORE call assembly, so a quarter accepted today can change tonight's call if SEC has already added it to companyfacts. Otherwise the gate stays due for about one more night (its 24-hour grace counts back from the last fetch), then waits for the next XBRL-bearing filing or the 6.5-day backstop, so the quarter can land up to a week late; it keeps its own earlier public date and reaches only later calls.",
       details: [
         "Skipped on `--no-live` passes and for companies whose `ingest_thesis` walk hit `lock_busy` or `onboarding_deferred`.",
-        "Fail-open passenger: commits and rolls back per company; live passes write `fundamentals_evaluated: true`, `fundamentals_failures`, `fundamentals_clean`, and `fundamentals_absent` onto the run artifact (`pipeline/fundamentals_failures.py`, omitting lock-busy `'not refreshed: '` rows), page once on the 2nd consecutive evaluated failing as-of (`fundamentals_failed_new`, `fundamentals_thesis_errors_new`, `fundamentals_missing_new`), and never withhold or fail the call.",
+        "Fail-open passenger: commits and rolls back per company; live passes write `fundamentals_evaluated: true`, `fundamentals_failures`, `fundamentals_clean`, and `fundamentals_absent` onto the run artifact (`pipeline/fundamentals_failures.py`), with a company another job held (here or at the ingest walk) on `fundamentals_skipped` instead, page once on the 2nd consecutive evaluated failing as-of (`fundamentals_failed_new`, `fundamentals_thesis_errors_new`, `fundamentals_missing_new`), and never withhold or fail the call.",
         "Shares one `PassMemo` across all theses in the pass so a security or CIK held by multiple baskets is handled at most once."
       ],
       invariants: ["#1 No lookahead", "#12 DATA tenant"],
@@ -173,7 +173,7 @@ window.FLOWCHART_DATA = {
       kicker: "SERIAL WRITER + LOCK", title: "PassMemo & Company Write Lock", sub: "acquire_company_lock · _readers()",
       summary: "Iterates securities serially on the writer connection: skips securities already handled in `PassMemo`, repeats any cached CIK/predecessor error without a second request, then takes the per-company advisory lock (`ingest_lock_wait_s`).",
       details: [
-        "Busy lock (`CompanyLockBusy`): removes the security from `memo.securities` (so a later thesis can retry), reports the error visibly, and consumes no prefetched outcome.",
+        "Busy lock (`CompanyLockBusy`): removes the security from `memo.securities` (so a later thesis can retry), reports the error visibly, and consumes no prefetched outcome. A company no later thesis reaches is listed on the artifact's `fundamentals_skipped` and raises the `fundamentals_refresh_skipped` data flag, never a page.",
         "Reader selection (`_readers`) runs under the lock: a CIK already pulled in `PassMemo` or successfully prefetched reads via a cache-only client (`allow_live=False`); a prefetched failure uses `_Settled` to raise that exact exception once; otherwise uses the live client.",
         "After the loop, unconsumed prefetch successes record in `memo.companies` and unconsumed failures restore their prior `.404` markers."
       ],
@@ -478,7 +478,7 @@ window.FLOWCHART_DATA = {
       details: [
         "CallCards & attribution: Board, Cockpit, Editions, Scoreboard, Trigger Log (`dashboards/trigger_log.py::is_revenue_acceleration`), and Replay Key-1 (`replay/key1.py` maps XBRL catalyst provenance to `'revenue_accel'`).",
         "Direct `fact_fundamentals` readers: Filings Stream & Read-Throughs (`dashboards/filings.py`, `metric_key='revenue'` grouped by accession), Fundamentals Multiples (`dashboards/fundamentals_multiples.py`), and Market Map & Track Record cover-share fallback (`dashboards/market_cap.py` reading `shares_out_cover_xbrl` for 10-Q filers). Production `app/call_cache.py` reads `fundamentals_set_aside`, `security_change`, and `data_repair` (never scanning `fact_fundamentals` outside pytest).",
-        "Live data flags & Admin Nightly issues (`pipeline/data_flags.py`, `pipeline/nightly_issues.py`, `GET /admin/status` `nightly_issues`, steward MCP `agent_tools/views/admin/status.py`): disk-only `fundamentals_not_current` (`pipeline/fundamentals_lag.py` detecting SEC XBRL lag past `ACCEPTANCE_GRACE_S`) and `predecessor_share_basis` (`pipeline/predecessor_basis.py`), each reading \"could not read\" when a cached file it needs is missing or damaged (a `.404` marker is an answer); the fundamentals check says so too when the filing list gives a report that may be the latest no readable date, and still judges the rest, plus run-artifact-backed `fundamentals_refresh_failed` and `fundamentals_newly_missing` (suppressed under standing permanent Stale decisions, restored on reopen).",
+        "Live data flags & Admin Nightly issues (`pipeline/data_flags.py`, `pipeline/nightly_issues.py`, `GET /admin/status` `nightly_issues`, steward MCP `agent_tools/views/admin/status.py`): disk-only `fundamentals_not_current` (`pipeline/fundamentals_lag.py` detecting SEC XBRL lag past `ACCEPTANCE_GRACE_S`) and `predecessor_share_basis` (`pipeline/predecessor_basis.py`), each reading \"could not read\" when a cached file it needs is missing or damaged (a `.404` marker is an answer); the fundamentals check says so too when the filing list gives a report that may be the latest no readable date, and still judges the rest, plus run-artifact-backed `fundamentals_refresh_failed`, `fundamentals_refresh_skipped` (another job held the company) and `fundamentals_newly_missing` (suppressed under standing permanent Stale decisions, restored on reopen).",
         "Replay Mirror Export (`replay/export.py::FACT_TABLES`): exports `fact_fundamentals` and active `fundamentals_set_aside` exclusions to Parquet (`clock='public'` uses `accepted`, else 06:00 ET of `valid_from`) for DuckDB parity (`replay/pit.py`)."
       ],
       invariants: ["#1 No lookahead", "#6 Explainability", "#9 Recall is sacred"],
@@ -648,7 +648,7 @@ window.FLOWCHART_DATA = {
     { stage: "Fetch", name: "Recurring filing-gated class", cond: "`cache_ttl_s <= RECURRING_CACHE_TTL_S` AND key starts with `companyfacts/`", out: "Uses `companyfacts_due` + `.404` negative cache (`LANE_RECURRING`); interactive clients use 12h TTL (`LANE_INTERACTIVE`)", dial: "RECURRING_CACHE_TTL_S (client dial)", node: "D_MODE" },
     { stage: "Fetch", name: "Disk-only filing gate", cond: "Age >= 6.5d OR missing/unreadable submissions index OR any `XBRL_FORMS` row accepted > `fetched_at - 24h` (or undatable)", out: "DUE -> live SEC fetch; else serves cached JSON or raises `CachedNotFound` from `.404`", dial: "BACKSTOP_S, ACCEPTANCE_GRACE_S, XBRL_FORMS", node: "GATE" },
     { stage: "Fetch", name: "HTTP 404 & InvalidBody guard", cond: "SEC returns 404 OR 2xx JSON containing `errorType`", out: "404 writes `<key>.404`, records as `absent` (never a failure; clears `fundamentals_refresh_failed`), and raises; `InvalidBody` raises without caching or counting `live_completed`", dial: "—", node: "D_HTTP" },
-    { stage: "Nightly", name: "Refresh failure tracking & newly missing 404s", cond: "Live step 1b failure, OR previously clean/stored company returns 404", out: "Records artifact lists (omitting lock-busy); `fundamentals_refresh_failed` goes up on the first failing night (`last_failures`); the Slack page waits for the 2nd consecutive failing as-of and goes out once (`assess`); a 404 raises `fundamentals_newly_missing` (suppressed under permanent Stale decision); surfaces on Admin Nightly issues & steward MCP status", dial: "Fixed (fundamentals_failures.py, nightly_issues.py)", node: "T_NIGHT" },
+    { stage: "Nightly", name: "Refresh failure tracking & newly missing 404s", cond: "Live step 1b failure, OR previously clean/stored company returns 404", out: "Records artifact lists (a company another job held goes on `fundamentals_skipped` and raises `fundamentals_refresh_skipped`, never a page); `fundamentals_refresh_failed` goes up on the first failing night (`last_failures`); the Slack page waits for the 2nd consecutive failing as-of and goes out once (`assess`); a 404 raises `fundamentals_newly_missing` (suppressed under permanent Stale decision); surfaces on Admin Nightly issues & steward MCP status", dial: "Fixed (fundamentals_failures.py, nightly_issues.py)", node: "T_NIGHT" },
     { stage: "Nightly", name: "When a new filing can first change a call", cond: "Live pass; the thesis's ingest re-pulled its members' submissions indexes", out: "Step 1b refreshes companyfacts per thesis right after that re-pull and before the thesis's call is assembled, so a new 10-Q can change that night's call if SEC has already added it to companyfacts; otherwise the gate is due about one more night, then waits for the next XBRL-bearing filing or the 6.5-day backstop", dial: "—", node: "T_NIGHT" },
     { stage: "Merge", name: "Predecessor 1:1 share basis & 404 isolation", cond: "Independent current-CIK filing agrees on `(concept, end)` across 3 `BASIS_CONCEPTS` with zero disagreements; or predecessor 404s", out: "Current CIK share rows always join; `proven` joins the predecessor's share rows; `differs`/`unproven` holds out every predecessor row whose unit contains `shares` (counts and `USD/shares` per-share figures; USD revenue still joins) and returns them in `held_out`, raising nothing; `predecessor_share_basis` is derived on read (`pipeline.predecessor_basis.read_bases`); successor CIK whose predecessor 404s still refreshes", dial: "Fixed (#9)", node: "LIN_MERGE" },
     { stage: "Parse", name: "Revenue label & 3 quality screens", cond: "Multiple `REVENUE_CONCEPTS` present OR quarter matches FY total / annual Q4-as-year / restated FY-9mo mismatch", out: "Picks ONE current non-dominated label; screens bad rows into `ScreenedRow` (never stored)", dial: "REVENUE_CONCEPTS, _SAME_TOTAL_TOL", node: "PARSE_REV" },
@@ -659,7 +659,7 @@ window.FLOWCHART_DATA = {
     { stage: "Call", name: "Computed Key-1 & collapsed risk haircut", cond: "`revenue_acceleration` live; `share_creep` co-live with `dilution_clock`", out: "Key-1 conviction WARMS alone and ARMS with a Key-2 breakout (`revenue_accel_key` and the core-confirmation dial can change that; both off by default); confidence takes ONE haircut per `Kind.DILUTION_RISK` (the max score)", dial: "CallConfig.revenue_accel_key, computed_conviction_requires_core_confirmation", node: "ASM" }
   ],
   codeRows: [
-    { resp: "Nightly step 1b, failure tracking & Admin Nightly issues", mod: "backend/pipeline/daily.py, fundamentals_failures.py, nightly_issues.py, agent_tools/views/admin/status.py", sym: "_refresh_fundamentals, PassMemo, pass_outcomes, assess, histories, last_failures, newly_missing, no_facts, FundamentalsPage, EVALUATED_KEY", node: "T_NIGHT" },
+    { resp: "Nightly step 1b, failure tracking & Admin Nightly issues", mod: "backend/pipeline/daily.py, fundamentals_failures.py, nightly_issues.py, agent_tools/views/admin/status.py", sym: "_refresh_fundamentals, PassMemo, pass_outcomes, pass_skips, assess, histories, last_failures, last_skips, newly_missing, no_facts, FundamentalsPage, EVALUATED_KEY", node: "T_NIGHT" },
     { resp: "Concurrent prefetch pool, PassMemo, serial writer & CLI", mod: "backend/pipeline/ingest_fundamentals.py", sym: "ingest_fundamentals_for_securities, _prefetch_companyfacts, _readers, _Settled", node: "PREF_PLAN" },
     { resp: "Onboarding tail, nightly extraction, backfill CLI & Workbench", mod: "backend/pipeline/onboarding.py, nightly_extraction.py, extract_values.py, app/deps.py, app/routers/workbench.py", sym: "TAIL_LEGS, run_nightly_extraction, get_platform_sec_client, extract_scoring_facts", node: "T_ONB" },
     { resp: "Filing-gated cache client, .404 negative cache, SEC budget", mod: "backend/ingest/edgar/client.py, ingest/sec_budget.py", sym: "EdgarClient, _FILING_GATED_PREFIXES, CachedNotFound, InvalidBody, would_fetch", node: "D_MODE" },
@@ -671,7 +671,7 @@ window.FLOWCHART_DATA = {
     { resp: "Bitemporal as-of read, first-knowability walk, public clock", mod: "backend/db/bitemporal.py, db/public_clock.py, db/set_aside.py", sym: "first_knowable_versions, KNOWABLE_FROM, KNOWABLE_SOURCE, exclusion_sql", node: "PIT_FK" },
     { resp: "Revenue acceleration & share-count creep detectors", mod: "backend/signals/revenue_acceleration.py, signals/share_creep.py", sym: "detect, score, horizons, _CONCEPT_LADDER", node: "DET_REV" },
     { resp: "Platform value extraction, cross-checks, machine & steward writers", mod: "backend/ingest/edgar/extract.py, annual_shares.py, annual_runway.py, platform_values/", sym: "extract_facts, REVENUE_CONCEPTS, machine.py, steward.py, extraction.py", node: "PV_EXT" },
-    { resp: "Call assembly, confidence, filings, dashboards, flags & replay", mod: "backend/calls/, dashboards/, domain/data_flags.py, pipeline/data_flags.py, repositories/fundamentals_repo.py, replay/", sym: "assembler.py, confidence.py, filings.py, fundamentals_multiples.py, market_cap.py, fundamentals_lag.py, fundamentals_refresh_failed, fundamentals_newly_missing, export.py, key1.py", node: "UI_OUT" },
+    { resp: "Call assembly, confidence, filings, dashboards, flags & replay", mod: "backend/calls/, dashboards/, domain/data_flags.py, pipeline/data_flags.py, repositories/fundamentals_repo.py, replay/", sym: "assembler.py, confidence.py, filings.py, fundamentals_multiples.py, market_cap.py, fundamentals_lag.py, fundamentals_refresh_failed, fundamentals_refresh_skipped, fundamentals_newly_missing, export.py, key1.py", node: "UI_OUT" },
     { resp: "Operator repair CLIs (date, re-ingest, set-aside)", mod: "backend/pipeline/", sym: "repair_filing_dates.py, reingest_fundamentals.py, set_aside_fundamentals.py", node: "REPAIR" }
   ],
   doc: {

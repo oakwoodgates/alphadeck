@@ -2015,6 +2015,7 @@ def test_the_nightly_issues_block_rides_the_default_reply_with_its_first_compani
     assert issues["thesis_fundamentals_errors"] == 1
     assert len(issues["refresh_failed"]) == 5 and issues["refresh_failed_total"] == 6
     assert [c["ticker"] for c in issues["newly_missing"]] == ["TK09"]
+    assert [c["ticker"] for c in issues["refresh_skipped"]] == ["TK08"]
     assert issues["cron_at_fallback"] is False and issues["non_session"]["shape"] == "catch-up"
     assert issues["skipped_filings_new"] == [
         {"kind": "form4_unparseable", "label": "Form 4s that could not be read", "new": 2}
@@ -2025,7 +2026,7 @@ def test_the_nightly_issues_block_rides_the_default_reply_with_its_first_compani
 
 def test_the_nightly_issues_section_pages_every_company_and_a_null_block_reads_absent():
     reply = ok(FakeApi(), "get_admin_status", section="nightly_issues")
-    assert reply["totals"] == {"refresh_failed": 6, "newly_missing": 1}
+    assert reply["totals"] == {"refresh_failed": 6, "refresh_skipped": 1, "newly_missing": 1}
     assert reply["thesis_fundamentals_errors"] == 1
     body = afx.status()
     body["nightly_issues"] = None
@@ -2064,6 +2065,10 @@ def _worst_night() -> dict:
             {"security_id": uid("worst-fail", n), "ticker": f"TK{n}", "cik": long, "error": long}
             for n in range(400)
         ],
+        "refresh_skipped": [
+            {"security_id": uid("worst-skip", n), "ticker": f"TK{n}", "cik": long, "error": long}
+            for n in range(400)
+        ],
         "newly_missing": [
             {"security_id": uid("worst-miss", n), "ticker": long, "since": "2026-11-01"}
             for n in range(400)
@@ -2088,6 +2093,7 @@ def test_the_worst_night_default_reply_fits_with_honest_totals():
     reply = ok(FakeApi(status=_worst_night()), "get_admin_status")
     issues = reply["nightly_issues"]
     assert issues["refresh_failed_total"] == 400 and issues["newly_missing_total"] == 400
+    assert issues["refresh_skipped_total"] == 400
     assert issues["passenger_failures_total"] == 30 and len(issues["passenger_failures"]) <= 8
     assert len(issues["missing_closes"]) == 200
     assert len(issues["cron_at_configured"]) <= 40 and "\n" not in issues["cron_at_configured"]

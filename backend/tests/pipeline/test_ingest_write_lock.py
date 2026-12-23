@@ -495,7 +495,11 @@ def test_a_Workbench_hold_PAST_the_wait_never_withholds_or_fails_the_night(
     ``ingest_fresh=false`` (it rests on a name this pass did not refresh) with ZERO ingest errors; the
     artifact names the holder; the report says it loudly. Even when the held company is the WHOLE basket.
     """
+    real_step = daily._refresh_fundamentals
     _nightly(monkeypatch)
+    monkeypatch.setattr(
+        daily, "_refresh_fundamentals", real_step
+    )  # it names the held company's CIK
     lock_waits(ingest_lock_wait_s=0.5)
     x = _add_master(db, ticker="HELD", cik="0001111111")
     tid = _thesis(
@@ -514,6 +518,11 @@ def test_a_Workbench_hold_PAST_the_wait_never_withholds_or_fails_the_night(
     assert entry["names_errored"] == 0 and entry["name_errors"] == []
     [w] = entry["company_lock_waits"]
     assert w["ingested"] is False and "alphadeck-writer:workbench-ingest" in w["holder"]
+    [skip] = cron_run_log.build_run_payload(
+        results, asof=_ASOF, allow_live=True, started_at=_now(), finished_at=_now()
+    )["fundamentals_skipped"]
+    assert (skip["security_id"], skip["ticker"], skip["cik"]) == (str(x), "HELD", "0001111111")
+    assert "alphadeck-writer:workbench-ingest" in skip["held_by"]
     daily._report(results)
     out = capsys.readouterr().out
     assert "COMPANY LOCK — 1 name(s) NOT ingested by this pass" in out and "HELD" in out
@@ -601,11 +610,16 @@ def test_the_nightly_fundamentals_step_skips_a_name_its_ingest_could_not_walk(db
         IT.NameResult("FREE", y, 0, 0),
     ]
 
+    ciks: dict = {}
     daily._refresh_fundamentals(
-        db, SimpleNamespace(tenant_id=DEFAULT_TENANT_ID), names, _FakeClient(), PassMemo()
+        db, SimpleNamespace(tenant_id=DEFAULT_TENANT_ID), names, _FakeClient(), PassMemo(), ciks
     )
 
     assert asked == [y]
+    assert ciks == {
+        x: "0001111111",
+        y: "0002222222",
+    }  # the held one named too: the artifact lists it
 
 
 # --- 4. a repair refuses while a company writer is mid-company -------------------------------------------

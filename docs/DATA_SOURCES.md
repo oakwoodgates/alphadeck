@@ -86,7 +86,8 @@ new key always fetches fresh.
 A nightly companyfacts refresh that fails is recorded per company on the run artifact and raises the
 `fundamentals_refresh_failed` data flag until a later pass refreshes it cleanly or meets a 404. A 404, fresh or
 cached, means the company has no companyfacts and is never a failure; a 404 after a clean read raises
-`fundamentals_newly_missing` ([FEED_MONITORS](FEED_MONITORS.md), "The run artifact").
+`fundamentals_newly_missing`. A company the refresh skipped because another job held it raises
+`fundamentals_refresh_skipped` ([FEED_MONITORS](FEED_MONITORS.md), "The run artifact").
 
 **Two TTLs.** The default TTL (`_DEFAULT_CACHE_TTL_S`, 12 hours) is the interactive dial for the Workbench,
 discovery and a standalone CLI. Its clock starts when that company's key was last fetched, so a daytime read would

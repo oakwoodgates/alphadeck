@@ -69,6 +69,7 @@ def test_quiet_on_an_empty_directory_an_old_artifact_and_a_malformed_one(client,
         fundamentals_failures="nope",
         fundamentals_clean=[None, 3],
         fundamentals_absent={"a": 1},
+        fundamentals_skipped=[None, "x"],
         passenger_failures={"legs": [None, {"leg": None}, "x"]},
         theses="nope",
     )
@@ -172,6 +173,42 @@ def test_the_flagged_companies_carry_ticker_cik_since_and_error(client, db, cron
     )
     # absent on every listing: a fact about the company, never in this block
     assert str(never) not in json.dumps(got)
+
+
+def test_a_skipped_refresh_is_listed_with_who_held_it_until_a_later_pass_reaches_it(
+    client, db, cron_runs_dir
+):
+    held = _security(db, "HELD", "0000000104")
+    unlisted = uuid.uuid4()
+    row = {"ticker": None, "cik": None, "held_by": "another writer holds this company"}
+    _art(
+        cron_runs_dir,
+        1,
+        "2099-01-01",
+        fundamentals_evaluated=True,
+        fundamentals_skipped=[
+            {**row, "security_id": str(held)},
+            {**row, "security_id": str(unlisted), "ticker": "GONE", "cik": "0000000105"},
+        ],
+    )
+    got = _issues(client)
+    assert [(c["ticker"], c["cik"], c["since"], c["error"]) for c in got["refresh_skipped"]] == [
+        ("GONE", "0000000105", "2099-01-01", "another writer holds this company"),
+        ("HELD", "0000000104", "2099-01-01", "another writer holds this company"),
+    ]
+    assert got["refresh_failed"] == [] and got["newly_missing"] == []
+    # the Issues tab's Cron health line counts them
+    opened = client.get("/admin/issues").json()["open"]
+    (line,) = [i for i in opened if i["kind"] == "cron_health"]
+    assert "Nightly issues: 2 items" in line["label"]
+    _art(
+        cron_runs_dir,
+        2,
+        "2099-01-02",
+        fundamentals_evaluated=True,
+        fundamentals_clean=[str(held), str(unlisted)],
+    )
+    assert _issues(client) is None
 
 
 def test_a_bad_cron_time_loads_the_page_and_says_the_sidecar_falls_back(client, monkeypatch):

@@ -234,6 +234,7 @@ def _read(
         readings=reads.readings,
         corrections=reads.corrections,
         refresh_failures=reads.refresh_failures,
+        refresh_skips=reads.refresh_skips,
         newly_missing=reads.newly_missing,
         missing_unproven=reads.missing_unproven,
         artifacts_unread=reads.unread,

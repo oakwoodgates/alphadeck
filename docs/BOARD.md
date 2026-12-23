@@ -183,6 +183,9 @@ no cell, the panel and Admin's quiet list, today's view only. It carries the err
 clears when a later pass refreshes the company cleanly or finds it has no companyfacts (a 404). A company whose
 companyfacts 404 after it last read clean (`fundamentals_newly_missing`) is in doubt the same way: its stored
 fundamentals may be stale since the clean read, and it clears when the company reads clean again or fails.
+A company the refresh skipped because another job held its write lock (`fundamentals_refresh_skipped`) is in doubt
+the same way: it names the night, and clears when a later pass refreshes the company cleanly or finds a 404, or
+fails (the failed flag takes over). A skip clears neither of the other two, so they can stand together.
 
 ### The per-name panel
 

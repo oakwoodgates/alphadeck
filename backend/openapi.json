@@ -15802,7 +15802,7 @@
           "security_id"
         ],
         "title": "AdminNightlyCompanyOut",
-        "description": "One company a fundamentals data flag holds today: ``since`` = the as-of the flag dates from, ``error`` = the\nrefresh error on one line (refresh failed), ``last_clean`` = the as-of it last read clean (newly missing).\n``beyond_walk`` (newly missing) = no clean read is in the recent run artifacts Admin reads, but fundamentals rows\nare stored for the company: ``since`` is then the oldest 404 those artifacts hold (\"at least since\"). ``ticker``\nand ``cik`` come from the company list, else the artifact; null when neither has one. Texts are one bounded line."
+        "description": "One company a fundamentals data flag holds today: ``since`` = the as-of the flag dates from, ``error`` = the\nrefresh error on one line (refresh failed) or who held the company (refresh skipped), ``last_clean`` = the as-of it last read clean (newly missing).\n``beyond_walk`` (newly missing) = no clean read is in the recent run artifacts Admin reads, but fundamentals rows\nare stored for the company: ``since`` is then the oldest 404 those artifacts hold (\"at least since\"). ``ticker``\nand ``cik`` come from the company list, else the artifact; null when neither has one. Texts are one bounded line."
       },
       "AdminNightlyIssuesOut": {
         "properties": {
@@ -15861,6 +15861,14 @@
             },
             "type": "array",
             "title": "Refresh Failed",
+            "default": []
+          },
+          "refresh_skipped": {
+            "items": {
+              "$ref": "#/components/schemas/AdminNightlyCompanyOut"
+            },
+            "type": "array",
+            "title": "Refresh Skipped",
             "default": []
           },
           "newly_missing": {
@@ -15936,7 +15944,7 @@
         },
         "type": "object",
         "title": "AdminNightlyIssuesOut",
-        "description": "What about the nightly pass is true NOW (``pipeline/nightly_issues.py``), derived on read from the newest run\nartifacts, the Settings and the non-session record; every field empty or null when fine, and the whole block\nnull when nothing is. The block itself is never a cron verdict, never paged.\n\n``passenger_failures`` = the passenger legs that failed on the newest finished live pass that reported\nits legs (``asof``), each with how many such passes running. ``late_steps_unfinished_asof`` = the newest finished\nlive pass's late steps did not finish and its run timeout has passed.\n``thesis_fundamentals_errors`` = how many theses' whole fundamentals step raised, each judged on the newest pass\nthat evaluated the refresh and ran that thesis (a catch-up's skipped theses keep their earlier verdict); the\nas-of is the newest deciding pass's. A count, never a card name.\n``fundamentals_not_evaluated_since`` = a thesis's newest passes did not evaluate the fundamentals refresh; the\nas-of since which. ``refresh_failed`` and ``newly_missing`` = the companies the data flags\n``fundamentals_refresh_failed`` and ``fundamentals_newly_missing`` hold today. ``cron_at_fallback`` = the\nconfigured ``ALPHADECK_CRON_AT`` (``cron_at_configured``, one line of at most 40 characters) is not a valid\n``HH:MM``, so the sidecar runs at 22:30. ``non_session`` = the newest catch-up or scheduled-shape run on a\nnon-session date, within the last seven days. ``skipped_filings_new`` = the loss kinds of skipped filing with\nnew filings on the newest finished live pass, one line per kind. ``missing_closes`` = the line for a night\nmore than 10% of whose judged companies had no close (how many of how many, and the session); it also makes\nthe cron verdict ``unhealthy``. ``read_error`` = some part of this block could\nnot be read: that part reads as empty, the rest is shown."
+        "description": "What about the nightly pass is true NOW (``pipeline/nightly_issues.py``), derived on read from the newest run\nartifacts, the Settings and the non-session record; every field empty or null when fine, and the whole block\nnull when nothing is. The block itself is never a cron verdict, never paged.\n\n``passenger_failures`` = the passenger legs that failed on the newest finished live pass that reported\nits legs (``asof``), each with how many such passes running. ``late_steps_unfinished_asof`` = the newest finished\nlive pass's late steps did not finish and its run timeout has passed.\n``thesis_fundamentals_errors`` = how many theses' whole fundamentals step raised, each judged on the newest pass\nthat evaluated the refresh and ran that thesis (a catch-up's skipped theses keep their earlier verdict); the\nas-of is the newest deciding pass's. A count, never a card name.\n``fundamentals_not_evaluated_since`` = a thesis's newest passes did not evaluate the fundamentals refresh; the\nas-of since which. ``refresh_failed``, ``refresh_skipped`` and ``newly_missing`` = the companies the data flags\n``fundamentals_refresh_failed``, ``fundamentals_refresh_skipped`` (another job held the company) and\n``fundamentals_newly_missing`` hold today. ``cron_at_fallback`` = the\nconfigured ``ALPHADECK_CRON_AT`` (``cron_at_configured``, one line of at most 40 characters) is not a valid\n``HH:MM``, so the sidecar runs at 22:30. ``non_session`` = the newest catch-up or scheduled-shape run on a\nnon-session date, within the last seven days. ``skipped_filings_new`` = the loss kinds of skipped filing with\nnew filings on the newest finished live pass, one line per kind. ``missing_closes`` = the line for a night\nmore than 10% of whose judged companies had no close (how many of how many, and the session); it also makes\nthe cron verdict ``unhealthy``. ``read_error`` = some part of this block could\nnot be read: that part reads as empty, the rest is shown."
       },
       "AdminNightlyNonSessionOut": {
         "properties": {
