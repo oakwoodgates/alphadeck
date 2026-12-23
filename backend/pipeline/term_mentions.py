@@ -291,13 +291,13 @@ def signal_terms(term_set: Any) -> tuple[str, ...]:
     seen: set[str] = set()
     for entry in term_set if isinstance(term_set, list) else []:
         if not isinstance(entry, dict) or entry.get("tier") != "signal":
-            continue
+            continue  # quiet: BROAD terms are never counted, by design
         term = entry.get("term")
         if not isinstance(term, str) or not term.strip():
-            continue
+            continue  # quiet: a blank entry has nothing to search for
         term = term.strip()
         if term.casefold() in seen:
-            continue
+            continue  # quiet: the same term in another spelling of its case
         seen.add(term.casefold())
         out.append(term)
     return tuple(out)
@@ -532,7 +532,7 @@ def _fetched_at(client: Any, cache_key: str, fallback: datetime) -> datetime:
     earlier reply), else ``fallback``."""
     try:
         mtime = (Path(client.cache_dir) / cache_key).stat().st_mtime
-    except (AttributeError, OSError, TypeError):
+    except (AttributeError, OSError, TypeError):  # quiet: the run's own clock dates the reply
         return fallback
     return datetime.fromtimestamp(mtime, timezone.utc)
 
@@ -559,7 +559,7 @@ def fetch_group(
         try:
             doc = client.get_json(url, key, validate=_check_efts_page)
             count = parse_month(doc)
-        except Exception as e:  # noqa: BLE001 — one month's failure, listed; never a zero row
+        except Exception as e:  # noqa: BLE001  # quiet: the month is listed as failed
             return m, Fetched(None, f"{type(e).__name__}: {e}", url, now())
         cached = completed_here() == before
         return m, Fetched(count, None, url, _fetched_at(client, key, now()), cached)
@@ -590,7 +590,7 @@ def latest_run(
             continue
         if isinstance(doc, dict) and doc.get("kind") == PASS_KIND and doc.get("mode") == MODE_APPLY:
             if want is not None and doc.get("tenant_id") != want:
-                continue
+                continue  # quiet: another workspace's run
             return doc
     return None
 
@@ -627,7 +627,7 @@ def catch_up_due(started: datetime, if_stale_days: float, runs_dir: Path) -> boo
         return False
     try:
         ran = datetime.fromisoformat(str(last.get("finished_at") or last["started_at"]))
-    except (KeyError, ValueError):
+    except (KeyError, ValueError):  # quiet: an undated run counts as stale, so the catch-up runs
         ran = None
     if ran is not None and started - ran < timedelta(days=if_stale_days):
         print(f"term-mentions: ran {ran:%Y-%m-%d} (under {if_stale_days:g} days ago) — no catch-up")
@@ -708,7 +708,7 @@ def run(
             lock = acquire_job_lock(
                 lock_id=LOCK_ID_TERM_MENTIONS, holder="term-mentions", what="term-mentions run"
             )
-        except JobAlreadyRunning as e:
+        except JobAlreadyRunning as e:  # quiet: the refusal is printed and exits 75
             print(f"term-mentions: REFUSED — {e}; nothing written (exit {EXIT_ALREADY_RUNNING})")
             return EXIT_ALREADY_RUNNING
         holder = lock.call_of_record_holder()
@@ -904,7 +904,7 @@ def _execute(
             for row in rows:
                 append_fact(conn, TABLE, row)
             conn.commit()  # ONE transaction per term: its cards' rows land together or not at all
-        except Exception as e:  # noqa: BLE001 — rolled back: this term wrote nothing; the run stops
+        except Exception as e:  # noqa: BLE001  # quiet: the run's artifact says failed, and why
             conn.rollback()
             status, error = _STATUS_FAILED, f'writing "{g.query}": {type(e).__name__}: {e}'
             print(f"TERM MENTIONS FAILED — {error} (rolled back; earlier terms kept)")

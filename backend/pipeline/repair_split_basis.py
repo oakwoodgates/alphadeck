@@ -141,7 +141,7 @@ def load_spots(path: Path | None) -> dict[str, dict[date, float]]:
     out: dict[str, dict[date, float]] = {}
     for tk, rows in prints.items():
         if tk.startswith("_"):
-            continue
+            continue  # quiet: a note in the spot file, not a ticker
         out[tk.upper()] = {
             date.fromisoformat(d): float(v["close"] if isinstance(v, Mapping) else v)
             for d, v in rows.items()
@@ -176,7 +176,7 @@ def _display(bars: Sequence[sr.Bar], *, asof: date) -> dict[str, Any]:
             [r for r in rows if r["d"] > asof - timedelta(days=mod.LOOKBACK_DAYS)], asof
         )
         if sig is None:
-            continue
+            continue  # quiet: too little history for this indicator; its columns stay out
         for m in sig.metrics:
             out[m.key] = None if m.value is None else round(m.value, 4)
         if mod is sma and sig.headline is not None:
@@ -201,9 +201,9 @@ def _forecast(
         return {"note": "no ticker: the price leg pulls nothing"}
     try:
         fresh = YahooPriceSource(cache_dir=cache_dir).get_bars(symbol, allow_live=False)
-    except CacheMiss:
+    except CacheMiss:  # quiet: the note is the printed forecast
         return {"note": f"no cached vendor series for {symbol} (nothing fetched)"}
-    except Exception as e:  # noqa: BLE001 — a forecast fault is reported, never a failed dry run
+    except Exception as e:  # noqa: BLE001  # quiet: the note prints as the forecast
         return {"note": f"cached series unreadable: {type(e).__name__}: {e}"}
     if not fresh:
         return {"note": f"the cached series for {symbol} is empty"}
@@ -364,7 +364,7 @@ def plan_all(
             continue
         names = {(sec["ticker"] or "").upper(), (sec["price_symbol"] or "").upper()}
         if want is not None and not (names & want):
-            continue
+            continue  # quiet: not a company the operator named
         spot = None
         for nm in names:
             if spots and nm in spots:
@@ -595,7 +595,7 @@ def revoke(
                 cur = latest.get(d)
                 if cur is None or cur["recorded_at"] != stamp:
                     changed.append(f"{comp['ticker']} {d.isoformat()}")
-                    continue
+                    continue  # quiet: one changed bar refuses the whole revoke, by name
                 plan.append((sid, {"d": d, **{k: _dec(v) for k, v in b["old"].items()}}))
             result.companies.append(comp["ticker"])
         if changed:
@@ -698,7 +698,7 @@ def report(plans: Sequence[CompanyPlan], *, verbose: bool = True) -> None:
             seen = set()
             for ch in sample:
                 if ch.d in seen:
-                    continue
+                    continue  # quiet: this bar is already in the printed sample
                 seen.add(ch.d)
                 print(
                     f"    {ch.d.isoformat()} {ch.label} {ch.factor}: {_fmt_bar(ch.old)} -> {_fmt_bar(ch.new)}"

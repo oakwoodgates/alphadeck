@@ -201,7 +201,7 @@ def run_repair(
         doc = cached_form_doc(cache_dir, acc)
         if doc is None:
             res.not_cached.append(acc)
-            continue
+            continue  # quiet: the filing is in ``not_cached``, which the report prints
         try:
             parsed = parse_form4(doc.read_text(encoding="utf-8"))
         except (ET.ParseError, ValueError, OSError, UnicodeDecodeError) as e:
@@ -256,10 +256,10 @@ def _version_fact_rows(
         if p is None or not _same_txn(p, row["valid_from"], row["txn_code"], row["shares"]):
             res.seq_mismatch.append(f"{acc}#{row['txn_seq']}")
             log(f"  warn: {acc}#{row['txn_seq']} does not match the cached filing — left as it is")
-            continue
+            continue  # quiet: the row is in ``seq_mismatch``, which the report prints
         reasons = _reasons(cand_by_id[row["id"]], p)
         if not reasons:
-            continue  # a code-P row whose footnotes locate no passage and that is no transfer leg
+            continue  # quiet: no transfer leg and no footnote passage, so no text is owed
         if not _gains(row, p):
             res.nothing_to_add += 1
             continue

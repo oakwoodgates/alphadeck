@@ -148,7 +148,7 @@ def plan_of(table: str) -> str:
 def _owner(table: str) -> str | None:
     try:
         return scopes.owner_of(table)
-    except KeyError:
+    except KeyError:  # quiet: rule 1 reports an unmapped table
         return None
 
 
@@ -286,7 +286,7 @@ def surprises(inv: Inventory) -> list[Surprise]:
         owner = _owner(name)
         by_tenant = t.by_tenant or {}
         if name in _DEDICATED:
-            continue
+            continue  # quiet: rules 5 to 9 check these tables
         for tenant, n in sorted(by_tenant.items(), key=lambda kv: str(kv[0])):
             # 3. a platform table's rows under a workspace
             if owner == "platform" and tenant != data and n:

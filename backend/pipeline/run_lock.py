@@ -109,14 +109,12 @@ class PassLock:
             self.conn.execute(
                 "SELECT pg_advisory_unlock(%s, %s)", (LOCK_NAMESPACE, LOCK_ID_CALL_OF_RECORD)
             )
-        except Exception:  # noqa: BLE001 — the close below releases a session lock regardless
+        except Exception:  # noqa: BLE001  # quiet: closing the session below frees the lock
             _log.warning("run lock: explicit unlock failed (closing the session)", exc_info=True)
         finally:
             try:
                 self.conn.close()
-            except (
-                Exception
-            ):  # noqa: BLE001 — a close that fails leaves a dead session; Postgres reaps it
+            except Exception:  # noqa: BLE001  # quiet: Postgres frees a dead session's lock
                 _log.warning("run lock: closing the lock session failed", exc_info=True)
 
     def __enter__(self) -> PassLock:
@@ -237,7 +235,7 @@ def probe_pass_lock() -> str | None:
     unreachable."""
     try:
         lock = acquire_pass_lock(holder="probe")
-    except PassAlreadyRunning as exc:
+    except PassAlreadyRunning as exc:  # quiet: the holder is the answer
         return exc.holder or "another session"
     lock.release()
     return None
@@ -272,12 +270,12 @@ class JobLock:
         self._released = True
         try:
             self.conn.execute("SELECT pg_advisory_unlock(%s, %s)", (LOCK_NAMESPACE, self.lock_id))
-        except Exception:  # noqa: BLE001 — the close below releases a session lock regardless
+        except Exception:  # noqa: BLE001  # quiet: closing the session below frees the job lock
             _log.warning("job lock: explicit unlock failed (closing the session)", exc_info=True)
         finally:
             try:
                 self.conn.close()
-            except Exception:  # noqa: BLE001 — a dead session is reaped by Postgres
+            except Exception:  # noqa: BLE001  # quiet: Postgres reaps the dead session and its lock
                 _log.warning("job lock: closing the lock session failed", exc_info=True)
 
     def call_of_record_holder(self) -> str | None:

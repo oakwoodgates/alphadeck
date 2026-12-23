@@ -185,7 +185,7 @@ def load_failed_reads(path: Path | None = None) -> dict[str, dict[str, Any]]:
     malformed file is no company: the memory only orders the reads, so it fails open."""
     try:
         doc = json.loads((path or FAILED_READS_PATH).read_text(encoding="utf-8"))
-    except (OSError, ValueError):
+    except (OSError, ValueError):  # quiet: the memory only orders the reads; none is skipped
         return {}
     if not isinstance(doc, dict):
         return {}
@@ -201,7 +201,7 @@ def save_failed_reads(failed: Mapping[str, Mapping[str, Any]], path: Path | None
         tmp = target.with_suffix(".json.tmp")
         tmp.write_text(json.dumps(failed, indent=0, sort_keys=True), encoding="utf-8")
         os.replace(tmp, target)
-    except OSError:
+    except OSError:  # quiet: only the next run's read order is lost
         return
 
 
@@ -294,7 +294,7 @@ def covered(conn: psycopg.Connection, day: date, *, flagged: bool = False) -> li
     for sid in shown:
         m = master.get(sid)
         if m is None:
-            continue
+            continue  # quiet: a count's company is a foreign key, so this cannot happen
         symbol, why = resolve_symbol(m["ticker"], m["price_symbol"])
         c = Company(
             security_id=sid,
@@ -359,25 +359,25 @@ def run(
     memory = load_failed_reads() if apply else {}
     for c in report.companies:
         if c.symbol is None:
-            continue
+            continue  # quiet: already marked skipped with the reason (``covered``)
         if c.reading is not None and c.reading["read_on"] == day:
             c.read = READ_STORED_TODAY
-            continue
+            continue  # quiet: read earlier today, and marked so
         if limit is not None and reads >= limit:
             c.note = "past --limit"
-            continue
+            continue  # quiet: the note says it is past the limit
         if report.failed is not None or report.stopped is not None:
             c.note = "the run stopped before this company"
-            continue
+            continue  # quiet: the note says the run stopped first
         why = window()
         if why is not None:
             report.stopped = why
             c.note = "the run stopped before this company"
-            continue
+            continue  # quiet: the note and ``report.stopped`` say why
         reads += 1
         try:
             found = source.share_overview(c.symbol, day=day, allow_live=allow_live)
-        except CacheMiss:
+        except CacheMiss:  # quiet: marked not cached, with a note
             c.read, c.note = READ_NOT_CACHED, "no cached vendor answer for today (--no-live)"
             continue
         except (

@@ -252,10 +252,10 @@ def http_fetch(
             req, timeout=timeout_s
         ) as resp:  # noqa: S310 — http(s) base from config
             return Response(resp.status, resp.read())
-    except urllib.error.HTTPError as exc:
+    except urllib.error.HTTPError as exc:  # quiet: the error status is on the page's result line
         try:
             body = exc.read()
-        except Exception:  # noqa: BLE001 — the status is what matters
+        except Exception:  # noqa: BLE001  # quiet: the status is still reported, without its detail
             body = b""
         return Response(exc.code, body)
     except TimeoutError as exc:
@@ -304,7 +304,7 @@ class PageResult:
 def _decode(body: bytes) -> dict[str, Any] | None:
     try:
         doc = json.loads(body)
-    except ValueError:
+    except ValueError:  # quiet: the page's line still shows its status
         return None
     return doc if isinstance(doc, dict) else None
 
@@ -356,11 +356,9 @@ def _request_one(
         if not (200 <= resp.status < 300):
             detail = body.get("detail") if body else None
             error = str(detail)[:200] if detail else None
-    except FetchError as exc:
+    except FetchError as exc:  # quiet: the page's line shows FAILED with this error
         error = str(exc)
-    except (
-        Exception
-    ) as exc:  # noqa: BLE001 — a bug in a transport must cost one page, never the loop
+    except Exception as exc:  # noqa: BLE001  # quiet: the page's line shows FAILED with it
         error = f"{type(exc).__name__}: {exc}"
     wall_ms = round((time.perf_counter() - started) * 1000)
     cache = body.get("cache") if body else None
@@ -509,7 +507,7 @@ def write_warm_run(payload: dict[str, Any], *, base_dir: Path | None = None) -> 
         tmp.write_text(json.dumps(payload, indent=1, default=str), encoding="utf-8")
         os.replace(tmp, path)
         return path
-    except Exception:  # noqa: BLE001
+    except Exception:  # noqa: BLE001  # quiet: no reader; each page's line is printed
         _log.exception("warm-dashboards run artifact write failed (fail-open)")
         return None
 
@@ -600,7 +598,7 @@ def main(
         pages = select_pages(
             [s.strip() for s in (args.pages or "").split(",") if s.strip()] or None
         )
-    except ValueError as exc:
+    except ValueError as exc:  # quiet: the parser prints the bad page name and exits 2
         _build_parser().error(str(exc))
     night = args.night or current_night()
     asofs = list(dict.fromkeys(args.asof)) if args.asof else visit_asofs(night)
@@ -612,7 +610,7 @@ def main(
     else:
         try:
             targets = list((workspaces or list_workspaces)())
-        except Exception as exc:  # noqa: BLE001 — a database fault must not look like a warm-up
+        except Exception as exc:  # noqa: BLE001  # quiet: the lines below say the list was not read
             if not args.dry_run:
                 emit(
                     f"warm-dashboards: NOT RUN — the workspace list could not be read ({type(exc).__name__}: "
