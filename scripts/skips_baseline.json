@@ -11,16 +11,11 @@
  "backend/app/client_address.py": {
   "except": 1
  },
- "backend/app/company_list_conflicts.py": {
-  "continue": 1,
-  "except": 1
- },
  "backend/app/llm_routing.py": {
   "except": 2
  },
  "backend/app/routers/admin.py": {
-  "continue": 1,
-  "except": 20
+  "except": 7
  },
  "backend/app/routers/admin_issues.py": {
   "except": 2
@@ -28,23 +23,8 @@
  "backend/app/routers/admin_onboarding.py": {
   "except": 1
  },
- "backend/app/routers/admin_price_feed.py": {
-  "except": 4
- },
- "backend/app/routers/admin_share_audit.py": {
-  "except": 1
- },
  "backend/app/routers/build_studio.py": {
   "continue": 4
- },
- "backend/app/routers/dashboards/theme_leaderboard.py": {
-  "except": 1
- },
- "backend/app/routers/dashboards/ticker_lookup.py": {
-  "except": 1
- },
- "backend/app/routers/dashboards/what_changed.py": {
-  "except": 1
  },
  "backend/app/routers/playbooks.py": {
   "continue": 3
@@ -138,10 +118,6 @@
  "backend/ingest/edgar/split_filing.py": {
   "continue": 1
  },
- "backend/ingest/edgar/submissions.py": {
-  "continue": 1,
-  "except": 1
- },
  "backend/ingest/edgar/succession.py": {
   "except": 1
  },
@@ -202,7 +178,6 @@
   "except": 2
  },
  "backend/pipeline/cron_run_log.py": {
-  "continue": 1,
   "except": 1
  },
  "backend/pipeline/cron_steps.py": {
@@ -236,9 +211,6 @@
  "backend/pipeline/ingest_thesis.py": {
   "except": 1
  },
- "backend/pipeline/missing_closes.py": {
-  "continue": 3
- },
  "backend/pipeline/nightly_issues.py": {
   "except": 5
  },
@@ -271,12 +243,6 @@
   "continue": 2
  },
  "backend/pipeline/split_unplaced.py": {
-  "except": 3
- },
- "backend/pipeline/successor_cik.py": {
-  "continue": 1
- },
- "backend/pipeline/tape_crosscheck.py": {
   "except": 1
  },
  "backend/pipeline/term_mentions.py": {
@@ -288,9 +254,6 @@
  "backend/platform_values/audit.py": {
   "continue": 1
  },
- "backend/platform_values/audit_artifact.py": {
-  "except": 1
- },
  "backend/platform_values/verify.py": {
   "continue": 1
  },
@@ -301,9 +264,6 @@
   "except": 1
  },
  "backend/replay/export.py": {
-  "except": 1
- },
- "backend/repositories/insider_amendment_repo.py": {
   "except": 1
  },
  "backend/repositories/term_repo.py": {

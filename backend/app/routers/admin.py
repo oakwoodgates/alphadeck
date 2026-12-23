@@ -21,7 +21,12 @@ from fastapi import APIRouter, Depends, HTTPException, Query, Request
 
 from app import warm_hook
 from app.auth import CurrentUser, require_super_admin
-from app.company_list_conflicts import conflicts_out, standing_renames_out
+from app.company_list_conflicts import (
+    conflicts_out,
+    conflicts_unreadable,
+    scan_unread,
+    standing_renames_out,
+)
 from app.deps import get_conn
 from app.errors import RETRY_AFTER_S, fail
 from app.oauth import store as oauth_store
@@ -62,6 +67,7 @@ from app.schemas_api import (
     AdminSplitSettledOut,
     AdminStaleTapeOut,
     AdminStatusOut,
+    AdminStatusPart,
     AdminTapeCrosscheckOut,
     AdminTapeCrosscheckRowOut,
     AdminTapeOut,
@@ -373,6 +379,7 @@ def _admin_run_out(payload: dict) -> AdminRunOut:
         problems.insert(0, short_night)
     summary = payload["summary"]
     pass_total_s, top_leg, top_leg_s = _timings_headline(payload)
+    passengers, passengers_unread = _passenger_failures_out(payload)
     return AdminRunOut(
         ran_at=str(payload["started_at"]),
         finished_at=str(payload["finished_at"]),
@@ -407,19 +414,22 @@ def _admin_run_out(payload: dict) -> AdminRunOut:
         top_leg=top_leg,
         top_leg_s=top_leg_s,
         fundamentals_refresh=_fundamentals_refresh_out(payload),
-        passenger_failures=_passenger_failures_out(payload),
+        passenger_failures=passengers,
+        passenger_failures_unreadable=passengers_unread,
     )
 
 
-def _passenger_failures_out(payload: dict) -> list[AdminPassengerFailureOut]:
-    """The passenger legs that failed on the pass (the artifact's ``passenger_failures`` block, amended after the
-    legs ran). Lenient: an absent block or a malformed row reads as nothing, never an unparseable run row.
-    """
+def _passenger_failures_out(payload: dict) -> tuple[list[AdminPassengerFailureOut], int]:
+    """``(the passenger legs that failed on the pass, the rows that could not be read)`` off the artifact's
+    ``passenger_failures`` block, amended after the legs ran. An absent block reads as nothing; a malformed row is
+    counted, never an unparseable run row."""
     block = payload.get("passenger_failures")
     legs = block.get("legs") if isinstance(block, dict) else None
     out: list[AdminPassengerFailureOut] = []
+    unread = 0
     for x in legs if isinstance(legs, list) else []:
         if not isinstance(x, dict) or not x.get("leg"):
+            unread += 1
             continue
         samples = x.get("samples")
         out.append(
@@ -431,7 +441,7 @@ def _passenger_failures_out(payload: dict) -> list[AdminPassengerFailureOut]:
                 samples=[str(s) for s in samples] if isinstance(samples, list) else [],
             )
         )
-    return out
+    return out, unread
 
 
 def _fundamentals_refresh_out(payload: dict) -> AdminFundamentalsRefreshOut | None:
@@ -565,7 +575,7 @@ def _tape_out(payloads: list[dict], names: _NameGuard | None = None) -> AdminTap
             fund_shares_stale_days=_threshold(
                 doc, "fund_shares_stale_days", settings.fund_shares_stale_days
             ),
-            unreadable=len(unread),
+            unreadable=len(unread) + inv.unreadable,
             massive_unreadable=massive_unread,
             stale=list(rows.values()),
             newly_stale=newly,
@@ -625,18 +635,24 @@ def _crosscheck_row(
 def _crosscheck_out(doc: Mapping | None) -> AdminTapeCrosscheckOut | None:
     """The pass's Massive.com tape cross-check block (``pipeline/tape_crosscheck.py``) from the same
     artifact as the missing-close flag; the lines are the module's own builders, so the page and the cron log say
-    the same thing. ``None`` = an artifact written before the check (or a malformed block)."""
+    the same thing. ``None`` = an artifact written before the check; a malformed block is ``status`` ``unreadable``
+    with an ``error``, and a malformed row is counted in ``unreadable``."""
     block = doc.get("tape_crosscheck") if isinstance(doc, Mapping) else None
-    if not isinstance(block, Mapping):
+    if block is None:
         return None
+    if not isinstance(block, Mapping):
+        return _crosscheck_unreadable("the run's record of it is damaged")
     try:
         session = date.fromisoformat(block["session"]) if block.get("session") else None
         rows: list[AdminTapeCrosscheckRowOut] = []
+        unread = 0
         for kind in _CROSS_KINDS:
-            rows.extend(
-                _rows(block.get(kind), lambda r, k=kind: _crosscheck_row(k, r, session=session))
+            got, bad = _rows(
+                block.get(kind), lambda r, k=kind: _crosscheck_row(k, r, session=session)
             )
-        earlier = _rows(
+            rows.extend(got)
+            unread += bad
+        earlier, earlier_unread = _rows(
             crosscheck_earlier_rows(block),
             lambda r: _crosscheck_row(
                 str(r["kind"]), r, session=date.fromisoformat(str(r["session"])), earlier=True
@@ -664,15 +680,26 @@ def _crosscheck_out(doc: Mapping | None) -> AdminTapeCrosscheckOut | None:
             line=crosscheck_quiet_line(block),
             disagree_line=crosscheck_disagree_line(block),
             stale_lines=crosscheck_stale_lines(block),
-            earlier=len(earlier),
+            earlier=len(earlier) + earlier_unread,
             earlier_line=crosscheck_earlier_line(block),
             earlier_error=(
                 block.get("carried_error") if isinstance(block.get("carried_error"), str) else None
             ),
             rows=[*rows, *earlier],
+            unreadable=unread + earlier_unread,
+            carried_unreadable=_count_or_none(block.get("carried_unreadable")) or 0,
         )
-    except Exception:  # noqa: BLE001 — a malformed block reads as absent, never a blank flag
-        return None
+    except Exception as e:  # noqa: BLE001  # quiet: the page shows this error in place of the check
+        return _crosscheck_unreadable(f"{type(e).__name__}: {e}"[:200])
+
+
+def _crosscheck_unreadable(why: str) -> AdminTapeCrosscheckOut:
+    """The cross-check whose stored block could not be read: loud, never the quiet "no check on this pass"."""
+    return AdminTapeCrosscheckOut(
+        status="unreadable",
+        error=why,
+        line=f"Massive.com cross-check · the last pass's result could not be read: {why}",
+    )
 
 
 def _split_row(d: Mapping) -> dict:
@@ -691,7 +718,7 @@ def _split_out(payloads: list[dict]) -> AdminSplitOut | None:
     """The split-basis panel from the artifacts (no DB query): the newest live, finished artifact
     whose scan evaluated. ``error`` is set when the newest live artifact that ran the monitor failed
     its scan, so a broken monitor shows. ``None`` means no pass has scanned yet. A malformed row is
-    skipped; an absent ``split_settled`` reads as nothing settled."""
+    counted in ``unreadable``; an absent ``split_settled`` reads as nothing settled."""
     newest_error: str | None = None
     seen_live = False
     for doc in payloads:
@@ -702,11 +729,13 @@ def _split_out(payloads: list[dict]) -> AdminSplitOut | None:
                 newest_error = str(doc["split_error"])
             seen_live = True
             continue  # quiet: the newest failed scan's error is shown on the panel
+        unread = 0
         rows: list[AdminSplitDefectOut] = []
         for d in doc.get("split_defects") or []:
             try:
                 rows.append(AdminSplitDefectOut(**_split_row(d)))
-            except Exception:  # noqa: BLE001 — skip a malformed row, never blank the panel
+            except Exception:  # noqa: BLE001 — one malformed row never blanks the panel
+                unread += 1
                 continue
         settled: list[AdminSplitSettledOut] = []
         for d in doc.get("split_settled") or []:
@@ -714,7 +743,8 @@ def _split_out(payloads: list[dict]) -> AdminSplitOut | None:
                 settled.append(
                     AdminSplitSettledOut(**_split_row(d), reason=str(d.get("reason") or ""))
                 )
-            except Exception:  # noqa: BLE001 — skip a malformed row, never blank the panel
+            except Exception:  # noqa: BLE001 — one malformed row never blanks the panel
+                unread += 1
                 continue
         try:
             return AdminSplitOut(
@@ -725,6 +755,7 @@ def _split_out(payloads: list[dict]) -> AdminSplitOut | None:
                 settled=settled,
                 newly_flagged=list(split_new_labels(doc)),
                 error=newest_error,
+                unreadable=unread,
             )
         except Exception:  # noqa: BLE001 — a malformed artifact is skipped like any other read
             continue
@@ -748,15 +779,28 @@ def _missing_close_row(m: Mapping) -> AdminMissingCloseOut:
     )
 
 
-def _rows(raw: object, build) -> list:
-    """Each artifact row through ``build``, a malformed one skipped (never a blank panel)."""
+def _rows(raw: object, build) -> tuple[list, int]:
+    """``(each artifact row through build, the malformed ones counted)``: one never blanks the panel."""
     out = []
+    unread = 0
     for m in raw if isinstance(raw, list) else ():
         try:
             out.append(build(m))
-        except Exception:  # noqa: BLE001 — skip a malformed row, never blank the flag
+        except Exception:  # noqa: BLE001 — one malformed row never blanks the flag
+            unread += 1
             continue
-    return out
+    return out, unread
+
+
+def _arrived_close_row(a: Mapping) -> AdminArrivedCloseOut:
+    """One artifact late-arrived close as the wire row; raises on a malformed row."""
+    return AdminArrivedCloseOut(
+        security_id=UUID(str(a["security_id"])),
+        ticker=a.get("ticker") if isinstance(a.get("ticker"), str) else None,
+        session=date.fromisoformat(str(a["session"])),
+        lag_h=float(a["lag_h"]),
+        otc=bool(a.get("otc")),
+    )
 
 
 def _missing_closes_out(payloads: list[dict]) -> AdminMissingClosesOut | None:
@@ -775,6 +819,9 @@ def _missing_closes_out(payloads: list[dict]) -> AdminMissingClosesOut | None:
             if error is None and block.get("error"):
                 error = str(block["error"])
             continue  # quiet: the newest failure is shown beside an older pass's rows
+        missing, missing_unread = _rows(block.get("missing"), _missing_close_row)
+        still, still_unread = _rows(block.get("still_missing"), _missing_close_row)
+        arrived, arrived_unread = _rows(block.get("arrived"), _arrived_close_row)
         try:
             return AdminMissingClosesOut(
                 asof=date.fromisoformat(doc["asof"]),
@@ -783,20 +830,15 @@ def _missing_closes_out(payloads: list[dict]) -> AdminMissingClosesOut | None:
                 is_session=bool(block.get("is_session")),
                 judged=int(block.get("judged") or 0),
                 line=missing_close_quiet_line(block),
-                missing=_rows(block.get("missing"), _missing_close_row),
-                still_missing=_rows(block.get("still_missing"), _missing_close_row),
+                missing=missing,
+                still_missing=still,
                 loud_lines=missing_close_loud_lines(block),
-                arrived=_rows(
-                    block.get("arrived"),
-                    lambda a: AdminArrivedCloseOut(
-                        security_id=UUID(str(a["security_id"])),
-                        ticker=a.get("ticker") if isinstance(a.get("ticker"), str) else None,
-                        session=date.fromisoformat(str(a["session"])),
-                        lag_h=float(a["lag_h"]),
-                        otc=bool(a.get("otc")),
-                    ),
-                ),
+                arrived=arrived,
                 error=error,
+                unreadable=missing_unread
+                + still_unread
+                + arrived_unread
+                + (_count_or_none(block.get("carried_unreadable")) or 0),
                 crosscheck=_crosscheck_out(doc),
             )
         except Exception:  # noqa: BLE001 — a malformed artifact is skipped like any other read
@@ -1434,13 +1476,15 @@ def get_admin_status(
     # MISSING CLOSES — the night's quiet line + the loud still-missing closes, from the same artifacts (no DB)
     missing_closes = _missing_closes_out(payloads)
     # the price-feed repairs panel: the same artifacts' inventory overlaid with the LIVE repair log.
-    # In a SAVEPOINT and fail-open: a fault reading the repair log costs the panel (null), never the
-    # status read.
+    # In a SAVEPOINT and fail-open: a fault reading the repair log costs the panel (null, and named in
+    # ``unread``), never the status read.
     price_repairs = None
+    unread: list[AdminStatusPart] = []  # the parts left blank below because their read failed
     try:
         with conn.transaction():
             price_repairs = price_repairs_out(conn, payloads)
     except Exception:  # noqa: BLE001 — the panel is a passenger on the status read
+        unread.append("price_repairs")
         _log.exception(
             "price-feed repairs panel failed (fail-open — the status read is unaffected)"
         )
@@ -1472,6 +1516,7 @@ def get_admin_status(
                 conn, tenant_id=DATA_TENANT_ID
             )
     except Exception:  # noqa: BLE001 — the count is a passenger on the status read
+        unread.append("fundamentals_set_aside")
         _log.exception("set-aside count failed (fail-open — the status read is unaffected)")
 
     # the Scoreboard editions' nightly page job, as its newest APPLIED run's one line (a file
@@ -1480,10 +1525,11 @@ def get_admin_status(
     try:
         editions_nightly = _editions_nightly_out(edition_run_log.latest_edition_run())
     except Exception:  # noqa: BLE001 — the line is a passenger on the status read
+        unread.append("editions_nightly")
         _log.exception("editions nightly line failed (fail-open — the status read is unaffected)")
 
     # cards left on the DATA tenant (should be 0: a card belongs to a workspace). Fail-open.
-    data_tenant_theses = 0
+    data_tenant_theses: int | None = None
     try:
         with conn.transaction():
             with conn.cursor() as cur:
@@ -1492,13 +1538,14 @@ def get_admin_status(
                 )
                 data_tenant_theses = int(cur.fetchone()["n"])
     except Exception:  # noqa: BLE001 — the count is a passenger on the status read
+        unread.append("data_tenant_theses")
         _log.exception(
             "data-tenant thesis count failed (fail-open — the status read is unaffected)"
         )
 
     # share counts and cash/burn under any workspace (should be 0: both are read from the data
     # tenant only). Both tables are small. Fail-open like its neighbors.
-    platform_rows_in_workspaces = 0
+    platform_rows_in_workspaces: int | None = None
     try:
         with conn.transaction():
             with conn.cursor() as cur:
@@ -1509,6 +1556,7 @@ def get_admin_status(
                 )
                 platform_rows_in_workspaces = int(cur.fetchone()["n"])
     except Exception:  # noqa: BLE001 — the count is a passenger on the status read
+        unread.append("platform_rows_in_workspaces")
         _log.exception(
             "platform-rows-in-workspaces count failed (fail-open — the status read is unaffected)"
         )
@@ -1519,6 +1567,7 @@ def get_admin_status(
         with conn.transaction():
             oauth_clients = AdminOAuthClientsOut(**oauth_store.count_clients(conn))
     except Exception:  # noqa: BLE001 — the count is a passenger on the status read
+        unread.append("oauth_clients")
         _log.exception("oauth client count failed (fail-open — the status read is unaffected)")
 
     # the automatic editions cut's one line, for seven days after it published the newest edition (a
@@ -1535,6 +1584,7 @@ def get_admin_status(
                 attention=notice.unexplained,
             )
     except Exception:  # noqa: BLE001 — the line is a passenger on the status read
+        unread.append("editions_cut")
         _log.exception("editions cut line failed (fail-open — the status read is unaffected)")
 
     # the company-list refresh, as its newest APPLIED run's one line (a file read), plus the
@@ -1547,8 +1597,10 @@ def get_admin_status(
             finished=latest_finished_master_run(),
             conn=conn,
             repairs=price_repairs,
+            repairs_unread="price_repairs" in unread,
         )
     except Exception:  # noqa: BLE001 — the line is a passenger on the status read
+        unread.append("master_refresh")
         _log.exception("company-list line failed (fail-open — the status read is unaffected)")
 
     # background extraction's one line: the newer of the nightly pass's block and the newest
@@ -1561,6 +1613,7 @@ def get_admin_status(
             extraction_run_log.latest_extraction_run(),
         )
     except Exception:  # noqa: BLE001 — the line is a passenger on the status read
+        unread.append("platform_extraction")
         _log.exception("shared-facts line failed (fail-open — the status read is unaffected)")
 
     # the standing "Nightly issues" block (what is true now) and, outside it, the quiet count of companies SEC has no
@@ -1633,6 +1686,7 @@ def get_admin_status(
         data_tenant_theses=data_tenant_theses,
         platform_rows_in_workspaces=platform_rows_in_workspaces,
         oauth_clients=oauth_clients,
+        unread=unread,
         nightly_issues=issues,
         fundamentals_no_sec_facts=no_sec_facts,
     )
@@ -1844,6 +1898,7 @@ def _master_refresh_out(
     finished: Mapping | None = None,
     conn: psycopg.Connection | None = None,
     repairs: AdminPriceRepairsOut | None = None,
+    repairs_unread: bool = False,
 ) -> AdminMasterRefreshOut | None:
     """The company-list refresh's newest artifact -> its one Admin line (``None`` until it has run).
     The conflicts come from ``finished``, the newest finished run (``conflicts_from`` names its date
@@ -1854,7 +1909,7 @@ def _master_refresh_out(
         return None
     if finished is None and doc.get("status") == "finished":
         finished = doc
-    conflicts, error = conflicts_out(conn, finished, repairs)
+    conflicts, error = conflicts_out(conn, finished, repairs, repairs_unread=repairs_unread)
     renames = []
     if conn is not None:
         try:
@@ -1876,7 +1931,9 @@ def _master_refresh_out(
             else None
         ),
         conflicts=conflicts,
+        conflicts_unreadable=conflicts_unreadable(finished),
         conflicts_error=error,
+        successor_scan_unread=scan_unread(repairs, repairs_unread),
     )
 
 

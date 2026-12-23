@@ -844,6 +844,8 @@ describe("8. Invisible filter traps prevented in narrative-index, trigger-log, s
       live_cards: 2,
       cards_with_change: 1,
       unrecorded: [],
+      unreadable: [],
+      baseline_unreadable: [],
       items: [
         {
           thesis_id: "t-a",

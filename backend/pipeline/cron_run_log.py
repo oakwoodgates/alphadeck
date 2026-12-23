@@ -955,10 +955,12 @@ def thesis_covered(entry: dict) -> bool:
 class CarriedInventory:
     """The per-thesis inventory a baseline reads (``carried_inventory``). ``passes``: the qualifying
     passes read, newest first, back to the newest full-roster one. ``theses``: each carried entry
-    with the index into ``passes`` of the pass it came from, in the newest pass's roster order."""
+    with the index into ``passes`` of the pass it came from, in the newest pass's roster order. ``unreadable``: the
+    newest roster's entries that are no entry, so what they held is in no list."""
 
     passes: tuple[dict, ...]
     theses: tuple[tuple[dict, int], ...]
+    unreadable: int = 0
 
     @property
     def newest(self) -> dict:
@@ -1001,8 +1003,10 @@ def carried_inventory(payloads: Iterable[dict], *, evaluated_key: str) -> Carrie
     slots: list[tuple[dict, int] | None] = []
     pending: dict[str, int] = {}  # thesis id -> its slot, still owed an older covering pass
     roster = passes[0].get("theses")
+    unreadable = 0
     for t in roster if isinstance(roster, list) else []:
         if not isinstance(t, dict):
+            unreadable += 1
             continue
         if thesis_covered(t):
             slots.append((t, 0))
@@ -1021,7 +1025,11 @@ def carried_inventory(payloads: Iterable[dict], *, evaluated_key: str) -> Carrie
             tid = t.get("id")
             if isinstance(tid, str) and tid in pending:
                 slots[pending.pop(tid)] = (t, i)
-    return CarriedInventory(passes=tuple(passes), theses=tuple(s for s in slots if s is not None))
+    return CarriedInventory(
+        passes=tuple(passes),
+        theses=tuple(s for s in slots if s is not None),
+        unreadable=unreadable,
+    )
 
 
 def previous_stale_tapes(

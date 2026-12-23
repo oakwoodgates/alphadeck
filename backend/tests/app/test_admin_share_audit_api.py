@@ -344,7 +344,7 @@ def test_no_stored_run_says_so_and_raises_nothing(client, db, share_audit_dir, m
     assert client.post(RAISE).status_code == 409
     assert client.get(QUEUE).json()["section_counts"]["audit_must_see"] == 0
     assert client.get(ROWS, params={"list": "needs_reader"}).json() == {
-        "list": "needs_reader", "total": 0, "offset": 0, "rows": [],
+        "list": "needs_reader", "total": 0, "offset": 0, "rows": [], "unreadable": 0,
     }  # fmt: skip
     share_audit_dir.mkdir(parents=True, exist_ok=True)
     (share_audit_dir / artifact.FILE_NAME).write_text("{half a fi", encoding="utf-8")
@@ -368,3 +368,24 @@ def test_the_raise_counts_skips_by_reason():
         "audit read it. 2 values on no card or only in a Discovered pen stay listed and are not raised. Stopped "
         "part way: inside the nightly window (21:30-23:30). The findings already raised stand."
     )
+
+
+def test_a_damaged_row_is_counted_apart_and_never_as_a_finding(client, db, scene):
+    clean = client.get(AUDIT).json()
+    assert clean["must_see_unreadable"] == 0
+    doc = artifact.read(scene["dir"]).doc
+    _rewrite(
+        scene["dir"],
+        must_see=[*doc["must_see"], "junk", {**doc["must_see"][0], "security_id": "junk"}],
+        unaudited=[*doc["unaudited"], "junk"],
+    )
+    body = client.get(AUDIT).json()
+    assert [r["ticker"] for r in body["must_see"]] == ["GENMAB"]
+    assert body["must_see_unreadable"] == 2
+    assert body["must_see_with_finding"] == clean["must_see_with_finding"] == 0
+    assert body["unaudited_total"] == clean["unaudited_total"] + 1
+
+    before = client.get(ROWS, params={"list": "quiet"}).status_code  # only the two folds are lists
+    assert before == 422
+    page = client.get(ROWS, params={"list": "unaudited"}).json()
+    assert page["unreadable"] == 1 and page["total"] == len(page["rows"]) + 1

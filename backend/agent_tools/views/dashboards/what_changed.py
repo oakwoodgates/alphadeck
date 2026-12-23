@@ -29,13 +29,20 @@ ITEM_KEYS = (
     "days",
     "reconstructed",
 )
-UNRECORDED_SHOWN = 10
+CARDS_SHOWN = 10
 
 
 def _item(i: dict[str, Any]) -> dict[str, Any]:
     out = pick(i, ITEM_KEYS)
     put_cut(out, "label", i.get("label"), 100)
     return out
+
+
+def _cards(refs: list[dict[str, Any]]) -> dict[str, Any]:
+    return {
+        "count": len(refs),
+        "cards": [r.get("thesis_name") for r in refs[:CARDS_SHOWN]],
+    }
 
 
 def _count(items: list[dict[str, Any]], key: str) -> dict[str, int]:
@@ -47,16 +54,12 @@ def _count(items: list[dict[str, Any]], key: str) -> dict[str, int]:
 
 def view(payload: dict[str, Any], req: Request) -> dict[str, Any]:
     items = payload.get("items") or []
-    unrecorded = payload.get("unrecorded") or []
-    cov = coverage(
-        payload,
-        {
-            "unrecorded": {
-                "count": len(unrecorded),
-                "cards": [u.get("thesis_name") for u in unrecorded[:UNRECORDED_SHOWN]],
-            }
-        },
-    )
+    # a card whose recorded call would not load is stated only when there is one
+    extra = {"unrecorded": _cards(payload.get("unrecorded") or [])}
+    for key in ("unreadable", "baseline_unreadable"):
+        if cards := payload.get(key):
+            extra[key] = _cards(cards)
+    cov = coverage(payload, extra)
     reply = header(SLUG, payload, req, sections=SECTIONS, cov=cov, narrowed=narrowed(req))
     reply["anchor"] = pick(payload, ANCHOR_KEYS)
     if req.section is not None and req.section not in SECTIONS:

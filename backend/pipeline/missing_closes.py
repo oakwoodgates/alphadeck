@@ -209,6 +209,8 @@ class MissingCloses:
     still_missing: tuple[MissingClose, ...] = ()
     arrived: tuple[ArrivedClose, ...] = ()
     resolved: tuple[ResolvedClose, ...] = ()
+    # the previous check's open rows this one could not read, so they are no longer followed
+    carried_unreadable: int = 0
     duration_s: float | None = None
 
     @property
@@ -232,6 +234,7 @@ class MissingCloses:
                 "still_missing": [m.to_json() for m in self.still_missing],
                 "arrived": [a.to_json() for a in self.arrived],
                 "resolved": [r.to_json() for r in self.resolved],
+                "carried_unreadable": self.carried_unreadable,
                 "usual_late_window": USUAL_LATE_WINDOW,
                 "duration_s": self.duration_s,
             }
@@ -347,17 +350,19 @@ def _count(v: object) -> int:
     return v if isinstance(v, int) and not isinstance(v, bool) else 0
 
 
-def open_entries(block: Mapping | None) -> list[MissingClose]:
+def open_entries(block: Mapping | None, unreadable: list[str] | None = None) -> list[MissingClose]:
     """The previous evaluated pass's OPEN entries — its ``missing`` plus its ``still_missing`` — as rows to
-    re-check. A malformed row is skipped (fail-open); one with no usable first-seen instant is skipped too
-    (its lag could not be measured honestly, and the next pass re-finds it if it is still missing).
+    re-check. A malformed row is left out and appended to ``unreadable``, and so is one with no usable
+    first-seen instant (its lag could not be measured honestly).
     """
     if not block:
         return []
     out: list[MissingClose] = []
+    unreadable = [] if unreadable is None else unreadable
     for key in ("missing", "still_missing"):
         for m in block.get(key) or ():
             if not isinstance(m, Mapping):
+                unreadable.append(repr(m))
                 continue
             sid, session, seen = (
                 _sid(m.get("security_id")),
@@ -365,6 +370,7 @@ def open_entries(block: Mapping | None) -> list[MissingClose]:
                 _instant(m.get("first_seen_at")),
             )
             if sid is None or session is None or seen is None:
+                unreadable.append(repr(m))
                 continue
             out.append(
                 MissingClose(
@@ -680,7 +686,8 @@ def run_missing_closes(
 
         candidates, excluded, stale_ids = candidates_of(results)
         blocks = evaluated_blocks(payloads())
-        previous = open_entries(blocks[0] if blocks else None)
+        unreadable: list[str] = []
+        previous = open_entries(blocks[0] if blocks else None, unreadable)
         listed = [sid for sid, c in candidates.items() if c.edge is None or c.edge < asof]
         conn = connect()
         try:
@@ -704,6 +711,7 @@ def run_missing_closes(
         )
     except Exception as e:  # noqa: BLE001  # quiet: the block's error reports it
         return MissingCloses(session=asof, error=_fault(e), duration_s=round(clock() - t0, 3))
+    out.carried_unreadable = len(unreadable)
     out.duration_s = round(clock() - t0, 3)
     return out
 
@@ -786,7 +794,7 @@ def loud_lines(mc: MissingCloses | Mapping) -> list[str]:
             continue  # quiet: still carried; loud once a later session's pass re-checks it
         d = _day(m.get("session"))
         if d is None:
-            continue
+            continue  # quiet: Admin counts a row with no readable date
         by_session.setdefault(d, []).append(
             label_of(
                 m.get("ticker") if isinstance(m.get("ticker"), str) else None, m.get("security_id")

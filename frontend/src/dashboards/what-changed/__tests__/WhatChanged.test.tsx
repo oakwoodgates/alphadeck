@@ -86,6 +86,8 @@ const DATA: WhatChangedOut = {
   live_cards: 62,
   cards_with_change: 3,
   unrecorded: [],
+  unreadable: [],
+  baseline_unreadable: [],
   items: ITEMS,
 };
 
@@ -457,5 +459,26 @@ describe("What Changed — the record-start note", () => {
     );
     expect(secLink).toHaveAttribute("target", "_blank");
     expect(screen.getByText("price 2026-10-28").tagName).toBe("SPAN");
+  });
+});
+
+describe("What Changed — recorded calls that could not be read", () => {
+  it("counts them on the work line and never calls the page unchanged", () => {
+    h.useWhatChanged.mockReturnValue(
+      query({
+        ...DATA,
+        items: [],
+        cards_with_change: 0,
+        unreadable: [{ thesis_id: "t-x", thesis_name: "Example Card" }],
+        baseline_unreadable: [
+          { thesis_id: "t-y", thesis_name: "Example Two" },
+          { thesis_id: "t-z", thesis_name: "Example Three" },
+        ],
+      }),
+    );
+    renderPage();
+    expect(screen.getByText(/1 live card's newest recorded call could not be read, not shown/)).toBeInTheDocument();
+    expect(screen.getByText(/2 live cards' earlier recorded call could not be read, not compared/)).toBeInTheDocument();
+    expect(screen.getByText("No changes on the cards that could be read.")).toBeInTheDocument();
   });
 });

@@ -168,7 +168,10 @@ export function roleTag(role: string): string {
 }
 
 /** The card's recorded state in effect, in the app's own words ("Armed"), or the absence of a record. */
-export function stateWords(row: Pick<LookupCard, "state" | "recorded_on" | "reconstructed">): string {
+export function stateWords(row: Pick<LookupCard, "state" | "recorded_unreadable" | "recorded_on" | "reconstructed">): string {
+  if (row.recorded_unreadable) {
+    return `recorded call could not be read${row.recorded_on ? ` · ${fmtDay(row.recorded_on)}` : ""}`;
+  }
   if (row.state == null) return "no recorded call yet";
   const label = STATE_LABEL[row.state] ?? row.state;
   const when = row.recorded_on ? ` · ${fmtDay(row.recorded_on)}` : "";
@@ -203,6 +206,8 @@ export function placeWords(p: LookupPlace): { text: string; armed: boolean } {
       return { text: "not counted", armed: false };
     case "no_record":
       return { text: "no recorded call yet", armed: false };
+    case "unreadable":
+      return { text: "unknown: the recorded call could not be read", armed: false };
   }
 }
 
@@ -566,6 +571,7 @@ export function workLines(d: TickerLookupOut, inWindow: number, windowN: number)
       t.before_window_live > 0
         ? `${plural(t.before_window_live, "live trigger", "live triggers")} first recorded before the window not listed`
         : null,
+      t.nights_unreadable > 0 ? `${t.nights_unreadable} unreadable, not listed` : null,
     ]
       .filter(Boolean)
       .join(" · "),

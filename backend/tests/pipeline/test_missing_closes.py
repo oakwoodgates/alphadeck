@@ -542,6 +542,7 @@ ARTIFACT_KEYS = {
     "still_missing",
     "arrived",
     "resolved",
+    "carried_unreadable",
     "usual_late_window",
     "duration_s",
 }
@@ -842,3 +843,13 @@ def test_the_PASS_carries_the_check_onto_the_artifact_and_NEVER_pages_it(db, mon
     assert loud_lines(second.missing_closes) == ["1 company still has no close for Oct 21: BBB"]
     assert loud_lines(doc2["missing_closes"]) == ["1 company still has no close for Oct 21: BBB"]
     assert all("close" not in (p.label or "").lower() for p in pages)  # never paged
+
+
+def test_an_open_row_that_cannot_be_read_is_reported_not_dropped_in_silence():
+    unread: list[str] = []
+    no_first_seen = {"security_id": str(uuid.uuid4()), "session": "2026-10-20"}
+    block = {"missing": ["junk"], "still_missing": [no_first_seen]}
+    assert open_entries(block, unread) == [] and len(unread) == 2
+    assert (
+        MissingCloses(carried_unreadable=2).payload()["missing_closes"]["carried_unreadable"] == 2
+    )

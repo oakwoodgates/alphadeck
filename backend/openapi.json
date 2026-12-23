@@ -13846,6 +13846,11 @@
                 "type": "null"
               }
             ]
+          },
+          "filing_dates_unread": {
+            "type": "boolean",
+            "title": "Filing Dates Unread",
+            "default": false
           }
         },
         "type": "object",
@@ -13858,7 +13863,7 @@
           "status"
         ],
         "title": "AdminInsiderAmendmentOut",
-        "description": "One Form 4/A and everything the operator needs to ratify it.\n\n``disposition`` is what it changed (``domain.insider_amendments``); ``status`` its EFFECTIVE state \u2014\n``pending`` (not applied: an ambiguous link, an operator-linked one awaiting a verdict, one the operator\ntook back, or a pre-R8-B link awaiting the nightly sweep; a pending void/duplicates SUPPRESSES its target\nmeanwhile), ``applied`` (by the system, or ratified), ``kept`` (the original stands) or ``inert``.\n``review`` (R8-B) is where it sits for the operator: ``owed`` / ``auto`` (applied automatically) /\n``decided`` (a standing operator verdict) / ``historical`` (ambiguous, but no call reads the rows it\ntouches) / ``queued`` (the next nightly sweep applies it) / ``inert``. ``suppressing`` = the original\naccession(s) it currently removes from every read; ``undo_id`` = the standing OPERATOR decision an Undo\nrevokes (the verdict first, else the link) \u2014 ``None`` on an applied-automatically one, whose Undo is\n``keep`` (\"keep the original\"). ``system_basis`` = the basis of the standing system application\n(``system:filer-correction`` / ``system:no-signal-effect``; ``None`` for a correction applied by its link\nalone). ``touches_buy`` = a code-P row on either side. ``filing_url`` = the 4/A's EDGAR filing index.\n\n``signal_effect`` = its effect changes a row a call signal reads (a code a registered detector declares,\ncompared with the owner's role / name and the 10b5-1 flag); ``auto_resolved`` = applied by the system\n(``review == \"auto\"``); ``in_window`` = the signal codes whose changed rows sit inside a signal's live read\nhorizon today (it can move tonight's call); ``in_review`` = a changed signal row sits inside the review\nhorizon today (an ambiguous link is owed only then). R8-B's row match (a partial / consolidation / addition\n/ restatement / field change): ``kept_rows`` = the original rows (``\"<accession>#<seq>\"``) the amendment does\nNOT account for \u2014 they stand, the filer never retracted them; ``unresolved`` = a buy/sell whose date AND\nshare count both changed (restated, or an added trade? \u2014 owed to the operator, the original standing).\n\nThe plain-English card (2026-10-24): ``owner_name`` / ``owner_role`` as filed; ``trades`` = the 4/A's own rows\nby code, summed; ``usd_total`` = the dollar total of its buys / sells; ``changes_no_call`` = NO answer on this\ncard can change a row a live call or an edition page reads (the review line \u2014 the same test as owed);\n``actions`` = each button's effect on those rows; ``pick`` = the system's pick of the original (rule 2b), when\nit made or will make one."
+        "description": "One Form 4/A and everything the operator needs to ratify it.\n\n``disposition`` is what it changed (``domain.insider_amendments``); ``status`` its EFFECTIVE state \u2014\n``pending`` (not applied: an ambiguous link, an operator-linked one awaiting a verdict, one the operator\ntook back, or a pre-R8-B link awaiting the nightly sweep; a pending void/duplicates SUPPRESSES its target\nmeanwhile), ``applied`` (by the system, or ratified), ``kept`` (the original stands) or ``inert``.\n``review`` (R8-B) is where it sits for the operator: ``owed`` / ``auto`` (applied automatically) /\n``decided`` (a standing operator verdict) / ``historical`` (ambiguous, but no call reads the rows it\ntouches) / ``queued`` (the next nightly sweep applies it) / ``inert``. ``suppressing`` = the original\naccession(s) it currently removes from every read; ``undo_id`` = the standing OPERATOR decision an Undo\nrevokes (the verdict first, else the link) \u2014 ``None`` on an applied-automatically one, whose Undo is\n``keep`` (\"keep the original\"). ``system_basis`` = the basis of the standing system application\n(``system:filer-correction`` / ``system:no-signal-effect``; ``None`` for a correction applied by its link\nalone). ``touches_buy`` = a code-P row on either side. ``filing_url`` = the 4/A's EDGAR filing index.\n\n``signal_effect`` = its effect changes a row a call signal reads (a code a registered detector declares,\ncompared with the owner's role / name and the 10b5-1 flag); ``auto_resolved`` = applied by the system\n(``review == \"auto\"``); ``in_window`` = the signal codes whose changed rows sit inside a signal's live read\nhorizon today (it can move tonight's call); ``in_review`` = a changed signal row sits inside the review\nhorizon today (an ambiguous link is owed only then). R8-B's row match (a partial / consolidation / addition\n/ restatement / field change): ``kept_rows`` = the original rows (``\"<accession>#<seq>\"``) the amendment does\nNOT account for \u2014 they stand, the filer never retracted them; ``unresolved`` = a buy/sell whose date AND\nshare count both changed (restated, or an added trade? \u2014 owed to the operator, the original standing).\n\nThe plain-English card (2026-10-24): ``owner_name`` / ``owner_role`` as filed; ``trades`` = the 4/A's own rows\nby code, summed; ``usd_total`` = the dollar total of its buys / sells; ``changes_no_call`` = NO answer on this\ncard can change a row a live call or an edition page reads (the review line \u2014 the same test as owed);\n``actions`` = each button's effect on those rows; ``pick`` = the system's pick of the original (rule 2b), when\nit made or will make one. ``filing_dates_unread`` = the company's stored filing index could not be read, so an\noriginal with no ``filed`` date may well have one."
       },
       "AdminInsiderAmendmentsOut": {
         "properties": {
@@ -15367,6 +15372,11 @@
             "type": "boolean",
             "title": "Rename Offer",
             "default": false
+          },
+          "unreadable": {
+            "type": "integer",
+            "title": "Unreadable",
+            "default": 0
           }
         },
         "type": "object",
@@ -15376,7 +15386,7 @@
           "ticker"
         ],
         "title": "AdminMasterConflictOut",
-        "description": "One change the company-list refresh did NOT apply because another company holds the ticker\n(``securities/master_refresh.py`` rule 4). ``kind``, ``cik``, ``ticker``, ``old_ticker``, ``security_id``,\n``name``, ``holders`` and ``detail`` are the run's own record; ``first_seen`` / ``refreshes_seen`` count the\nfinished runs it has stood through (``null`` for a run written before they were stamped).\n\n``reading`` is a deterministic label from exact identifiers, for display only (never a verdict), first match\nwins: ``possible_successor`` (the successor scan names this CIK for a holder), ``holder_renamed_away`` (the\nsame run renamed every holder row off the ticker: clears at the next refresh), ``listed_twice`` (SEC's file\nlists the ticker under a holder's CIK too), ``held_by_basket_row`` (a holder sits in a live basket),\n``held_by_delisted_row`` (every holder's CIK is out of SEC's file), else ``held``.\n\n``touches_basket`` is true when this CIK's rows or a holder sit in a live basket now; ``cards`` counts this\nCIK's live cards. ``current_ticker`` / ``last_bar`` are the run's row (a rename's) now; ``moved_since`` is true\nwhen that row or a holder no longer holds the ticker the run saw (the next refresh re-checks).\n\nThe steward's actions (S28 PR 2): ``key`` names this conflict exactly (``ack_key``: kind, CIK, tickers, our row\nand every holder), what an acknowledgment or a rename posts back. ``acknowledgment`` is the active one for this\nkey; ``renamed`` the standing steward rename of our row onto this ticker. ``owed`` = touches a live basket and\nneither is set: the panel's loud rows and the tab's count. ``rename_offer`` = the steward may apply the\nrefresh's own rename here: a rename read ``held_by_delisted_row`` whose rows have not moved, read with the\noverlay, and whose holders have no live tape of their own (a bar within ``tape_stale_days``)."
+        "description": "One change the company-list refresh did NOT apply because another company holds the ticker\n(``securities/master_refresh.py`` rule 4). ``kind``, ``cik``, ``ticker``, ``old_ticker``, ``security_id``,\n``name``, ``holders`` and ``detail`` are the run's own record; ``first_seen`` / ``refreshes_seen`` count the\nfinished runs it has stood through (``null`` for a run written before they were stamped).\n\n``reading`` is a deterministic label from exact identifiers, for display only (never a verdict), first match\nwins: ``possible_successor`` (the successor scan names this CIK for a holder), ``holder_renamed_away`` (the\nsame run renamed every holder row off the ticker: clears at the next refresh), ``listed_twice`` (SEC's file\nlists the ticker under a holder's CIK too), ``held_by_basket_row`` (a holder sits in a live basket),\n``held_by_delisted_row`` (every holder's CIK is out of SEC's file), else ``held``.\n\n``touches_basket`` is true when this CIK's rows or a holder sit in a live basket now; ``cards`` counts this\nCIK's live cards. ``current_ticker`` / ``last_bar`` are the run's row (a rename's) now; ``moved_since`` is true\nwhen that row or a holder no longer holds the ticker the run saw (the next refresh re-checks).\n\nThe steward's actions (S28 PR 2): ``key`` names this conflict exactly (``ack_key``: kind, CIK, tickers, our row\nand every holder), what an acknowledgment or a rename posts back. ``acknowledgment`` is the active one for this\nkey; ``renamed`` the standing steward rename of our row onto this ticker. ``owed`` = touches a live basket and\nneither is set: the panel's loud rows and the tab's count. ``rename_offer`` = the steward may apply the\nrefresh's own rename here: a rename read ``held_by_delisted_row`` whose rows have not moved, read with the\noverlay, and whose holders have no live tape of their own (a bar within ``tape_stale_days``). ``unreadable``\ncounts the holders and company ids of the run's record of this conflict that could not be read; the rename is not\noffered while it is not 0."
       },
       "AdminMasterRefreshOut": {
         "properties": {
@@ -15426,6 +15436,11 @@
             "title": "Conflicts",
             "default": []
           },
+          "conflicts_unreadable": {
+            "type": "integer",
+            "title": "Conflicts Unreadable",
+            "default": 0
+          },
           "conflicts_error": {
             "anyOf": [
               {
@@ -15436,6 +15451,11 @@
               }
             ],
             "title": "Conflicts Error"
+          },
+          "successor_scan_unread": {
+            "type": "boolean",
+            "title": "Successor Scan Unread",
+            "default": false
           },
           "renames": {
             "items": {
@@ -15452,7 +15472,7 @@
           "ran_at"
         ],
         "title": "AdminMasterRefreshOut",
-        "description": "The weekly company-list refresh (``python -m pipeline.populate_master --live --apply``), as ONE\nplain-English line from its newest APPLIED run artifact (``data/master_runs``) \u2014 e.g. \"Company list \u00b7\nrefreshed Oct 25 \u00b7 298 new \u00b7 23 renames \u00b7 0 conflicts\". Backend-authored copy (the FE renders, never\ncomposes). ``attention`` is true only when the run left a CONFLICT (a ticker another company holds \u2014 not\napplied) or failed: the one case worth a louder line.\n\n``conflicts`` lists those unapplied changes, from the newest FINISHED run (``refreshed_on``); when the newest\nrun failed, ``conflicts_from`` names the finished run they come from. ``conflicts_error`` says why the live\noverlay (the current rows, baskets, tapes, the successor scan and the steward's actions) could not be read; the\nrows then carry what the run recorded alone. ``renames`` lists the steward's standing renames, each with its\nUndo (it stays after its conflict clears). ``attention`` is true while an OWED conflict stands (touching a live\nbasket, neither acknowledged nor renamed) or when the newest run failed."
+        "description": "The weekly company-list refresh (``python -m pipeline.populate_master --live --apply``), as ONE\nplain-English line from its newest APPLIED run artifact (``data/master_runs``) \u2014 e.g. \"Company list \u00b7\nrefreshed Oct 25 \u00b7 298 new \u00b7 23 renames \u00b7 0 conflicts\". Backend-authored copy (the FE renders, never\ncomposes). ``attention`` is true only when the run left a CONFLICT (a ticker another company holds \u2014 not\napplied) or failed: the one case worth a louder line.\n\n``conflicts`` lists those unapplied changes, from the newest FINISHED run (``refreshed_on``); when the newest\nrun failed, ``conflicts_from`` names the finished run they come from. ``conflicts_error`` says why the live\noverlay (the current rows, baskets, tapes, the successor scan and the steward's actions) could not be read; the\nrows then carry what the run recorded alone. ``conflicts_unreadable`` counts the run's conflicts that could not\nbe read at all, so one may be missing from the list. ``successor_scan_unread`` = the successor-CIK scan could not\nbe fully read, so a conflict may be a possible successor without saying so, and no rename is offered. ``renames`` lists the steward's standing renames, each with its\nUndo (it stays after its conflict clears). ``attention`` is true while an OWED conflict stands (touching a live\nbasket, neither acknowledged nor renamed) or when the newest run failed."
       },
       "AdminMissingCloseOut": {
         "properties": {
@@ -15619,6 +15639,11 @@
             ],
             "title": "Error"
           },
+          "unreadable": {
+            "type": "integer",
+            "title": "Unreadable",
+            "default": 0
+          },
           "crosscheck": {
             "anyOf": [
               {
@@ -15637,7 +15662,7 @@
           "line"
         ],
         "title": "AdminMissingClosesOut",
-        "description": "MISSING CLOSES (operator decision 2026-10-23) \u2014 did every live basket company get the session's close\nby the night's run? Read from the newest finished live run artifact that ran the check (a file read, no\nDB). ``line`` is the QUIET nightly line (backend-authored: \"21 of 679 companies had no close for Oct 23 at\nthe night's run (17 OTC, a known issue) \u00b7 usually arrive with the next night's pull\", or \"not judged\" on a\nmarket holiday, a weekend or a session not settled at the run); ``missing`` the companies behind it; ``arrived`` the late closes that\narrived since the previous check (quiet). ``loud_lines`` / ``still_missing`` are the LOUD flag \u2014 one line\nper older session whose close is still missing after a later session's pass (\"2 companies still have no\nclose for Oct 21: X, Y\"); it persists until the bar arrives or the tape goes stale (the stopped-feed list\ntakes over). Never paged and never the cron verdict; a night short of closes is\n(``nightly_issues.missing_closes``). ``error`` = the check could not run on that pass."
+        "description": "MISSING CLOSES (operator decision 2026-10-23) \u2014 did every live basket company get the session's close\nby the night's run? Read from the newest finished live run artifact that ran the check (a file read, no\nDB). ``line`` is the QUIET nightly line (backend-authored: \"21 of 679 companies had no close for Oct 23 at\nthe night's run (17 OTC, a known issue) \u00b7 usually arrive with the next night's pull\", or \"not judged\" on a\nmarket holiday, a weekend or a session not settled at the run); ``missing`` the companies behind it; ``arrived`` the late closes that\narrived since the previous check (quiet). ``loud_lines`` / ``still_missing`` are the LOUD flag \u2014 one line\nper older session whose close is still missing after a later session's pass (\"2 companies still have no\nclose for Oct 21: X, Y\"); it persists until the bar arrives or the tape goes stale (the stopped-feed list\ntakes over). Never paged and never the cron verdict; a night short of closes is\n(``nightly_issues.missing_closes``). ``error`` = the check could not run on that pass. ``unreadable`` counts the\nrows that could not be read, so a company may be missing from the lists."
       },
       "AdminNameChangeFilingOut": {
         "properties": {
@@ -16858,6 +16883,11 @@
             "title": "Successor",
             "default": []
           },
+          "successor_unreadable": {
+            "type": "integer",
+            "title": "Successor Unreadable",
+            "default": 0
+          },
           "cik_applied": {
             "items": {
               "$ref": "#/components/schemas/AdminCikChangeOut"
@@ -16873,6 +16903,11 @@
             "type": "array",
             "title": "Predecessor",
             "default": []
+          },
+          "predecessor_unreadable": {
+            "type": "integer",
+            "title": "Predecessor Unreadable",
+            "default": 0
           },
           "predecessor_linked": {
             "items": {
@@ -16893,7 +16928,7 @@
         },
         "type": "object",
         "title": "AdminPriceRepairsOut",
-        "description": "The \"Price feed repairs\" panel (T2 + Q8 + T3 + T7): one place for every feed decision the operator\nowes or has made. The INVENTORY (``renamed`` / ``unpriceable`` / ``closed``) comes from the newest\nfinished, full-roster live run artifact that evaluated recency (``asof`` / ``ran_at``); the DECISIONS are\nread LIVE from the append-only repair logs, so a click shows at once: an acknowledged name moves from\n``unpriceable`` to ``acknowledged``, an Adopt shows as the row's ``change`` with its Undo. Read-only.\n\n- ``renamed`` \u2014 loud: the splice-probed successors, each with Adopt (and Undo once adopted);\n- ``unpriceable`` \u2014 loud: never priced, not acknowledged \u2014 Set symbol / Acknowledge / Remove;\n- ``acknowledged`` \u2014 QUIET: every active acknowledgment, each revocable;\n- ``closed`` \u2014 QUIET: names that stopped trading (T1) \u2014 no repair; their vendor 404 is expected (T3);\n- ``applied`` \u2014 every STANDING operator price-symbol change, each with its Undo (the inverse stays\n  visible after the repair healed the tape and the name left the inventory, WB#1);\n- ``expected_misses`` \u2014 how many vendor 404s that pass excused as expected (closed / acknowledged);\n- ``successor`` (T7) \u2014 loud: members whose company now files under a NEW CIK (the filing legs read the\n  dead one), each with its recommended successor to Adopt (and Undo once adopted). From the newest\n  finished, full-roster live artifact whose successor scan RAN (``successor_asof``);\n- ``cik_applied`` (T7) \u2014 every STANDING successor-CIK re-point, each with its Undo (WB#1);\n- ``predecessor`` (S31) \u2014 successor issuers with no linked predecessor, each with its recommended\n  predecessor CIK (or none: the steward types it) to link. From the same scanned pass as ``successor``. A row\n  is loud only while ``owed``; one the relevance rules or the steward's \"No link needed\" quiet stays listed\n  with its reason (WB#2);\n- ``predecessor_linked`` (S31) \u2014 every STANDING predecessor link, each with its Undo (WB#1);\n- ``limitations`` (0056) \u2014 QUIET: the known feed limitations (\"the vendor serves no history\"), the\n  newest mark per name \u2014 active ones with their Undo, then undone ones (grayed, \"Mark again\").\n``probe_error`` = the rename probe failed on that pass (``renamed`` rows then carry no verdict);\n``successor_error`` = the newest live pass's successor scan failed (its rows then are the last good\npass's, or none)."
+        "description": "The \"Price feed repairs\" panel (T2 + Q8 + T3 + T7): one place for every feed decision the operator\nowes or has made. The INVENTORY (``renamed`` / ``unpriceable`` / ``closed``) comes from the newest\nfinished, full-roster live run artifact that evaluated recency (``asof`` / ``ran_at``); the DECISIONS are\nread LIVE from the append-only repair logs, so a click shows at once: an acknowledged name moves from\n``unpriceable`` to ``acknowledged``, an Adopt shows as the row's ``change`` with its Undo. Read-only.\n\n- ``renamed`` \u2014 loud: the splice-probed successors, each with Adopt (and Undo once adopted);\n- ``unpriceable`` \u2014 loud: never priced, not acknowledged \u2014 Set symbol / Acknowledge / Remove;\n- ``acknowledged`` \u2014 QUIET: every active acknowledgment, each revocable;\n- ``closed`` \u2014 QUIET: names that stopped trading (T1) \u2014 no repair; their vendor 404 is expected (T3);\n- ``applied`` \u2014 every STANDING operator price-symbol change, each with its Undo (the inverse stays\n  visible after the repair healed the tape and the name left the inventory, WB#1);\n- ``expected_misses`` \u2014 how many vendor 404s that pass excused as expected (closed / acknowledged);\n- ``successor`` (T7) \u2014 loud: members whose company now files under a NEW CIK (the filing legs read the\n  dead one), each with its recommended successor to Adopt (and Undo once adopted). From the newest\n  finished, full-roster live artifact whose successor scan RAN (``successor_asof``);\n- ``cik_applied`` (T7) \u2014 every STANDING successor-CIK re-point, each with its Undo (WB#1);\n- ``predecessor`` (S31) \u2014 successor issuers with no linked predecessor, each with its recommended\n  predecessor CIK (or none: the steward types it) to link. From the same scanned pass as ``successor``. A row\n  is loud only while ``owed``; one the relevance rules or the steward's \"No link needed\" quiet stays listed\n  with its reason (WB#2);\n- ``predecessor_linked`` (S31) \u2014 every STANDING predecessor link, each with its Undo (WB#1);\n- ``limitations`` (0056) \u2014 QUIET: the known feed limitations (\"the vendor serves no history\"), the\n  newest mark per name \u2014 active ones with their Undo, then undone ones (grayed, \"Mark again\").\n``probe_error`` = the rename probe failed on that pass (``renamed`` rows then carry no verdict);\n``successor_error`` = the newest live pass's successor scan failed (its rows then are the last good\npass's, or none). ``successor_unreadable`` / ``predecessor_unreadable`` count the rows of those two lists that\ncould not be read, so a company may be missing from them."
       },
       "AdminPriceSymbolChangeOut": {
         "properties": {
@@ -17788,6 +17823,11 @@
             "type": "array",
             "title": "Passenger Failures",
             "default": []
+          },
+          "passenger_failures_unreadable": {
+            "type": "integer",
+            "title": "Passenger Failures Unreadable",
+            "default": 0
           }
         },
         "type": "object",
@@ -17808,7 +17848,7 @@
           "catch_up"
         ],
         "title": "AdminRunOut",
-        "description": "One daily pass, as the run-of-record artifact recorded it (``pipeline/cron_run_log.py`` \u2014 the\nfield names are the ARTIFACT's, not inventions): counts + outcomes only, value-free. ``healthy`` /\n``problems`` are ``assess_health`` re-read from the same numbers (plus a night short of closing prices,\nwhich never pages), so the freeze detector\n(``edgar_fetches_completed == 0`` on a live run over the theses it processed \u2014 O5 \u2014 or, on an artifact\nthat recorded the ratio floor, fewer than that floor of its EDGAR-eligible companies with fresh SEC\ndata), withheld calls, thesis errors, and a failed BENCHMARK refresh (the shared SPY/IWM tape\n``benchmark_rs`` reads \u2014 a fail-open passenger leg whose faults used to reach stdout only) surface on\nevery row \u2014 a bad run can never hide behind a green history. The benchmark counts live on the artifact\nfor exactly that reason; a row written before they existed reads clean, never broken. ``mode`` is\n``\"live\" | \"no-live\"`` (the R2 recording-gate signal); ``ran_at`` is the artifact's ``started_at`` (UTC\nISO). ``catch_up`` = a ``--catch-up`` pass (the sidecar's boot / late-wake catch-up); an artifact\nwritten before the key existed reads ``False``.\n\nO5 \u2014 ``edgar_fetches`` is the EDGAR pulls the pass ATTEMPTED; ``edgar_fetches_completed`` the ones that\nreturned data, which is what the freeze verdict reads (an empty User-Agent once made 255 attempts and\n0 completions, and the attempt count read healthy). ``null`` on an artifact written before O5: that row\nkeeps the verdict it was paged under (attempts, with a catch-up exempt wholesale).\n\nPhase 1B (each ``null`` / empty on an artifact written before it existed \u2014 never an alarm by absence):\n``code_sha`` / ``config_hash`` / ``run_kind`` + ``env`` are the pass's RUN IDENTITY and non-secret env\nfingerprint (I1/I2); ``audit`` is its nightly SELF-AUDIT (V1) \u2014 a failed check is a ``problems`` line\nand makes ``healthy`` false; ``name_errors_new`` are the ``\"<ticker> (<leg>)\"`` labels of names whose\ningest leg started failing that night (O1 \u2014 a ``problems`` line with the benign marker: the thesis\nstill recorded) and ``name_errors_known`` the quiet count of names failing the same way as the pass\nbefore.\n\n``skipped`` (M2) = theses a ``--catch-up`` pass left alone because an ON-TIME call-of-record for the\nnight already stood (a catch-up never re-records one); ``0`` on every other pass and on an artifact\nwritten before M2.\n\n``split_defects_new`` (T4) are the labels of the split-basis defects that pass flagged as NEW\n(``\"<ticker> <kind> x<factor> (<date>)\"`` \u2014 a ``problems`` line with the benign marker: a vendor tape\ndefect, flag only).\n\n``split_called_off_new`` (F10) are the labels of the listed splits that a filing the pass read NEWLY called\noff (``\"<ticker> <ratio> (<status>, first session <date>): called off by <form> <accession> (filed <date>)\"``\n\u2014 a ``problems`` line with the benign marker: display only, the steward settles it on the Splits panel); empty\non a run written before it.\n\nX5 (measurement only, from the artifact's ``timings`` block \u2014 ``pipeline/pass_timings.py``):\n``pass_total_s`` is the WHOLE pass's wall time, the legs after the per-thesis loop included (unlike\n``duration_s``, which ends with the loop); ``top_leg`` / ``top_leg_s`` name the leg it spent the most\ntime in (``other`` = time no named leg claimed). All ``null`` on an artifact written before X5.\n\n``fundamentals_refresh`` counts the nightly fundamentals refresh's failures on that pass (a passenger: the\ncall still recorded); ``null`` on a pass that did not evaluate the refresh (``--no-live``, or an artifact\nwritten before the count existed). What it PAGED (companies failing two passes running, theses whose step\nnewly raised) is a ``problems`` line with the benign marker, re-derived from the artifact like the others.\n\n``passenger_failures`` lists the legs after the artifact that raised or reported item errors on that pass\n(empty on a clean pass and on an artifact written before the block existed). Never ``problems``, never the\nverdict: the call record is unaffected."
+        "description": "One daily pass, as the run-of-record artifact recorded it (``pipeline/cron_run_log.py`` \u2014 the\nfield names are the ARTIFACT's, not inventions): counts + outcomes only, value-free. ``healthy`` /\n``problems`` are ``assess_health`` re-read from the same numbers (plus a night short of closing prices,\nwhich never pages), so the freeze detector\n(``edgar_fetches_completed == 0`` on a live run over the theses it processed \u2014 O5 \u2014 or, on an artifact\nthat recorded the ratio floor, fewer than that floor of its EDGAR-eligible companies with fresh SEC\ndata), withheld calls, thesis errors, and a failed BENCHMARK refresh (the shared SPY/IWM tape\n``benchmark_rs`` reads \u2014 a fail-open passenger leg whose faults used to reach stdout only) surface on\nevery row \u2014 a bad run can never hide behind a green history. The benchmark counts live on the artifact\nfor exactly that reason; a row written before they existed reads clean, never broken. ``mode`` is\n``\"live\" | \"no-live\"`` (the R2 recording-gate signal); ``ran_at`` is the artifact's ``started_at`` (UTC\nISO). ``catch_up`` = a ``--catch-up`` pass (the sidecar's boot / late-wake catch-up); an artifact\nwritten before the key existed reads ``False``.\n\nO5 \u2014 ``edgar_fetches`` is the EDGAR pulls the pass ATTEMPTED; ``edgar_fetches_completed`` the ones that\nreturned data, which is what the freeze verdict reads (an empty User-Agent once made 255 attempts and\n0 completions, and the attempt count read healthy). ``null`` on an artifact written before O5: that row\nkeeps the verdict it was paged under (attempts, with a catch-up exempt wholesale).\n\nPhase 1B (each ``null`` / empty on an artifact written before it existed \u2014 never an alarm by absence):\n``code_sha`` / ``config_hash`` / ``run_kind`` + ``env`` are the pass's RUN IDENTITY and non-secret env\nfingerprint (I1/I2); ``audit`` is its nightly SELF-AUDIT (V1) \u2014 a failed check is a ``problems`` line\nand makes ``healthy`` false; ``name_errors_new`` are the ``\"<ticker> (<leg>)\"`` labels of names whose\ningest leg started failing that night (O1 \u2014 a ``problems`` line with the benign marker: the thesis\nstill recorded) and ``name_errors_known`` the quiet count of names failing the same way as the pass\nbefore.\n\n``skipped`` (M2) = theses a ``--catch-up`` pass left alone because an ON-TIME call-of-record for the\nnight already stood (a catch-up never re-records one); ``0`` on every other pass and on an artifact\nwritten before M2.\n\n``split_defects_new`` (T4) are the labels of the split-basis defects that pass flagged as NEW\n(``\"<ticker> <kind> x<factor> (<date>)\"`` \u2014 a ``problems`` line with the benign marker: a vendor tape\ndefect, flag only).\n\n``split_called_off_new`` (F10) are the labels of the listed splits that a filing the pass read NEWLY called\noff (``\"<ticker> <ratio> (<status>, first session <date>): called off by <form> <accession> (filed <date>)\"``\n\u2014 a ``problems`` line with the benign marker: display only, the steward settles it on the Splits panel); empty\non a run written before it.\n\nX5 (measurement only, from the artifact's ``timings`` block \u2014 ``pipeline/pass_timings.py``):\n``pass_total_s`` is the WHOLE pass's wall time, the legs after the per-thesis loop included (unlike\n``duration_s``, which ends with the loop); ``top_leg`` / ``top_leg_s`` name the leg it spent the most\ntime in (``other`` = time no named leg claimed). All ``null`` on an artifact written before X5.\n\n``fundamentals_refresh`` counts the nightly fundamentals refresh's failures on that pass (a passenger: the\ncall still recorded); ``null`` on a pass that did not evaluate the refresh (``--no-live``, or an artifact\nwritten before the count existed). What it PAGED (companies failing two passes running, theses whose step\nnewly raised) is a ``problems`` line with the benign marker, re-derived from the artifact like the others.\n\n``passenger_failures`` lists the legs after the artifact that raised or reported item errors on that pass\n(empty on a clean pass and on an artifact written before the block existed); ``passenger_failures_unreadable``\ncounts the listed legs whose row could not be read. Never ``problems``, never the verdict: the call record is\nunaffected."
       },
       "AdminRunsOut": {
         "properties": {
@@ -19502,6 +19542,11 @@
               }
             ],
             "title": "Error"
+          },
+          "unreadable": {
+            "type": "integer",
+            "title": "Unreadable",
+            "default": 0
           }
         },
         "type": "object",
@@ -19510,7 +19555,7 @@
           "ran_at"
         ],
         "title": "AdminSplitOut",
-        "description": "The split-basis panel (T4), read from the newest run artifact whose scan EVALUATED \u2014 like ``tape``,\nartifact-sourced so this surface still owns no tables. ``asof`` / ``ran_at`` name that pass;\n``window_days`` is the calendar window it scanned (the widest price lookback on the call path).\n``defects`` is the full current inventory (one row per name per kind) of the rows some reader sees;\n``settled`` the flaps no reader sees on two bases (quiet, never counted as a defect); ``newly_flagged``\nthe labels that PAGED that night (new since the pass before \u2014 a standing defect never re-pages).\n``error`` is set when the NEWEST live pass's scan could not run (``defects`` then still shows the last\ngood inventory, from ``asof``) \u2014 a broken monitor is shown, never silently absent."
+        "description": "The split-basis panel (T4), read from the newest run artifact whose scan EVALUATED \u2014 like ``tape``,\nartifact-sourced so this surface still owns no tables. ``asof`` / ``ran_at`` name that pass;\n``window_days`` is the calendar window it scanned (the widest price lookback on the call path).\n``defects`` is the full current inventory (one row per name per kind) of the rows some reader sees;\n``settled`` the flaps no reader sees on two bases (quiet, never counted as a defect); ``newly_flagged``\nthe labels that PAGED that night (new since the pass before \u2014 a standing defect never re-pages).\n``error`` is set when the NEWEST live pass's scan could not run (``defects`` then still shows the last\ngood inventory, from ``asof``) \u2014 a broken monitor is shown, never silently absent. ``unreadable`` counts the\ndefect and settled rows that could not be read, so one may be missing from the lists."
       },
       "AdminSplitSettledOut": {
         "properties": {
@@ -20429,14 +20474,26 @@
             ]
           },
           "data_tenant_theses": {
-            "type": "integer",
-            "title": "Data Tenant Theses",
-            "default": 0
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Data Tenant Theses"
           },
           "platform_rows_in_workspaces": {
-            "type": "integer",
-            "title": "Platform Rows In Workspaces",
-            "default": 0
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Platform Rows In Workspaces"
           },
           "oauth_clients": {
             "anyOf": [
@@ -20447,6 +20504,25 @@
                 "type": "null"
               }
             ]
+          },
+          "unread": {
+            "items": {
+              "type": "string",
+              "enum": [
+                "price_repairs",
+                "fundamentals_set_aside",
+                "editions_nightly",
+                "data_tenant_theses",
+                "platform_rows_in_workspaces",
+                "oauth_clients",
+                "editions_cut",
+                "master_refresh",
+                "platform_extraction"
+              ]
+            },
+            "type": "array",
+            "title": "Unread",
+            "default": []
           },
           "nightly_issues": {
             "anyOf": [
@@ -20475,7 +20551,7 @@
           "cron"
         ],
         "title": "AdminStatusOut",
-        "description": "The admin page's one-GET summary: record freshness + the newest run + the cron verdict + the\nnewest DB snapshot + the feed-freshness panel. READ-ONLY \u2014 the endpoint owns no tables and writes\nnothing (test-proved; the ``last_backup`` join is a pure directory read, and ``tape`` is read from\nthe run artifacts). ``last_backup`` is ``None`` = the quiet \"no snapshots yet\" state; ``tape`` is\n``None`` until a pass has evaluated feed recency (the quiet \"not looked yet\" state).\n\n``backend_sha`` is this backend's OWN ``Settings.image_sha`` (``null`` = built without ``GIT_SHA``) and\n``cron_sha`` the ``code_sha`` the newest CRON-kind run artifact recorded (``null`` = unknown, or no\ncron pass has recorded its identity yet) \u2014 the pair the identity alarm compares (I1). The latest\nself-audit rides ``last_run.audit``.\n\nM1: ``last_run`` is the newest FINISHED pass (a pre-M1 artifact counts as finished); when the newest\nartifact is a pass that has not finished, ``unfinished_run`` describes it (``null`` otherwise).\n\n``split_defects`` (T4) is the split-basis panel \u2014 ``null`` until a finished live pass has scanned (a\npartial catch-up counts: the scan reads the whole basket union); a defect is a FEED problem (flag\nonly), so it never changes ``cron.status``.\n\n``price_repairs`` (T2 + Q8 + T3 + T7) is the \"Price feed repairs\" panel \u2014 renamed names with their\nsplice-verified successors to Adopt, unpriceable names to Set / Acknowledge / Remove, members whose\ncompany now files under a successor CIK to Adopt, the quiet closed and acknowledged names, and every\nstanding operator repair with its Undo. A feed matter, never the cron verdict.\n\n``splits_needs_review`` (split plan S1) is how many splits on the split list one source could not settle\n(one source only, a disagreement, an extractor abstain) \u2014 the \"Splits\" panel (``GET /admin/splits``) holds\nthem. ``null`` when the count could not be read; never a cron verdict.\n\n``insider_holds_owed`` (bad dates step 3) is how many held insider rows are OWED a steward decision \u2014 the\n\"Held insider rows\" panel (``GET /admin/insider-holds``) holds them; quiet at 0. ``null`` when the count could\nnot be read; never a cron verdict.\n\n``fundamentals_set_aside`` (migration 0062) is how many stored fundamentals versions are set aside \u2014 the\nrevenue rows the data-quality screen would have refused, stored before it existed, which every read skips\n(``python -m pipeline.set_aside_fundamentals``). A quiet line; ``null`` when the count could not be read.\n\n``editions_nightly`` (editions S5) is the Scoreboard editions' nightly page job's one line, from its newest\napplied run artifact; ``null`` until that job has run (a directory read \u2014 no DB). Never a cron verdict.\n\n``missing_closes`` (2026-10-23) is the missing-closing-price flag: the night's quiet count line and, loud,\nany older session's close still missing after a later session's pass; ``null`` until a live pass has run\nthe check (a file read \u2014 no DB). Never paged, never a cron verdict (a night short of closes is one, through\n``nightly_issues.missing_closes``).\n``editions_cut`` (editions S7) is the automatic cut's one line for seven days after it published the\nnewest edition (a DB read of that edition); ``null`` otherwise. Never a cron verdict.\n``master_refresh`` is the weekly company-list refresh's one line, from its newest applied run artifact\n(``data/master_runs``; a directory read), with the conflicts the newest finished run left unapplied, overlaid\nby SELECTs of the rows they name; ``null`` until it has run. Never a cron verdict.\n``platform_extraction`` (V2 W3c) is background extraction's one line: the newer of the nightly pass's block\nand the newest backfill / onboarding / by-hand run (directory reads \u2014 no DB); ``null`` until one has run.\nNever a cron verdict.\n\n``data_tenant_theses`` (auth PR 2) is how many ``thesis`` rows sit under the DATA tenant ``...0001``. It\nshould be 0: a card belongs to a workspace (migration 0078 moved the founding operator's cards out), and a\ncard left on the data tenant is read by no workspace. The Admin page shows one loud line when it is not 0.\n\n``platform_rows_in_workspaces`` (V2 W0b) is how many ``fact_shares_outstanding`` plus ``fact_cash_burn`` rows\nsit under any tenant but the data tenant. V2 reads both from the data tenant only, so it should be 0 once\n``python -m pipeline.v2_cutover move-platform-facts --apply`` has run; the Admin page shows one loud line\nnaming that command when it is not. Fail-open (0 when the count could not be read).\n\n``oauth_clients`` (migration 0080) counts the registered OAuth clients, static and self-registered; ``null``\nwhen the count could not be read. Read-only, never a cron verdict.\n\n``nightly_issues`` is the standing \"Nightly issues\" block (``AdminNightlyIssuesOut``): what about the nightly\npass is true now, each item up while it is true; ``null`` when nothing is. Never a cron verdict.\n``fundamentals_no_sec_facts`` is the quiet count of companies SEC has no fundamentals for (a fact, outside that\nblock); ``null`` when there are none.\n\nA thesis NAME belongs to its workspace: wherever this status names a thesis outside the caller's own\nworkspace (the feed-freshness panel, the late-only nights) it reads ``workspace <8 hex> \u00b7 thesis <8 hex>``;\ntickers and security ids stay."
+        "description": "The admin page's one-GET summary: record freshness + the newest run + the cron verdict + the\nnewest DB snapshot + the feed-freshness panel. READ-ONLY \u2014 the endpoint owns no tables and writes\nnothing (test-proved; the ``last_backup`` join is a pure directory read, and ``tape`` is read from\nthe run artifacts). ``last_backup`` is ``None`` = the quiet \"no snapshots yet\" state; ``tape`` is\n``None`` until a pass has evaluated feed recency (the quiet \"not looked yet\" state).\n\n``backend_sha`` is this backend's OWN ``Settings.image_sha`` (``null`` = built without ``GIT_SHA``) and\n``cron_sha`` the ``code_sha`` the newest CRON-kind run artifact recorded (``null`` = unknown, or no\ncron pass has recorded its identity yet) \u2014 the pair the identity alarm compares (I1). The latest\nself-audit rides ``last_run.audit``.\n\nM1: ``last_run`` is the newest FINISHED pass (a pre-M1 artifact counts as finished); when the newest\nartifact is a pass that has not finished, ``unfinished_run`` describes it (``null`` otherwise).\n\n``split_defects`` (T4) is the split-basis panel \u2014 ``null`` until a finished live pass has scanned (a\npartial catch-up counts: the scan reads the whole basket union); a defect is a FEED problem (flag\nonly), so it never changes ``cron.status``.\n\n``price_repairs`` (T2 + Q8 + T3 + T7) is the \"Price feed repairs\" panel \u2014 renamed names with their\nsplice-verified successors to Adopt, unpriceable names to Set / Acknowledge / Remove, members whose\ncompany now files under a successor CIK to Adopt, the quiet closed and acknowledged names, and every\nstanding operator repair with its Undo. A feed matter, never the cron verdict.\n\n``splits_needs_review`` (split plan S1) is how many splits on the split list one source could not settle\n(one source only, a disagreement, an extractor abstain) \u2014 the \"Splits\" panel (``GET /admin/splits``) holds\nthem. ``null`` when the count could not be read; never a cron verdict.\n\n``insider_holds_owed`` (bad dates step 3) is how many held insider rows are OWED a steward decision \u2014 the\n\"Held insider rows\" panel (``GET /admin/insider-holds``) holds them; quiet at 0. ``null`` when the count could\nnot be read; never a cron verdict.\n\n``fundamentals_set_aside`` (migration 0062) is how many stored fundamentals versions are set aside \u2014 the\nrevenue rows the data-quality screen would have refused, stored before it existed, which every read skips\n(``python -m pipeline.set_aside_fundamentals``). A quiet line; ``null`` when the count could not be read.\n\n``editions_nightly`` (editions S5) is the Scoreboard editions' nightly page job's one line, from its newest\napplied run artifact; ``null`` until that job has run (a directory read \u2014 no DB). Never a cron verdict.\n\n``missing_closes`` (2026-10-23) is the missing-closing-price flag: the night's quiet count line and, loud,\nany older session's close still missing after a later session's pass; ``null`` until a live pass has run\nthe check (a file read \u2014 no DB). Never paged, never a cron verdict (a night short of closes is one, through\n``nightly_issues.missing_closes``).\n``editions_cut`` (editions S7) is the automatic cut's one line for seven days after it published the\nnewest edition (a DB read of that edition); ``null`` otherwise. Never a cron verdict.\n``master_refresh`` is the weekly company-list refresh's one line, from its newest applied run artifact\n(``data/master_runs``; a directory read), with the conflicts the newest finished run left unapplied, overlaid\nby SELECTs of the rows they name; ``null`` until it has run. Never a cron verdict.\n``platform_extraction`` (V2 W3c) is background extraction's one line: the newer of the nightly pass's block\nand the newest backfill / onboarding / by-hand run (directory reads \u2014 no DB); ``null`` until one has run.\nNever a cron verdict.\n\n``data_tenant_theses`` (auth PR 2) is how many ``thesis`` rows sit under the DATA tenant ``...0001``. It\nshould be 0: a card belongs to a workspace (migration 0078 moved the founding operator's cards out), and a\ncard left on the data tenant is read by no workspace. The Admin page shows one loud line when it is not 0;\n``null`` when the count could not be read.\n\n``platform_rows_in_workspaces`` (V2 W0b) is how many ``fact_shares_outstanding`` plus ``fact_cash_burn`` rows\nsit under any tenant but the data tenant. V2 reads both from the data tenant only, so it should be 0 once\n``python -m pipeline.v2_cutover move-platform-facts --apply`` has run; the Admin page shows one loud line\nnaming that command when it is not. ``null`` when the count could not be read.\n\n``oauth_clients`` (migration 0080) counts the registered OAuth clients, static and self-registered; ``null``\nwhen the count could not be read. Read-only, never a cron verdict.\n\n``unread`` names every part above left ``null`` because its read FAILED, so ``null`` elsewhere means there is\nnothing to show. Empty when every read worked.\n\n``nightly_issues`` is the standing \"Nightly issues\" block (``AdminNightlyIssuesOut``): what about the nightly\npass is true now, each item up while it is true; ``null`` when nothing is. Never a cron verdict.\n``fundamentals_no_sec_facts`` is the quiet count of companies SEC has no fundamentals for (a fact, outside that\nblock); ``null`` when there are none.\n\nA thesis NAME belongs to its workspace: wherever this status names a thesis outside the caller's own\nworkspace (the feed-freshness panel, the late-only nights) it reads ``workspace <8 hex> \u00b7 thesis <8 hex>``;\ntickers and security ids stay."
       },
       "AdminSuccessorCandidateOut": {
         "properties": {
@@ -20865,6 +20941,16 @@
             "type": "array",
             "title": "Rows",
             "default": []
+          },
+          "unreadable": {
+            "type": "integer",
+            "title": "Unreadable",
+            "default": 0
+          },
+          "carried_unreadable": {
+            "type": "integer",
+            "title": "Carried Unreadable",
+            "default": 0
           }
         },
         "type": "object",
@@ -20873,7 +20959,7 @@
           "line"
         ],
         "title": "AdminTapeCrosscheckOut",
-        "description": "The Massive.com TAPE CROSS-CHECK (W6-3a) on the same pass as the missing-close flag: one grouped raw-bars\nread a night, compared with the stored closes \u2014 a monitor (no tape write, never paged, never the cron\nverdict). ``status`` is the read's (``on``, ``off`` = no key or switched off, ``not_served`` = Massive.com had\nnot served the session yet, ``uncached``, ``failed``, ``not_run``) with its ``note``; ``error`` = the check\nitself failed. ``line`` is the backend-authored quiet line; ``disagree_line`` names the disagreements;\n``stale_lines`` one line per open stale price row whose symbol traded on Massive.com that session (\"a vendor\ngap, not a rename\"). The counts are per class, for this session; ``rows`` carry every named company with its\n``kind``. ``earlier`` counts the findings of earlier nights still open (in ``rows`` too, each until the stored\nclose for its session agrees with the Massive.com close read that night), ``earlier_line`` names them, and\n``earlier_error`` says they could not be re-checked on this pass."
+        "description": "The Massive.com TAPE CROSS-CHECK (W6-3a) on the same pass as the missing-close flag: one grouped raw-bars\nread a night, compared with the stored closes \u2014 a monitor (no tape write, never paged, never the cron\nverdict). ``status`` is the read's (``on``, ``off`` = no key or switched off, ``not_served`` = Massive.com had\nnot served the session yet, ``uncached``, ``failed``, ``not_run``) with its ``note``; ``error`` = the check\nitself failed. ``line`` is the backend-authored quiet line; ``disagree_line`` names the disagreements;\n``stale_lines`` one line per open stale price row whose symbol traded on Massive.com that session (\"a vendor\ngap, not a rename\"). The counts are per class, for this session; ``rows`` carry every named company with its\n``kind``. ``earlier`` counts the findings of earlier nights still open (in ``rows`` too, each until the stored\nclose for its session agrees with the Massive.com close read that night), ``earlier_line`` names them, and\n``earlier_error`` says they could not be re-checked on this pass. ``status`` ``unreadable`` (with an ``error``) =\nthe pass's stored result could not be read. ``unreadable`` counts the named companies whose row could not be read\n(missing from ``rows``); ``carried_unreadable`` the earlier findings this pass could not read and so lost."
       },
       "AdminTapeCrosscheckRowOut": {
         "properties": {
@@ -21393,6 +21479,11 @@
               }
             ]
           },
+          "evidence_unreadable": {
+            "type": "integer",
+            "title": "Evidence Unreadable",
+            "default": 0
+          },
           "massive_ref": {
             "anyOf": [
               {
@@ -21409,7 +21500,7 @@
           "security_id"
         ],
         "title": "AdminUnpriceableRowOut",
-        "description": "An UNPRICEABLE basket name (Q8): no stored price bar ever, and neither closed (T1) nor renamed (T2)\n\u2014 WONDF's shape. Loud until the operator ratifies one of: set a price symbol (validated by one vendor\nfetch), acknowledge it (\"keep it, unpriced\"), or remove it from the basket in the editor (``theses``).\n``vendor_error`` is what the price leg got that night (a 404); ``edgar_tickers`` what EDGAR lists\n(``[]`` = none). ``change`` = a standing operator Set or Adopt (waiting for the next pass, with its\nUndo).\n\nW4-1 \u2014 when EDGAR lists another symbol for the name, the nightly probe fetched each one once\n(``probed``): ``candidates`` carry what the vendor serves and each one's ``listing_class``;\n``member_class`` is the member's own mark (``adr`` when EDGAR's entity name ends \"/ADR\" or the symbol\nends Y, ``ordinary`` when it ends F, ``null`` unknown). ``recommended`` = the first candidate with bars,\nno fetch error, a fresh last bar and the member's own class (``null`` = none). Adopt takes a probed\ncandidate with bars; one whose class is known to differ from the member's (the foreign ordinary line\nfor an ADR member) needs the request's ``confirm_class``.\n\nW4-2 \u2014 ``deregistered``: when EDGAR lists no symbol for the name and the company filed a Form 15, that\nfiling and the 8-K events before it (``AdminDeregistrationOut``); removing the name in the basket editor\nis then the recommended action. ``null`` otherwise.\n\nW6-4 \u2014 ``massive_ref``: what Massive.com says of the symbol (``AdminMassiveRefOut``; evidence only)."
+        "description": "An UNPRICEABLE basket name (Q8): no stored price bar ever, and neither closed (T1) nor renamed (T2)\n\u2014 WONDF's shape. Loud until the operator ratifies one of: set a price symbol (validated by one vendor\nfetch), acknowledge it (\"keep it, unpriced\"), or remove it from the basket in the editor (``theses``).\n``vendor_error`` is what the price leg got that night (a 404); ``edgar_tickers`` what EDGAR lists\n(``[]`` = none). ``change`` = a standing operator Set or Adopt (waiting for the next pass, with its\nUndo).\n\nW4-1 \u2014 when EDGAR lists another symbol for the name, the nightly probe fetched each one once\n(``probed``): ``candidates`` carry what the vendor serves and each one's ``listing_class``;\n``member_class`` is the member's own mark (``adr`` when EDGAR's entity name ends \"/ADR\" or the symbol\nends Y, ``ordinary`` when it ends F, ``null`` unknown). ``recommended`` = the first candidate with bars,\nno fetch error, a fresh last bar and the member's own class (``null`` = none). Adopt takes a probed\ncandidate with bars; one whose class is known to differ from the member's (the foreign ordinary line\nfor an ADR member) needs the request's ``confirm_class``.\n\nW4-2 \u2014 ``deregistered``: when EDGAR lists no symbol for the name and the company filed a Form 15, that\nfiling and the 8-K events before it (``AdminDeregistrationOut``); removing the name in the basket editor\nis then the recommended action. ``null`` otherwise.\n\n``evidence_unreadable`` counts what of that evidence could not be read (the Form 15 itself, or 8-K events).\n\nW6-4 \u2014 ``massive_ref``: what Massive.com says of the symbol (``AdminMassiveRefOut``; evidence only)."
       },
       "AdminUsageDayOut": {
         "properties": {
@@ -43116,6 +43207,10 @@
               }
             ]
           },
+          "recorded_unreadable": {
+            "type": "boolean",
+            "title": "Recorded Unreadable"
+          },
           "recorded_asof": {
             "anyOf": [
               {
@@ -43190,6 +43285,7 @@
           "thesis_id",
           "thesis_name",
           "state",
+          "recorded_unreadable",
           "recorded_asof",
           "reconstructed",
           "counting",
@@ -43207,7 +43303,7 @@
           "armed_names"
         ],
         "title": "LeaderboardCardOut",
-        "description": "One counted card. ``state`` = the recorded card in effect's state (``null`` = no recorded call by the as-of);\n``recorded_asof`` = its night (``reconstructed`` = written by the backfill). ``counting`` = distinct counting\nnames (Context and Bench never), ``priced`` of them with a close, ``flagged`` left out of every price reading\nfor a flagged price history. ``rs_leaders`` of ``rs_n`` = names whose relative strength is at a 13-week high.\n``armed_names`` = the recorded card's armed members when it is Armed."
+        "description": "One counted card. ``state`` = the recorded card in effect's state (``null`` = no recorded call by the as-of,\nor, when ``recorded_unreadable``, one that would not load); ``recorded_asof`` = its night (``reconstructed`` = written by the backfill). ``counting`` = distinct counting\nnames (Context and Bench never), ``priced`` of them with a close, ``flagged`` left out of every price reading\nfor a flagged price history. ``rs_leaders`` of ``rs_n`` = names whose relative strength is at a 13-week high.\n``armed_names`` = the recorded card's armed members when it is Armed."
       },
       "LeaderboardFlaggedOut": {
         "properties": {
@@ -43311,7 +43407,7 @@
           "confirmation"
         ],
         "title": "LeaderboardKeysOut",
-        "description": "The keys the card's recorded call in effect has turned: ``turned`` = 0, 1 or 2 (Managing counts as 2);\n``null`` for all three = no recorded call by the as-of."
+        "description": "The keys the card's recorded call in effect has turned: ``turned`` = 0, 1 or 2 (Managing counts as 2);\n``null`` for all three = no recorded call by the as-of, or one that would not load."
       },
       "LeaderboardMedianOut": {
         "properties": {
@@ -58597,6 +58693,11 @@
             "title": "Must See With Finding",
             "default": 0
           },
+          "must_see_unreadable": {
+            "type": "integer",
+            "title": "Must See Unreadable",
+            "default": 0
+          },
           "raisable": {
             "type": "integer",
             "title": "Raisable",
@@ -58635,7 +58736,7 @@
           "summary"
         ],
         "title": "ShareAuditOut",
-        "description": "What the scheduled share-count audit found (``state``: ``ok``, ``missing`` no stored run, ``unreadable`` a\nstored run that cannot be read). ``ran_at`` when it last ran, ``market_day`` the market date it audited,\n``code_sha`` the code it ran (None = unknown); ``stale`` it has not run in 4 days (or never); ``code_differs``\nthis server runs other code than the run's; ``summary`` the header line in plain words. ``must_see``: the stored\nmust-see values with no open audit finding on the value shown now, the owed ones first, then the other\non-card ones, then those on no card (at most ``MUST_SEE_MAX``; ``must_see_more`` counts the rest).\n``must_see_total`` the owed ones, ``must_see_listed`` every one listed, ``must_see_changed`` those changed since,\n``must_see_with_finding`` the stored must-see values that already have an open finding (in the findings queue).\n``raisable`` how many \"Raise as findings\" would raise; ``can_raise`` whether it may run now and, when not,\n``raise_blocked`` why in plain words (a stale run, other code, nothing to raise). ``needs_reader_total`` and\n``unaudited_total``: the two quiet lists' sizes (their rows: ``GET /admin/share-audit/rows``), never owed."
+        "description": "What the scheduled share-count audit found (``state``: ``ok``, ``missing`` no stored run, ``unreadable`` a\nstored run that cannot be read). ``ran_at`` when it last ran, ``market_day`` the market date it audited,\n``code_sha`` the code it ran (None = unknown); ``stale`` it has not run in 4 days (or never); ``code_differs``\nthis server runs other code than the run's; ``summary`` the header line in plain words. ``must_see``: the stored\nmust-see values with no open audit finding on the value shown now, the owed ones first, then the other\non-card ones, then those on no card (at most ``MUST_SEE_MAX``; ``must_see_more`` counts the rest).\n``must_see_total`` the owed ones, ``must_see_listed`` every one listed, ``must_see_changed`` those changed since,\n``must_see_with_finding`` the stored must-see values that already have an open finding (in the findings queue).\n``raisable`` how many \"Raise as findings\" would raise; ``can_raise`` whether it may run now and, when not,\n``raise_blocked`` why in plain words (a stale run, other code, nothing to raise). ``needs_reader_total`` and\n``unaudited_total``: the two quiet lists' sizes (their rows: ``GET /admin/share-audit/rows``), never owed.\n``must_see_unreadable`` counts the stored must-see values whose row could not be read: in no other count here,\nso the list may be short by that many."
       },
       "ShareAuditRaiseOut": {
         "properties": {
@@ -58850,6 +58951,11 @@
             },
             "type": "array",
             "title": "Rows"
+          },
+          "unreadable": {
+            "type": "integer",
+            "title": "Unreadable",
+            "default": 0
           }
         },
         "type": "object",
@@ -58857,7 +58963,7 @@
           "list"
         ],
         "title": "ShareAuditRowsOut",
-        "description": "One quiet list of the stored run, paged: ``list`` (``needs_reader`` or ``unaudited``), ``total`` its rows,\n``rows`` those from ``offset``."
+        "description": "One quiet list of the stored run, paged: ``list`` (``needs_reader`` or ``unaudited``), ``total`` its rows,\n``rows`` those from ``offset``, ``unreadable`` the rows of the whole list that could not be read."
       },
       "SharedNameCardRefOut": {
         "properties": {
@@ -60969,6 +61075,10 @@
             ],
             "title": "State"
           },
+          "recorded_unreadable": {
+            "type": "boolean",
+            "title": "Recorded Unreadable"
+          },
           "verdict": {
             "anyOf": [
               {
@@ -61010,13 +61120,14 @@
           "context_role",
           "signed_off",
           "state",
+          "recorded_unreadable",
           "verdict",
           "recorded_on",
           "reconstructed",
           "place"
         ],
         "title": "TickerLookupCardOut",
-        "description": "One counted card the company sits on, its links merged. ``state`` / ``verdict`` / ``recorded_on`` = the\nrecorded call in effect at the as-of (``null`` = none yet); ``silent`` = ``Context`` or ``Bench``."
+        "description": "One counted card the company sits on, its links merged. ``state`` / ``verdict`` / ``recorded_on`` = the\nrecorded call in effect at the as-of (``null`` = none yet); ``recorded_unreadable`` = there is one, recorded on\n``recorded_on``, and it would not load; ``silent`` = ``Context`` or ``Bench``."
       },
       "TickerLookupCardsOut": {
         "properties": {
@@ -62161,7 +62272,8 @@
               "triggers",
               "none",
               "not_counted",
-              "no_record"
+              "no_record",
+              "unreadable"
             ],
             "title": "Kind"
           },
@@ -62225,7 +62337,7 @@
           "live_risks"
         ],
         "title": "TickerLookupPlaceOut",
-        "description": "The company's part in the recorded call in effect: ``armed`` (verdict, grade, setup strength), ``watch``,\n``triggers`` (live entry triggers; ``turns`` = the keys they turn), ``none``, ``not_counted`` (Context or\nBench) or ``no_record`` (the card has no recorded call yet)."
+        "description": "The company's part in the recorded call in effect: ``armed`` (verdict, grade, setup strength), ``watch``,\n``triggers`` (live entry triggers; ``turns`` = the keys they turn), ``none``, ``not_counted`` (Context or\nBench), ``no_record`` (the card has no recorded call yet) or ``unreadable`` (it has one that would not load)."
       },
       "TickerLookupPriceWindowOut": {
         "properties": {
@@ -62652,7 +62764,14 @@
             "title": "Sources"
           },
           "live": {
-            "type": "boolean",
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
             "title": "Live"
           },
           "insider_history_mixed": {
@@ -62680,7 +62799,7 @@
           "live"
         ],
         "title": "TickerLookupTriggerOut",
-        "description": "One trigger the recorded calls show on the company (identity: role, kind, fire date; the label is not part\nof it). ``recorded_on`` = the first night in the window the record shows it; ``label`` = its label that night\nand ``label_changes`` = how many distinct other labels the record showed for it from then through the\nas-of; ``recorded_after_days`` = how far that trails the fire date; ``turns`` = the key an entry trigger\nturns; ``live`` = still on the card in effect at the as-of; ``insider_history_mixed`` = a Form 4-sourced\ntrigger fired before the steward's insider history cutoff (its trades may be another security's of the same\nissuer: shown, labeled, never hidden)."
+        "description": "One trigger the recorded calls show on the company (identity: role, kind, fire date; the label is not part\nof it). ``recorded_on`` = the first night in the window the record shows it; ``label`` = its label that night\nand ``label_changes`` = how many distinct other labels the record showed for it from then through the\nas-of; ``recorded_after_days`` = how far that trails the fire date; ``turns`` = the key an entry trigger\nturns; ``live`` = still on the card in effect at the as-of (``null`` = that card would not load); ``insider_history_mixed`` = a Form 4-sourced\ntrigger fired before the steward's insider history cutoff (its trades may be another security's of the same\nissuer: shown, labeled, never hidden)."
       },
       "TickerLookupTriggersOut": {
         "properties": {
@@ -62711,6 +62830,10 @@
           "before_window_live": {
             "type": "integer",
             "title": "Before Window Live"
+          },
+          "nights_unreadable": {
+            "type": "integer",
+            "title": "Nights Unreadable"
           }
         },
         "type": "object",
@@ -62720,9 +62843,11 @@
           "cards_read",
           "nights_read",
           "reconstructed_nights",
-          "before_window_live"
+          "before_window_live",
+          "nights_unreadable"
         ],
-        "title": "TickerLookupTriggersOut"
+        "title": "TickerLookupTriggersOut",
+        "description": "The triggers section. ``nights_unreadable`` = the recorded nights read (and the ones in effect before the\nwindow) whose stored card would not load: what they showed is not listed."
       },
       "Tier": {
         "type": "string",
@@ -66107,6 +66232,20 @@
             "type": "array",
             "title": "Unrecorded"
           },
+          "unreadable": {
+            "items": {
+              "$ref": "#/components/schemas/WhatChangedCardRefOut"
+            },
+            "type": "array",
+            "title": "Unreadable"
+          },
+          "baseline_unreadable": {
+            "items": {
+              "$ref": "#/components/schemas/WhatChangedCardRefOut"
+            },
+            "type": "array",
+            "title": "Baseline Unreadable"
+          },
           "items": {
             "items": {
               "$ref": "#/components/schemas/WhatChangedItemOut"
@@ -66125,10 +66264,12 @@
           "live_cards",
           "cards_with_change",
           "unrecorded",
+          "unreadable",
+          "baseline_unreadable",
           "items"
         ],
         "title": "WhatChangedOut",
-        "description": "The whole page. ``latest`` = the newest recorded night across the live cards (``null`` = no recorded\ncall yet); ``baseline`` = the night compared against (``null`` = no earlier night, so every recorded card\nis new). ``first_recorded`` bounds the date picker. ``unrecorded`` = live cards with no recorded call yet,\ncounted on the quiet line. Items come in section order, then card name."
+        "description": "The whole page. ``latest`` = the newest recorded night across the live cards (``null`` = no recorded\ncall yet); ``baseline`` = the night compared against (``null`` = no earlier night, so every recorded card\nis new). ``first_recorded`` bounds the date picker. ``unrecorded`` = live cards with no recorded call yet,\ncounted on the quiet line. ``unreadable`` = live cards whose newest recorded call would not load: no line of\ntheirs is shown. ``baseline_unreadable`` = live cards whose call on the baseline night would not load: not\ncompared, so only their clocks are shown. Items come in section order, then card name."
       },
       "WhatChangedSourceOut": {
         "properties": {

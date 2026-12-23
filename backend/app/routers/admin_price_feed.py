@@ -127,6 +127,7 @@ class _Row:
     vendor_error: str | None = None
     deregistered: Deregistration | None = None
     massive_ref: MassiveRef | None = None
+    evidence_unreadable: int = 0  # the Form 15, or its 8-K events, stored and not readable
 
 
 def inventory_doc(payloads: list[dict]) -> dict | None:
@@ -190,6 +191,7 @@ def _inventory(doc: dict) -> dict[UUID, _Row]:
                     closed_at = _date(s.get("closed_at"))
                     renamed = bool(s.get("renamed"))
                     listed = s.get("edgar_tickers")
+                    dereg = Deregistration.from_json(s.get("deregistered"))
                     row = _Row(
                         security_id=sid,
                         ticker=s.get("ticker"),
@@ -214,7 +216,12 @@ def _inventory(doc: dict) -> dict[UUID, _Row]:
                         first_thesis=str(t.get("name") or ""),
                         vendor_error=errors.get(str(sid)),
                         # the Form 15 evidence (absent on an older artifact: None)
-                        deregistered=Deregistration.from_json(s.get("deregistered")),
+                        deregistered=dereg,
+                        evidence_unreadable=(
+                            dereg.unread_events
+                            if dereg is not None
+                            else int(bool(s.get("deregistered")))
+                        ),
                         # Massive.com's evidence (absent on an older artifact, or malformed: None)
                         massive_ref=MassiveRef.from_json(s.get("massive_ref")),
                     )
@@ -328,16 +335,18 @@ def _successor_error(payloads: list[dict]) -> str | None:
     return None
 
 
-def _successor_rows(doc: dict | None) -> dict[UUID, dict]:
-    """``security_id -> row`` from an artifact's ``successor_cik`` block. Fail-open per row."""
+def _successor_rows(doc: dict | None) -> tuple[dict[UUID, dict], int]:
+    """``(security_id -> row, unread rows)`` from an artifact's ``successor_cik`` block. Fail-open per row."""
     out: dict[UUID, dict] = {}
     block = (doc or {}).get("successor_cik")
+    unread = int(block.get("rows_unreadable") or 0) if isinstance(block, dict) else 0
     for r in (block.get("rows") if isinstance(block, dict) else None) or []:
         try:
             out[UUID(str(r["security_id"]))] = r
-        except Exception:  # noqa: BLE001 — a malformed row is skipped, never a raise
+        except Exception:  # noqa: BLE001 — a malformed row is counted, never a raise
+            unread += 1
             continue
-    return out
+    return out, unread
 
 
 def _filings_out(raw: object) -> list[AdminFilingRefOut]:
@@ -393,11 +402,11 @@ def _cik_change_out(c: CikChange, *, ticker: str | None = None) -> AdminCikChang
 
 def _successor_out(
     conn: psycopg.Connection, payloads: list[dict]
-) -> tuple[dict | None, list[AdminSuccessorRowOut], list[AdminCikChangeOut]]:
+) -> tuple[dict | None, list[AdminSuccessorRowOut], list[AdminCikChangeOut], int]:
     """``(the inventory artifact, its rows overlaid with the LIVE CIK log + the master's current CIK, every
-    standing re-point)``. SELECTs only."""
+    standing re-point, the rows that could not be read)``. SELECTs only."""
     doc = successor_doc(payloads)
-    rows = _successor_rows(doc)
+    rows, unread = _successor_rows(doc)
     standing = {c.security_id: c for c in cik_change_repo.standing_changes(conn)}
     current: dict[UUID, str | None] = {}
     if rows:
@@ -431,9 +440,10 @@ def _successor_out(
                     change=_cik_change_out(standing[sid]) if sid in standing else None,
                 )
             )
-        except Exception:  # noqa: BLE001 — skip a malformed row, never blank the panel
+        except Exception:  # noqa: BLE001 — one malformed row never blanks the panel
+            unread += 1
             continue
-    return doc, out, [_cik_change_out(c) for c in standing.values()]
+    return doc, out, [_cik_change_out(c) for c in standing.values()], unread
 
 
 # --- the predecessor-link inventory ---------------------------------------------------------------
@@ -505,10 +515,10 @@ def _ack_accession(r: dict) -> str | None:
 
 def _predecessor_out(
     conn: psycopg.Connection, doc: dict | None
-) -> tuple[list[AdminPredecessorRowOut], list[AdminPredecessorLinkOut]]:
+) -> tuple[list[AdminPredecessorRowOut], list[AdminPredecessorLinkOut], int]:
     """``(the pass's link rows overlaid with the live link log, the live "No link needed" log and
-    the master's current CIK, every standing link)``. ``owed`` = no standing link, no active
-    acknowledgment and no ``quiet_reason``. SELECTs only."""
+    the master's current CIK, every standing link, the rows that could not be read)``. ``owed`` = no
+    standing link, no active acknowledgment and no ``quiet_reason``. SELECTs only."""
     block = (doc or {}).get("successor_cik")
     raw = (block.get("links") if isinstance(block, dict) else None) or []
     standing = predecessor_link_repo.standing_links(conn)
@@ -516,10 +526,12 @@ def _predecessor_out(
     for link in standing:
         by_sid.setdefault(link.security_id, link)
     rows: dict[UUID, dict] = {}
+    unread = int(block.get("links_unreadable") or 0) if isinstance(block, dict) else 0
     for r in raw:
         try:
             rows[UUID(str(r["security_id"]))] = r
-        except Exception:  # noqa: BLE001 — a malformed row is skipped, never a raise
+        except Exception:  # noqa: BLE001 — a malformed row is counted, never a raise
+            unread += 1
             continue
     current: dict[UUID, str | None] = {}
     if rows:
@@ -572,9 +584,10 @@ def _predecessor_out(
                     owed=linked is None and ack is None and quiet is None,
                 )
             )
-        except Exception:  # noqa: BLE001 — skip a malformed row, never blank the panel
+        except Exception:  # noqa: BLE001 — one malformed row never blanks the panel
+            unread += 1
             continue
-    return out, [_link_out(link) for link in standing]
+    return out, [_link_out(link) for link in standing], unread
 
 
 # --- the read model ------------------------------------------------------------------------------------
@@ -751,6 +764,7 @@ def price_repairs_out(conn: psycopg.Connection, payloads: list[dict]) -> AdminPr
                     recommended=u.get("recommended"),
                     probed=bool(u),
                     deregistered=_deregistration_out(row.deregistered),
+                    evidence_unreadable=row.evidence_unreadable,
                     massive_ref=massive_ref_out(row.massive_ref),
                 )
             )
@@ -778,9 +792,9 @@ def price_repairs_out(conn: psycopg.Connection, payloads: list[dict]) -> AdminPr
     }
     # the successor-CIK block reads its OWN inventory artifact (the newest pass whose scan ran) and
     # the live CIK change log; independent of the price inventory above
-    sdoc, successor, cik_applied = _successor_out(conn, payloads)
+    sdoc, successor, cik_applied, successor_unread = _successor_out(conn, payloads)
     # the predecessor-link rows ride the same scanned inventory; the link log is read live
-    predecessor, predecessor_linked = _predecessor_out(conn, sdoc)
+    predecessor, predecessor_linked, predecessor_unread = _predecessor_out(conn, sdoc)
     # the known feed limitations (quiet), each joined to the inventory: a marked name whose tape
     # STOPPED is still a stale row everywhere else on this page; its limitation row says so too
     limitations = [
@@ -792,8 +806,10 @@ def price_repairs_out(conn: psycopg.Connection, payloads: list[dict]) -> AdminPr
         successor_evaluated=sdoc is not None,
         successor_error=_successor_error(payloads),
         successor=successor,
+        successor_unreadable=successor_unread,
         cik_applied=cik_applied,
         predecessor=predecessor,
+        predecessor_unreadable=predecessor_unread,
         predecessor_linked=predecessor_linked,
         asof=_date((doc or {}).get("asof")),
         ran_at=str(doc["started_at"]) if doc and doc.get("started_at") else None,

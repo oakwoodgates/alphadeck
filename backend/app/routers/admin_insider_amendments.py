@@ -173,7 +173,8 @@ class AdminInsiderAmendmentOut(BaseModel):
     by code, summed; ``usd_total`` = the dollar total of its buys / sells; ``changes_no_call`` = NO answer on this
     card can change a row a live call or an edition page reads (the review line — the same test as owed);
     ``actions`` = each button's effect on those rows; ``pick`` = the system's pick of the original (rule 2b), when
-    it made or will make one.
+    it made or will make one. ``filing_dates_unread`` = the company's stored filing index could not be read, so an
+    original with no ``filed`` date may well have one.
     """
 
     security_id: UUID
@@ -220,6 +221,7 @@ class AdminInsiderAmendmentOut(BaseModel):
     changes_no_call: bool = True
     actions: list[AdminInsiderActionOut] = Field(default_factory=list)
     pick: AdminInsiderPickOut | None = None
+    filing_dates_unread: bool = False
 
 
 class AdminInsiderAmendmentsOut(BaseModel):
@@ -320,7 +322,8 @@ def _action(a: CardAction, line: ReviewLine | None) -> AdminInsiderActionOut:
 def _filing_dates() -> FilingDates:
     """The candidates' EDGAR filing dates from the CACHED submissions index (cache-only: never an SEC request
     from a panel read) — the document the nightly Form 4 / 4/A legs fetched. ``None`` for a security with no CIK
-    or no cached index (the card then shows what the link itself proves)."""
+    or no cached index (the card then shows what the link itself proves); raises on one that cannot be read.
+    """
     from ingest import CacheMiss
     from ingest.edgar.client import EdgarClient
     from ingest.edgar.form4a import filed_dates
@@ -333,7 +336,7 @@ def _filing_dates() -> FilingDates:
             return None
         try:
             subs = fetch_submissions(client, cik)
-        except (CacheMiss, OSError, ValueError):
+        except CacheMiss:
             return None  # quiet: the card falls back to the dates the link itself proves
         return filed_dates(filings_of(subs, "4"))
 
@@ -444,6 +447,7 @@ def item_out(item: AmendmentItem, line: ReviewLine | None = None) -> AdminInside
         changes_no_call=item.changes_no_call,
         actions=[_action(a, line) for a in item.actions],
         pick=pick_out,
+        filing_dates_unread=item.filing_dates_unread,
     )
 
 

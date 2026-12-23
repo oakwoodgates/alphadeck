@@ -29,6 +29,7 @@ export const cardRow = (over: Partial<LookupCard> = {}): LookupCard => ({
   thesis_id: CARD_A,
   thesis_name: "Card A",
   ticker: "TLA",
+  recorded_unreadable: false,
   links: [
     link("Core", { thesis_fit: "Supplies the key part.", weight: 3, signed_off: true }),
     link("Rest", { thesis_fit: "Also sells the service.", authored_by: "operator_edited", weight: 3 }),
@@ -225,6 +226,7 @@ export const payload = (over: Partial<TickerLookupOut> = {}): TickerLookupOut =>
     events: [trigger(), riskTrigger()],
     cards_read: 2,
     nights_read: 14,
+    nights_unreadable: 0,
     reconstructed_nights: 1,
     before_window_live: 0,
   },

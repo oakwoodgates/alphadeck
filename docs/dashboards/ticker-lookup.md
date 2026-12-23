@@ -22,6 +22,8 @@ editable within the catalog with "Reset to defaults"; nothing is stored.
 - Cards are the counted cards at the as-of (`baskets.cards_as_of`); two links are one row. Context and Bench
   show tagged and read "not counted". Folds list archived cards that held it and counted cards that exclude
   it. A company on no counted card shows identity, tape and filings only.
+- A recorded call that would not load is said to be unread, never "no recorded call yet" and never replaced by an
+  older night: the card's state and the name's place read unknown, and the triggers section counts such nights.
 - A flagged price history keeps the page: price figures gray, the cap withheld, a quiet line names the flag.
 - Decisions come from the caller's own workspace cards only.
 

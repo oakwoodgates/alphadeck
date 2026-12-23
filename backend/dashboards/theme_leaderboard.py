@@ -138,7 +138,8 @@ def recorded_of(asof: date, reconstructed: bool, card: CallCard) -> Recorded:
 @dataclass(frozen=True)
 class Keys:
     """The keys the card's recorded call has turned. ``turned`` = 0, 1 or 2 (Managing counts as 2: the position was
-    entered on both); ``None`` = the card has no recorded call at the as-of."""
+    entered on both); ``None`` = the card has no recorded call at the as-of, or one that would not load.
+    """
 
     turned: int | None = None
     conviction: bool | None = None
@@ -311,6 +312,7 @@ class CardRead:
     members: tuple[Membership, ...]
     terms: tuple[str, ...] = ()
     recorded: Recorded | None = None
+    recorded_unreadable: bool = False  # there is a recorded call and its card would not load
     breadth: DisplaySignal | None = None
     mentions: tuple[Mapping[str, Any], ...] = ()
 
@@ -384,7 +386,9 @@ class CapMix:
 class CardRow:
     thesis_id: UUID
     thesis_name: str
-    state: State | None  # the recorded card in effect's state; None = no recorded call by the as-of
+    # the recorded card in effect's state; None = no recorded call by the as-of, or one that would not load
+    state: State | None
+    recorded_unreadable: bool  # the recorded call in effect would not load
     recorded_asof: date | None
     reconstructed: bool  # the row in effect was written by ``pipeline.backfill``
     counting: int  # distinct resolved counting names
@@ -493,6 +497,7 @@ def card_row(
         thesis_id=read.thesis_id,
         thesis_name=read.name,
         state=rec.state if rec else None,
+        recorded_unreadable=read.recorded_unreadable,
         recorded_asof=rec.asof if rec else None,
         reconstructed=rec.reconstructed if rec else False,
         counting=len(names),

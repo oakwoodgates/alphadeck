@@ -16,6 +16,8 @@ const h = vi.hoisted(() => ({
       live_cards: 0,
       cards_with_change: 0,
       unrecorded: [],
+      unreadable: [],
+      baseline_unreadable: [],
       items: [],
     },
     error: null,

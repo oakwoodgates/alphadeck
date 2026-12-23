@@ -150,18 +150,20 @@ _DECISIONS_SQL = (
 )
 
 
-def _night(r: dict[str, Any]) -> RecordedNight | None:
+def _night(r: dict[str, Any]) -> RecordedNight:
+    """One ``calls`` row; a stored card that no longer validates stays, with ``card=None``, so the page never falls
+    back to an older night or to "no recorded call"."""
     try:
-        card = CallCard.model_validate(r["card"])
-    except ValidationError as exc:
+        card: CallCard | None = CallCard.model_validate(r["card"])
+    except ValidationError as exc:  # quiet: kept with no card, and the page counts the night
+        card = None
         _log.warning(
-            "ticker_lookup: skipping unreadable calls row thesis_id=%s asof=%s seq=%s: %s",
+            "ticker_lookup: unreadable calls row thesis_id=%s asof=%s seq=%s: %s",
             r["thesis_id"],
             r["asof"],
             r["seq"],
             exc,
         )
-        return None
     return RecordedNight(
         thesis_id=r["thesis_id"],
         asof=r["asof"],
@@ -183,14 +185,10 @@ def read_nights(
     with conn.cursor() as cur:
         cur.execute(_NIGHTS_SQL, (ids, start, asof))
         for r in cur.fetchall():
-            row = _night(r)
-            if row is not None:
-                nights.setdefault(r["thesis_id"], []).append(row)
+            nights.setdefault(r["thesis_id"], []).append(_night(r))
         cur.execute(_PRIOR_SQL, (ids, start))
         for r in cur.fetchall():
-            row = _night(r)
-            if row is not None:
-                prior[r["thesis_id"]] = row
+            prior[r["thesis_id"]] = _night(r)
     return nights, prior
 
 
@@ -699,9 +697,10 @@ class TickerLookupLinkOut(_Wire):
 class TickerLookupPlaceOut(_Wire):
     """The company's part in the recorded call in effect: ``armed`` (verdict, grade, setup strength), ``watch``,
     ``triggers`` (live entry triggers; ``turns`` = the keys they turn), ``none``, ``not_counted`` (Context or
-    Bench) or ``no_record`` (the card has no recorded call yet)."""
+    Bench), ``no_record`` (the card has no recorded call yet) or ``unreadable`` (it has one that would not load).
+    """
 
-    kind: Literal["armed", "watch", "triggers", "none", "not_counted", "no_record"]
+    kind: Literal["armed", "watch", "triggers", "none", "not_counted", "no_record", "unreadable"]
     verdict: str | None
     grade: str | None
     strength: float | None
@@ -712,7 +711,8 @@ class TickerLookupPlaceOut(_Wire):
 
 class TickerLookupCardOut(_Wire):
     """One counted card the company sits on, its links merged. ``state`` / ``verdict`` / ``recorded_on`` = the
-    recorded call in effect at the as-of (``null`` = none yet); ``silent`` = ``Context`` or ``Bench``.
+    recorded call in effect at the as-of (``null`` = none yet); ``recorded_unreadable`` = there is one, recorded on
+    ``recorded_on``, and it would not load; ``silent`` = ``Context`` or ``Bench``.
     """
 
     thesis_id: UUID
@@ -723,6 +723,7 @@ class TickerLookupCardOut(_Wire):
     context_role: str | None
     signed_off: bool
     state: str | None
+    recorded_unreadable: bool
     verdict: str | None
     recorded_on: date | None
     reconstructed: bool
@@ -766,7 +767,7 @@ class TickerLookupTriggerOut(_Wire):
     of it). ``recorded_on`` = the first night in the window the record shows it; ``label`` = its label that night
     and ``label_changes`` = how many distinct other labels the record showed for it from then through the
     as-of; ``recorded_after_days`` = how far that trails the fire date; ``turns`` = the key an entry trigger
-    turns; ``live`` = still on the card in effect at the as-of; ``insider_history_mixed`` = a Form 4-sourced
+    turns; ``live`` = still on the card in effect at the as-of (``null`` = that card would not load); ``insider_history_mixed`` = a Form 4-sourced
     trigger fired before the steward's insider history cutoff (its trades may be another security's of the same
     issuer: shown, labeled, never hidden).
     """
@@ -785,7 +786,7 @@ class TickerLookupTriggerOut(_Wire):
     label_changes: int
     turns: Literal["conviction", "confirmation"] | None
     sources: list[TickerLookupSourceOut]
-    live: bool
+    live: bool | None
     insider_history_mixed: bool = False
 
 
@@ -802,12 +803,16 @@ class TickerLookupInsiderHistoryOut(BaseModel):
 
 
 class TickerLookupTriggersOut(_Wire):
+    """The triggers section. ``nights_unreadable`` = the recorded nights read (and the ones in effect before the
+    window) whose stored card would not load: what they showed is not listed."""
+
     window_start: date
     events: list[TickerLookupTriggerOut]
     cards_read: int
     nights_read: int
     reconstructed_nights: int
     before_window_live: int
+    nights_unreadable: int
 
 
 class TickerLookupFigureOut(_Wire):

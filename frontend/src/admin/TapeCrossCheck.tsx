@@ -209,6 +209,24 @@ export function TapeCrossCheck({ cc }: { cc: AdminTapeCrosscheckOut | null | und
       Massive.com cross-check · earlier findings could not be re-checked: {cc.earlier_error}
     </div>
   ) : null;
+  const unread = cc.unreadable ?? 0;
+  const lost = cc.carried_unreadable ?? 0;
+  const unreadLines = (
+    <>
+      {unread > 0 && (
+        <div className="adm-line" data-testid="adm-xc-unreadable">
+          Massive.com cross-check · {unread} {plural(unread, "row", "rows")} could not be read, so a finding may be
+          missing from the list.
+        </div>
+      )}
+      {lost > 0 && (
+        <div className="adm-line" data-testid="adm-xc-carried-unreadable">
+          Massive.com cross-check · {lost} {plural(lost, "finding", "findings")} from earlier nights could not be read
+          on this pass and {plural(lost, "is", "are")} no longer followed.
+        </div>
+      )}
+    </>
+  );
   if (rows.length === 0 && stale.length === 0) {
     return (
       <>
@@ -216,6 +234,7 @@ export function TapeCrossCheck({ cc }: { cc: AdminTapeCrosscheckOut | null | und
           {cc.line}
         </div>
         {recheckFault}
+        {unreadLines}
       </>
     );
   }
@@ -228,6 +247,7 @@ export function TapeCrossCheck({ cc }: { cc: AdminTapeCrosscheckOut | null | und
         </div>
       )}
       {recheckFault}
+      {unreadLines}
       <details className="adm-quietlist" data-testid="adm-crosscheck">
         <summary className={`adm-line${found ? "" : " adm-quiet"}`}>{found ? `Closing prices · ${found}` : cc.line}</summary>
         {found && (

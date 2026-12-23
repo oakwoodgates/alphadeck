@@ -2,7 +2,7 @@
 recorded nights (states, keys, names, triggers) and the clocks coming due on the newest one. A
 card's call in effect at a night is its ``calls`` row with the greatest ``(asof, seq)`` on or before
 it. A trigger's identity is kind, security and event date, never its label, so a continuing signal
-never reads as new. A card with no recorded call is counted. ``what_changed`` is pure. Display only.
+never reads as new. Cards with no recorded call, or an unread one, are counted. Display only.
 """
 
 from __future__ import annotations
@@ -113,12 +113,13 @@ def baseline_date(
 @dataclass(frozen=True)
 class RecordedCall:
     """One ``calls`` row in effect on a night: its own night (``asof``), its insertion order (``seq``),
-    whether ``pipeline.backfill`` wrote it (``reconstructed``) and the card."""
+    whether ``pipeline.backfill`` wrote it (``reconstructed``) and the card (``None`` = the stored card would
+    not load)."""
 
     asof: date
     seq: int
     reconstructed: bool
-    card: CallCard
+    card: CallCard | None
 
 
 @dataclass(frozen=True)
@@ -169,6 +170,8 @@ class WhatChanged:
     live_cards: int
     cards_with_change: int
     unrecorded: tuple[CardRef, ...]  # live cards with no recorded call yet (by name)
+    unreadable: tuple[CardRef, ...]  # live cards whose newest recorded call would not load
+    baseline_unreadable: tuple[CardRef, ...]  # live cards whose baseline call would not load
     items: tuple[ChangeItem, ...]
 
 
@@ -235,7 +238,9 @@ def _card_changes(
     baseline_on: date | None,
     origin: date,
 ) -> list[ChangeItem]:
-    """One card's lines, in the fixed in-card order. ``origin`` = where the entry-window countdown counts from."""
+    """One card's lines, in the fixed in-card order. ``origin`` = where the entry-window countdown counts from.
+    ``now`` holds a card. A baseline that would not load gives the clocks alone, which need no baseline.
+    """
     items: list[ChangeItem] = []
 
     def add(section: Section, change: Change, **kw) -> None:
@@ -255,11 +260,24 @@ def _card_changes(
     def by_ticker(sid: UUID) -> tuple[str, str]:
         return ((tickers.get(sid) or "").casefold(), str(sid))
 
+    def add_clocks() -> None:
+        # on the now card as of T: the entry window counts down from the origin; the exit-by is a span
+        if (
+            n.arm_until is not None
+            and 0 <= (days := (n.arm_until - origin).days) <= ENTRY_WINDOW_DAYS
+        ):
+            add("clocks", "entry_window", on=n.arm_until, days=days)
+        if n.exit_by is not None and baseline_on < n.exit_by <= latest:
+            add("clocks", "exit_by", on=n.exit_by)
+
     n = now.card
     if base is None or baseline_on is None:
         add("new_cards", "new_card", to_state=n.state)
         return items
     b = base.card
+    if b is None:
+        add_clocks()
+        return items
 
     # 1. column moves
     if n.state != b.state:
@@ -321,12 +339,8 @@ def _card_changes(
             source=_first_source(t, ciks),
         )
 
-    # 5. clocks, on the now card as of T: the entry window counts down from the origin; the exit-by
-    # is a span
-    if n.arm_until is not None and 0 <= (days := (n.arm_until - origin).days) <= ENTRY_WINDOW_DAYS:
-        add("clocks", "entry_window", on=n.arm_until, days=days)
-    if n.exit_by is not None and baseline_on < n.exit_by <= latest:
-        add("clocks", "exit_by", on=n.exit_by)
+    # 5. clocks
+    add_clocks()
     return items
 
 
@@ -336,6 +350,7 @@ def security_ids(rows: Iterable[RecordedCall]) -> set[UUID]:
     return {
         sid
         for r in rows
+        if r.card is not None
         for sid in (
             *(m.security_id for m in (*r.card.armed_members, *r.card.watch_members)),
             *(t.security_id for t in (*r.card.triggers_fired, *r.card.risk_signals)),
@@ -367,15 +382,23 @@ def what_changed(
     refs = sorted((CardRef(tid, nm) for tid, nm in names.items()), key=_name_key)
     items: list[ChangeItem] = []
     unrecorded: list[CardRef] = []
+    unreadable: list[CardRef] = []
+    baseline_unreadable: list[CardRef] = []
     for ref in refs:
         row = now.get(ref.thesis_id)
         if row is None or latest is None:
             unrecorded.append(ref)
             continue  # quiet: listed on the page as a card with no recorded call
+        if row.card is None:  # there is a call and it would not load: not "no recorded call"
+            unreadable.append(ref)
+            continue
+        base = baseline.get(ref.thesis_id)
+        if base is not None and base.card is None:
+            baseline_unreadable.append(ref)
         items += _card_changes(
             ref,
             row,
-            baseline.get(ref.thesis_id),
+            base,
             tickers,
             ciks=ciks,
             latest=latest,
@@ -390,5 +413,7 @@ def what_changed(
         live_cards=len(refs),
         cards_with_change=len({i.thesis_id for i in items}),
         unrecorded=tuple(unrecorded),
+        unreadable=tuple(unreadable),
+        baseline_unreadable=tuple(baseline_unreadable),
         items=tuple(items),
     )

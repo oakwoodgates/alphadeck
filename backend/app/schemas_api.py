@@ -2092,8 +2092,9 @@ class AdminRunOut(BaseModel):
     newly raised) is a ``problems`` line with the benign marker, re-derived from the artifact like the others.
 
     ``passenger_failures`` lists the legs after the artifact that raised or reported item errors on that pass
-    (empty on a clean pass and on an artifact written before the block existed). Never ``problems``, never the
-    verdict: the call record is unaffected.
+    (empty on a clean pass and on an artifact written before the block existed); ``passenger_failures_unreadable``
+    counts the listed legs whose row could not be read. Never ``problems``, never the verdict: the call record is
+    unaffected.
     """
 
     ran_at: str
@@ -2127,6 +2128,7 @@ class AdminRunOut(BaseModel):
     top_leg_s: float | None = None
     fundamentals_refresh: AdminFundamentalsRefreshOut | None = None
     passenger_failures: list[AdminPassengerFailureOut] = []
+    passenger_failures_unreadable: int = 0
 
 
 class AdminPartialNightOut(BaseModel):
@@ -2432,7 +2434,8 @@ class AdminSplitOut(BaseModel):
     ``settled`` the flaps no reader sees on two bases (quiet, never counted as a defect); ``newly_flagged``
     the labels that PAGED that night (new since the pass before — a standing defect never re-pages).
     ``error`` is set when the NEWEST live pass's scan could not run (``defects`` then still shows the last
-    good inventory, from ``asof``) — a broken monitor is shown, never silently absent."""
+    good inventory, from ``asof``) — a broken monitor is shown, never silently absent. ``unreadable`` counts the
+    defect and settled rows that could not be read, so one may be missing from the lists."""
 
     asof: date
     ran_at: str
@@ -2441,6 +2444,7 @@ class AdminSplitOut(BaseModel):
     settled: list[AdminSplitSettledOut] = []
     newly_flagged: list[str] = []
     error: str | None = None
+    unreadable: int = 0
 
 
 class AdminThesisRefOut(BaseModel):
@@ -2632,6 +2636,8 @@ class AdminUnpriceableRowOut(BaseModel):
     filing and the 8-K events before it (``AdminDeregistrationOut``); removing the name in the basket editor
     is then the recommended action. ``null`` otherwise.
 
+    ``evidence_unreadable`` counts what of that evidence could not be read (the Form 15 itself, or 8-K events).
+
     W6-4 — ``massive_ref``: what Massive.com says of the symbol (``AdminMassiveRefOut``; evidence only).
     """
 
@@ -2647,6 +2653,7 @@ class AdminUnpriceableRowOut(BaseModel):
     recommended: str | None = None
     probed: bool = False
     deregistered: AdminDeregistrationOut | None = None
+    evidence_unreadable: int = 0
     massive_ref: AdminMassiveRefOut | None = None
 
 
@@ -2862,7 +2869,8 @@ class AdminPriceRepairsOut(BaseModel):
       newest mark per name — active ones with their Undo, then undone ones (grayed, "Mark again").
     ``probe_error`` = the rename probe failed on that pass (``renamed`` rows then carry no verdict);
     ``successor_error`` = the newest live pass's successor scan failed (its rows then are the last good
-    pass's, or none).
+    pass's, or none). ``successor_unreadable`` / ``predecessor_unreadable`` count the rows of those two lists that
+    could not be read, so a company may be missing from them.
     """
 
     asof: date | None = None
@@ -2879,8 +2887,10 @@ class AdminPriceRepairsOut(BaseModel):
     successor_evaluated: bool = False
     successor_error: str | None = None
     successor: list[AdminSuccessorRowOut] = []
+    successor_unreadable: int = 0
     cik_applied: list[AdminCikChangeOut] = []
     predecessor: list[AdminPredecessorRowOut] = []
+    predecessor_unreadable: int = 0
     predecessor_linked: list[AdminPredecessorLinkOut] = []
     limitations: list[AdminFeedLimitationOut] = []
 
@@ -2947,7 +2957,9 @@ class AdminMasterRefreshOut(BaseModel):
     ``conflicts`` lists those unapplied changes, from the newest FINISHED run (``refreshed_on``); when the newest
     run failed, ``conflicts_from`` names the finished run they come from. ``conflicts_error`` says why the live
     overlay (the current rows, baskets, tapes, the successor scan and the steward's actions) could not be read; the
-    rows then carry what the run recorded alone. ``renames`` lists the steward's standing renames, each with its
+    rows then carry what the run recorded alone. ``conflicts_unreadable`` counts the run's conflicts that could not
+    be read at all, so one may be missing from the list. ``successor_scan_unread`` = the successor-CIK scan could not
+    be fully read, so a conflict may be a possible successor without saying so, and no rename is offered. ``renames`` lists the steward's standing renames, each with its
     Undo (it stays after its conflict clears). ``attention`` is true while an OWED conflict stands (touching a live
     basket, neither acknowledged nor renamed) or when the newest run failed."""
 
@@ -2957,7 +2969,9 @@ class AdminMasterRefreshOut(BaseModel):
     refreshed_on: date | None = None
     conflicts_from: date | None = None
     conflicts: list[AdminMasterConflictOut] = []
+    conflicts_unreadable: int = 0
     conflicts_error: str | None = None
+    successor_scan_unread: bool = False
     renames: list[AdminTickerChangeOut] = []
 
 
@@ -3069,7 +3083,9 @@ class AdminMasterConflictOut(BaseModel):
     key; ``renamed`` the standing steward rename of our row onto this ticker. ``owed`` = touches a live basket and
     neither is set: the panel's loud rows and the tab's count. ``rename_offer`` = the steward may apply the
     refresh's own rename here: a rename read ``held_by_delisted_row`` whose rows have not moved, read with the
-    overlay, and whose holders have no live tape of their own (a bar within ``tape_stale_days``)."""
+    overlay, and whose holders have no live tape of their own (a bar within ``tape_stale_days``). ``unreadable``
+    counts the holders and company ids of the run's record of this conflict that could not be read; the rename is not
+    offered while it is not 0."""
 
     kind: str
     cik: str
@@ -3093,6 +3109,7 @@ class AdminMasterConflictOut(BaseModel):
     acknowledgment: AdminConflictAckOut | None = None
     renamed: AdminTickerChangeOut | None = None
     rename_offer: bool = False
+    unreadable: int = 0
 
 
 class AdminPlatformExtractionOut(BaseModel):
@@ -3182,7 +3199,9 @@ class AdminTapeCrosscheckOut(BaseModel):
     gap, not a rename"). The counts are per class, for this session; ``rows`` carry every named company with its
     ``kind``. ``earlier`` counts the findings of earlier nights still open (in ``rows`` too, each until the stored
     close for its session agrees with the Massive.com close read that night), ``earlier_line`` names them, and
-    ``earlier_error`` says they could not be re-checked on this pass.
+    ``earlier_error`` says they could not be re-checked on this pass. ``status`` ``unreadable`` (with an ``error``) =
+    the pass's stored result could not be read. ``unreadable`` counts the named companies whose row could not be read
+    (missing from ``rows``); ``carried_unreadable`` the earlier findings this pass could not read and so lost.
     """
 
     session: date | None = None
@@ -3204,6 +3223,8 @@ class AdminTapeCrosscheckOut(BaseModel):
     earlier_line: str | None = None
     earlier_error: str | None = None
     rows: list[AdminTapeCrosscheckRowOut] = []
+    unreadable: int = 0
+    carried_unreadable: int = 0
 
 
 class AdminMissingClosesOut(BaseModel):
@@ -3216,7 +3237,8 @@ class AdminMissingClosesOut(BaseModel):
     per older session whose close is still missing after a later session's pass ("2 companies still have no
     close for Oct 21: X, Y"); it persists until the bar arrives or the tape goes stale (the stopped-feed list
     takes over). Never paged and never the cron verdict; a night short of closes is
-    (``nightly_issues.missing_closes``). ``error`` = the check could not run on that pass.
+    (``nightly_issues.missing_closes``). ``error`` = the check could not run on that pass. ``unreadable`` counts the
+    rows that could not be read, so a company may be missing from the lists.
     """
 
     asof: date
@@ -3230,6 +3252,7 @@ class AdminMissingClosesOut(BaseModel):
     loud_lines: list[str] = []
     arrived: list[AdminArrivedCloseOut] = []
     error: str | None = None
+    unreadable: int = 0
     # W6-3a — the same pass's Massive.com tape cross-check (null = an artifact written before it)
     crosscheck: AdminTapeCrosscheckOut | None = None
 
@@ -3358,6 +3381,20 @@ class AdminNightlyIssuesOut(BaseModel):
     read_error: bool = False
 
 
+# the parts of the status whose read can fail on its own (``AdminStatusOut.unread``)
+AdminStatusPart = Literal[
+    "price_repairs",
+    "fundamentals_set_aside",
+    "editions_nightly",
+    "data_tenant_theses",
+    "platform_rows_in_workspaces",
+    "oauth_clients",
+    "editions_cut",
+    "master_refresh",
+    "platform_extraction",
+]
+
+
 class AdminStatusOut(BaseModel):
     """The admin page's one-GET summary: record freshness + the newest run + the cron verdict + the
     newest DB snapshot + the feed-freshness panel. READ-ONLY — the endpoint owns no tables and writes
@@ -3412,15 +3449,19 @@ class AdminStatusOut(BaseModel):
 
     ``data_tenant_theses`` (auth PR 2) is how many ``thesis`` rows sit under the DATA tenant ``...0001``. It
     should be 0: a card belongs to a workspace (migration 0078 moved the founding operator's cards out), and a
-    card left on the data tenant is read by no workspace. The Admin page shows one loud line when it is not 0.
+    card left on the data tenant is read by no workspace. The Admin page shows one loud line when it is not 0;
+    ``null`` when the count could not be read.
 
     ``platform_rows_in_workspaces`` (V2 W0b) is how many ``fact_shares_outstanding`` plus ``fact_cash_burn`` rows
     sit under any tenant but the data tenant. V2 reads both from the data tenant only, so it should be 0 once
     ``python -m pipeline.v2_cutover move-platform-facts --apply`` has run; the Admin page shows one loud line
-    naming that command when it is not. Fail-open (0 when the count could not be read).
+    naming that command when it is not. ``null`` when the count could not be read.
 
     ``oauth_clients`` (migration 0080) counts the registered OAuth clients, static and self-registered; ``null``
     when the count could not be read. Read-only, never a cron verdict.
+
+    ``unread`` names every part above left ``null`` because its read FAILED, so ``null`` elsewhere means there is
+    nothing to show. Empty when every read worked.
 
     ``nightly_issues`` is the standing "Nightly issues" block (``AdminNightlyIssuesOut``): what about the nightly
     pass is true now, each item up while it is true; ``null`` when nothing is. Never a cron verdict.
@@ -3450,9 +3491,10 @@ class AdminStatusOut(BaseModel):
     editions_cut: AdminEditionsCutOut | None = None
     master_refresh: AdminMasterRefreshOut | None = None
     platform_extraction: AdminPlatformExtractionOut | None = None
-    data_tenant_theses: int = 0
-    platform_rows_in_workspaces: int = 0
+    data_tenant_theses: int | None = None
+    platform_rows_in_workspaces: int | None = None
     oauth_clients: AdminOAuthClientsOut | None = None
+    unread: list[AdminStatusPart] = []
     nightly_issues: AdminNightlyIssuesOut | None = None
     fundamentals_no_sec_facts: AdminNoSecFactsOut | None = None
 

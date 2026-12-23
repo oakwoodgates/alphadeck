@@ -627,7 +627,7 @@ def test_daily_digest_since_fill_omits_bench_pct_when_logged_fill_predates_windo
 # ---------------------------------------------------------------------------------------------------------
 
 
-def test_db_schema_drifted_calls_rows_are_skipped_with_warning_across_routers(db, caplog):
+def test_db_schema_drifted_calls_rows_are_kept_as_unread_across_routers(db, caplog):
     sid = _seed_security(db, "EXMP", name="Example Synthetic Corp")
     valid_thesis = _seed_card(
         db, "Syn Valid Card", [BasketMember(ticker="EXMP", role="core", security_id=sid)]
@@ -664,15 +664,19 @@ def test_db_schema_drifted_calls_rows_are_skipped_with_warning_across_routers(db
         recorded = tl_router.read_recorded(db, ids, d_curr)
         in_eff = wc_router._in_effect(db, ids, d_curr)
 
-    assert list(nights.keys()) == [valid_thesis.id]
-    assert list(prior.keys()) == [valid_thesis.id]
-    assert list(recorded.keys()) == [valid_thesis.id]
-    assert list(in_eff.keys()) == [valid_thesis.id]
+    # each card keeps its night, so "there is one and it would not load" never reads as "no recorded call"
+    assert set(nights) == set(prior) == set(recorded) == set(in_eff) == set(ids)
+    assert [n.card for n in nights[drifted_thesis.id]] == [None]
+    assert prior[drifted_thesis.id].card is None
+    assert recorded[drifted_thesis.id] is None
+    assert in_eff[drifted_thesis.id].card is None
+    assert nights[valid_thesis.id][0].card is not None
+    assert recorded[valid_thesis.id] is not None and in_eff[valid_thesis.id].card is not None
 
     warnings = [rec.message for rec in caplog.records if rec.levelno == logging.WARNING]
-    assert any("ticker_lookup: skipping unreadable calls row" in m for m in warnings)
-    assert any("theme_leaderboard: skipping unreadable calls row" in m for m in warnings)
-    assert any("what_changed: skipping unreadable calls row" in m for m in warnings)
+    assert any("ticker_lookup: unreadable calls row" in m for m in warnings)
+    assert any("theme_leaderboard: unreadable calls row" in m for m in warnings)
+    assert any("what_changed: unreadable calls row" in m for m in warnings)
 
 
 # ---------------------------------------------------------------------------------------------------------

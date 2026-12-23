@@ -346,6 +346,8 @@ export function PriceFeedRepairs({ repairs }: { repairs: AdminPriceRepairsOut })
     predecessorLinked.length ||
     limitations.length ||
     repairs.successor_error ||
+    repairs.successor_unreadable ||
+    repairs.predecessor_unreadable ||
     repairs.probe_error;
   // the header's expand/collapse-all over the owed rows' evidence; absent when no owed row has a fold
   const evidence = useEvidenceAll(
@@ -448,6 +450,19 @@ export function PriceFeedRepairs({ repairs }: { repairs: AdminPriceRepairsOut })
         {repairs.successor_error && (
           <div className="adm-line adm-loud" data-testid="adm-successor-error">
             The successor-CIK check could not run on the last pass ({repairs.successor_error}).
+          </div>
+        )}
+
+        {(repairs.successor_unreadable ?? 0) > 0 && (
+          <div className="adm-line adm-loud" data-testid="adm-successor-unreadable">
+            {repairs.successor_unreadable} of the successor-CIK rows on the {repairs.successor_asof} pass could not be
+            read, so a name that now files under a new CIK may be missing from this list.
+          </div>
+        )}
+        {(repairs.predecessor_unreadable ?? 0) > 0 && (
+          <div className="adm-line adm-loud" data-testid="adm-predecessor-unreadable">
+            {repairs.predecessor_unreadable} of the predecessor-link rows on the {repairs.successor_asof} pass could
+            not be read, so a successor issuer owed a link may be missing from this list.
           </div>
         )}
 
@@ -560,6 +575,13 @@ export function PriceFeedRepairs({ repairs }: { repairs: AdminPriceRepairsOut })
                         .filter(Boolean)
                         .join(" · ")}
                     </div>
+                    {(u.evidence_unreadable ?? 0) > 0 && (
+                      <div className="adm-sub" data-testid="adm-dereg-unreadable">
+                        {dereg
+                          ? `${u.evidence_unreadable} of the filings before the ${dereg.form} could not be read`
+                          : "a deregistration filing is recorded for this name and could not be read"}
+                      </div>
+                    )}
                     {u.change ? (
                       <AppliedLine
                         change={u.change}

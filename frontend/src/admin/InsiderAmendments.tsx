@@ -199,6 +199,11 @@ function AmendEvidence({ a }: { a: Amendment }) {
         This 4/A ({a.accession}){a.derivative_count ? `, plus ${a.derivative_count} Table II row(s)` : ""}:
       </div>
       <TxnLines rows={a.amendment_rows} />
+      {a.filing_dates_unread && (
+        <div data-testid="adm-amend-dates-unread">
+          The company&apos;s filing list on file could not be read, so some filing dates below may be missing.
+        </div>
+      )}
       {a.originals.map((o) => (
         <div key={o.accession}>
           <div>

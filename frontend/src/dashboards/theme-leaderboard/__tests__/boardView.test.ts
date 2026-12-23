@@ -343,3 +343,22 @@ describe("the words the page prints", () => {
     }
   });
 });
+
+describe("a recorded call that could not be read", () => {
+  const unread = card({ state: null, recorded_unreadable: true, keys: keys({ turned: null, conviction: null, timing: null }) });
+
+  it("is its own state, never 'no recorded call'", () => {
+    expect(stateOf(unread)).toBe("unread");
+    expect(stateOf(card({ state: null }))).toBe("none");
+    expect(keysCell(unread).title).toContain("could not be read");
+  });
+
+  it("is counted on the work lines, only when there is one", () => {
+    const said = (cards: (typeof unread)[]) => {
+      const data = payload({ cards });
+      return JSON.stringify(workLines(data, data.cards, scoreByKey(data.cards)));
+    };
+    expect(said([unread, card()])).toContain("1 card whose recorded call could not be read");
+    expect(said([card()])).not.toContain("could not be read");
+  });
+});

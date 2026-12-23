@@ -335,6 +335,21 @@ function WorkLine({ data }: { data: WhatChangedOut }) {
       {plural(data.unrecorded.length, "live card", "live cards")} with no recorded call yet
     </span>
   );
+  // a card whose recorded call would not load: never counted as unrecorded or as new
+  const unread = data.unreadable.length > 0 && (
+    <span className="wch-unread" title={data.unreadable.map((c) => c.thesis_name).join(", ")}>
+      {" · "}
+      {plural(data.unreadable.length, "live card's", "live cards'")} newest recorded call could not be read, not
+      shown
+    </span>
+  );
+  const baseUnread = data.baseline_unreadable.length > 0 && (
+    <span className="wch-unread" title={data.baseline_unreadable.map((c) => c.thesis_name).join(", ")}>
+      {" · "}
+      {plural(data.baseline_unreadable.length, "live card's", "live cards'")} earlier recorded call could not be
+      read, not compared
+    </span>
+  );
   if (!data.latest) {
     return (
       <div className="dash-note wch-work">
@@ -354,12 +369,17 @@ function WorkLine({ data }: { data: WhatChangedOut }) {
         "the log records only on change, so a card with no new row is unchanged",
       ].join(" · ")}
       {unrecorded}
+      {unread}
+      {baseUnread}
     </div>
   );
 }
 
 function quietNote(data: WhatChangedOut): string {
   if (!data.latest) return "No recorded calls yet.";
+  if (data.unreadable.length + data.baseline_unreadable.length > 0) {
+    return "No changes on the cards that could be read.";
+  }
   return data.baseline ? `No changes since ${fmtDate(data.baseline)}.` : "No changes.";
 }
 

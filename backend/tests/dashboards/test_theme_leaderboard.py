@@ -1266,3 +1266,10 @@ def test_db_fewer_than_six_closed_months_is_not_counted_yet(db, seeded):
     ad = _card_named(_get(db, date(2026, 3, 15)), "Card A")["adoption"]
     assert (ad["slope_pct"], ad["gap"], ad["terms_counted"]) == (None, "not_counted_yet", 0)
     assert ad["terms"] == 1
+
+
+def test_a_recorded_call_that_would_not_load_is_not_a_card_with_none():
+    members = [ms(T1, "Card A", "AAA", S[0])]
+    row = card_row(read(members=members, recorded_unreadable=True), {}, None, ASOF)
+    assert row.recorded_unreadable is True and row.state is None and row.keys.turned is None
+    assert card_row(read(members=members), {}, None, ASOF).recorded_unreadable is False

@@ -757,3 +757,15 @@ describe("InsiderAmendments — an owed item's evidence folds (docs/ADMIN.md, La
     expect(screen.queryByTestId("adm-amend-owed-count")).toBeNull();
   });
 });
+
+describe("InsiderAmendments — filing dates that could not be read", () => {
+  it("says so in the evidence, and only then", () => {
+    serve({ owed: [{ ...SKYT, filing_dates_unread: true }], total: 1 });
+    const r = render(<InsiderAmendments />);
+    expect(screen.getByTestId("adm-amend-dates-unread")).toHaveTextContent("filing list on file could not be read");
+    r.unmount();
+    serve({ owed: [SKYT], total: 1 });
+    render(<InsiderAmendments />);
+    expect(screen.queryByTestId("adm-amend-dates-unread")).toBeNull();
+  });
+});

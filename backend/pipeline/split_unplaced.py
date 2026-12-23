@@ -67,8 +67,8 @@ CALLOFF_KEYS = (
 class UnplacedRead:
     """The merged list (``rows``, newest filing first), the runs it came from (``runs``; the
     nightly's ``sec_days`` reads null), the same runs' call-off rows merged the same way
-    (``calloffs``), and ``error``: the unreadable files passed over, ``None`` when every file read
-    was fine.
+    (``calloffs``), and ``error``: the unreadable files passed over and the rows of the files read
+    that could not be read, ``None`` when every one was fine.
     """
 
     rows: list[dict] = field(default_factory=list)
@@ -184,7 +184,11 @@ def _row(raw: Any, *, source: str, seen_on: str, keys: tuple[str, ...] = ROW_KEY
     try:
         security_id = str(UUID(str(raw["security_id"])))
         filed = date.fromisoformat(raw["filed"]).isoformat()
-    except (KeyError, TypeError, ValueError):
+    except (
+        KeyError,
+        TypeError,
+        ValueError,
+    ):  # quiet: ``read_unplaced`` counts the row in its error
         return None
     if not isinstance(raw.get("accession"), str) or not raw["accession"]:
         return None
@@ -201,7 +205,10 @@ def _ratio(ratio_from: Any, ratio_to: Any) -> tuple[Decimal, Decimal] | None:
         return None
     try:
         pair = (Decimal(str(ratio_from)), Decimal(str(ratio_to)))
-    except (InvalidOperation, ValueError):
+    except (
+        InvalidOperation,
+        ValueError,
+    ):  # quiet: the call-off stays listed with its filing and passage; only its ratio is blank
         return None
     return pair if all(p.is_finite() and p > 0 for p in pair) else None
 
@@ -272,16 +279,26 @@ def read_unplaced(*, runs_dir: Path | None = None, records_dir: Path | None = No
                 "calloffs": len(raw_calloffs),
             }
         )
+        bad = bad_calloffs = 0
         for raw in raw_rows:
             row = _row(raw, source=source, seen_on=seen_on)
             if row is not None:
                 # the nightly side is read first: a filing on both keeps the nightly's row
                 merged.setdefault((row["security_id"], row["accession"]), row)
+            else:
+                bad += 1
         for raw in raw_calloffs:
             c = _calloff_row(raw, source=source, seen_on=seen_on)
             if c is not None:
                 # the same way: a filing on both keeps the nightly's row
                 calloffs.setdefault((c["security_id"], c["accession"]), c)
+            else:
+                bad_calloffs += 1
+        for n, what in ((bad, "filing row"), (bad_calloffs, "call-off row")):
+            if n:
+                unreadable.append(
+                    f"{n} {what}{'' if n == 1 else 's'} of the {source} run of {seen_on}"
+                )
     error = f"unreadable: {', '.join(unreadable)}" if unreadable else None
     return UnplacedRead(
         rows=_newest_first(merged.values()),

@@ -552,6 +552,7 @@ def ticker_lookup() -> dict[str, Any]:
                     "signed_off": True,
                     "state": "armed",
                     "verdict": "starter_entry",
+                    "recorded_unreadable": False,
                     "recorded_on": ASOF,
                     "reconstructed": False,
                     "place": {
@@ -600,6 +601,7 @@ def ticker_lookup() -> dict[str, Any]:
             ],
             "cards_read": 2,
             "nights_read": 300,
+            "nights_unreadable": 0,
             "reconstructed_nights": 0,
             "before_window_live": 0,
         },

@@ -41,17 +41,19 @@ export const signTone = (v: number | null | undefined): "pos" | "neg" | "" => (v
 
 // --- the state ---------------------------------------------------------------------------------------------------
 
-export type StateKey = CardState | "none";
+/** `none` = no recorded call by the as-of; `unread` = there is one and it could not be read. */
+export type StateKey = CardState | "none" | "unread";
 /** The lifecycle order the state sort and the state chips use. */
-export const STATE_ORDER: readonly StateKey[] = ["armed", "managing", "warming", "incubating", "none"];
+export const STATE_ORDER: readonly StateKey[] = ["armed", "managing", "warming", "incubating", "none", "unread"];
 export const STATE_LABEL: Record<StateKey, string> = {
   armed: "Armed",
   managing: "Managing",
   warming: "Warming",
   incubating: "Incubating",
   none: "No call",
+  unread: "Could not be read",
 };
-export const stateOf = (c: LeaderboardCardOut): StateKey => c.state ?? "none";
+export const stateOf = (c: LeaderboardCardOut): StateKey => c.state ?? (c.recorded_unreadable ? "unread" : "none");
 
 // --- the cells ---------------------------------------------------------------------------------------------------
 
@@ -120,10 +122,16 @@ export function above200Cell(c: LeaderboardCardOut): Cell {
   };
 }
 
+/** Why a card has no recorded state: the call in effect would not load, or there is none. */
+export const noStateTitle = (c: LeaderboardCardOut) =>
+  c.recorded_unreadable
+    ? "The recorded call in effect could not be read, so its state and keys are unknown"
+    : "No recorded call by the as-of";
+
 /** The keys part: how many of the two keys the recorded call in effect has turned. */
 export function keysCell(c: LeaderboardCardOut): Cell {
   const k = c.keys;
-  if (k.turned === null) return blank("No recorded call by the as-of");
+  if (k.turned === null) return blank(noStateTitle(c));
   const off = k.turned === 1 ? (k.conviction ? "confirmation off" : "conviction off") : null;
   const words =
     c.state === "managing"
@@ -348,7 +356,7 @@ export function sortValue(c: LeaderboardCardOut, key: SortKey, score: Score | un
       return c.thesis_name.toLocaleLowerCase();
     case "state": {
       const i = STATE_ORDER.indexOf(stateOf(c));
-      return stateOf(c) === "none" ? null : i;
+      return c.state == null ? null : i;
     }
     case "score":
       return score?.score ?? null;
@@ -434,12 +442,14 @@ export function workLines(data: LeaderboardOut, shown: readonly LeaderboardCardO
     `adoption: ${withTerms} ${withTerms === 1 ? "card" : "cards"} with six closed months of term counts, ${shown.length - withTerms} without ` +
     `(not counted yet ${gap("not_counted_yet")} · no signal terms ${gap("no_terms")})`;
   const recon = shown.filter((c) => c.reconstructed).length;
+  const unread = data.cards.filter((c) => c.recorded_unreadable).length;
   const lines = [
     `as of ${data.asof}, read on ${clock}`,
     cards,
     names,
     adoption,
     recon ? `${plural(recon, "card", "cards")} whose recorded state was rebuilt by the backfill (R): reported, never scored` : null,
+    unread ? `${plural(unread, "card", "cards")} whose recorded call could not be read: state and keys unknown` : null,
     data.roster_fallback_cards
       ? `${plural(data.roster_fallback_cards, "card", "cards")} with no roster snapshot by then: today's roster stands in`
       : null,

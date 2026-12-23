@@ -13,12 +13,12 @@
 window.FLOWCHART_DATA = {
   verified: {
     date: "2026-12-23",
-    fingerprint: "4c91eb8eb11bb861",
+    fingerprint: "51a4f8ff1f1d1c6e",
     files: {
-      "backend/app/company_list_conflicts.py": "f43b3dbddb46",
-      "backend/app/routers/admin.py": "473d50cb5f14",
-      "backend/app/routers/admin_company_list.py": "4151e8a4e768",
-      "backend/app/routers/admin_price_feed.py": "284fa3452f6a",
+      "backend/app/company_list_conflicts.py": "22af708ba8d3",
+      "backend/app/routers/admin.py": "57e59f8f5bab",
+      "backend/app/routers/admin_company_list.py": "ef69c7c92c5f",
+      "backend/app/routers/admin_price_feed.py": "1ce77740a7b2",
       "backend/app/routers/fund_radar.py": "5c77c1eccdab",
       "backend/app/routers/workbench.py": "f9b7fa9b559a",
       "backend/db/migrations/0066_security_ticker_history.sql": "b5d87553e7d3",
@@ -34,7 +34,7 @@ window.FLOWCHART_DATA = {
       "backend/pipeline/rename_probe.py": "8a1fef44a48f",
       "backend/pipeline/run_lock.py": "25b6511cf925",
       "backend/pipeline/split_history.py": "82d74548ce64",
-      "backend/pipeline/successor_cik.py": "28cc79430129",
+      "backend/pipeline/successor_cik.py": "1e3d818a175d",
       "backend/pipeline/tape_health.py": "e99bd2035003",
       "backend/radar/funds.py": "fa0f50e4a142",
       "backend/repositories/cik_change_repo.py": "c30552cc4bfa",
@@ -323,7 +323,7 @@ window.FLOWCHART_DATA = {
       summary: "Steward routes (`require_super_admin`) act on company-list conflicts by `ack_key` (409 if stale): either flag as seen (`company_list_conflict_ack`) or apply a delisted-holder rename (`security_ticker_change`) with exact Undo.",
       details: [
         "Acknowledge / Revoke (`POST /admin/company-list/conflicts/acknowledge`, `/acks/{id}/revoke`): appends reasoned flag to `company_list_conflict_ack` under a per-key advisory xact lock; never edits `security_master`. Offered only on owed rows; a changed holder changes `ack_key` and reopens the conflict.",
-        "Apply rename (`POST /admin/company-list/conflicts/rename`): offered ONLY on `held_by_delisted_row` renames when our row and every holder stayed put and no holder has a bar within `tape_stale_days`. Takes transaction try-lock on `LOCK_ID_MASTER_REFRESH` + `FOR UPDATE` on our row and holders, calls `master_refresh.write_rename` & `pin_rename`, and appends `security_ticker_change` (holder row is never touched).",
+        "Apply rename (`POST /admin/company-list/conflicts/rename`): offered ONLY on `held_by_delisted_row` renames when our row and every holder stayed put and no holder has a bar within `tape_stale_days`. Not offered, and refused with 409, while the successor-CIK scan or part of the conflict's own record could not be read (`scan_unread`). Takes transaction try-lock on `LOCK_ID_MASTER_REFRESH` + `FOR UPDATE` on our row and holders, calls `master_refresh.write_rename` & `pin_rename`, and appends `security_ticker_change` (holder row is never touched).",
         "Undo rename (`POST /admin/company-list/conflicts/renames/{id}/undo`): refuses if a later rename or price change stands or master values drifted; undoes price pin via `price_feed_repo.undo_change`, restores `TICKER_IDENTITY_COLUMNS` verbatim, appends reverse `security_ticker_history` row (`steward:undo-rename`), and logs `undo`."
       ],
       invariants: ["#10 Person decides", "WB#1 Reversibility", "WB#2 Keep it visible"],

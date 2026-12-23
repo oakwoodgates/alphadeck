@@ -42,7 +42,7 @@ export function useAuditRun() {
 /** Does the audit have anything to show on the card: listed rows, or it has not run (missing, unreadable, stale)? */
 export function auditHasNews(a: ShareAuditOut | undefined): boolean {
   if (!a) return false;
-  const listed = (a.must_see_listed ?? 0) + (a.needs_reader_total ?? 0) + (a.unaudited_total ?? 0);
+  const listed = (a.must_see_listed ?? 0) + (a.needs_reader_total ?? 0) + (a.unaudited_total ?? 0) + (a.must_see_unreadable ?? 0);
   return listed > 0 || a.state !== "ok" || Boolean(a.stale) || Boolean(a.code_differs);
 }
 
@@ -135,6 +135,7 @@ export function MustSeeList() {
   const a = q.data;
   const rows = a.must_see ?? [];
   const owed = a.must_see_total ?? 0;
+  const unread = a.must_see_unreadable ?? 0;
   const done = raise.data;
   // after a raise, the button waits for the fresh read: it never comes back over rows already raised
   const awaitingFresh = raise.isSuccess && q.dataUpdatedAt <= raise.submittedAt;
@@ -175,10 +176,16 @@ export function MustSeeList() {
           {errText(raise.error)}
         </div>
       )}
+      {unread > 0 && (
+        <div className="adm-line adm-loud" data-testid="sf-audit-unreadable">
+          {unread} {plural(unread, "value", "values")} the audit listed could not be read, so{" "}
+          {plural(unread, "it is", "they are")} not shown or counted here.
+        </div>
+      )}
       {rows.length === 0 ? (
         <div className="adm-sub" data-testid="sf-audit-must-see-empty">
           {a.state === "ok"
-            ? "Nothing the audit found may show a wrong number now" +
+            ? `Nothing ${unread > 0 ? "else " : ""}the audit found may show a wrong number now` +
               ((a.must_see_with_finding ?? 0) > 0
                 ? `; ${a.must_see_with_finding} ${plural(a.must_see_with_finding ?? 0, "waits", "wait")} as a finding below.`
                 : ".")
@@ -242,6 +249,12 @@ function QuietFold({
           <div className="adm-sub">Reading the list…</div>
         ) : (
           <>
+            {(q.data.unreadable ?? 0) > 0 && (
+              <div className="adm-line" data-testid={`${testId}-unreadable`}>
+                {q.data.unreadable} of these could not be read and {plural(q.data.unreadable ?? 0, "is", "are")} not
+                listed.
+              </div>
+            )}
             <ul className="sf-audit-list">
               {rows.map((r) => (
                 <li key={r.security_id} data-testid={`${testId}-row`}>

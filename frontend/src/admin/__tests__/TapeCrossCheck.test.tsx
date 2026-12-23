@@ -157,3 +157,14 @@ describe("the words and the order", () => {
     expect(sortedRows(rows, "ratio", "asc").map((r) => r.ticker)).toEqual(["NEAR", "HALF", "NONE"]);
   });
 });
+
+describe("what could not be read", () => {
+  it.each([
+    ["on a clean night", []],
+    ["beside a list", FOUND.rows],
+  ])("counts the lost rows and the lost earlier findings %s", (_when, rows) => {
+    render(<TapeCrossCheck cc={cc({ unreadable: 2, carried_unreadable: 1, rows })} />);
+    expect(screen.getByTestId("adm-xc-unreadable")).toHaveTextContent("2 rows could not be read");
+    expect(screen.getByTestId("adm-xc-carried-unreadable")).toHaveTextContent("1 finding from earlier nights could not be read");
+  });
+});

@@ -63,21 +63,24 @@ def _previous_night(conn: psycopg.Connection, ids: list[UUID], latest: date) -> 
 
 
 def _in_effect(conn: psycopg.Connection, ids: list[UUID], on: date) -> dict[UUID, RecordedCall]:
+    """Each card's ``calls`` row in effect on ``on``; a card with no row by then is absent. A stored card that no
+    longer validates stays, with ``card=None``, so it never reads as a card with no recorded call.
+    """
     out: dict[UUID, RecordedCall] = {}
     with conn.cursor() as cur:
         cur.execute(_IN_EFFECT_SQL, (ids, on))
         for r in cur.fetchall():
             try:
-                card = CallCard.model_validate(r["card"])
-            except ValidationError as exc:
+                card: CallCard | None = CallCard.model_validate(r["card"])
+            except ValidationError as exc:  # quiet: kept with no card, and the page counts it
+                card = None
                 _log.warning(
-                    "what_changed: skipping unreadable calls row thesis_id=%s asof=%s seq=%s: %s",
+                    "what_changed: unreadable calls row thesis_id=%s asof=%s seq=%s: %s",
                     r["thesis_id"],
                     r["asof"],
                     r["seq"],
                     exc,
                 )
-                continue
             out[r["thesis_id"]] = RecordedCall(
                 asof=r["asof"],
                 seq=r["seq"],
@@ -136,7 +139,9 @@ class WhatChangedOut(_Wire):
     """The whole page. ``latest`` = the newest recorded night across the live cards (``null`` = no recorded
     call yet); ``baseline`` = the night compared against (``null`` = no earlier night, so every recorded card
     is new). ``first_recorded`` bounds the date picker. ``unrecorded`` = live cards with no recorded call yet,
-    counted on the quiet line. Items come in section order, then card name."""
+    counted on the quiet line. ``unreadable`` = live cards whose newest recorded call would not load: no line of
+    theirs is shown. ``baseline_unreadable`` = live cards whose call on the baseline night would not load: not
+    compared, so only their clocks are shown. Items come in section order, then card name."""
 
     since: SinceMode
     since_date: date | None
@@ -146,6 +151,8 @@ class WhatChangedOut(_Wire):
     live_cards: int
     cards_with_change: int
     unrecorded: list[WhatChangedCardRefOut]
+    unreadable: list[WhatChangedCardRefOut]
+    baseline_unreadable: list[WhatChangedCardRefOut]
     items: list[WhatChangedItemOut]
 
 
