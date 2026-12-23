@@ -306,7 +306,7 @@ def _tones(groups: list[GroupRow]) -> list[GroupRow]:
         ]
         k = int(len(vals) * TONE_SHARE)
         if k == 0:
-            continue
+            continue  # quiet: too few groups to color this column; the medians still show
         ordered = sorted(v for _, v in vals)
         low_cut, high_cut = ordered[k - 1], ordered[-k]
         for i, v in vals:

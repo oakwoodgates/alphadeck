@@ -275,7 +275,7 @@ def _insider_keys(card: Any) -> set[tuple[UUID, str]]:
     out: set[tuple[UUID, str]] = set()
     for (role, sid, kind, _), refs in copies(card).items():
         if role != "entry_trigger" or kind != Kind.INSIDER:
-            continue
+            continue  # quiet: not an insider entry trigger
         for ref in refs:
             for p in ref.sources:
                 if (key := accession_key(p.ref)) is not None:
@@ -295,7 +295,7 @@ def trigger_hits(cards: Sequence[CardNights]) -> dict[tuple[UUID, str], tuple[Tr
         first: dict[tuple[UUID, str], date] = {}
         for night in cn.nights:
             if night.card is None:
-                continue
+                continue  # quiet: the page counts the night in nights_unreadable
             for key in _insider_keys(night.card):
                 first.setdefault(key, night.asof)
         for key, day in first.items():
@@ -537,7 +537,7 @@ def insider_tracker(inp: TrackerInputs) -> InsiderTracker:
     unpriced: set[UUID] = set()
     for (sid, fr, p), cluster in zip(found, cl, strict=True):
         if not start <= fr.date <= inp.asof:
-            continue
+            continue  # quiet: filed outside the window; read only to find clusters
         ticker = tickers.get(sid) or fr.ticker
         if sid in inp.flagged:
             move = SinceMove("flagged", reason=inp.flagged[sid])

@@ -324,7 +324,7 @@ def market_map(
     companies: list[MapCompany] = []
     for sid, cards in companies_in(resolved):
         if sid in flagged:
-            continue
+            continue  # quiet: a flagged company is listed apart with its reason
         r = inputs.readings.get(sid)
         if (
             r is None
@@ -365,7 +365,7 @@ def market_map(
         assert m.security_id is not None
         key = (m.thesis_id, m.security_id, m.segment)
         if m.security_id not in drawn or key in seen:
-            continue
+            continue  # quiet: a flagged company, or the same link already added
         seen.add(key)
         memberships.append(MapMembership(m.security_id, m.thesis_id, m.ticker, m.segment, m.silent))
     memberships.sort(key=_link_order)

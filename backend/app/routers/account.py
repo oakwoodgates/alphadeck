@@ -337,6 +337,6 @@ def test_slack_webhook(
         )
         conn.commit()
     except Exception:  # noqa: BLE001 — the record never costs the test's answer
-        conn.rollback()
+        conn.rollback()  # quiet: the reply still tells the user whether the test arrived
         _log.warning("slack test delivery record failed (fail-open)", exc_info=True)
     return SlackTestOut(delivered=outcome.delivered, detail=outcome.detail)

@@ -86,7 +86,7 @@ def _stash_tape(
         return
     try:
         ref = weakref.ref(conn)
-    except TypeError:  # a connection that cannot be weakly referenced is not shared
+    except TypeError:  # quiet: a connection that cannot be weakly referenced is not shared
         return
     days = display_bounds().get("fact_price_eod")
     lower = None if days is None else asof - timedelta(days=days)
@@ -94,7 +94,7 @@ def _stash_tape(
     for sid in ids:
         exported = export(sid)
         if exported is None:
-            continue
+            continue  # quiet: this view never read the company, so it has nothing to share
         bars, dates, splits = exported
         idx = 0 if lower is None else bisect.bisect_left(dates, lower)
         got[sid] = (bars[idx:], dates[idx:], splits)

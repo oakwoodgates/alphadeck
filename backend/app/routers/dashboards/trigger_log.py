@@ -216,7 +216,7 @@ def _night(row: dict) -> Night:
     """One ``calls`` row; a stored card that no longer validates reads as ``card=None`` (counted, not read)."""
     try:
         card: CallCard | None = CallCard.model_validate(row["card"])
-    except ValidationError:
+    except ValidationError:  # quiet: an unreadable night is kept, and the page counts it
         card = None
     return Night(row["asof"], row["seq"], row["reconstructed"], card)
 

@@ -589,7 +589,7 @@ def position_rows(
     for t in inp.theses:
         rec = inp.now.get(t.id)
         if rec is None or rec.card.state != State.MANAGING:
-            continue
+            continue  # quiet: the recorded call is not Managing, so there is no position to list
         held = inp.positions.get(t.id)
         sid = held.security_id if held is not None else None
         tape = inp.tapes.get(sid) if sid is not None else None
@@ -829,7 +829,7 @@ def insider_buys(inp: DigestInputs) -> InsiderBuys:
     rows: list[BuyRow] = []
     for (sid, fr, p), cluster in zip(found, cl, strict=True):
         if not previous < fr.date <= latest:
-            continue
+            continue  # quiet: filed outside the night's span; read only to find clusters
         rows.append(
             BuyRow(
                 key=row_key(sid, fr.accession, fr.date),
@@ -1081,7 +1081,7 @@ def forming(counts: Mapping[str, int], last: LastNight) -> Forming:
     turned: list[KeyTurned] = []
     for c in last.cards:
         if c.state != State.WARMING:
-            continue
+            continue  # quiet: only a Warming card has one key turned
         labels = tuple(ln.label for ln in c.lines if ln.change == "key_on" and ln.label)
         if labels:
             turned.append(KeyTurned(c.thesis_id, c.thesis_name, labels))

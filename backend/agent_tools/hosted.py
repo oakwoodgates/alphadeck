@@ -137,7 +137,7 @@ class MeVerifier:
                 response = await http.get("/auth/me")
         except (
             Exception
-        ) as exc:  # noqa: BLE001 - any failure is "not verified", logged by class only
+        ) as exc:  # noqa: BLE001  # quiet: the caller gets a 401, and the refusal is reported
             log.warning("verify: /auth/me raised %s", type(exc).__name__)
             return None
         status = response.status_code
@@ -172,7 +172,7 @@ class MeVerifier:
                     resource=self.resource,
                     expires_at=None,
                 )
-            except (ValueError, KeyError, TypeError) as exc:
+            except (ValueError, KeyError, TypeError) as exc:  # quiet: refused with a reported 401
                 log.warning("verify: /auth/me body unreadable (%s)", type(exc).__name__)
                 return None
         if status not in (401, 403):  # 403 = the system token: it is not a user
@@ -355,11 +355,11 @@ def build_hosted(
                 held = probes.lock_held()
             except (
                 Exception
-            ):  # noqa: BLE001 - a failed probe reads as "unknown" (true), never as quiet
+            ):  # noqa: BLE001  # quiet: unknown reads as a pass running, so the reply warns
                 log.warning("nightly window: the lock probe failed", exc_info=True)
             try:
                 owed = probes.catch_up_owed(now)
-            except Exception:  # noqa: BLE001
+            except Exception:  # noqa: BLE001  # quiet: unknown reads as a catch-up owed
                 log.warning("nightly window: the catch-up probe failed", exc_info=True)
         return nightly_state(
             now, market_tz=market_tz, run_at=run_time, lock_held=held, catch_up_owed=owed

@@ -334,7 +334,7 @@ def _filing_dates() -> FilingDates:
         try:
             subs = fetch_submissions(client, cik)
         except (CacheMiss, OSError, ValueError):
-            return None
+            return None  # quiet: the card falls back to the dates the link itself proves
         return filed_dates(filings_of(subs, "4"))
 
     return get

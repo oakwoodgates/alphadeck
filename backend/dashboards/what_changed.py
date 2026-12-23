@@ -371,7 +371,7 @@ def what_changed(
         row = now.get(ref.thesis_id)
         if row is None or latest is None:
             unrecorded.append(ref)
-            continue
+            continue  # quiet: listed on the page as a card with no recorded call
         items += _card_changes(
             ref,
             row,

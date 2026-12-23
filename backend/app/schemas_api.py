@@ -436,7 +436,7 @@ def catalyst_counting_out(t: Thesis, rows: list[dict[str, Any]]) -> list[Catalys
     for c in t.catalysts:
         r = by_entry.get(c.id)
         if r is None:
-            continue
+            continue  # quiet: nobody has switched counting on or off for this row
         out.append(
             CatalystCountingOut(
                 entry_id=c.id,

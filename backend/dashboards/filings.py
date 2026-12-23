@@ -196,7 +196,7 @@ def _f(v: Any) -> float | None:
     try:
         out = float(v)
     except (TypeError, ValueError):
-        return None
+        return None  # quiet: a value that is no number is left out of the row's words
     return out if math.isfinite(out) else None
 
 
@@ -323,7 +323,7 @@ def rows_from_corporate_events(facts: Iterable[Mapping[str, Any]], who: Who) -> 
     for f in facts:
         filed = _day(f.get("filed")) or _day(f.get("valid_from"))
         if filed is None:
-            continue
+            continue  # quiet: valid_from is a required column, so an 8-K always has a day
         form = str(f.get("form") or "8-K")
         raw = f.get("items")
         items = [str(i) for i in raw] if raw is not None else None
@@ -387,7 +387,7 @@ def _text_list(rows: Sequence[Mapping[str, Any]], key: str) -> tuple[bool, list[
     for r in rows:
         v = r.get(key)
         if v is None:
-            continue
+            continue  # quiet: not captured on this row; the returned flag says if none was
         captured = True
         for t in [v] if isinstance(v, str) else v:
             t = " ".join(str(t).split())
@@ -574,7 +574,7 @@ def rows_from_amendments(rows: Iterable[Mapping[str, Any]], who: Who) -> list[Fi
     for r in rows:
         day = _day(r.get("day")) or _day(r.get("filed"))
         if day is None:
-            continue
+            continue  # quiet: the read fills the day from filed, accepted or recorded
         owners = [
             str(o["name"])
             for o in (r.get("owners") or ())
@@ -620,7 +620,7 @@ def merge_4a(
         got = tape.pop(rec.accession, None) if rec.accession else None
         if got is None:
             out.append(rec)
-            continue
+            continue  # quiet: no trades to fold in; the record row is listed as it is
         out.append(
             replace(
                 rec,
@@ -644,7 +644,7 @@ def rows_from_stakes(facts: Iterable[Mapping[str, Any]], who: Who) -> list[Filin
     for f in facts:
         filed = _day(f.get("filed")) or _day(f.get("valid_from"))
         if filed is None:
-            continue
+            continue  # quiet: valid_from is a required column, so a stake always has a day
         form = str(f.get("form") or "13D/G")
         filer = f.get("filer_name")
         pct = _f(f.get("pct_owned"))
@@ -689,7 +689,7 @@ def revenue_form(fiscal_period: Any) -> str:
 def _year_earlier(d: date) -> date:
     try:
         return d.replace(year=d.year - 1)
-    except ValueError:  # Feb 29
+    except ValueError:  # quiet: Feb 29 has no twin a year earlier; Feb 28 is used
         return d.replace(year=d.year - 1, day=28)
 
 
@@ -707,7 +707,7 @@ def prior_year_row(
     for r in rows:
         pe = _day(r.get("period_end"))
         if pe is None or r is row:
-            continue
+            continue  # quiet: the row itself, or one with no period end to compare
         gap = abs((pe - target).days)
         if gap <= YOY_TOLERANCE_DAYS and (best is None or gap < best[0]):
             best = (gap, r)
@@ -742,7 +742,7 @@ def rows_from_revenue(facts: Iterable[Mapping[str, Any]], who: Who) -> list[Fili
         filed = _day(main.get("valid_from"))
         end, value = _day(main.get("period_end")), _f(main.get("value"))
         if filed is None or end is None or value is None:
-            continue
+            continue  # quiet: the filing date, period end and value are required columns
         yoy = _yoy_words(main, rev)
         head = f"revenue, period ending {end}: {fmt_compact(value)} ({main.get('basis') or 'basis not stated'})"
         detail = []
@@ -792,7 +792,7 @@ def rows_from_filing_index(facts: Iterable[Mapping[str, Any]], who: Who) -> list
         filed = _day(f.get("filed")) or _day(f.get("valid_from"))
         form = str(f.get("form") or "").strip()
         if filed is None or not form:
-            continue
+            continue  # quiet: the filing date and form are required columns
         doc = str(f.get("primary_doc") or "").strip()
         accession = f.get("accession")
         fold = index_fold(form)
@@ -846,7 +846,7 @@ def rows_from_splits(
         published = split_public_date(r, clock)
         rf, rt = r.get("ratio_from"), r.get("ratio_to")
         if published is None or rf is None or rt is None:
-            continue
+            continue  # quiet: a stored split always has a date and both sides of its ratio
         status = str(r.get("status") or "unknown")
         eff = _day(r.get("effective_date"))
         detail = [
@@ -918,7 +918,7 @@ def rows_from_dilution(facts: Iterable[Mapping[str, Any]], who: Who) -> list[Fil
     for f in facts:
         day = _day(f.get("valid_from"))
         if day is None:
-            continue
+            continue  # quiet: valid_from is a required column, so an issuance always has a day
         kind = str(f.get("instrument_kind") or "dilution").replace("_", " ")
         principal = _f(f.get("principal_total_usd"))
         pct = convert_overhang_pct(f)
@@ -1032,7 +1032,7 @@ def rows_from_catalysts(facts: Iterable[Mapping[str, Any]], who: Who) -> list[Fi
     for f in facts:
         day = _day(f.get("valid_from"))
         if day is None:
-            continue
+            continue  # quiet: valid_from is a required column, so a catalyst always has a day
         ctype = str(f.get("catalyst_type") or "catalyst").replace("_", " ")
         detail = [f"Type: {ctype}"]
         if f.get("grade"):
@@ -1178,7 +1178,7 @@ def rows_from_ratified(
     for f in cash_burn:
         cash, burn = _f(f.get("cash_usd")), _f(f.get("quarterly_burn_usd"))
         if cash is None or burn is None:
-            continue
+            continue  # quiet: cash and burn are both required columns
         # the figures in the value's OWN currency (``domain.cash_currency``): CN¥ for a yuan filer,
         # "?" for an annual value whose currency was never established, "$" for a quarterly or older
         # row; never converted

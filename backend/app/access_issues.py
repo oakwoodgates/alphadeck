@@ -230,16 +230,16 @@ class RefusalReporter:
                 self._q.put(None, timeout=timeout_s)
                 t.join(timeout_s)
         except Exception:  # noqa: BLE001
-            pass
+            pass  # quiet: only tests stop the worker; its thread ends with the process
 
     def _drain(self) -> None:
         while True:
             try:
                 item = self._q.get(timeout=self.idle_s)
-            except queue.Empty:
+            except queue.Empty:  # quiet: no refusal is waiting
                 try:
                     self._roll()  # no refusal for a while: an ended hour is still reported on time
-                except Exception as exc:  # noqa: BLE001
+                except Exception as exc:  # noqa: BLE001  # quiet: the next wake tries it again
                     _log.warning("mcp refusal roll failed (%s)", type(exc).__name__)
                 continue
             if item is None:
@@ -332,7 +332,7 @@ def reporter_losses() -> tuple[int, int]:
 def _uuid_or_none(value: str | None) -> UUID | None:
     try:
         return UUID(str(value)) if value else None
-    except ValueError:
+    except ValueError:  # quiet: the subject is no user id, so the refusal is counted without a user
         return None
 
 

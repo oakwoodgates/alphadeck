@@ -128,7 +128,7 @@ def values_by_company(payload: dict[str, Any] | None) -> dict[str, dict[str, Any
         for key, field in (("shares", "shares"), ("cash", "cash_burn")):
             v = c.get(field) or {}
             if not v:
-                continue
+                continue  # quiet: the API sent no value of this kind for the company
             said: dict[str, Any] = {"state": v.get("state"), "words": v.get("label")}
             pending = v.get("pending") or {}
             if pending.get("line"):

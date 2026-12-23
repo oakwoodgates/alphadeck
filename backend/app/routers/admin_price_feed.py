@@ -156,7 +156,7 @@ def inventory_doc(payloads: list[dict]) -> dict | None:
 def _date(v: object) -> date | None:
     try:
         return date.fromisoformat(str(v)) if v else None
-    except ValueError:
+    except ValueError:  # quiet: Feed freshness counts a row with a damaged date as unreadable
         return None
 
 
@@ -167,7 +167,7 @@ def _inventory(doc: dict) -> dict[UUID, _Row]:
     rows: dict[UUID, _Row] = {}
     for t in doc.get("theses") or []:
         if not isinstance(t, dict):
-            continue
+            continue  # quiet: carried entries are always objects
         errors: dict[str, str] = {}
         for e in t.get("name_errors") or []:
             if isinstance(e, dict) and e.get("leg") == "price" and e.get("security_id"):
@@ -178,11 +178,11 @@ def _inventory(doc: dict) -> dict[UUID, _Row]:
         try:
             ref = AdminThesisRefOut(id=UUID(str(t["id"])), name=str(t.get("name") or ""))
         except Exception:  # noqa: BLE001 — a thesis entry without an id still contributes rows
-            ref = None
+            ref = None  # quiet: the company is still listed, without this card's name
         for s in t.get("tape_stale") or []:
             try:
                 if not isinstance(s, dict) or feed_kind(s.get("kind")).key != PRICE.key:
-                    continue
+                    continue  # quiet: a fund-share feed, which Feed freshness lists
                 sid = UUID(str(s["security_id"]))
                 row = rows.get(sid)
                 if row is None:
@@ -222,7 +222,7 @@ def _inventory(doc: dict) -> dict[UUID, _Row]:
                 if ref is not None and all(x.id != ref.id for x in row.theses):
                     row.theses.append(ref)
             except Exception:  # noqa: BLE001 — skip a malformed row, never blank the panel
-                continue
+                continue  # quiet: Feed freshness counts the same damaged row as unreadable
     return rows
 
 
@@ -236,7 +236,7 @@ def _probe_rows(doc: dict | None) -> tuple[dict[UUID, dict], bool, str | None]:
         try:
             out[UUID(str(r["security_id"]))] = r
         except Exception:  # noqa: BLE001 — a malformed row is skipped
-            continue
+            continue  # quiet: the renamed company is still listed, shown as not probed
     err = block.get("error")
     return out, bool(block.get("evaluated")), (str(err) if err else None)
 
@@ -251,7 +251,7 @@ def _unpriced_probe_rows(doc: dict | None) -> dict[UUID, dict]:
         try:
             out[UUID(str(r["security_id"]))] = r
         except Exception:  # noqa: BLE001 — a malformed row is skipped
-            continue
+            continue  # quiet: the never-priced company is still listed, shown as not probed
     return out
 
 
@@ -852,7 +852,7 @@ def _probe_symbol(symbol: str, source: Callable[[Path], PriceSource] | None = No
             bars = (source or _validation_source)(Path(tmp)).get_bars(
                 symbol, allow_live=True, force_refresh=True
             )
-        except Exception as e:  # noqa: BLE001 — a failed validation is the answer, not a 500
+        except Exception as e:  # noqa: BLE001  # quiet: the error is the answer the steward sees
             msg = " ".join(f"{type(e).__name__}: {e}".split())
             return {"symbol": symbol, "error": msg[:_MAX_ERROR]}
     days = [b.get("d") for b in bars if b.get("d") is not None]

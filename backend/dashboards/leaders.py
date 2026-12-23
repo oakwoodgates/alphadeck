@@ -102,7 +102,7 @@ def _note_date(sig: DisplaySignal | None, key: str) -> date | None:
         return None
     try:
         return date.fromisoformat(note[3:].strip())
-    except ValueError:
+    except ValueError:  # quiet: the level still shows, without the day it printed
         return None
 
 
@@ -375,7 +375,7 @@ def _insider_group(
         if r.buys_30d is None:
             no_data += 1
         if not on_list(r, "insider"):
-            continue
+            continue  # quiet: no insider bought in the window, so it is not in the cluster
         assert r.buys_30d is not None and r.buyers_30d is not None
         name = (identity.get(sid) or {}).get("name")
         buyers.append(

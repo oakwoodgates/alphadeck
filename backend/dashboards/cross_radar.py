@@ -77,7 +77,7 @@ def cross_history(
     out: list[tuple[date, int, int]] = []
     for i, (d, diff) in enumerate(zip(dates, diffs)):
         if diff is None or diff == 0.0:
-            continue
+            continue  # quiet: a touch, or a day with no averages yet, is not a cross
         sign = 1 if diff > 0.0 else -1
         if prev and sign != prev and n - 1 - i < window:
             out.append((d, n - 1 - i, sign))
@@ -481,7 +481,7 @@ def _group_view(
     for sid, cards, r in priced:
         toward = near_cross(r)
         if toward is None:
-            continue
+            continue  # quiet: the name is not closing in on a cross
         assert r.gap_pct is not None and r.gap_pct_then is not None
         near.append(
             NearName(

@@ -484,7 +484,7 @@ class _NameGuard:
     def label(self, thesis_id: UUID | str | None, name: str) -> str:
         try:
             tid = thesis_id if isinstance(thesis_id, UUID) else UUID(str(thesis_id))
-        except (ValueError, TypeError):
+        except (ValueError, TypeError):  # quiet: the label shows the start of the id as written
             return f"thesis {str(thesis_id)[:8]}"
         owner = self._owner.get(tid)
         if owner is not None and owner == self._workspace:
@@ -696,12 +696,12 @@ def _split_out(payloads: list[dict]) -> AdminSplitOut | None:
     seen_live = False
     for doc in payloads:
         if doc.get("mode") != "live" or "split_evaluated" not in doc or not is_finished(doc):
-            continue
+            continue  # quiet: not a finished live pass that scanned; an older one answers
         if not doc.get("split_evaluated"):
             if not seen_live and doc.get("split_error"):
                 newest_error = str(doc["split_error"])
             seen_live = True
-            continue
+            continue  # quiet: the newest failed scan's error is shown on the panel
         rows: list[AdminSplitDefectOut] = []
         for d in doc.get("split_defects") or []:
             try:
@@ -767,14 +767,14 @@ def _missing_closes_out(payloads: list[dict]) -> AdminMissingClosesOut | None:
     error: str | None = None
     for doc in payloads:
         if doc.get("mode") != "live" or not is_finished(doc):
-            continue
+            continue  # quiet: a cache-only or unfinished pass judges no close
         block = doc.get("missing_closes")
         if not isinstance(block, Mapping):
-            continue
+            continue  # quiet: the pass was written before this check existed
         if not block.get("evaluated"):
             if error is None and block.get("error"):
                 error = str(block["error"])
-            continue
+            continue  # quiet: the newest failure is shown beside an older pass's rows
         try:
             return AdminMissingClosesOut(
                 asof=date.fromisoformat(doc["asof"]),
@@ -953,7 +953,7 @@ def _market_stamp(raw: str, tz: tzinfo) -> str:
     detail line; the raw string when it does not parse or is naive."""
     try:
         t = datetime.fromisoformat(raw)
-    except (TypeError, ValueError):
+    except (TypeError, ValueError):  # quiet: the raw text is shown instead
         return str(raw)
     if t.tzinfo is None:
         return str(raw)
@@ -1034,7 +1034,7 @@ def _orphan_rows_alarm(
     for d in payloads:
         try:
             asofs.append(date.fromisoformat(str(d.get("asof"))))
-        except ValueError:
+        except ValueError:  # quiet: a run with no date can never clear this alarm
             continue
     newest = max(asofs, default=None)
     if newest is not None and newest >= latest:
@@ -1451,7 +1451,7 @@ def get_admin_status(
     try:
         with conn.transaction():
             splits_needs_review = splits_needs_review_count(conn)
-    except Exception:  # noqa: BLE001 — the count is a passenger on the status read
+    except Exception:  # noqa: BLE001  # quiet: the Splits card counts its own list
         _log.exception("split list count failed (fail-open — the status read is unaffected)")
 
     # how many held insider rows are OWED a steward decision (the "Held insider rows" panel's
@@ -1460,7 +1460,7 @@ def get_admin_status(
     try:
         with conn.transaction():
             insider_holds_owed = insider_hold_repo.count_owed(conn, tenant_id=DATA_TENANT_ID)
-    except Exception:  # noqa: BLE001 — the count is a passenger on the status read
+    except Exception:  # noqa: BLE001  # quiet: the Held insider rows card counts its own read
         _log.exception("held insider rows count failed (fail-open — the status read is unaffected)")
 
     # how many stored fundamentals versions the data-quality set-aside skips (one QUIET line:
@@ -1860,7 +1860,7 @@ def _master_refresh_out(
         try:
             with conn.transaction():
                 renames = standing_renames_out(conn)
-        except Exception as e:  # noqa: BLE001 — the list is a passenger on the line
+        except Exception as e:  # noqa: BLE001  # quiet: the conflict card shows this error
             error = error or f"{type(e).__name__}: {e}"[:300]
     refreshed_on = run_date(dict(finished)) if finished else None
     failed = doc.get("status") != "finished" and bool(doc.get("attention"))
@@ -1887,7 +1887,7 @@ def _platform_extraction_out(*docs: Mapping | None) -> AdminPlatformExtractionOu
     best: tuple[datetime, Mapping] | None = None
     for doc in docs:
         if not doc or not doc.get("admin_line") or not doc.get("started_at"):
-            continue
+            continue  # quiet: a source that has not run yet has no line to show
         at = datetime.fromisoformat(str(doc.get("finished_at") or doc["started_at"]))
         if best is None or at > best[0]:
             best = (at, doc)

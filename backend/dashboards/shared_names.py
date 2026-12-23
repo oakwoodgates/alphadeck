@@ -133,7 +133,7 @@ def shared_names(
     companies: list[SharedCompany] = []
     for sid, per_card in by_company.items():
         if len(per_card) < 2:
-            continue
+            continue  # quiet: on one card only, so it is not shared
         chips = sorted(
             (_chip(by_id[tid], rows) for tid, rows in per_card.items()),
             key=lambda c: _card_key(CardRef(c.thesis_id, c.thesis_name)),

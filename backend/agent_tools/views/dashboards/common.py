@@ -95,7 +95,7 @@ def coverage(
     out: dict[str, Any] = {}
     for key in COVERAGE_KEYS:
         if key not in payload or key in skip:
-            continue
+            continue  # quiet: this dashboard has no such count, or its view shows it elsewhere
         value = payload[key]
         out[key] = {"count": len(value)} if isinstance(value, list) else value
     flagged = payload.get("flagged")

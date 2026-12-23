@@ -269,7 +269,7 @@ def fact_rows(
     for sid, rows in rows_by_sid.items():
         for r in rows:
             if r.kind not in ("ratified", "catalyst"):
-                continue
+                continue  # quiet: any other filing is the Filing Stream's to show
             source = (
                 (Source(r.form, r.accession, r.url),) if r.url is not None or r.accession else ()
             )
@@ -365,7 +365,7 @@ def role_rows(
     out = []
     for c in companies:
         if not c.role:
-            continue
+            continue  # quiet: the company has no role tag
         start = starts.get(str(c.security_id)) if c.security_id is not None else None
         day = start[1] if start is not None and start[0] == c.role else None
         out.append(

@@ -192,7 +192,7 @@ def _hatches(spans: Sequence[tuple[_Night, date, date]]) -> tuple[Hatch, ...]:
     for night, start, end in spans:
         if night.row.reconstructed and cur is not None:
             cur = Hatch("reconstructed", cur.start, end, cur.nights + 1)
-            continue
+            continue  # quiet: merged into the stretch already open
         if cur is not None:
             out.append(cur)
         cur = Hatch("reconstructed", start, end, 1) if night.row.reconstructed else None

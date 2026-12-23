@@ -23,7 +23,7 @@ _DATE = re.compile(r"^\d{4}-\d{2}-\d{2}$")
 def parse_uuid(text: str) -> UUID | None:
     try:
         return UUID(text.strip())
-    except (ValueError, AttributeError):
+    except (ValueError, AttributeError):  # quiet: not an id, so it is matched as a name
         return None
 
 

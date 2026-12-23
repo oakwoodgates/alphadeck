@@ -62,11 +62,11 @@ def code_fingerprint() -> tuple[str | None, int]:
     max_mtime_ns = 0
     for root in roots:
         if not root.is_dir():
-            continue
+            continue  # quiet: a dashboard folder this build lacks has no edits to track
         for p in root.rglob("*.py"):
             try:
                 mtime = p.stat().st_mtime_ns
-            except OSError:
+            except OSError:  # quiet: a code file removed during the scan has no edit time
                 continue
             if mtime > max_mtime_ns:
                 max_mtime_ns = mtime
@@ -201,7 +201,7 @@ class DashboardCache:
         try:
             raw = pickle.dumps((code_fingerprint(), token, key), protocol=pickle.HIGHEST_PROTOCOL)
         except (pickle.PickleError, TypeError, AttributeError):
-            return None
+            return None  # quiet: a page whose key cannot be hashed only misses the disk copy
         digest = hashlib.sha256(raw).hexdigest()
         return ddir / f"{digest}.pkl"
 
@@ -222,7 +222,7 @@ class DashboardCache:
             TypeError,
             AttributeError,
             ImportError,
-        ):
+        ):  # quiet: a damaged cache file is a miss; the page is computed again
             return None
         if stored_gen == (code_fingerprint(), token) and stored_key == key:
             return (value, int(ms))
@@ -234,7 +234,7 @@ class DashboardCache:
         for p in ddir.glob("*.pkl"):
             try:
                 entries.append((p.stat().st_mtime_ns, p))
-            except OSError:
+            except OSError:  # quiet: a cache file already removed needs no pruning
                 continue
         if len(entries) <= limit:
             return
@@ -242,7 +242,7 @@ class DashboardCache:
         for _, victim in entries[: len(entries) - limit]:
             try:
                 victim.unlink(missing_ok=True)
-            except OSError:
+            except OSError:  # quiet: a file that would not delete is pruned on a later write
                 pass
 
     def _write_disk(self, token: Generation, key: Key, value: Any, ms: int) -> None:
@@ -265,11 +265,11 @@ class DashboardCache:
             os.replace(tmp_name, path)
             tmp_name = None
             self._prune_disk(ddir)
-        except (OSError, pickle.PickleError, TypeError, AttributeError):
+        except (OSError, pickle.PickleError, TypeError, AttributeError):  # quiet: memory keeps it
             if tmp_name is not None:
                 try:
                     os.unlink(tmp_name)
-                except OSError:
+                except OSError:  # quiet: a leftover .tmp file is never read as a cached page
                     pass
 
     def _clear_disk(self) -> None:
@@ -280,7 +280,7 @@ class DashboardCache:
             try:
                 p.unlink(missing_ok=True)
             except OSError:
-                pass
+                pass  # quiet: a file left behind is served only for the exact data it was built from
 
     def _token(self, conn: psycopg.Connection) -> Generation:
         return _as_generation((self._token_fn or generation_token)(conn))

@@ -58,7 +58,7 @@ def network_key(address: str) -> str:
     """An IPv4 address as is; an IPv6 address as its /64; anything else (a test client's name) as is."""
     try:
         ip = ipaddress.ip_address(address)
-    except ValueError:
+    except ValueError:  # quiet: a test client's name is no address and is its own key
         return address
     if isinstance(ip, ipaddress.IPv6Address):
         if ip.ipv4_mapped is not None:
@@ -74,7 +74,7 @@ def _header(scope: Mapping[str, Any]) -> str | None:
             try:
                 return str(ipaddress.ip_address(text))
             except ValueError:
-                return None
+                return None  # quiet: a header that is no address is ignored; the peer's own is used
     return None
 
 
