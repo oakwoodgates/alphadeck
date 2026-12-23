@@ -107,7 +107,7 @@ def _retry_after_seconds(resp: Any) -> float | None:
     try:
         val = float(raw)
     except (TypeError, ValueError):
-        return None
+        return None  # quiet: the HTTP-date form; the exponential backoff applies instead
     if not math.isfinite(val) or val < 0:
         return None
     return val
@@ -117,7 +117,7 @@ def _host(url: str) -> str:
     """The URL's host for the request counters (never the path or query — no ticker, no CIK)."""
     try:
         return urlsplit(url).hostname or "unknown"
-    except Exception:  # noqa: BLE001 — a counter label never costs the request
+    except Exception:  # noqa: BLE001  # quiet: only a counter's label; the request itself goes on
         return "unknown"
 
 

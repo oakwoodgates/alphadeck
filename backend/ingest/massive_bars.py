@@ -121,7 +121,7 @@ def _num(v: object) -> Decimal | None:
     try:
         d = v if isinstance(v, Decimal) else Decimal(str(v))
     except (InvalidOperation, ValueError):
-        return None
+        return None  # quiet: not a number; the row's parser decides if the row stands
     return d if d.is_finite() else None
 
 
@@ -288,7 +288,7 @@ class MassiveBarSource:
         sep = "&" if "?" in clean_url else "?"
         try:
             import httpx  # lazy, mirroring the other clients
-        except ImportError:  # pragma: no cover — polite_get itself needs httpx
+        except ImportError:  # pragma: no cover  # quiet: polite_get raises it
             httpx = None
         try:
             resp = polite_get(
@@ -324,7 +324,7 @@ class MassiveBarSource:
         if path.exists():
             try:
                 return _from_compact(path.read_text(encoding="utf-8"), session=session)
-            except (ValueError, TypeError, AttributeError):
+            except (ValueError, TypeError, AttributeError):  # quiet: read live below, or raised
                 if not allow_live:
                     raise CacheMiss(
                         f"the cached Massive.com grouped day {session.isoformat()} is unreadable"
@@ -363,7 +363,7 @@ class MassiveBarSource:
         if path.exists():
             try:
                 return _from_compact_range(path.read_text(encoding="utf-8"))
-            except (ValueError, TypeError, AttributeError):
+            except (ValueError, TypeError, AttributeError):  # quiet: read live below, or raised
                 if not allow_live:
                     raise CacheMiss(
                         f"the cached Massive.com range {symbol} {start}..{end} is unreadable"
@@ -395,18 +395,18 @@ class MassiveBarSource:
         for p in (directory or self._cache_dir).iterdir():
             m = pattern.match(p.name)
             if m is None:
-                continue
+                continue  # quiet: not one of this cache's files
             try:
                 if date.fromisoformat(m.group(1)) < cutoff:
                     p.unlink()
-            except (ValueError, OSError):
+            except (ValueError, OSError):  # quiet: an old cache file stays until the next prune
                 continue  # a prune never costs the read
 
 
 def _body(resp: Any) -> str:
     try:
         return str(resp.text)
-    except Exception:  # noqa: BLE001 — an unreadable error body reads as no body
+    except Exception:  # noqa: BLE001  # quiet: the raised error still carries the HTTP status
         return ""
 
 

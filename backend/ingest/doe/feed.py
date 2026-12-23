@@ -217,7 +217,7 @@ def run_doe_feed(
             tenant_id=tenant_id,
             source_ref=catalyst.source_ref,
         ):
-            continue  # a fixture replay, not new information — see ``skip_stored``
+            continue  # quiet: a fixture replay of a stored award, which is still in the returned list
         ingest_catalyst(
             conn,
             sec,

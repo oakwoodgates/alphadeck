@@ -369,7 +369,9 @@ class GapSource:
         try:
             got = self.source.bars(symbol, min(rest), max(rest), allow_live=self.allow_live)
         except (NotServedYet, CacheMiss, MassiveBarsError, ValueError) as e:
-            return MassiveRead(out, tuple(rest), note=f"{type(e).__name__}: {e}"[:200])
+            return MassiveRead(
+                out, tuple(rest), note=f"{type(e).__name__}: {e}"[:200]
+            )  # quiet: the note reaches the pass as the fill error, and the dates as unread
         keep = set(rest)
         out.update({d: b for d, b in got.items() if d in keep})
         return MassiveRead(out)

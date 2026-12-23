@@ -74,7 +74,7 @@ def _ymd(s: str | None) -> date | None:
         return None
     try:
         return datetime.strptime(s.strip(), "%Y%m%d").date()
-    except ValueError:
+    except ValueError:  # quiet: public_date_of uses the index date, or raises
         return None
 
 
@@ -100,15 +100,15 @@ def parse_header(text: str) -> FundHeader:
     for raw in text.splitlines():
         line = raw.strip()
         if not line:
-            continue
+            continue  # quiet: a blank line
         if line.startswith("<SEC-HEADER>"):
             m0 = _FIRST_LINE.match(line)
             if m0:
                 released = _ymd(m0.group(1))
-            continue
+            continue  # quiet: the opening line, whose date was just read
         m = _LINE.match(line)
         if m is None:
-            continue
+            continue  # quiet: not a tag line, and the header's facts are all tags
         closing, tag, value = m.group(1), m.group(2), m.group(3).strip()
         if closing:
             if tag == "FILER":
@@ -124,7 +124,7 @@ def parse_header(text: str) -> FundHeader:
                 kind = None
             elif tag == "EXISTING-SERIES-AND-CLASSES-CONTRACTS":
                 kind = None
-            continue
+            continue  # quiet: a closing tag, handled just above
         if tag == "FILER":
             in_filer, in_company = True, False
             cur_name = cur_cik = None

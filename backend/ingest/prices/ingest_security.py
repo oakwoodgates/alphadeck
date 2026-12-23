@@ -166,7 +166,7 @@ def plan_overlap(
     old: list[dict] = []
     for r in fresh:
         if r["d"] > last:
-            continue  # the tail, appended by the caller
+            continue  # quiet: the tail, appended by the caller
         prior = stored.get(r["d"])
         if prior is None:
             # unseen d inside the overlap = a hole the source backfilled — store it (new info, not a
@@ -288,7 +288,7 @@ def ingest_bars_for_security(
                 now=now,
                 pending=pending_splits(listed, on=day),
             )
-        except Exception as e:  # noqa: BLE001 — a fill fault never costs the vendor's bars
+        except Exception as e:  # noqa: BLE001  # quiet: the pass names it as fill_error
             fill, fill_error = FillPlan(), f"{type(e).__name__}: {e}"[:200]
         if fill.fills:
             fresh = sorted([*fresh, *(f.bar() for f in fill.fills)], key=lambda r: r["d"])
@@ -463,7 +463,7 @@ def _guard(
             old = full.get(r["d"])
             nc, oc = _num(r.get("close")), _num(old.get("close")) if old else None
             if r["d"] in ours or r["d"] >= g.split.effective_date or not (nc and oc):
-                continue
+                continue  # quiet: not a pre-split bar the vendor itself moved; this loop only counts those
             if abs(math.log(nc / oc) - math.log(k)) <= math.log(SCALE_BAND):
                 n += 1
         if n:
@@ -485,7 +485,7 @@ def _guard(
             vendor_rebased=rebased,
             t4_before=sr.t4_labels(_tape(full), asof=day),
         )
-    except Exception as e:  # noqa: BLE001 — no record, no write: the pre-split bars wait, flagged
+    except Exception as e:  # noqa: BLE001  # quiet: returned as a refusal, which the pass names
         return _Guarded(
             post_tail,
             post_overlap,
@@ -532,7 +532,7 @@ def _write_provenance(
         old = full.get(r["d"])
         if old is None:
             added.append(r["d"].isoformat())
-            continue
+            continue  # quiet: listed under ``added`` in the provenance file
         oc, nc = _num(old.get("close")), _num(r.get("close"))
         bars.append(
             {

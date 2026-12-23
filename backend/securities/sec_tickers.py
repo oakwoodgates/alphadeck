@@ -237,14 +237,14 @@ def cached_tickers_by_cik(cache_dir: Path | None = None) -> dict[str, tuple[str,
     path = _cache_path(cache_dir)
     try:
         key = (str(path), path.stat().st_mtime_ns)
-    except OSError:
+    except OSError:  # quiet: None means not read; the Skipped filings card says unchecked
         return None
     hit = _BY_CIK_MEMO.get(key)
     if hit is not None:
         return hit
     try:
         rows = rows_from_raw(json.loads(path.read_text(encoding="utf-8")))
-    except Exception:  # noqa: BLE001 — a damaged cache reads as "not read", never a failed pass
+    except Exception:  # noqa: BLE001  # quiet: None means not read, never that no ticker is listed
         return None
     out: dict[str, list[str]] = {}
     for r in rows:

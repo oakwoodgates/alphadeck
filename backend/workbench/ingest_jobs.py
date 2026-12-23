@@ -226,9 +226,7 @@ def _run_one(job: IngestJob) -> "IngestJob | None":
     try:
         result = job.runner(frozenset(job.security_ids))
         status, error = "done", None
-    except (
-        IngestJobError
-    ) as exc:  # a curated, operator-facing message (the partial-failure summary)
+    except IngestJobError as exc:  # quiet: the job is stored as failed with this message
         error = str(exc)
         if exc.detail:
             # the raw per-leg text: logged under a reference, shown to a steward only (the error contract)
@@ -236,7 +234,7 @@ def _run_one(job: IngestJob) -> "IngestJob | None":
             errors.log_failure(500, error, ref, exc, detail=detail)
         else:
             _log.warning("ingest job %s (thesis %s) failed: %s", job.job_id, job.thesis_id, exc)
-    except Exception as exc:  # noqa: BLE001 — an unexpected fault becomes a visible failed job
+    except Exception as exc:  # noqa: BLE001  # quiet: the job is stored as failed with a reference
         # the error contract: the fixed sentence + a reference for everyone, the description for a steward only;
         # the traceback is logged under the reference (logger ``alphadeck.errors``)
         ref, detail = errors.new_reference(), errors.describe(exc)

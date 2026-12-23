@@ -76,7 +76,7 @@ def _dec(v: object) -> Decimal | None:
     try:
         d = Decimal(str(v)) if not isinstance(v, Decimal) else v
     except (InvalidOperation, ValueError):
-        return None
+        return None  # quiet: parse_splits_page counts a row with no ratio as skipped
     if not d.is_finite() or d <= 0:
         return None
     # an integral value reads as the integer: v1 serves ``16.0`` where v3 served ``16`` (the same stored numeric)
@@ -151,7 +151,7 @@ class PolygonSplitSource:
         sep = "&" if "?" in clean_url else "?"
         try:
             import httpx  # lazy, mirroring the other clients
-        except ImportError:  # pragma: no cover — polite_get itself needs httpx
+        except ImportError:  # pragma: no cover  # quiet: polite_get raises it
             httpx = None
         try:
             resp = polite_get(

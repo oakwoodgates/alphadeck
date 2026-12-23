@@ -290,7 +290,7 @@ def _tickers_not_in_master(
     try:
         with _savepoint(conn):
             found = master.ids_for_tickers(conn, clean, tenant_id=tenant_id)
-    except Exception as exc:  # noqa: BLE001 — fail-open
+    except Exception as exc:  # noqa: BLE001  # quiet: the caller adds a note
         _log.warning("blueprint: anchor master lookup skipped (%s: %s)", type(exc).__name__, exc)
         return None
     known = {k.upper() for k in found}
@@ -319,12 +319,12 @@ def extract_anchor_phrases(
         seen_in_doc: set[str] = set()
         for a, b in zip(tokens, tokens[1:], strict=False):
             if a == b or a in _STOPWORDS or b in _STOPWORDS:
-                continue
+                continue  # quiet: a repeated or common word makes no phrase
             if len(a) < 3 or len(b) < 3:
-                continue
+                continue  # quiet: too short a word to make a phrase
             phrase = f"{a} {b}"
             if phrase in skip or assign_tier(phrase) is None:
-                continue
+                continue  # quiet: already proposed, or generic filing language
             term_freq[phrase] += 1
             if phrase not in seen_in_doc:
                 seen_in_doc.add(phrase)
@@ -478,12 +478,12 @@ def build_thesis_blueprint(
         for ut in proposal.umbrella_terms:
             k = ut.term.casefold()
             if k in seen_umbrella:
-                continue
+                continue  # quiet: already listed as a seed or an earlier term
             probe = probe_by_key.get(k)
             gated_tier = _gate_blueprint_term(ut.term, ut.recommended_tier, probe)
             if gated_tier is None:
                 boilerplate.append(ut.term)
-                continue
+                continue  # quiet: kept in ``boilerplate``, which a cut note names
             seen_umbrella.add(k)
             umbrella_out.append(
                 ProbedTermOut(
@@ -504,7 +504,7 @@ def build_thesis_blueprint(
                 gated_tier = _gate_blueprint_term(lt.term, lt.recommended_tier, probe)
                 if gated_tier is None:
                     boilerplate.append(lt.term)
-                    continue
+                    continue  # quiet: kept in ``boilerplate``, which a cut note names
                 link_terms.append(
                     ProbedTermOut(
                         term=lt.term,

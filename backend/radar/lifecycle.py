@@ -84,13 +84,13 @@ def _mention_drop_detected_date(md: dict, updated_at: object) -> date:
         s = raw_date.strip()
         try:
             return date.fromisoformat(s)
-        except ValueError:
+        except ValueError:  # quiet: tried as a timestamp next, then the row's own update time
             try:
                 dt = datetime.fromisoformat(s)
                 if dt.tzinfo is None:
                     dt = dt.replace(tzinfo=timezone.utc)
                 return market_date_of(dt)
-            except ValueError:
+            except ValueError:  # quiet: the row's own update time dates it below
                 pass
     elif isinstance(raw_date, date) and not isinstance(raw_date, datetime):
         return raw_date
@@ -125,7 +125,7 @@ def read_lifecycle_alerts(
         seen_for_card: set[UUID] = set()
         for m in t.basket:
             if m.security_id is None or m.security_id in seen_for_card:
-                continue
+                continue  # quiet: no company bound, or the company is already mapped for this card
             seen_for_card.add(m.security_id)
             members_by_sid.setdefault(m.security_id, []).append((t, m.ticker, m.segment))
 
@@ -146,14 +146,14 @@ def read_lifecycle_alerts(
         sec = secs.get(sid)
         for ev in evs:
             if ev.event_kind not in _SEVERITY_BY_KIND:
-                continue
+                continue  # quiet: cannot happen: the table allows only kinds this map holds
             kind: AlertKind = ev.event_kind  # type: ignore[assignment]
             severity = _SEVERITY_BY_KIND[kind]
             summary = (ev.detail or "").strip() or _DEFAULT_SUMMARY_BY_KIND[kind]
             for thesis, m_ticker, m_seg in members_by_sid.get(sid, []):
                 dedup = (thesis.id, sid, kind, ev.accession)
                 if dedup in seen_keys:
-                    continue
+                    continue  # quiet: the same event is already listed for this card
                 seen_keys.add(dedup)
                 ticker = (sec.ticker if sec and sec.ticker else m_ticker) or None
                 company_name = (sec.name if sec and sec.name else ticker) or ev.cik
@@ -200,17 +200,17 @@ def read_lifecycle_alerts(
         sid = row["security_id"]
         thesis = thesis_by_id.get(tid)
         if thesis is None or sid is None or (tid, sid) not in active_member_seg:
-            continue
+            continue  # quiet: the company has left the card's basket since
         ev_json = row.get("evidence_json") or {}
         md = ev_json.get("mention_drop") if isinstance(ev_json, dict) else None
         if not isinstance(md, dict):
-            continue
+            continue  # quiet: cannot happen: the Gardener writes the drop as an object
         detected = _mention_drop_detected_date(md, row.get("updated_at"))
         if detected < cutoff:
-            continue
+            continue  # quiet: detected before the window the page asked for
         dedup = (tid, sid, "mention_drop", None)
         if dedup in seen_keys:
-            continue
+            continue  # quiet: this company's drop is already listed for this card
         seen_keys.add(dedup)
         prior_terms = [str(x) for x in (md.get("prior_matched_terms") or []) if x]
         if prior_terms:

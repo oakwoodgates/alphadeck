@@ -30,12 +30,12 @@ def card_inputs(
         for m in t.basket:
             sec = secs.get(m.security_id) if m.security_id else None
             if sec is not None and sec.instrument_kind == "etf":
-                continue
+                continue  # quiet: a fund, not a company; the matcher reads company members only
             if sec is None and m.segment == ETFS_LABEL:
-                continue
+                continue  # quiet: an unresolved row on the ETFs link is a fund, not a company
             key = (m.ticker, m.segment)
             if key in seen:
-                continue
+                continue  # quiet: the same ticker on the same link, already added
             seen.add(key)
             companies.append(CompanyRef(m.ticker, sec.name if sec else None, m.segment))
         cards.append(CardInput(str(t.id), t.name, list(t.term_set), companies))

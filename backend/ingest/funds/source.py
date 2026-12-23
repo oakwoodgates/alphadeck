@@ -48,7 +48,7 @@ def _is_http_404(e: Exception) -> bool:
     other clients."""
     try:
         import httpx
-    except ImportError:  # pragma: no cover — with httpx absent, no httpx error can have been raised
+    except ImportError:  # pragma: no cover  # quiet: without httpx no error can be a 404
         return False
     return isinstance(e, httpx.HTTPStatusError) and e.response.status_code == 404
 
@@ -74,7 +74,7 @@ class GlobalXFundSource:
                 allow_live=allow_live,
                 force_refresh=force_refresh,
             )
-        except Exception as e:
+        except Exception as e:  # quiet: a 404 is another family's fund; the rest raise
             if _is_http_404(e):
                 return None  # another family's fund — an expected miss, not an error
             raise
@@ -103,7 +103,7 @@ class StockAnalysisFundSource:
                 allow_live=allow_live,
                 force_refresh=force_refresh,
             )
-        except Exception as e:
+        except Exception as e:  # quiet: a 404 is a fund not listed there; the rest raise
             if _is_http_404(e):
                 return None  # not listed there — a miss, not an error
             raise
@@ -149,7 +149,7 @@ class IssuerFirstFundSource:
             if snap is not None:
                 return snap
             stories.append("fallback: no coverage")
-        except Exception as e:  # noqa: BLE001 — collected into the visible combined failure below
+        except Exception as e:  # noqa: BLE001  # quiet: named in the error raised below
             stories.append(f"fallback: {e}")
         raise FundSharesUnavailable(f"no samplable source for {ticker} ({'; '.join(stories)})")
 
