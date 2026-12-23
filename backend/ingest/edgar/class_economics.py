@@ -41,7 +41,7 @@ def parse_number(phrase: str) -> float | None:
     cur, seen = 0, False
     for t in re.findall(r"[a-z]+", s):
         if t == "and":
-            continue
+            continue  # quiet: the "and" inside a number
         if t in NUMBER_WORDS:
             cur += NUMBER_WORDS[t]
             seen = True
@@ -244,7 +244,7 @@ def _mentions(s: str, classes: tuple[ShareClass, ...]) -> list[_Mention]:
     for m in _LETTER_LIST_RE.finditer(s):
         taken.append(m.span())
         if blocked(m.end(), m.start()):
-            continue
+            continue  # quiet: units, warrants or preferred, not the class's own stock
         for x in _LIST_LETTER_RE.finditer(m.group("list")):
             at = m.start("list") + x.start()
             out.append(
@@ -257,10 +257,10 @@ def _mentions(s: str, classes: tuple[ShareClass, ...]) -> list[_Mention]:
             )
     for m in _LETTER_RE.finditer(s):
         if not free(*m.span()):
-            continue
+            continue  # quiet: already read as part of a list of classes
         taken.append(m.span())
         if blocked(m.end(), m.start()):
-            continue
+            continue  # quiet: a unit's or warrant's class, not the stock itself
         out.append(
             _Mention(
                 m.start(), m.end(), own(letters.get(m.group(1).replace("-", ""), _FOREIGN), m.end())
@@ -272,10 +272,10 @@ def _mentions(s: str, classes: tuple[ShareClass, ...]) -> list[_Mention]:
             out.append(_Mention(m.start(), m.end(), letters[m.group(1)]))
     for m in _NAMED_RE.finditer(s):
         if not free(*m.span()) or blocked(m.end()):
-            continue
+            continue  # quiet: already read above, or a unit's or warrant's
         words = _norm_words(re.findall(r"[A-Za-z-]+", m.group(1)))
         if not words:
-            continue
+            continue  # quiet: no words here name a class
         taken.append(m.span())
         out.append(_Mention(m.start(), m.end(), _named_target(words, classes)))
     generic = [i for i, c in enumerate(classes) if c.generic]
@@ -659,12 +659,12 @@ def _read(text: str, classes: tuple[ShareClass, ...]) -> tuple[
     for t in trig.finditer(text):
         s, e = _sentence(text, t.start(), t.end())
         if (s, e) in spans:
-            continue
+            continue  # quiet: this sentence is already read
         spans.add((s, e))
         sent = text[s:e]
         ms = _mentions(sent, classes)
         if not ms:
-            continue
+            continue  # quiet: the sentence names no share class
         zeros = list(_ZERO_RE.finditer(sent))
         denials = list(_DENIAL_ZERO_RE.finditer(sent))
         vetoed = bool(denials) and _denial_vetoed(sent)
@@ -682,7 +682,7 @@ def _read(text: str, classes: tuple[ShareClass, ...]) -> tuple[
                         for one in _members(ms, subj):
                             if one.target != _FOREIGN and vetoed:
                                 carved.add(one.target)
-                    continue
+                    continue  # quiet: this denial gives no weight, and a class with no weight is flagged
             for one in dict.fromkeys(x for subj in subjects for x in _members(ms, subj)):
                 if one.target != _FOREIGN:
                     into.setdefault(one.target, []).append(
@@ -944,13 +944,13 @@ def _conversion(
     one = _ONE_FOR_ONE_RE.search(rest)
     for hit, k in ((basis, None), (one, 1.0)):
         if hit is None:
-            continue
+            continue  # quiet: the sentence has no wording of this kind
         # the target is the first class after the verb, before the basis ("convertible to Class A
         # shares on a 100:1 basis") or after it ("convertible, share for share, into Class A common
         # stock")
         ref = _after(ms, c.end())
         if ref is None or ref.target == _FOREIGN or ref.start > c.end() + len(rest):
-            continue
+            continue  # quiet: no class to convert into; the caller keeps the terms as stated, unweighed
         ratio = k if k is not None else parse_number(hit.group(1))
         if ratio:
             return subj, ref.target, ratio / each

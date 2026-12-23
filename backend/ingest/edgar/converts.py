@@ -99,7 +99,7 @@ def _drop_script_style(html: str) -> str:
         name = m.group(1)
         if name.lower() in dead:
             pos = m.start() + 1
-            continue
+            continue  # quiet: no closing tag follows, so the text stays
         # a cheap test first: no close of this name in any case fold after the opening means no match here or later.
         # When one exists the match itself runs from this opening (the backreference's own case rule, which is
         # narrower than a case-insensitive literal: "</ſcript>" is not a close of "<script"), and stops at its close
@@ -110,7 +110,7 @@ def _drop_script_style(html: str) -> str:
         if end is None:  # no close after here: none after any later opening of this name either
             dead.add(name.lower())
             pos = m.start() + 1
-            continue
+            continue  # quiet: no closing tag for this block, so its text stays
         out.append(html[last : m.start()])
         out.append(" ")
         last = pos = end
@@ -271,7 +271,7 @@ def _tolerable_fetch_error(e: Exception) -> bool:
     try:
         import httpx  # lazy, mirroring the clients — the package imports without it
     except ImportError:  # pragma: no cover — with httpx absent, no httpx error can have been raised
-        return False
+        return False  # quiet: no httpx, so no httpx error; the caller raises it again
     return isinstance(e, httpx.HTTPError)
 
 
@@ -295,7 +295,7 @@ def discover_convert_issuance(
     fetch_failed = 0  # of those, how many failed the fetch (tolerated + counted)
     for form, accession, doc in zip(forms, accns, docs):
         if form != "8-K" or not doc:
-            continue
+            continue  # quiet: not an 8-K with a document to read
         if scanned >= max_scan:
             break
         scanned += 1

@@ -109,7 +109,7 @@ def ingest_filing_index(
             skipped.append((label, f"{SKIP_BAD_DATE} {raw_filed!r}"))
             continue
         if accession in seen:
-            continue  # already stored — insert-only, the first sighting wins
+            continue  # quiet: already stored; the first sighting wins
         if accession in batched:
             skipped.append((label, SKIP_LISTED_TWICE))
             continue

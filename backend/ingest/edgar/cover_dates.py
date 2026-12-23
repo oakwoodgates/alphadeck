@@ -204,13 +204,13 @@ def sentences(text: str) -> list[tuple[int, int]]:
         if text[m.start()] == "." and (
             token.lower().rstrip(".") in _ABBREVIATIONS or _DOTTED_ABBR_RE.fullmatch(token)
         ):
-            continue
+            continue  # quiet: an abbreviation's period; the sentence goes on
         if (
             text[m.start()] == "."
             and token.lower().rstrip(".") in _MONTH_ABBREVIATIONS
             and _DAY_AFTER_RE.match(text, m.end())
         ):
-            continue  # "At Dec. 31, 2025": a month's abbreviation before its day
+            continue  # quiet: "At Dec. 31, 2025": a month's abbreviation before its day
         spans.append((start, m.start() + 1))
         start = m.end()
     if start < len(text):
@@ -225,7 +225,9 @@ def _day(m: re.Match[str]) -> date | None:
     try:
         return date(int(year), _MONTHS[month.lower().rstrip(".")], int(day))
     except (KeyError, ValueError):
-        return None
+        return (
+            None  # quiet: not a real day; a count left without a date is flagged ``count-undated``
+        )
 
 
 def first_date(text: str) -> date | None:
@@ -248,7 +250,7 @@ def _dates_in(sentence: str, base: int, filed: date) -> list[CoverDate]:
                     base + at,
                     CoverDate(filed, what, base + at, base + m.end("what"), "filing-day"),
                 )
-                continue
+                continue  # quiet: read as the filing day
             for d in _DATE_RE.finditer(what):
                 day = _day(d)
                 if day is not None:
@@ -264,7 +266,7 @@ def _counts_in(sentence: str, base: int, dates: list[CoverDate]) -> list[CoverCo
     for m in COUNT_RE.finditer(sentence):
         s, e = base + m.start(), base + m.end()
         if any(d.start <= s < d.end for d in dates):
-            continue
+            continue  # quiet: part of a date, not a count
         out.append(CoverCount(float(re.sub(r"[,\s\u00a0]", "", m.group(0))), m.group(0), s, e))
     return out
 
@@ -307,14 +309,14 @@ def date_cover(segment: str, filed: date, *, annual: bool = True) -> CoverDating
         dates = _dates_in(sentence, base, filed)
         counts = _counts_in(sentence, base, dates)
         if not counts:
-            continue
+            continue  # quiet: the sentence prints no count
         if not dates:
             undated.extend(counts)
-            continue
+            continue  # quiet: kept in ``undated``, which the reader flags
         pairs = _pair(sentence, counts, dates)
         if pairs is None:
             ambiguous.append((base, base + len(sentence)))
-            continue
+            continue  # quiet: kept in ``ambiguous``, flagged ``count-date-ambiguous``
         for c, d in pairs:
             by_day.setdefault(d.day, []).append((c, d, base, base + len(sentence)))
     readings: list[DatedReading] = []
