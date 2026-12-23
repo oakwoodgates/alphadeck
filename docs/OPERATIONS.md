@@ -149,7 +149,8 @@ is WSL.
 - **It does not refuse on** the per-company write lock (an interrupted ingest leg rolls back and the next run
   appends what is missing) or the onboarding job (it resumes from its per-name checkpoint, and its lock dies with the
   container).
-- **Status reads carry a steward's token,** `ALPHADECK_OPS_TOKEN` from `.env`, never printed. Each read tries
+- **Status reads carry a steward's token,** `ALPHADECK_OPS_TOKEN` from `.env`, never printed. It ends when that
+  steward's password changes; the script refuses until a new one is in `.env`. Each read tries
   `[::1]`, then `127.0.0.1`, never `localhost`: Docker Desktop's IPv4 loopback forward can reset while IPv6
   answers.
 - **It verifies** health, the `/api` proxy, each rebuilt container's `ALPHADECK_IMAGE_SHA`, the cron's boot lines,

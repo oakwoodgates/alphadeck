@@ -90,7 +90,7 @@ def test_disable_enable_and_reset_password(conn):
     assert auth.find_user_by_email(conn, "c@example.test")["disabled_at"] is not None
     users.set_disabled(conn, "c@example.test", False)
     assert auth.find_user_by_email(conn, "c@example.test")["disabled_at"] is None
-    new = users.reset_password(conn, "c@example.test")
+    new, _ = users.reset_password(conn, "c@example.test")
     conn.commit()
     assert auth.verify_password(
         auth.find_user_by_email(conn, "c@example.test")["password_hash"], new

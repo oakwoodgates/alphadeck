@@ -3,7 +3,8 @@
 How the API and the UI treat what comes in and what goes out: one output rule per context, the error contract,
 the request limits, the caller's address, published ports, TLS and the Content-Security-Policy. Read it before
 you add a link field, a Slack message, a nginx location, an error path, a request field or a throttle. Sign-in,
-roles and allowances are in [AUTH](AUTH.md).
+roles and allowances are in [AUTH](AUTH.md), with what a password change ends: the user's other sessions, API
+tokens and connected apps.
 
 ## Code
 

@@ -214,6 +214,7 @@ def list_tokens(
 @router.post("/tokens", response_model=TokenCreatedOut, status_code=201)
 def create_token(
     req: TokenCreateIn,
+    request: Request,
     user: CurrentUser = Depends(require_user),
     conn: psycopg.Connection = Depends(get_conn),
 ) -> TokenCreatedOut:
@@ -228,6 +229,7 @@ def create_token(
         raise HTTPException(
             status_code=400, detail=f"a token name needs 1 to {MAX_TOKEN_NAME} characters"
         )
+    auth.confirm_caller(conn, request, user)
     if auth.count_live_api_tokens(conn, user.id) >= MAX_LIVE_TOKENS:
         conn.rollback()
         raise HTTPException(status_code=409, detail="too many tokens; revoke one first")

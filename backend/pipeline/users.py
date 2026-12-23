@@ -188,19 +188,32 @@ def set_role(conn: psycopg.Connection, email: str, role: str) -> UUID:
     return row["id"]
 
 
-def reset_password(conn: psycopg.Connection, email: str, password: str | None = None) -> str | None:
-    """Set a new password (generated when none is given; returned so it can be printed once) and sign every
-    session of the user out."""
+def reset_password(
+    conn: psycopg.Connection, email: str, password: str | None = None
+) -> tuple[str | None, auth.EndedAccess]:
+    """Set a new password, sign every session of the user out and end their API tokens and connected apps
+    (``auth.set_password``). Returns ``(generated password or None, what ended)``: a password is generated when
+    none is given."""
     row = _require_user(conn, email)
     generated = None
     if password is None:
         password = generated = generate_password()
     try:
-        auth.set_password(conn, row["id"], password)
+        ended = auth.set_password(conn, row["id"], password)
     except ValueError as exc:
         raise UserError(str(exc)) from exc
     auth.revoke_other_sessions(conn, row["id"], None)
-    return generated
+    return generated, ended
+
+
+def _ended_line(ended: auth.EndedAccess) -> str:
+    def count(n: int, noun: str) -> str:
+        return f"{n} {noun}{'' if n == 1 else 's'}"
+
+    return (
+        "API tokens and connected apps end with a password change and must be made again: ended "
+        f"{count(ended.api_tokens, 'API token')} and {count(ended.connected_apps, 'connected app')}"
+    )
 
 
 def list_users(conn: psycopg.Connection) -> list[dict[str, Any]]:
@@ -304,7 +317,9 @@ def _build_parser() -> argparse.ArgumentParser:
     )
     sr.add_argument("--email", required=True)
     sr.add_argument("--role", required=True, choices=auth.ROLES)
-    r = sub.add_parser("reset-password", help="set a new password and sign every session out")
+    r = sub.add_parser(
+        "reset-password", help="set a new password; ends every session, API token and connected app"
+    )
     r.add_argument("--email", required=True)
     r.add_argument("--password-stdin", action="store_true")
     sub.add_parser("list", help="every user (no hashes)")
@@ -422,9 +437,10 @@ def run(
             emit(f"set role of user {uid} to {args.role}")
         elif args.cmd == "reset-password":
             pw = _read_password(stdin) if args.password_stdin else None
-            generated = reset_password(conn, args.email, pw)
+            generated, ended = reset_password(conn, args.email, pw)
             conn.commit()
             emit("password reset; every session of the user is signed out")
+            emit(_ended_line(ended))
             _report_reset(conn, args.email)
             if generated is not None:
                 emit(f"password (shown once): {generated}")

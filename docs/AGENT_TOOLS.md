@@ -233,7 +233,7 @@ The SDK (`mcp`) is a base dependency (the API image mounts the hosted server); t
   `Authorization: Bearer <token>` from `ALPHADECK_MCP_TOKEN` in the environment the client launches it from; it is
   never an argument (an argv is visible to every process) and never logged. Mint one per user on the stack it reads
   with `python -m pipeline.users token create --email <you> --name mcp` (or Settings > Agents): a read-only token
-  holding the user's role scopes, which is all the tools need. Prod and dev keep separate users, and the two servers
+  holding the user's role scopes, which is all the tools need. It ends when the user's password changes. Prod and dev keep separate users, and the two servers
   share the one variable, so set it to the token of the stack you read.
 - **The stdio command.** Any client runs `alphadeck-mcp --backend-base http://127.0.0.1:<port>` over stdio, with
   `ALPHADECK_MCP_TOKEN` in its environment. The base must be a loopback origin with an explicit port; `--timeout` and `--trace` are in `--help`.

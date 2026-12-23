@@ -112,11 +112,11 @@ How a request is tied to a person and a workspace. A browser signs in with an em
 | Piece | Modules | Symbols | Node |
 |---|---|---|---|
 | Sign-in, sign-out, who am I, change password | `backend/app/routers/auth.py` | `login, logout, me, change_password` | `LOGIN` |
-| The gate, sessions, tokens, throttles, roles | `backend/app/auth.py` | `require_user, require_super_admin, require_steward_session, restricted_may, system_may, capped_role, create_session, begin_attempt` | `D_BEARER` |
+| The gate, sessions, tokens, throttles, roles | `backend/app/auth.py` | `require_user, require_super_admin, require_steward_session, restricted_may, system_may, capped_role, create_session, set_password, confirm_caller, begin_attempt` | `D_BEARER` |
 | The sliding cookie | `backend/app/session_cookie.py` | `SlidingSessionCookie` | `SLIDE` |
 | The caller's address and the throttles | `backend/app/client_address.py, backend/app/throttle.py` | `client_address, FailureLockout, SlidingWindow` | `D_THROTTLE` |
 | Authorization server routes and provider | `backend/app/oauth/server.py, backend/app/oauth/provider.py` | `build_oauth_routes, mount_oauth, AlphaDeckAuthProvider` | `D_AUTHZ` |
-| OAuth tables | `backend/app/oauth/store.py` | `grantable, decide_consent, upsert_grant, use_code, issue_tokens, rotate_refresh, revoke_grant, gate_lookup` | `GRANT` |
+| OAuth tables | `backend/app/oauth/store.py` | `grantable, decide_consent, upsert_grant, use_code, issue_tokens, rotate_refresh, revoke_grant, revoke_user_grants, gate_lookup` | `GRANT` |
 | The consent page | `backend/app/routers/oauth_consent.py` | `get_consent, decide_consent` | `CONSENT` |
 | The hosted endpoint's verifier | `backend/agent_tools/hosted.py` | `MeVerifier, build_hosted` | `MCP_EP` |
 | Workspace and ownership | `backend/app/deps.py` | `get_workspace, get_thesis_or_404` | `WS` |

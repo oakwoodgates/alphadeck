@@ -77,7 +77,12 @@ authenticates its own way; none reads workspace data without a user's token ([CO
 - Only a few argon2 checks run at once (`auth.password_check_slot`, sign-in and change-password alike); a check
   that finds no slot in time answers 503 with `Retry-After`, and a 503 never counts as a failure. The throttles
   and the slots are in-process (one API worker).
-- A new password has at least `auth.MIN_PASSWORD_LEN` characters. Changing it signs out every other session.
+- A new password has at least `auth.MIN_PASSWORD_LEN` characters. Changing it signs out every other session and
+  ends every API token and connected app of the user in the same transaction (`auth.set_password`, for the route
+  and the CLI reset alike); the user makes them again. It holds the user's row lock, under which a new token or a
+  consent checks its caller again (`auth.confirm_caller`), so one in progress is ended or refused. After a
+  steward's change, mint `ALPHADECK_OPS_TOKEN` again: `scripts/deploy.sh` refuses until then.
+  `backend/tests/app/test_password_change_ends_access.py` pins it.
 - The steward's issue log counts access events (`app/access_issues.py`): a pause or OAuth limit when it trips, a
   bearer refused at `/mcp` and why, a failed `/token` request by error code, an unanswerable consent, and a
   password reset or account disable or enable. A report names the account's id or "unknown address"; never typed
@@ -108,7 +113,7 @@ Every `/account` route acts on the caller's own rows (no user id in a path) and 
 |---|---|---|
 | `POST /auth/login` | anyone | sets the cookie; the protections above |
 | `POST /auth/logout`, `GET /auth/me` | anyone signed in | `/auth/me` adds a `token` object (principal, client id, scopes, an OAuth token's resource) for a bearer, and `account_role`, the account's own role beside the bearer's capped `role`; the hosted `/mcp` endpoint reads it |
-| `POST /auth/change-password` | a session or a full personal token | 400 on a wrong current password, 429 after too many |
+| `POST /auth/change-password` | a session or a full personal token | ends the user's other sessions, API tokens and connected apps; 400 on a wrong current password, 429 after too many |
 | `PUT /account/profile` | the user | display name and email; an email change, case included, needs `current_password` (else 400; a wrong one counts as at change-password); 409 on another user's email |
 | `GET`, `PUT`, `DELETE /account/notifications/slack-webhook`; `POST .../test` | the user | the URL is write-only (a webhook URL is a credential) and must be a Slack hooks URL; the test posts one line through the real path |
 | `GET /account/agents` | the user | whether the install is hosted, the connector URL, whether OAuth is mounted |
@@ -281,7 +286,7 @@ the backend container (`docker exec -it alphadeck-backend-1 python -m pipeline.u
 | `create` | a user and, by default, a new workspace with the default caps; `--workspace <uuid>` attaches to an existing one; `--founding` attaches to the founding workspace and is only for the operator who holds the founding cards |
 | `disable`, `enable` | refuse or restore sign-in; live sessions and tokens stop at once |
 | `set-role` | `user` or `super_admin`, effective on the next request |
-| `reset-password` | a new password; signs every session out |
+| `reset-password` | a new password; ends every session, API token and connected app, and prints how many tokens and apps |
 | `list` | users, roles, workspaces, whether a webhook is set, sessions and tokens; never a hash or a URL |
 | `token create`, `token revoke` | a personal access token, printed once: read-only with the user's role scopes, or full (it can change things) with `--write` |
 | `oauth-client list`, `add`, `disable` | the OAuth clients ([CONNECTORS](CONNECTORS.md)) |
