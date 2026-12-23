@@ -26,10 +26,12 @@ window.FLOWCHART_STAMPS = {
     "changed": []
   },
   "discovery-to-basket": {
-    "state": "verified",
+    "state": "stale",
     "date": "2026-12-23",
     "count": 28,
-    "changed": []
+    "changed": [
+      "backend/app/routers/build_studio.py"
+    ]
   },
   "editions": {
     "state": "verified",
@@ -56,10 +58,12 @@ window.FLOWCHART_STAMPS = {
     "changed": []
   },
   "form-nport": {
-    "state": "verified",
+    "state": "stale",
     "date": "2026-12-23",
     "count": 16,
-    "changed": []
+    "changed": [
+      "backend/app/routers/build_studio.py"
+    ]
   },
   "monitors-to-admin": {
     "state": "verified",
@@ -74,10 +78,12 @@ window.FLOWCHART_STAMPS = {
     "changed": []
   },
   "onboarding": {
-    "state": "verified",
+    "state": "stale",
     "date": "2026-12-23",
     "count": 30,
-    "changed": []
+    "changed": [
+      "backend/app/routers/build_studio.py"
+    ]
   },
   "periodic-filings": {
     "state": "verified",
@@ -86,10 +92,12 @@ window.FLOWCHART_STAMPS = {
     "changed": []
   },
   "platform-values": {
-    "state": "verified",
+    "state": "stale",
     "date": "2026-12-23",
     "count": 42,
-    "changed": []
+    "changed": [
+      "backend/app/routers/build_studio.py"
+    ]
   },
   "price-data": {
     "state": "verified",
@@ -98,10 +106,12 @@ window.FLOWCHART_STAMPS = {
     "changed": []
   },
   "product-map": {
-    "state": "verified",
+    "state": "stale",
     "date": "2026-12-23",
     "count": 40,
-    "changed": []
+    "changed": [
+      "backend/app/routers/build_studio.py"
+    ]
   },
   "record-and-push": {
     "state": "verified",
@@ -122,10 +132,12 @@ window.FLOWCHART_STAMPS = {
     "changed": []
   },
   "sec-efts": {
-    "state": "verified",
+    "state": "stale",
     "date": "2026-12-23",
     "count": 35,
-    "changed": []
+    "changed": [
+      "backend/app/routers/build_studio.py"
+    ]
   },
   "sec-ticker-files": {
     "state": "verified",
@@ -134,10 +146,12 @@ window.FLOWCHART_STAMPS = {
     "changed": []
   },
   "side-flows": {
-    "state": "verified",
+    "state": "stale",
     "date": "2026-12-23",
     "count": 44,
-    "changed": []
+    "changed": [
+      "backend/app/routers/build_studio.py"
+    ]
   },
   "sign-in-and-workspaces": {
     "state": "verified",

@@ -1306,6 +1306,8 @@ def test_saved_runs_history_and_load_v1_and_v2_preserves_decided_rows(
     assert lv1["cleared_inbox_count"] == 1  # MNMD cleared
     assert lv1["loaded_count"] == 2  # ATAI + CYBN
     assert lv1["skipped_decided_count"] == 1  # CMPS skipped
+    assert lv1["row_count"] == 5  # what the runs list says the file holds
+    assert lv1["left_out"] == {"damaged": 0, "unresolved": 1, "not_listed": 1, "repeated": 0}
 
     studio_v1 = env["a"].get(f"/build/theses/{tid}/studio").json()
     by_tkr = {c["ticker"]: c for c in studio_v1["candidates"]}
@@ -1378,3 +1380,63 @@ def test_a_basket_write_places_only_exact_master_rows(env):
     with db.cursor() as cur:
         cur.execute("SELECT count(*) AS n FROM thesis_candidate WHERE thesis_id = %s", (tid,))
         assert cur.fetchone()["n"] == before
+
+
+@pytest.mark.parametrize("fmt", ["v1", "v2"])
+def test_a_saved_run_load_counts_every_row_it_leaves_out(env, draft_runs_dir, fmt):
+    """Each reason a row does not load has its count, the first reason wins, and the counts add up to the
+    file's rows. The rows that load are the first of each listed, undecided company."""
+    db = env["db"]
+    tid = _commit_sample_card(env)
+    loads = _security(db, "ZZQA", cik="0009990001", name="Example Loads Inc")
+
+    def row(security_id: Any, name: str, **extra: Any) -> dict[str, Any]:
+        named = {"company_name": name} if fmt == "v2" else {"name": name}
+        return {"security_id": security_id, "ticker": None, **named, **extra}
+
+    rows: list[Any] = [
+        row(str(loads), "Example Loads Inc", fit_summary="first", prose="first"),
+        row(str(loads), "Example Loads Inc", fit_summary="second", prose="second"),  # repeated
+        row(str(env["s_core"]), "Example Decided Inc"),  # voting: kept
+        row(str(env["s_core"]), "Example Decided Inc"),  # repeated, not a second decided name
+        row(str(uuid.uuid4()), "Example Unlisted Inc"),  # not_listed
+        row(None, "Example Private Co"),  # unresolved
+        row("  ", "Example Blank Co"),  # unresolved
+        row("not-an-id", "Example Damaged Inc"),  # damaged
+        row(12345, "Example Damaged Inc"),  # damaged
+        "not a row",  # damaged
+    ]
+    unresolved = 2
+    if fmt == "v2":
+        rows.append(row(None, "Example Holding Co", state="unresolved"))
+        unresolved += 1
+    payload = (
+        {"format": "build_studio_v2", "term_set": [], "candidates": rows}
+        if fmt == "v2"
+        else {"term_set": [], "draft": {"placements": rows}}
+    )
+    run_dir = draft_runs_dir / str(tid)
+    run_dir.mkdir(parents=True, exist_ok=True)
+    (run_dir / "20260101T120000Z-counts.json").write_text(json.dumps(payload), encoding="utf-8")
+
+    listed = env["a"].get(f"/build/theses/{tid}/runs").json()
+    r = env["a"].post(f"/build/theses/{tid}/runs/20260101T120000Z-counts/load", json={})
+    assert r.status_code == 200, r.text
+    out = r.json()
+    assert out["format"] == fmt
+    assert out["row_count"] == len(rows) == listed[0]["candidate_count"]
+    assert out["loaded_count"] == 1 and out["skipped_decided_count"] == 1
+    assert out["left_out"] == {
+        "damaged": 3,
+        "unresolved": unresolved,
+        "not_listed": 1,
+        "repeated": 2,
+    }
+    assert out["row_count"] == (
+        out["loaded_count"] + out["skipped_decided_count"] + sum(out["left_out"].values())
+    )
+
+    studio = env["a"].get(f"/build/theses/{tid}/studio").json()
+    inbox = [c for c in studio["candidates"] if c["state"] == "inbox"]
+    assert [(c["security_id"], c["fit_summary"]) for c in inbox] == [(str(loads), "first")]
+    assert not [c for c in studio["candidates"] if c["state"] == "unresolved"]

@@ -1,6 +1,6 @@
 # Discovery to basket flowchart
 
-> **Verified against code, 2026-12-23.** The 28 backend files this chart cites are unchanged since that check (docstrings, comments and whitespace aside).
+> **Code changed since last check** (verified 2026-12-23). Changed since then: `backend/app/routers/build_studio.py`. Re-check this chart against the code before trusting it (`docs/flowcharts/README.md`, "Re-verify a chart").
 
 How a thesis becomes a placed basket in Build Studio, traced from the code: the Blueprint and the commit that create a card and its term set, the discovery job (`run_multinet_discovery`) with its five nets, entity resolution, tiers and the model's screen, how a name lands in the Inbox and in which state, the per-name reads, and triage through every candidate state into the basket. It ends where a basket add starts the member load, which the `onboarding` chart draws. Read this companion beside the interactive chart, [discovery-to-basket.html](./discovery-to-basket.html); the owning docs are `docs/BUILD_STUDIO.md` and `docs/DISCOVERY.md`.
 
@@ -156,7 +156,7 @@ How a thesis becomes a placed basket in Build Studio. The Blueprint drafts links
 ## Known limits
 
 - A typed anchor not in the master is named in the Blueprint's `cut_notes`, but the commit's response gives only a count of anchors added, so an anchor typed into a request that skipped the Blueprint is skipped with no message.
-- Still uncounted: a fund launch whose series matches the terms but has no symbol on file, or whose series is flagged private-to-public, is skipped with no count; a tail-sweep line that is not a bullet is never read; a saved-run load's unresolved rows and ids no longer in the master.
+- Still uncounted: a fund launch whose series matches the terms but has no symbol on file, or whose series is flagged private-to-public, is skipped with no count; a tail-sweep line that is not a bullet is never read.
 - Unresolved holdings with one name and no ticker share one Inbox row even when their CUSIPs differ (the Inbox keys an unbound row on ticker and name); every weight is kept on the row with its CUSIP and ISIN.
 - A later run never re-binds an `unresolved` row: once the company binds, it gets a second row and the unresolved one stays. A manual add of it does the same.
 - The corpus net builds one query per link, the three fixed silent links included, and never adds the card-wide terms to a query when the card has links.

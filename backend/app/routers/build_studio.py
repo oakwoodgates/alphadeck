@@ -58,6 +58,7 @@ from domain.market_cap import cap_tier
 from domain.market_time import market_today, serve_view
 from domain.platform_values import pick_current
 from domain.scopes import DATA_TENANT_ID
+from domain.security import Security
 from domain.settings import get_settings
 from domain.splits import listed_from_row
 from domain.text_types import (
@@ -701,13 +702,31 @@ class LoadSavedRunRequest(BaseModel):
     mode: LoadRunMode = "replace_inbox"
 
 
+class SavedRunLeftOutOut(BaseModel):
+    """The rows of a saved run a load left out, each counted once under the first reason that applies:
+    ``damaged`` (the row or its company id could not be read), ``unresolved`` (the run never matched the name
+    to a company), ``not_listed`` (not in the shared company list), ``repeated`` (an earlier row named the
+    company)."""
+
+    damaged: int = 0
+    unresolved: int = 0
+    not_listed: int = 0
+    repeated: int = 0
+
+
 class LoadSavedRunOut(BaseModel):
+    """What a load did with every row of the file: ``row_count`` is ``loaded_count`` plus
+    ``skipped_decided_count`` (names the user already decided, kept as they are) plus the ``left_out`` counts.
+    """
+
     run_id: str
     format: BuildRunFormat
     mode: LoadRunMode
+    row_count: int
     loaded_count: int
     cleared_inbox_count: int
     skipped_decided_count: int
+    left_out: SavedRunLeftOutOut
 
 
 # ---------------------------------------------------------------------------------------------------------
@@ -2873,7 +2892,7 @@ def _parse_uuid(val: Any) -> UUID | None:
         try:
             return UUID(val.strip())
         except ValueError:
-            return None
+            return None  # quiet: _saved_rows_to_load counts the row as damaged
     return None
 
 
@@ -2992,6 +3011,48 @@ def get_saved_run(
         raise errors.fail(422, SAVED_RUN_UNREADABLE, exc, request=request) from exc
 
 
+def _saved_rows_to_load(
+    conn: psycopg.Connection, rows: Sequence[Any], fmt: BuildRunFormat, decided: set[UUID]
+) -> tuple[list[tuple[dict[str, Any], Security]], int, SavedRunLeftOutOut]:
+    """The rows of a saved run that load, each with its company, in file order; how many were kept back
+    because the user already decided the name; and the rest, counted by reason. No row leaves uncounted.
+    """
+    left_out = SavedRunLeftOutOut()
+    with_id: list[tuple[dict[str, Any], UUID]] = []
+    for row in rows:
+        if not isinstance(row, dict):
+            left_out.damaged += 1
+            continue
+        raw_id = row.get("security_id")
+        no_id = raw_id is None or (isinstance(raw_id, str) and not raw_id.strip())
+        if no_id or (fmt == "v2" and row.get("state") == "unresolved"):
+            left_out.unresolved += 1
+            continue
+        sid = _parse_uuid(raw_id)
+        if sid is None:
+            left_out.damaged += 1
+            continue
+        with_id.append((row, sid))
+
+    listed = master.get_many(conn, [sid for _, sid in with_id], tenant_id=DATA_TENANT_ID)
+    to_load: list[tuple[dict[str, Any], Security]] = []
+    decided_count = 0
+    seen: set[UUID] = set()
+    for row, sid in with_id:
+        if sid not in listed:
+            left_out.not_listed += 1
+            continue
+        if sid in seen:
+            left_out.repeated += 1
+            continue
+        seen.add(sid)
+        if sid in decided:
+            decided_count += 1
+            continue
+        to_load.append((row, listed[sid]))
+    return to_load, decided_count, left_out
+
+
 @router.post(
     "/theses/{thesis_id}/runs/{run_id}/load",
     response_model=LoadSavedRunOut,
@@ -3006,6 +3067,7 @@ def load_saved_run(
     """Load a saved Build Studio (`v2`) or legacy Workbench (`v1`) discovery run into Inbox.
 
     Human-decided states (`voting`, `silent`, `excluded`, `retired`) are NEVER overwritten or cleared.
+    Every row of the file is counted in the reply: loaded, kept as decided, or left out by reason.
     """
     assert thesis.tenant_id is not None
     workspace = thesis.tenant_id
@@ -3023,41 +3085,22 @@ def load_saved_run(
         if c.security_id is not None and c.state in candidate_repo.HUMAN_STATES
     }
 
+    file_rows = payload.get("candidates") if fmt == "v2" else payload["draft"]["placements"]
+    raw_rows: list[Any] = file_rows if isinstance(file_rows, list) else []
+    to_load, decided_count, left_out = _saved_rows_to_load(conn, raw_rows, fmt, decided_sids)
+
     upserts: list[CandidateUpsert] = []
-    seen_decided: set[UUID] = set()
-    seen_loaded: set[UUID] = set()
     today = market_today()
 
     if fmt == "v2":
-        raw_cands = [
-            rc
-            for rc in (payload.get("candidates") or [])
-            if isinstance(rc, dict) and rc.get("state") != "unresolved"
-        ]
-        parsed_sids = [
-            sid for rc in raw_cands if (sid := _parse_uuid(rc.get("security_id"))) is not None
-        ]
-        valid_secs = (
-            master.get_many(conn, parsed_sids, tenant_id=DATA_TENANT_ID) if parsed_sids else {}
-        )
-        for rc in raw_cands:
-            sid = _parse_uuid(rc.get("security_id"))
-            if sid is None or sid not in valid_secs:
-                continue
-            if sid in decided_sids:
-                seen_decided.add(sid)
-                continue
-            if sid in seen_loaded:
-                continue
-            seen_loaded.add(sid)
-            sec = valid_secs[sid]
+        for rc, sec in to_load:
             raw_tier = rc.get("triage_tier")
             tier = int(raw_tier) if isinstance(raw_tier, int) and raw_tier in (1, 2, 3) else 2
             ev = dict(rc.get("evidence_json") or {})
             ev["loaded_from_run"] = run_id
             upserts.append(
                 CandidateUpsert(
-                    security_id=sid,
+                    security_id=sec.id,
                     ticker=str(rc.get("ticker") or sec.ticker or "").strip() or None,
                     company_name=str(rc.get("company_name") or rc.get("name") or sec.name or ""),
                     state="inbox",
@@ -3100,15 +3143,6 @@ def load_saved_run(
                 )
             )
     else:
-        draft = payload.get("draft") if isinstance(payload.get("draft"), dict) else {}
-        raw_placements = [p for p in (draft.get("placements") or []) if isinstance(p, dict)]
-        parsed_sids = [
-            sid for p in raw_placements if (sid := _parse_uuid(p.get("security_id"))) is not None
-        ]
-        valid_secs = (
-            master.get_many(conn, parsed_sids, tenant_id=DATA_TENANT_ID) if parsed_sids else {}
-        )
-
         # Build term -> tier lookup from run artifact's term_set, falling back to current thesis.term_set.
         term_tier_map: dict[str, TermTier] = {
             e.term.strip().lower(): e.tier for e in thesis.term_set if e.term.strip()
@@ -3120,18 +3154,7 @@ def load_saved_run(
                 if t_str:
                     term_tier_map[t_str] = TermTier.SIGNAL if t_tier == "signal" else TermTier.BROAD
 
-        for p in raw_placements:
-            sid = _parse_uuid(p.get("security_id"))
-            if sid is None or sid not in valid_secs:
-                continue
-            if sid in decided_sids:
-                seen_decided.add(sid)
-                continue
-            if sid in seen_loaded:
-                continue
-            seen_loaded.add(sid)
-            sec = valid_secs[sid]
-
+        for p, sec in to_load:
             matched_terms = [
                 str(t).strip() for t in (p.get("matched_terms") or []) if str(t).strip()
             ]
@@ -3197,7 +3220,7 @@ def load_saved_run(
             }
             upserts.append(
                 CandidateUpsert(
-                    security_id=sid,
+                    security_id=sec.id,
                     ticker=ticker_val,
                     company_name=company_name_val,
                     state="inbox",
@@ -3228,7 +3251,9 @@ def load_saved_run(
         run_id=run_id,
         format=fmt,
         mode=mode,
+        row_count=len(raw_rows),
         loaded_count=len(upserts),
         cleared_inbox_count=cleared,
-        skipped_decided_count=len(seen_decided),
+        skipped_decided_count=decided_count,
+        left_out=left_out,
     )

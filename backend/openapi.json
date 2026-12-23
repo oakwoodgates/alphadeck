@@ -2817,7 +2817,7 @@
           "build-studio"
         ],
         "summary": "Load Saved Run",
-        "description": "Load a saved Build Studio (`v2`) or legacy Workbench (`v1`) discovery run into Inbox.\n\nHuman-decided states (`voting`, `silent`, `excluded`, `retired`) are NEVER overwritten or cleared.",
+        "description": "Load a saved Build Studio (`v2`) or legacy Workbench (`v1`) discovery run into Inbox.\n\nHuman-decided states (`voting`, `silent`, `excluded`, `retired`) are NEVER overwritten or cleared.\nEvery row of the file is counted in the reply: loaded, kept as decided, or left out by reason.",
         "operationId": "load_saved_run_build_theses__thesis_id__runs__run_id__load_post",
         "parameters": [
           {
@@ -44655,6 +44655,10 @@
             ],
             "title": "Mode"
           },
+          "row_count": {
+            "type": "integer",
+            "title": "Row Count"
+          },
           "loaded_count": {
             "type": "integer",
             "title": "Loaded Count"
@@ -44666,6 +44670,9 @@
           "skipped_decided_count": {
             "type": "integer",
             "title": "Skipped Decided Count"
+          },
+          "left_out": {
+            "$ref": "#/components/schemas/SavedRunLeftOutOut"
           }
         },
         "type": "object",
@@ -44673,11 +44680,14 @@
           "run_id",
           "format",
           "mode",
+          "row_count",
           "loaded_count",
           "cleared_inbox_count",
-          "skipped_decided_count"
+          "skipped_decided_count",
+          "left_out"
         ],
-        "title": "LoadSavedRunOut"
+        "title": "LoadSavedRunOut",
+        "description": "What a load did with every row of the file: ``row_count`` is ``loaded_count`` plus\n``skipped_decided_count`` (names the user already decided, kept as they are) plus the ``left_out`` counts."
       },
       "LoadSavedRunRequest": {
         "properties": {
@@ -56685,6 +56695,33 @@
         },
         "type": "object",
         "title": "SampleFilingOut"
+      },
+      "SavedRunLeftOutOut": {
+        "properties": {
+          "damaged": {
+            "type": "integer",
+            "title": "Damaged",
+            "default": 0
+          },
+          "unresolved": {
+            "type": "integer",
+            "title": "Unresolved",
+            "default": 0
+          },
+          "not_listed": {
+            "type": "integer",
+            "title": "Not Listed",
+            "default": 0
+          },
+          "repeated": {
+            "type": "integer",
+            "title": "Repeated",
+            "default": 0
+          }
+        },
+        "type": "object",
+        "title": "SavedRunLeftOutOut",
+        "description": "The rows of a saved run a load left out, each counted once under the first reason that applies:\n``damaged`` (the row or its company id could not be read), ``unresolved`` (the run never matched the name\nto a company), ``not_listed`` (not in the shared company list), ``repeated`` (an earlier row named the\ncompany)."
       },
       "ScoreboardCellOut": {
         "properties": {
