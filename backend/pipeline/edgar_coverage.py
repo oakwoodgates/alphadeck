@@ -49,7 +49,7 @@ def company_sets(names: Iterable[NameResult]) -> tuple[frozenset[str], frozenset
     for n in names:
         key = cik_key(getattr(n, "edgar_cik", None))
         if key is None:
-            continue
+            continue  # quiet: no CIK, or its SEC legs did not run, so it is not in the ratio
         eligible.add(key)
         if getattr(n, "edgar_completed", 0) > 0:
             fresh.add(key)

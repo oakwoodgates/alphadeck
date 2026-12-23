@@ -509,9 +509,9 @@ def detect_security(
         out.decisions.append(d)
     for s in fresh:
         if s.has_ratio and s.effective_date is not None:
-            continue
+            continue  # quiet: it has a ratio and a date, so it was decided in the loop above
         if not s.about_a_split or (s.abstain_reason or "") in _NOT_NEWS:
-            continue
+            continue  # quiet: says nothing of a split of its own, or only restates a past one
         why = s.abstain_reason or s.date_note or "no first session stated"
         if s.has_ratio:
             why = f"{ratio_label(s.ratio_from, s.ratio_to)} stated, but {why}"  # type: ignore[arg-type]
@@ -676,7 +676,7 @@ def plan_against(
             # a later decision about the same (new) split matches this one, never lists it twice
             vs.append(_as_version(detection.member, d))
             claimed[d.key_date] = len(out) - 1
-            continue
+            continue  # quiet: new to the list, and planned as an addition just above
         if d.polygon is None and d.sec is not None and d.sec.has_ratio:
             poly = _stored_polygon(v)
             if poly is not None:
@@ -698,16 +698,16 @@ def plan_against(
             first = out[i]
             if _same_values(d, first.decision):
                 out.append(Planned(detection.member, d, v, KEPT, ALREADY_PLANNED))
-                continue
+                continue  # quiet: repeats a split already planned tonight, and kept in the plan as that
             if first.action == APPEND and first.stored is None:
                 note = f"{first.decision.note} {_another_says(d, first.decision)}"
                 out[i] = replace(first, decision=replace(first.decision, note=note))
             out.append(Planned(detection.member, d, v, KEPT, ANOTHER_FILING))
-            continue
+            continue  # quiet: kept in the plan as another filing's values
         claimed[v.key_date] = len(out)
         if content_of(decision_values(d)) == v.content():
             out.append(Planned(detection.member, d, v, UNCHANGED))
-            continue
+            continue  # quiet: the list already holds exactly this
         why = None
         # open: waiting for review or its first session — or set aside by the system, which a later
         # filing can still confirm or send back to review
@@ -724,7 +724,7 @@ def plan_against(
             # a demote lowers the status only: a source missing tonight cannot downgrade it wrongly
             hits = demoting(d, detection.read, demote_forms)  # type: ignore[arg-type]
             out.append(_demote(detection.member, v, called_off_said(hits[0])))
-            continue
+            continue  # quiet: planned as a demote just above
         elif not still_open:
             why = f"{v.status}: settled, the operator's to change"
         elif (v.polygon_id and d.polygon is None) or (v.sec_accession and d.sec is None):
@@ -808,13 +808,13 @@ def _demote_the_rest(
     done = {p.stored.key_date for p in out if p.stored is not None and p.demoted is not None}
     for v in stored:
         if v.id == UUID(int=0) or v.key_date in done or not _demotable(v):
-            continue
+            continue  # quiet: already demoted, new tonight, or not a split the system may demote
         why = _calloff_why(v, detection.read, demote_forms)
         reason = CALLED_OFF
         if why is None and v.polygon_id and v.key_date in withdrawn:
             why, reason = withdrawn_said(v, withdrawn[v.key_date]), VENDOR_WITHDRAWN
         if why is None:
-            continue
+            continue  # quiet: nothing calls this split off and Massive.com still lists it
         for i, p in enumerate(out):
             if p.stored is not None and p.stored.key_date == v.key_date and p.action == APPEND:
                 out[i] = replace(p, action=KEPT, reason=f"demoted tonight ({reason})")
@@ -1071,7 +1071,7 @@ def called_off_splits(
     for v in versions:
         own = by_security.get(v.security_id)
         if not own or v.status in SET_ASIDE:
-            continue
+            continue  # quiet: no filing calls off this company's split, or it is already set aside
         evidence = [calloff_evidence(c.to_json()) for c in own.values()]
         for s in listed_calloffs(v, evidence, rule=rule):
             c = own[s.accession]
@@ -1309,7 +1309,7 @@ class SplitDetector:
                 unlabeled = pull.unlabeled
                 if pull.skipped:
                     status = f"on ({pull.skipped} unreadable row(s) skipped)"
-            except CacheMiss:
+            except CacheMiss:  # quiet: a cache-only run, whose report says so
                 status = "not cached for today (a --no-live pass)"
             except PolygonSplitsError as e:
                 status = f"failed: {e}"[:200]
@@ -1359,7 +1359,7 @@ class SplitDetector:
             rows = self._rows_for(m)
             for v in carried:
                 if v.polygon_execution_date < self.pull_since:  # type: ignore[operator]
-                    continue
+                    continue  # quiet: older than tonight's pull covers, so its absence proves nothing
                 # a re-issued id, or a date moved a session or two, is the same split still listed
                 present = v.polygon_id in ids or any(
                     v.polygon_split_from is not None
@@ -1658,7 +1658,7 @@ def print_plan(detector: SplitDetector, *, out: Any = None) -> None:
     for p in detector.planned:
         by[p.action] += 1
         if p.action == UNCHANGED:
-            continue
+            continue  # quiet: counted in the action totals; nothing changes for this split
         d = p.decision
         confirmation = AUTO_VIA_LABELS.get(d.confirmed_via or "", d.confirmed_via)
         via = f" via {confirmation}" if confirmation else ""

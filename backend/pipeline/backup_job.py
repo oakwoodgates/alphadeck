@@ -119,7 +119,7 @@ def _run_job(job: BackupJob, run: Callable[[], Any]) -> None:
         status, error = "done", None
     except (
         Exception
-    ) as exc:  # noqa: BLE001 — an unexpected fault becomes a visible failed job, never a 500
+    ) as exc:  # noqa: BLE001 — an unexpected fault becomes a visible failed job, never a 500 # quiet: the job's error says so, which Admin shows
         _log.exception("backup job %s failed", job.job_id)
         error = f"backup failed: {exc}"
     finally:

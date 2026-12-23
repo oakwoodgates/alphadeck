@@ -109,15 +109,15 @@ def backfill_thesis(
     results: list[BackfillResult] = []
     for m in thesis.basket:
         if m.security_id is None:
-            continue  # unresolved placement — no exact member to backfill against
+            continue  # quiet: an unmatched basket row has no fund to sample
         sec = master.get(conn, m.security_id, tenant_id=DATA_TENANT_ID)  # DATA (domain.scopes)
         if sec is None:
             results.append(BackfillResult(m.ticker, m.security_id, error="not in tenant master"))
-            continue
+            continue  # quiet: the result carries the error and prints with the errored ones
         if sec.instrument_kind != InstrumentKind.ETF or not sec.ticker:
             continue  # the backfill targets ETF sleeves only — other members aren't part of this run
         if ticker is not None and sec.ticker.upper() != ticker.upper():
-            continue
+            continue  # quiet: left out by the operator's own --ticker
         res = BackfillResult(ticker=sec.ticker, security_id=sec.id)
         conn.commit()  # end the master read before any lock wait (never wait "idle in transaction")
         for d in dates:
@@ -129,7 +129,7 @@ def backfill_thesis(
             try:
                 lock = acquire_company_lock(conn, sec.id, wait_s=get_settings().ingest_lock_wait_s)
             except CompanyLockBusy as busy:
-                res.error = f"{d.isoformat()}: not written: {busy}"
+                res.error = f"{d.isoformat()}: not written: {busy}"  # quiet: the sleeve's printed line shows the error and the exit code is 1
                 break
             try:
                 r = ingest_fund_shares_for_security(
@@ -151,7 +151,7 @@ def backfill_thesis(
             except (
                 Exception
             ) as e:  # noqa: BLE001 — fail-visible; a 401 would fail every later date too
-                conn.rollback()
+                conn.rollback()  # quiet: the next line puts the error on the sleeve's printed line
                 res.error = f"{d.isoformat()}: {e}"
                 break
             finally:

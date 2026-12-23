@@ -71,7 +71,7 @@ def latest_edition_run(
         except Exception:  # noqa: BLE001 — skip-unreadable, never a failed read
             continue
         if not (isinstance(doc, dict) and doc.get("kind") == KIND and doc.get("mode") == mode):
-            continue
+            continue  # quiet: a dry run or another job's file, not the run asked for
         if batch_id is None:
             doc_batch = doc.get("batch_id")
             if not doc_batch:

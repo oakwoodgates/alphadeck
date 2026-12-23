@@ -150,7 +150,7 @@ def run(
         if not (m.ticker or m.price_symbol):
             row.error = "no symbol to price"
             out.append(row)
-            continue
+            continue  # quiet: its error line, "no symbol to price", is in the report
         try:
             if apply:
                 row.written = apply_one(
@@ -160,7 +160,7 @@ def run(
                 row.plan = plan_one(conn, m, gap=gap, source=source, now=now, allow_live=allow_live)
                 conn.rollback()
         except Exception as e:  # noqa: BLE001 — one company's fault is its own line
-            conn.rollback()
+            conn.rollback()  # quiet: the next line puts the error on the company's report line
             row.error = f"{type(e).__name__}: {e}"[:300]
         out.append(row)
     return out
@@ -192,10 +192,10 @@ def report(rows: list[NamePlan], *, apply: bool, out: Any = None) -> list[str]:
                     + (" · DEFERRED (range-read cap)" if w.fill_deferred else "")
                     + (f" · {w.fill_error}" if w.fill_error else "")
                 )
-            continue
+            continue  # quiet: its ERROR line is printed and counted above
         p = r.plan
         if p is None or not (p.fills or p.refused or p.deferred or p.note):
-            continue
+            continue  # quiet: written, with its fills and faults listed above
         fills += len(p.fills)
         refused += len(p.refused)
         deferred += int(p.deferred)

@@ -100,7 +100,7 @@ def plan(values: Iterable[Mapping[str, Any]], *, cache_dir: Path, archives_base:
     seen: set[str] = set()
     for v in values:
         if ratifier_kind(v.get("ratified_by")) != "steward":
-            continue
+            continue  # quiet: a value no steward set: this step fetches only what a steward cited
         ref = v.get("source_ref")
         url = submission_url(ref, archives_base=archives_base)
         if url is None:
@@ -112,7 +112,7 @@ def plan(values: Iterable[Mapping[str, Any]], *, cache_dir: Path, archives_base:
             out.readable += 1
             continue
         if acc in seen:
-            continue
+            continue  # quiet: the same filing cited by another value is already wanted
         seen.add(acc)
         out.wanted.append(Wanted(accession=acc, url=url, cache_key=submission_key(acc)))
     return out
@@ -271,7 +271,7 @@ def run(
                 block["failed_accessions"].append(w.accession)
                 block["errors"].append(one_line(f"{w.accession}: {type(e).__name__}: {e}", 200))
                 in_a_row += 1
-    except Exception as e:  # noqa: BLE001 — a passenger step never fails the pass
+    except Exception as e:  # noqa: BLE001 # quiet: Admin lists it as a failed leg
         block["status"] = STATUS_ERROR
         block["error"] = f"{type(e).__name__}: {e}"
     block["admin_line"] = _line(block)

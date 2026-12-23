@@ -82,7 +82,7 @@ def _load_corpus_repo() -> Any | None:
 
         return corpus_repo
     except ImportError:
-        return None
+        return None  # quiet: the SQL fallback does the same read and write
 
 
 def _get_existing_profile(conn: Any, security_id: UUID) -> dict[str, Any] | None:

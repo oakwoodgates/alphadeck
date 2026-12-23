@@ -227,7 +227,7 @@ def _page_crash(notifier: Notifier, asof: date | None, exc: BaseException) -> No
                 crashed=_crash_label(exc),
             )
         )
-    except BaseException:  # noqa: BLE001 — the page can never mask the original exception
+    except BaseException:  # noqa: BLE001 # quiet: re-raised by the caller, and marked crashed
         _log.exception("the crash page itself failed (fail-open — re-raising the original)")
 
 
@@ -317,12 +317,12 @@ def _refresh_fundamentals(
     secs = []
     for n in names:
         if n.security_id in memo.securities:
-            continue
+            continue  # quiet: an earlier thesis tonight already refreshed this company
         if getattr(n, "lock_busy", None) or getattr(n, "onboarding_deferred", False):
             # The ingest did not walk it (another writer held the company past the wait): it is not
             # refreshed here either, rather than waiting out the same holder a second time. Nor is a name
             # the pass DEFERRED past its onboarding cap (the job loads its fundamentals with its history)
-            continue
+            continue  # quiet: the lock-wait and onboarding lines of the report name it
         # the master and the fundamentals are DATA (domain.scopes): read + written under the data tenant
         sec = master.get(conn, n.security_id, tenant_id=DATA_TENANT_ID)
         if sec is not None:
@@ -432,7 +432,7 @@ def _assess_fundamentals(
             asof=asof,
             exclude_started_at=started_at.isoformat(),
         )
-    except Exception:  # noqa: BLE001 — the refresh's record is a passenger's
+    except Exception:  # noqa: BLE001 # quiet: not evaluated, which Admin shows
         _log.exception("fundamentals refresh assessment failed (fail-open)")
         return FundamentalsPage()
 
@@ -500,7 +500,7 @@ def _acknowledged_ids(conn: psycopg.Connection) -> set[UUID]:
             f"WARNING: could not read the acknowledged-unpriceable names ({e}) — every unpriceable name "
             "stays LOUD this pass and its price 404 counts as an error"
         )
-        return set()
+        return set()  # quiet: fails loud: every name with no price stays an error tonight
 
 
 def _pending_onboarding(conn: psycopg.Connection) -> dict[tuple[UUID, UUID], str]:
@@ -516,7 +516,7 @@ def _pending_onboarding(conn: psycopg.Connection) -> dict[tuple[UUID, UUID], str
             f"WARNING: could not read the onboarding queue ({e}) — every member gets the full ingest "
             "this pass (a name still onboarding pays its cold history walk inside the pass)"
         )
-        return {}
+        return {}  # quiet: no name is dropped: each gets the full walk
 
 
 @dataclass
@@ -550,7 +550,7 @@ class _OnboardingPlan:
             # the onboarding queue is DATA (domain.scopes): keyed on the data tenant, one load per company
             status = self.pending.get((DATA_TENANT_ID, sid)) if sid is not None else None
             if sid is None or status is None or sid in out:
-                continue
+                continue  # quiet: not loading its history, or its window is already set
             if sid not in self.walked and sid not in self.deferred:
                 if self.cap and len(self.walked) >= self.cap:
                     self.deferred.add(sid)
@@ -658,7 +658,7 @@ def _delivery_recorder(
             try:
                 conn.rollback()
             except Exception:  # noqa: BLE001
-                pass
+                pass  # quiet: a dead connection raises on the pass's next query
             _log.warning("slack delivery record failed (fail-open)", exc_info=True)
 
     return record
@@ -801,7 +801,7 @@ def _run_daily_loop(
                 f"{on_time_at.astimezone(tz).strftime('%Y-%m-%d %H:%M %Z')}"
             )
             out.append(res)
-            continue
+            continue  # quiet: the result says its on-time record stands, and the report counts it
         # (1) refresh facts — ingest_thesis already isolates per-name; wrap defensively so even a thesis-level
         # failure (e.g. a malformed thesis) is captured, not fatal. A fact failure does NOT block the call.
         # a fresh client PER THESIS so its live_fetches count is that thesis's own (the freeze detector)
@@ -851,7 +851,7 @@ def _run_daily_loop(
                 else walked
             )
         except Exception as e:  # noqa: BLE001 — one thesis's ingest never aborts the cron
-            conn.rollback()
+            conn.rollback()  # quiet: the next line puts the error on the thesis's result, which pages
             res.error = f"ingest: {e}"
             walked = None  # a thesis whose ingest raised is never memoized
         # (1b) Q17 — THE FUNDAMENTALS REFRESH, HERE and not before the loop: the companyfacts gate keys off
@@ -877,7 +877,7 @@ def _run_daily_loop(
                     )
                 )
             except Exception as e:  # noqa: BLE001 — a fundamentals fault is a passenger
-                conn.rollback()
+                conn.rollback()  # quiet: recorded as this thesis's fundamentals error, which Admin shows
                 res.fundamentals_error = str(e)
         # capture the count even on a thesis-level failure — a mid-ingest raise still made real network
         # pulls, and "0 fetches" must mean the freeze, not "we bailed before the counter was read"
@@ -964,7 +964,7 @@ def _run_daily_loop(
             # the missing `continue`: skip assemble/notify/record entirely — a call built on a failed or
             # cache-only ingest is exactly the record the freeze investigation found masquerading as real
             out.append(res)
-            continue
+            continue  # quiet: the withheld reason is on the result, the report and the run record
         # (2)+(3) assemble today's call WITHOUT writing, then append only if it changed.
         committed_evt: TransitionEvent | None = None  # set only once the record is committed
         committed = False  # the record's commit returned
@@ -1030,7 +1030,7 @@ def _run_daily_loop(
             if gone is not None:
                 left.setdefault(thesis.tenant_id, []).append(gone)
         except Exception as e:  # noqa: BLE001 — one thesis's call never aborts the cron
-            conn.rollback()
+            conn.rollback()  # quiet: put on the thesis's error below, which pages
             # `recorded` is set before the commit: a commit that raised rolled the row back, so the result
             # must not say it was recorded (None = the call step failed, the field's documented meaning). A
             # raise AFTER the commit (the digest read) leaves the committed row's answer standing. Only True
@@ -1320,7 +1320,7 @@ def build_gap_source(grouped: GroupedFetch | None, *, allow_live: bool) -> GapSo
         )
     except Exception as e:  # noqa: BLE001 — a fill that cannot start never costs the pass
         print(f"WARNING: price gap fill off for this pass: {type(e).__name__}: {e}")
-        return None
+        return None  # quiet: the closes it would have filled stay on Admin's missing-closes list
 
 
 def run_daily_pass(
@@ -1369,7 +1369,7 @@ def run_daily_pass(
         if on_started is not None:
             try:
                 on_started(started_at, resolved_asof)
-            except Exception:  # noqa: BLE001 — a hook never fails or masks the pass
+            except Exception:  # noqa: BLE001 # quiet: the record itself says the pass began
                 _log.exception("the on_started hook failed (fail-open — the pass runs regardless)")
         outcome = _run_daily_pass_locked(
             asof=resolved_asof,
@@ -1423,7 +1423,7 @@ def _finish_timings(outcome: DailyPassOutcome, timer: pass_timings.PassTimer | N
         outcome.timings = final
         if outcome.log_path is not None:
             amend_run_timings(outcome.log_path, started_at=outcome.started_at, timings=final)
-    except Exception:  # noqa: BLE001 — measurement never costs the pass
+    except Exception:  # noqa: BLE001 # quiet: the record keeps its earlier timings
         _log.exception(
             "final pass timings failed (fail-open — the artifact keeps its first snapshot)"
         )
@@ -1454,7 +1454,7 @@ def _write_start_artifact(
         )
     except Exception:  # noqa: BLE001 — the start record is best-effort, never the pass's driver
         _log.exception("cron start artifact failed (fail-open — the pass runs regardless)")
-        return None
+        return None  # quiet: the finished record is written on its own, and Admin alarms on a night with none
 
 
 def _mark_crashed(
@@ -1470,7 +1470,7 @@ def _mark_crashed(
             error=_crash_label(exc),
             timings=pass_timings.snapshot(timer) if timer is not None else None,
         )
-    except BaseException:  # noqa: BLE001 — the marker can never mask the original exception
+    except BaseException:  # noqa: BLE001 # quiet: Admin alarms on a run left "running"
         _log.exception("the crash marker itself failed (fail-open — re-raising the original)")
 
 
@@ -1536,7 +1536,7 @@ def _run_daily_pass_locked(
             for err in bench_errs:  # loud only when nonzero (loudness marks the exception)
                 print(f"  benchmarks refresh ERROR: {err}")
         except Exception as e:  # noqa: BLE001 — a refresh leg is a passenger, never the driver
-            benchmark_leg_failed = True  # G4 — still fail-open for the RUN, but no longer silent
+            benchmark_leg_failed = True  # G4 — still fail-open for the RUN, but no longer silent # quiet: the health page and the record say the benchmark leg failed
             print(f"WARNING: benchmarks refresh leg failed: {e}")
     # Q18 — THE SKIPPED-FILING BASELINE, read BEFORE the loop: an unstorable filing is re-tried every
     # pass. A filing that skipped the same way in its thesis's last-known inventory (the per-thesis
@@ -1858,7 +1858,7 @@ def _run_daily_pass_locked(
             bars_since=settle_window_since(started_at, settle_prev),
         )
         audit: tuple[AuditResult, ...] = tuple(timed("self_audit")(run_audit)(audit_ctx))
-    except Exception as e:  # noqa: BLE001 — a broken audit is an alarm, never a failed pass
+    except Exception as e:  # noqa: BLE001 # quiet: a failed audit check, which pages
         audit = (AuditResult("audit", False, f"the self-audit could not start: {_crash_label(e)}"),)
     # THE FREEZE PAGE's RATIO FLOOR — the per-company EDGAR freshness over the theses this pass processed,
     # judged against the floor in force NOW; computed once for the artifact (so the Admin history re-judges
@@ -1985,7 +1985,7 @@ def _run_daily_pass_locked(
             for err in sw.errors:
                 print(f"  shell sweep ERROR: {err}")
             _note_passenger(passengers, "shell_sweep", errors=sw.errors)
-        except Exception as e:  # noqa: BLE001 — the sweep is a passenger, never the driver
+        except Exception as e:  # noqa: BLE001 # quiet: listed as a failed leg on Admin
             print(f"WARNING: shell sweep leg failed: {e}")
             _note_passenger(passengers, "shell_sweep", raised=e)
     # The SPAC Radar's universe-level leg (docs/FEED_LOOP.md, passenger legs) — deliberately
@@ -2020,7 +2020,7 @@ def _run_daily_pass_locked(
                 print(f"  SPAC radar ERROR: {err}")
             _note_passenger(passengers, "spac_radar", errors=rr.errors)
             radar_skips.extend(getattr(rr, "skips", ()))
-        except Exception as e:  # noqa: BLE001 — the radar is a passenger, never the driver
+        except Exception as e:  # noqa: BLE001 # quiet: listed as a failed leg on Admin
             print(f"WARNING: SPAC radar leg failed: {e}")
             _note_passenger(passengers, "spac_radar", raised=e)
     # The fund launch radar (docs/FUND_RADAR.md) — one more passenger leg, the SPAC radar's shape: own connection
@@ -2043,7 +2043,7 @@ def _run_daily_pass_locked(
                 print(f"  fund radar ERROR: {err}")
             _note_passenger(passengers, "fund_radar", errors=fr.errors)
             radar_skips.extend(getattr(fr, "skips", ()))
-        except Exception as e:  # noqa: BLE001 — the radar is a passenger, never the driver
+        except Exception as e:  # noqa: BLE001 # quiet: listed as a failed leg on Admin
             print(f"WARNING: fund radar leg failed: {e}")
             _note_passenger(passengers, "fund_radar", raised=e)
     if radar_skips:
@@ -2153,7 +2153,7 @@ def _platform_extraction_leg(*, outcome: DailyPassOutcome, allow_live: bool) -> 
             return str(block.get("error") or "the step reported status error")
     except Exception as e:  # noqa: BLE001 — the step is a passenger, never the driver
         print(f"WARNING: platform extraction step failed: {e}")
-        return f"{type(e).__name__}: {e}"
+        return f"{type(e).__name__}: {e}"  # quiet: the caller lists it as a failed leg on Admin
     return None
 
 
@@ -2217,7 +2217,7 @@ def _audit_submissions_leg(
         )
     except Exception as e:  # noqa: BLE001 — the step is a passenger, never the driver
         print(f"WARNING: audit filings step failed: {e}")
-        return f"{type(e).__name__}: {e}", []
+        return f"{type(e).__name__}: {e}", []  # quiet: the caller lists it as a failed leg on Admin
 
 
 def _onboarding_retry_leg(
@@ -2307,7 +2307,7 @@ def _previous_live_runs(
         if len(out) >= n:
             break
         if doc.get("started_at") == me:
-            continue
+            continue  # quiet: this pass's own record
         if is_finished(doc) and doc.get("mode") == "live":
             out.append(doc)
     return out
@@ -2335,10 +2335,10 @@ def _repeat_legs(raised: list[str], previous: list[dict]) -> list[str]:
     for leg in raised:
         p = prev.get(leg)
         if not (p and p.get("raised")) or p.get("repeat_paged"):
-            continue
+            continue  # quiet: it did not also fail last time, or that line was already sent
         b = before.get(leg)
         if b and b.get("raised"):
-            continue
+            continue  # quiet: it already failed twice running, when the line was sent
         out.append(leg)
     return out
 
@@ -2476,7 +2476,7 @@ def _report(
     skipped = [r for r in results if r.skipped]
     for r in results:
         if r.skipped:
-            continue  # M2 — summarized in the one quiet line below
+            continue  # quiet: the report's one catch-up line counts it
         if r.error:
             mark = f"ERROR: {r.error}"
         elif r.withheld_reason:
@@ -2536,7 +2536,7 @@ def _report(
     for kind in FEED_KINDS.values():
         rows = [s for s in stale.values() if feed_kind(s.kind).key == kind.key and not s.quiet]
         if not rows:
-            continue
+            continue  # quiet: no stopped feed of this kind tonight
         print(f"STALE {kind.noun.upper()}S ({kind.advice}):")
         for s in rows:
             # T1 — a renamed row names the symbol(s) EDGAR lists now; T2 — and the splice probe's verdict
@@ -2890,7 +2890,7 @@ def main(argv: list[str] | None = None) -> None:
     if args.asof is not None and not (args.catch_up or args.late_ok or args.no_live):
         try:
             run_at = parse_run_at(get_settings().cron_run_at)
-        except ValueError as exc:
+        except ValueError as exc:  # quiet: p.error prints the bad setting and exits
             p.error(f"ALPHADECK_CRON_AT is malformed: {exc}")
         refusal = past_asof_refusal(asof, now=market_now(), run_at=run_at)
         if refusal is not None:
@@ -3026,7 +3026,7 @@ def main(argv: list[str] | None = None) -> None:
         try:
             previous = previous_night_final_run(asof)
         except Exception:  # noqa: BLE001 — no evidence of a chronic failure: treat the night as new
-            previous = None
+            previous = None  # quiet: with no earlier night to compare, the sidecar retries the missing theses
         if partial_exit_code(missing, previous) == 0:
             print(
                 f"daily-cron: partial night {asof}: the {len(missing)} missing thesis(es) were missing on the "

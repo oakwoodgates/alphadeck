@@ -149,7 +149,7 @@ def write_run_start(
         return path
     except Exception:  # noqa: BLE001 — fail-open by contract: log, never fail the cron
         _log.exception("cron start artifact write failed (fail-open — the pass is unaffected)")
-        return None
+        return None  # quiet: the finished record is written on its own, and Admin alarms on a night with none
 
 
 def mark_run_crashed(
@@ -183,7 +183,7 @@ def mark_run_crashed(
         return path
     except Exception:  # noqa: BLE001 — fail-open by contract
         _log.exception("cron crash marker write failed (fail-open)")
-        return None
+        return None  # quiet: the record stays "running", which Admin alarms on as a pass that did not finish
 
 
 def amend_run_timings(
@@ -209,7 +209,7 @@ def amend_run_timings(
         return path
     except Exception:  # noqa: BLE001 — fail-open by contract: measurement never fails the cron
         _log.exception("cron run timings write failed (fail-open — the pass is unaffected)")
-        return None
+        return None  # quiet: the record keeps the timings it already had
 
 
 def amend_run_block(path: Path, *, started_at: datetime, key: str, block: dict) -> Path | None:
@@ -272,10 +272,10 @@ def previous_split_reads(
     = no such artifact, so every divide-back is news. Pure file read."""
     for doc in _history(runs, base_dir):
         if doc.get("mode") != "live" or not is_finished(doc) or "split_reads" not in doc:
-            continue
+            continue  # quiet: not a baseline: a dev, unfinished or older-format pass
         reads = doc.get("split_reads")
         if not isinstance(reads, dict):
-            continue
+            continue  # quiet: a damaged block is no baseline; without one every divide-back prints
         return {
             str(k): dict((v or {}).get("reasons") or {})
             for k, v in reads.items()
@@ -669,7 +669,7 @@ def _onboarding_rows(names: Sequence) -> list[dict]:
     for x in names:
         status = getattr(x, "onboarding", None)
         if not status:
-            continue
+            continue  # quiet: this name's history is loaded, so it has no onboarding row
         since = getattr(x, "filed_since", None)
         out.setdefault(
             str(x.security_id),
@@ -784,7 +784,7 @@ def write_cron_run_log(
         return path
     except Exception:  # noqa: BLE001 — fail-open by contract: log, never fail the cron
         _log.exception("cron run log write failed (fail-open — the cron run is unaffected)")
-        return None
+        return None  # quiet: the start record stays "running", which Admin alarms on
 
 
 def _recorded_for_some_thesis(doc: dict) -> bool:
@@ -833,17 +833,17 @@ def already_ran_live(asof: date, *, run_at: time, tz: tzinfo, base_dir: Path | N
         except (
             Exception
         ):  # noqa: BLE001 — a bad artifact never suppresses a catch-up (err toward running)
-            continue
+            continue  # quiet: the data flags list a damaged run record, and the catch-up runs
         if not isinstance(doc, dict) or doc.get("asof") != target or doc.get("mode") != "live":
-            continue
+            continue  # quiet: another night's record, or a cache-only run
         if not is_finished(doc):
-            continue  # M1 — a running / crashed pass never credits the night (the guard trap)
+            continue  # quiet: an unfinished pass never credits the night
         try:
             started = datetime.fromisoformat(doc["started_at"])
         except (KeyError, TypeError, ValueError):
-            continue  # no honest start instant -> not evidence the night ran
+            continue  # quiet: no start time to trust, so the catch-up runs again
         if started.tzinfo is None or started.utcoffset() is None:
-            continue  # a naive stamp cannot be compared against a market-time cutoff
+            continue  # quiet: with no zone it cannot be held against the cutoff, so the catch-up runs
         if started >= cutoff and _recorded_for_some_thesis(doc):
             return True
     return False
@@ -865,17 +865,17 @@ def _newest_finished_live_run(
         try:
             doc = json.loads(p.read_text(encoding="utf-8"))
         except Exception:  # noqa: BLE001 — a bad artifact is never evidence (err toward running)
-            continue
+            continue  # quiet: the data flags list a damaged run record, and the retry runs
         if not isinstance(doc, dict) or doc.get("asof") != target or doc.get("mode") != "live":
-            continue
+            continue  # quiet: another night's record, or a cache-only run
         if not is_finished(doc):
-            continue
+            continue  # quiet: a running or crashed pass settled nothing
         try:
             started = datetime.fromisoformat(doc["started_at"])
         except (KeyError, TypeError, ValueError):
-            continue
+            continue  # quiet: with no start time it cannot prove the night whole, so the retry runs
         if started.tzinfo is None or started.utcoffset() is None or started < cutoff:
-            continue
+            continue  # quiet: started before the night's run time, or its zone is unknown
         if newest is None or started > newest[0]:
             newest = (started, doc)
     return None if newest is None else newest[1]
@@ -893,9 +893,9 @@ def missing_thesis_ids(doc: dict) -> set[str] | None:
         if not isinstance(t, dict) or "id" not in t or "recorded" not in t:
             return None
         if isinstance(t.get("skipped"), str) and t["skipped"]:
-            continue
+            continue  # quiet: a catch-up skipped it because its on-time record stands
         if isinstance(t["recorded"], bool) or t.get("withheld_reason") == "no-live":
-            continue
+            continue  # quiet: it recorded, or a cache-only run withheld it on purpose
         out.add(str(t["id"]))
     return out
 
@@ -928,18 +928,18 @@ def previous_night_final_run(asof: date, *, base_dir: Path | None = None) -> dic
         try:
             doc = json.loads(p.read_text(encoding="utf-8"))
         except Exception:  # noqa: BLE001 — a bad artifact is never evidence
-            continue
+            continue  # quiet: the data flags list a damaged run record; an older night is compared
         if not isinstance(doc, dict) or doc.get("mode") != "live" or not is_finished(doc):
-            continue
+            continue  # quiet: a cache-only or unfinished pass is not a night's final run
         night = doc.get("asof")
         try:
             if not isinstance(night, str) or date.fromisoformat(night) >= asof:
-                continue
+                continue  # quiet: not an earlier night
             started = datetime.fromisoformat(doc["started_at"])
         except (KeyError, TypeError, ValueError):
-            continue
+            continue  # quiet: no night or start to order by; the health page still names tonight's missing
         if started.tzinfo is None or started.utcoffset() is None:
-            continue
+            continue  # quiet: a start with no zone cannot be ordered against the others
         if best is None or (night, started) > (best[0], best[1]):
             best = (night, started, doc)
     return None if best is None else best[2]
@@ -992,7 +992,7 @@ def carried_inventory(payloads: Iterable[dict], *, evaluated_key: str) -> Carrie
     passes: list[dict] = []
     for doc in payloads:
         if not isinstance(doc, dict) or not _inventory_pass(doc, evaluated_key):
-            continue
+            continue  # quiet: a pass that did not judge this inventory is no baseline
         passes.append(doc)
         if is_full_roster(doc):
             break  # a full roster covered every thesis then active: nothing older is newer evidence
@@ -1006,7 +1006,7 @@ def carried_inventory(payloads: Iterable[dict], *, evaluated_key: str) -> Carrie
             continue
         if thesis_covered(t):
             slots.append((t, 0))
-            continue
+            continue  # quiet: placed from the newest pass just above
         tid = t.get("id")
         if isinstance(tid, str) and tid and tid not in pending:
             pending[tid] = len(slots)
@@ -1017,7 +1017,7 @@ def carried_inventory(payloads: Iterable[dict], *, evaluated_key: str) -> Carrie
         older = doc.get("theses")
         for t in older if isinstance(older, list) else []:
             if not isinstance(t, dict) or not thesis_covered(t):
-                continue
+                continue  # quiet: this pass did not cover the thesis, so an older one is asked
             tid = t.get("id")
             if isinstance(tid, str) and tid in pending:
                 slots[pending.pop(tid)] = (t, i)
@@ -1083,7 +1083,7 @@ def previous_ingest_skips(
     for t in inv.entries():
         rows = t.get("ingest_skips")
         if not isinstance(rows, list):
-            continue  # pre-attribution entry: unknown, so its filings read as new (print once)
+            continue  # quiet: an older entry with no list: its filings read as new and print once
         attributed = True
         for r in rows:
             if isinstance(r, dict) and r.get("kind") and r.get("accession"):
@@ -1111,7 +1111,7 @@ def previous_split_defects(
             or not doc.get("split_evaluated", False)
             or not is_finished(doc)
         ):
-            continue
+            continue  # quiet: a pass that did not check split bases is no baseline
         return defect_keys_of(doc)
     return None
 
@@ -1134,7 +1134,7 @@ def previous_called_off(
             or block.get("called_off_evaluated") is not True
             or not is_finished(doc)
         ):
-            continue
+            continue  # quiet: its call-off check did not cover every card, so it is no baseline
         return called_off_keys_of(doc)
     return None
 
@@ -1153,7 +1153,7 @@ def previous_settle_audit_end(
 
     for doc in _history(runs, base_dir):
         if not is_finished(doc):
-            continue
+            continue  # quiet: an unfinished pass judged no bars to the end
         audit = doc.get("audit")
         judged = any(
             isinstance(a, dict)
@@ -1163,13 +1163,13 @@ def previous_settle_audit_end(
             for a in (audit if isinstance(audit, list) else ())
         )
         if not judged:
-            continue
+            continue  # quiet: its settle check did not run, so tonight's window reaches further back
         try:
             end = datetime.fromisoformat(doc["finished_at"])
         except (KeyError, TypeError, ValueError):
-            continue
+            continue  # quiet: no end time to start from: tonight re-judges those bars
         if end.tzinfo is None or end.utcoffset() is None:
-            continue
+            continue  # quiet: an end with no zone cannot start the window, so those bars are judged again
         return end
     return None
 
@@ -1198,7 +1198,7 @@ class RunLogs(Sequence[dict]):
             try:
                 doc = json.loads(path.read_text(encoding="utf-8"))
             except Exception:  # noqa: BLE001 — skip-unreadable, never a failed read
-                continue
+                continue  # quiet: the data flags list a damaged run record; the next older one is read
             if isinstance(doc, dict):
                 self._docs.append(doc)
                 return True

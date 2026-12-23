@@ -95,7 +95,7 @@ def audit_spine(conn) -> int:
             if f.kind in (CoherenceKind.OK, CoherenceKind.RENAMED):
                 # RENAMED = the bound row's own former ticker (the company list renamed it in place); the
                 # next Save aligns the label — the same row, nothing to review
-                continue
+                continue  # quiet: the bound row's label is right, or its own former ticker the next Save aligns
             bad += 1
             print(
                 f"  SPINE {f.kind.upper()}: thesis {m['thesis']!r} member {m['ticker']!r} -> "
@@ -113,14 +113,14 @@ def audit_draft_runs(conn, root: Path, *, allow_live: bool) -> int:
     for f in files:
         try:
             _walk_placements(json.loads(f.read_text(encoding="utf-8")), placements)
-        except (OSError, json.JSONDecodeError) as e:
+        except (OSError, json.JSONDecodeError) as e:  # quiet: printed by file name
             print(f"  draft-runs: unreadable {f.name}: {e}")
     bound: list[dict] = []
     pairs: list[tuple[str | None, UUID | None]] = []
     for p in placements:
         raw = p.get("security_id")
         if not raw:
-            continue
+            continue  # quiet: a placement never bound to a company has no binding to check
         try:
             sid = UUID(str(raw))  # the JSON log stores ids as strings
         except ValueError:
@@ -153,7 +153,7 @@ def audit_draft_runs(conn, root: Path, *, allow_live: bool) -> int:
             in_file = {t for _, t, _, _ in sec_tickers.load_all(allow_live=allow_live)}
         except (
             Exception
-        ) as e:  # noqa: BLE001 — the audit still reports, just without the file split
+        ) as e:  # noqa: BLE001 — the audit still reports, just without the file split # quiet: printed; those rows go to the name match and the review list
             print(f"  draft-runs: SEC file unavailable ({e}); label-drift rows unsplit")
     stale_master = benign_line = 0
     unresolved: dict[str, None] = {}
