@@ -294,6 +294,7 @@ def nightly_count(block: AdminNightlyIssuesOut | None) -> int:
         return 0
     return (
         len(block.passenger_failures)
+        + len(block.failed_steps)
         + (1 if block.thesis_fundamentals_errors else 0)
         + (1 if block.fundamentals_not_evaluated_since else 0)
         + len(block.refresh_failed)

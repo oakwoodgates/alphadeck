@@ -38,7 +38,7 @@ def test_exit_4_keeps_the_fact_beside_the_artifacts(monkeypatch, argv, shape):
     assert cron_run_log.list_run_logs() == []  # no artifact reader sees it
 
 
-def test_a_write_error_never_changes_the_exit_code(monkeypatch, tmp_path):
+def test_a_write_error_never_changes_the_exit_code(monkeypatch, tmp_path, ops_issue_sink):
     monkeypatch.setattr(daily, "market_today", lambda: _SAT_NOON.date())
     _cli(monkeypatch, _SAT_NOON)
     blocked = tmp_path / "blocked"
@@ -48,6 +48,8 @@ def test_a_write_error_never_changes_the_exit_code(monkeypatch, tmp_path):
         daily.main(["--run-kind", "cron", "--late-ok", "--asof", "2026-10-17"])
     assert exc.value.code == daily.EXIT_NOT_A_SESSION
     assert nightly_issues.read_non_session() == []
+    (rep,) = ops_issue_sink.reports
+    assert (rep.kind, rep.subject) == ("run_record_not_saved", "non_session")
 
 
 def test_it_keeps_the_newest_few_newest_first(tmp_path):

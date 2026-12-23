@@ -139,7 +139,25 @@ def test_a_failed_fund_refresh_never_costs_the_company_refresh(db, dirs):
     assert _run(dirs, live=True, apply=True, fetch=lambda: _SEC, fund_refresh=boom) == 0
     doc = populate_master.latest_master_run(runs_dir=dirs["runs_dir"])
     assert doc["status"] == "finished" and doc["funds"]["refreshed"] is False
+    from app.routers.admin import _master_refresh_out
+
+    out = _master_refresh_out(doc)
+    assert out.attention is True
+    assert out.line.endswith("the fund list was NOT refreshed (RuntimeError: SEC 503)")
     assert _counts(db)["security_ticker_history"] == 1
+
+
+def test_a_file_that_could_not_be_kept_is_on_the_admin_line(db, dirs, monkeypatch):
+    _seed(db)
+
+    def full(*a, **k):
+        raise OSError("disk full")
+
+    monkeypatch.setattr(sec_tickers, "store_raw", full)
+    assert _run(dirs, live=True, apply=True, fetch=lambda: _SEC) == 0
+    doc = populate_master.latest_master_run(runs_dir=dirs["runs_dir"])
+    (problem,) = populate_master.refresh_problems(doc)
+    assert problem.startswith("SEC's file was not kept") and "OSError: disk full" in problem
 
 
 def test_a_failed_fetch_writes_nothing_and_records_a_loud_line(db, dirs):

@@ -77,6 +77,10 @@ KINDS: dict[str, IssueKind] = {
         "notify", True, "A workspace's Slack message was not sent, or not in full", MESSAGES
     ),
     "scheduled_job_failed": IssueKind("jobs", False, "A scheduled job failed"),
+    # a part of a nightly run's record that could not be written: the part, and why
+    "run_record_not_saved": IssueKind(
+        "jobs", False, "Part of a nightly run's record was not saved"
+    ),
     # by job (``pipeline/run_files.py``): Admin then shows the run before it
     "run_file_not_saved": IssueKind("jobs", False, "A job could not save its run record"),
     "change_stamp_failed": IssueKind("values", False, "A company's change stamp failed"),
@@ -614,6 +618,12 @@ def operator_slack_failed(message: str, reason: str) -> None:
 def message_not_sent(message: str, reason: str) -> None:
     """The failure hook of a workspace's own webhooks: as ``operator_slack_failed``, and it never says whose."""
     _message_failed("message_not_sent", message, reason)
+
+
+def run_record_not_saved(part: str, why: str) -> None:
+    """Count a part of a nightly run's record that could not be written: ``part`` its key on the record,
+    ``why`` a fixed phrase or a class name. Never raises."""
+    report("run_record_not_saved", subject=part, message=why)
 
 
 def _message_failed(kind: str, message: str, reason: str) -> None:

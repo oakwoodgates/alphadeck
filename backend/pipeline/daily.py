@@ -83,6 +83,7 @@ from pipeline.cron_run_log import (
 )
 from pipeline.detect_splits import SplitDetection, SplitDetector, check_called_off
 from pipeline.edgar_coverage import EdgarCoverage, company_sets, coverage_of
+from pipeline.failed_steps import CATCH_UP_READ, failure_text
 from pipeline.fundamentals_failures import FundamentalsPage
 from pipeline.ingest_fundamentals import NameResult as FundamentalsResult
 from pipeline.ingest_fundamentals import PassMemo
@@ -156,7 +157,7 @@ from pipeline.vendor_share_evidence import report_lines as vendor_share_report_l
 from pipeline.walk_memo import WalkMemo, print_reuse_line
 from repositories import calls_repo, price_feed_repo, thesis_repo, user_meta_repo
 from securities import master
-from skips.kinds import INDEX_DATE_UNREADABLE
+from skips.kinds import RADAR_KINDS
 from skips.tally import Skip
 
 _log = logging.getLogger(__name__)
@@ -574,11 +575,14 @@ class _OnboardingPlan:
         return out
 
 
-def _catch_up_skip_set(conn: psycopg.Connection, asof: date) -> dict[UUID, datetime]:
+def _catch_up_skip_set(
+    conn: psycopg.Connection, asof: date, failed_steps: dict[str, str] | None = None
+) -> dict[UUID, datetime]:
     """``thesis_id -> earliest on-time recorded_at`` for ``asof`` (``night_coverage``).
 
     Fails open toward running: a failed read returns ``{}`` with a warning, so the catch-up
-    processes every thesis rather than skip one with no record."""
+    processes every thesis rather than skip one with no record. The failure goes in ``failed_steps``,
+    which the pass puts on its run record."""
     try:
         skip = read_on_time_theses(
             conn, asof, run_at=parse_run_at(get_settings().cron_run_at), tz=market_tz()
@@ -587,11 +591,13 @@ def _catch_up_skip_set(conn: psycopg.Connection, asof: date) -> dict[UUID, datet
         return skip
     except Exception as e:  # noqa: BLE001 — never the reason a catch-up does not run
         conn.rollback()
+        if failed_steps is not None:
+            failed_steps[CATCH_UP_READ] = failure_text(e)
         print(
             f"WARNING: catch-up could not read the on-time rows for {asof} ({e}) — processing EVERY "
             "thesis (an on-time row may be superseded by a late one)"
         )
-        return {}
+        return {}  # quiet: on the run record, which Admin's Nightly issues reads
 
 
 def _push_timing(asof: date) -> NightTiming:
@@ -730,6 +736,7 @@ def run_daily(
     known_skips: Collection[str] | None = None,
     split_detector: SplitDetector | None = None,
     gap_source: GapSource | None = None,
+    failed_steps: dict[str, str] | None = None,
 ) -> list[ThesisRunResult]:
     """Run the daily pass over every thesis (the contract is ``_run_daily_loop``'s docstring). A thin shell: it
     owns the ``ExitStack`` that shuts down the pass's background fund-shares fetch (``fund_shares_ahead``) however
@@ -748,6 +755,7 @@ def run_daily(
             known_skips=known_skips,
             split_detector=split_detector,
             gap_source=gap_source,
+            failed_steps=failed_steps,
             closers=closers,
         )
 
@@ -766,6 +774,7 @@ def _run_daily_loop(
     known_skips: Collection[str] | None = None,
     split_detector: SplitDetector | None = None,
     gap_source: GapSource | None = None,
+    failed_steps: dict[str, str] | None = None,
     closers: ExitStack,
 ) -> list[ThesisRunResult]:
     """Run the daily pass over every thesis; one ``ThesisRunResult`` each, never raising for one.
@@ -798,7 +807,7 @@ def _run_daily_loop(
                 "run `python -m pipeline.populate_master --live --apply` to stamp the canonical primaries"
             )
     # M2 — the catch-up's skip set: theses that already hold an ON-TIME row for this night
-    skip = _catch_up_skip_set(conn, asof) if catch_up else {}
+    skip = _catch_up_skip_set(conn, asof, failed_steps) if catch_up else {}
     tz = market_tz() if skip else None
     # Q8/T3 — the operator's acknowledged-unpriceable names, read once (a live pass only: nothing is
     # classified on a --no-live pass, so there is nothing to mark or excuse)
@@ -1301,6 +1310,8 @@ class DailyPassOutcome:
     # raw grouped day (disagreements, closes Massive.com traded that we lack, stale rows that traded tonight) —
     # computed ONCE in the pass, so the artifact, the printed report and the Admin poll agree. Never paged.
     tape_crosscheck: TapeCrossCheck = field(default_factory=TapeCrossCheck)
+    # the pass's own steps that failed while it carried on (``pipeline/failed_steps.py``): step -> what failed
+    failed_steps: dict[str, str] = field(default_factory=dict)
     # the fundamentals refresh's per-company outcome and what it pages (``pipeline/fundamentals_failures.py``),
     # computed ONCE against the earlier artifacts, so the artifact, the page and the Admin row agree
     fundamentals: FundamentalsPage = field(default_factory=FundamentalsPage)
@@ -1359,6 +1370,7 @@ class DailyPassOutcome:
             "missing_closes": self.missing_closes,
             "tape_crosscheck": self.tape_crosscheck,
             "fundamentals": self.fundamentals,
+            "failed_steps": self.failed_steps,
         }
 
 
@@ -1634,6 +1646,7 @@ def _run_daily_pass_locked(
     # grouped day above (no request), an older one costs one range read per name, capped per night. Fail-open:
     # off (`price_gap_fill = "off"`, no MASSIVE_API_KEY) or a fault building it is no fill, never a failed pass.
     gap_source = timed("price_gap_fill_start")(build_gap_source)(grouped, allow_live=allow_live)
+    failed_steps: dict[str, str] = {}
     conn = _pass_connect()
     try:
         results = run_daily(
@@ -1646,6 +1659,7 @@ def _run_daily_pass_locked(
             known_skips=known_keys(prior_skips),
             split_detector=split_detector,
             **({"gap_source": gap_source} if gap_source is not None else {}),
+            **({"failed_steps": failed_steps} if catch_up else {}),
         )
     finally:
         conn.close()
@@ -1959,6 +1973,7 @@ def _run_daily_pass_locked(
         tape_crosscheck=tape_crosscheck,
         massive_reference=massive_reference,
         fundamentals=fundamentals,
+        failed_steps=failed_steps,
     )
     # The cron's run-of-record, so the next freeze is noticed by the platform, not by eye. Written
     # AFTER the run from the collected results (write-only, no DB); fail-open, so it never fails the cron.
@@ -2158,7 +2173,7 @@ def _record_radar_skips(
     outcome.skips = diff_skips([*walk, *radar], previous, evaluated=outcome.allow_live)
     ops_issue.report_skips(radar)
     for s in outcome.skips.new:
-        if s.kind == INDEX_DATE_UNREADABLE:
+        if s.kind in RADAR_KINDS:
             print(f"  {s.line()}")
     if outcome.log_path is not None:
         block = outcome.skips.payload()
@@ -2404,6 +2419,7 @@ def _record_passengers(
     one plain line through the env webhook, only on the night that first becomes true."""
     if not passengers:
         return
+    recorded = False
     try:
         raised = [p["leg"] for p in passengers if p["raised"]]
         repeat = (
@@ -2421,6 +2437,7 @@ def _record_passengers(
                 key=PASSENGER_BLOCK_KEY,
                 block={"legs": passengers},
             )
+        recorded = True  # a block not written is counted by its writer
         if not repeat:
             return
         text = (
@@ -2436,8 +2453,12 @@ def _record_passengers(
             if not delivered:
                 ops_issue.operator_slack_failed(REPEAT_LINE, detail)
                 _log.warning("passenger repeat line not delivered: %s (fail-open)", detail)
-    except Exception:  # noqa: BLE001 — a passenger's record never fails the pass
+    except Exception as exc:  # noqa: BLE001  # quiet: counted in the issue log below
         _log.exception("passenger failure record failed (fail-open)")
+        if recorded:
+            ops_issue.operator_slack_failed(REPEAT_LINE, type(exc).__name__)
+        else:
+            ops_issue.run_record_not_saved(PASSENGER_BLOCK_KEY, type(exc).__name__)
 
 
 def print_lock_waits(results: list[ThesisRunResult]) -> None:
@@ -2975,7 +2996,7 @@ def main(argv: list[str] | None = None) -> None:
                         run_kind=args.run_kind,
                     )
                 except Exception:  # noqa: BLE001 — never the reason the exit code changes
-                    pass
+                    pass  # quiet: the writer catches and counts its own failure
                 raise SystemExit(EXIT_NOT_A_SESSION)
             p.error(non_session_refusal(asof))
     # over an unreachable database this record is lost too: in the cron, the shell's own failure page follows

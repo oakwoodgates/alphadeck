@@ -12,6 +12,7 @@ from pathlib import Path
 from typing import Protocol
 
 from domain.settings import get_settings
+from ingest import CacheMiss
 from ingest.funds.polygon import PolygonFundSource
 from ingest.funds.snapshot_loader import (
     fetch_globalx,
@@ -21,6 +22,9 @@ from ingest.funds.snapshot_loader import (
     parse_stockanalysis,
     stockanalysis_etf_url,
 )
+
+# the key a snapshot from a backup source carries when the source before it failed: why it failed
+FIRST_SOURCE_FAILED = "first_source_failed"
 
 
 class FundSharesUnavailable(Exception):
@@ -113,10 +117,19 @@ class StockAnalysisFundSource:
         return {**parsed, "source": self.name, "source_ref": stockanalysis_etf_url(ticker)}
 
 
+def _with_failure(snap: dict, failed: str | None) -> dict:
+    """``snap`` carrying ``failed``, before the story of a source further down the chain."""
+    if failed is None:
+        return snap
+    deeper = snap.get(FIRST_SOURCE_FAILED)
+    return {**snap, FIRST_SOURCE_FAILED: f"{failed}; {deeper}" if deeper else failed}
+
+
 class IssuerFirstFundSource:
     """Primary first, fallback second. A primary miss quietly tries the fallback; a primary error
-    prints a warning naming the leg, then tries it. When the fallback also misses or errors, raises
-    ``FundSharesUnavailable`` with both legs' stories.
+    prints a warning naming the leg, then tries it, and the fallback's snapshot carries why
+    (``FIRST_SOURCE_FAILED``; a cache-only miss is no failure). When the fallback also misses or
+    errors, raises ``FundSharesUnavailable`` with both legs' stories.
     """
 
     def __init__(self, issuer: FundSharesSource, fallback: FundSharesSource) -> None:
@@ -130,6 +143,7 @@ class IssuerFirstFundSource:
         if primary == PolygonFundSource.name:
             primary = "Massive.com"
         stories: list[str] = []
+        failed: str | None = None
         try:
             snap = self._issuer.get_snapshot(
                 ticker, allow_live=allow_live, force_refresh=force_refresh
@@ -137,8 +151,10 @@ class IssuerFirstFundSource:
             if snap is not None:
                 return snap
             stories.append(f"{primary}: no coverage")
-        except Exception as e:  # noqa: BLE001 — fall back, but never silently (the warn line)
+        except Exception as e:  # noqa: BLE001  # quiet: the snapshot or the raise below says it
             stories.append(f"{primary}: {e}")
+            if not isinstance(e, CacheMiss):
+                failed = stories[-1]
             print(
                 f"  warn: fund-shares {primary} leg failed for {ticker}: {e} — trying the fallback"
             )
@@ -147,7 +163,7 @@ class IssuerFirstFundSource:
                 ticker, allow_live=allow_live, force_refresh=force_refresh
             )
             if snap is not None:
-                return snap
+                return _with_failure(snap, failed)
             stories.append("fallback: no coverage")
         except Exception as e:  # noqa: BLE001  # quiet: named in the error raised below
             stories.append(f"fallback: {e}")

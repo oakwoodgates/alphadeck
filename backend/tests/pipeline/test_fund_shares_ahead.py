@@ -416,7 +416,7 @@ def test_a_catch_up_does_not_prefetch_for_skipped_theses(db, tmp_path, monkeypat
     monkeypatch.setattr(
         daily,
         "_catch_up_skip_set",
-        lambda conn, asof: {ids["a"]: datetime(2026, 6, 10, tzinfo=timezone.utc)},
+        lambda conn, asof, failed: {ids["a"]: datetime(2026, 6, 10, tzinfo=timezone.utc)},
     )
     daily.run_daily(db, asof=_ASOF, allow_live=True, user_agent="test ua", catch_up=True)
     assert sorted(src.tickers()) == ["ONLB", "SHRD"]  # a-first's ONLA is never requested
@@ -432,3 +432,32 @@ def test_plan_tickers_reads_the_master_in_walk_order_and_skips_non_funds(db):
     assert fund_shares_ahead.plan_tickers(db, theses) == ["SHRD", "ONLA", "ONLB"]
     assert fund_shares_ahead.plan_tickers(db, theses, skip={ids["a"]}) == ["SHRD", "ONLB"]
     db.rollback()
+
+
+@pytest.mark.parametrize("ahead", [True, False])
+def test_a_count_from_a_backup_source_is_a_skip_and_never_an_error(
+    db, tmp_path, monkeypatch, ahead
+):
+    """The sample is stored as before and the name stays clean; the run carries why the first source failed."""
+    from ingest.funds.source import IssuerFirstFundSource
+    from skips.kinds import FUND_SHARES_BACKUP
+
+    _reset(db)
+    _switch(monkeypatch, ahead)
+    first = _Source(errors={"SHRD": RuntimeError("not JSON")}, none={"ONLA", "ONLB"})
+    first.name = "polygon"
+    _wire(monkeypatch, tmp_path, IssuerFirstFundSource(first, _Source()))
+    _universe(db)
+    results = daily.run_daily(db, asof=_ASOF, allow_live=True, user_agent="test ua")
+    names = [n for r in results for n in r.ingested if n.ticker == "SHRD"]
+    rows = [s for n in names for s in n.ingest_skips if s.kind == FUND_SHARES_BACKUP]
+    assert {(s.ticker, s.reason) for s in rows} == {("SHRD", "Massive.com: not JSON")}
+    assert all("fund_shares" not in (n.error or "") for n in names)
+    others = [s for r in results for n in r.ingested for s in n.ingest_skips if n.ticker != "SHRD"]
+    assert not [s for s in others if s.kind == FUND_SHARES_BACKUP]
+    with db.cursor() as cur:
+        cur.execute(
+            "SELECT count(*) AS n FROM fact_fund_shares f JOIN security_master m "
+            "ON m.id = f.security_id WHERE m.ticker = 'SHRD'"
+        )
+        assert cur.fetchone()["n"] == 1

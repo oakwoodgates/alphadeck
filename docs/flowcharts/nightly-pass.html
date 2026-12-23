@@ -13,10 +13,10 @@
 window.FLOWCHART_DATA = {
   verified: {
     date: "2026-12-23",
-    fingerprint: "8180002057aa7c6f",
+    fingerprint: "e4e3f63e5299aa52",
     files: {
-      "backend/app/routers/admin.py": "5d7990c01e6b",
-      "backend/app/routers/admin_issues.py": "7e119787b2e2",
+      "backend/app/routers/admin.py": "a2b12c7709da",
+      "backend/app/routers/admin_issues.py": "b1c566dd45b4",
       "backend/db/change_stamp.py": "d255a169cd92",
       "backend/db/housekeeping.py": "341323abf3ed",
       "backend/domain/scopes.py": "3e18c4f2d4ab",
@@ -30,9 +30,9 @@ window.FLOWCHART_DATA = {
       "backend/pipeline/backup.py": "5b706e94b410",
       "backend/pipeline/bounded_pass.py": "a0243eb211b9",
       "backend/pipeline/call_for_thesis.py": "51e2e51e173d",
-      "backend/pipeline/cron_run_log.py": "0a8d42034e5b",
+      "backend/pipeline/cron_run_log.py": "ff1a6105231e",
       "backend/pipeline/cron_steps.py": "591582756d54",
-      "backend/pipeline/daily.py": "3405c64ba4b1",
+      "backend/pipeline/daily.py": "3ef45a7d3611",
       "backend/pipeline/daily_job.py": "d428a1e584e0",
       "backend/pipeline/detect_splits.py": "1021694a5ead",
       "backend/pipeline/edgar_coverage.py": "c97aa05a3232",
@@ -41,16 +41,16 @@ window.FLOWCHART_DATA = {
       "backend/pipeline/ingest_benchmarks.py": "5f204b34a1a7",
       "backend/pipeline/ingest_fundamentals.py": "ca109c8e2153",
       "backend/pipeline/ingest_skips.py": "fc18993ad3e9",
-      "backend/pipeline/ingest_thesis.py": "24bcd14ec75c",
+      "backend/pipeline/ingest_thesis.py": "71ad9dadffd1",
       "backend/pipeline/insider_amendment_scan.py": "5817926fc90d",
       "backend/pipeline/insider_hold_scan.py": "d8fdc53d907d",
       "backend/pipeline/massive_evidence.py": "0422bcde5288",
       "backend/pipeline/missing_closes.py": "d6397ec2b767",
       "backend/pipeline/nightly_extraction.py": "f381a0e2b8b9",
-      "backend/pipeline/nightly_issues.py": "41cb09821844",
+      "backend/pipeline/nightly_issues.py": "ef9e75445ad3",
       "backend/pipeline/onboard_retry.py": "925727fb59a4",
       "backend/pipeline/onboarding.py": "60a2297081c2",
-      "backend/pipeline/populate_master.py": "f718521ec28f",
+      "backend/pipeline/populate_master.py": "c7fc9300125a",
       "backend/pipeline/price_feed.py": "f5464810e3da",
       "backend/pipeline/push_policy.py": "42fe12141753",
       "backend/pipeline/rename_probe.py": "8a1fef44a48f",
@@ -70,7 +70,7 @@ window.FLOWCHART_DATA = {
       "backend/pipeline/warm_dashboards.py": "df218693e589",
       "backend/radar/funds.py": "fa0f50e4a142",
       "backend/radar/shell_sweep.py": "ae1f64efd47e",
-      "backend/radar/spac.py": "96ba38abbeef",
+      "backend/radar/spac.py": "5b7f376bfe1f",
       "backend/repositories/calls_repo.py": "df306e0be381",
       "backend/repositories/thesis_repo.py": "3607d6258681",
       "backend/scripts/daily_cron.sh": "e54017ba0193",
@@ -731,7 +731,7 @@ window.FLOWCHART_DATA = {
       details: [
         "Of the stale feeds and failing pairs, only what is new pages; closed tapes and acknowledged rows never page as newly stale. Skipped filings never page.",
         "With no evaluated baseline yet, the current inventory pages once. A `--no-live` pass is recorded but never a baseline.",
-        "The skipped-filing diff is computed here, against the last evaluated live pass, and printed only by the CLI's report at the exit step: a line per filing that pass did not skip, then one quiet line per kind with its known and new counts. The artifact keeps the counts per kind and one compact row per filing for Admin's Skipped filings card (Issues tab); a new loss also adds a Nightly issues line. The SPAC and fund radars run later: the filings they left out for an unreadable date are added to the finished artifact then (`_record_radar_skips`)."
+        "The skipped-filing diff is computed here, against the last evaluated live pass, and printed only by the CLI's report at the exit step: a line per filing that pass did not skip, then one quiet line per kind with its known and new counts. The artifact keeps the counts per kind and one compact row per filing for Admin's Skipped filings card (Issues tab); a new loss also adds a Nightly issues line. The SPAC and fund radars run later: the filings they left out for an unreadable date, and SPAC 8-Ks stored without their item codes, are added to the finished artifact then (`_record_radar_skips`)."
       ],
       invariants: ["#7 Inverse loudness", "#9 Recall is sacred"],
       code: [
@@ -1450,7 +1450,7 @@ window.FLOWCHART_DATA = {
       sub: "GET /admin/status · nightly_issues",
       summary: "What is true now about the nightly, derived on read from the finished live artifacts.",
       details: [
-        "Failed passenger legs and since when, late steps that never finished, theses whose fundamentals step raised, theses not evaluated, a bad `ALPHADECK_CRON_AT`, the last non-session no-op.",
+        "Failed passenger legs and since when, the pass's own failed steps (Massive.com's split list, the call-off check, a catch-up's read of what was already recorded), late steps that never finished, theses whose fundamentals step raised, theses not evaluated, a bad `ALPHADECK_CRON_AT`, the last non-session no-op.",
         "One line per loss kind of skipped filing with new filings on the newest evaluated live pass, linking to the Skipped filings card on the Issues tab (`skip_list.new_loss_lines`). It reads the newest such pass even when that is a catch-up that walked only some theses.",
         "A night more than 10% of whose judged companies had no close (`missing_closes.standing_short_night`), until a later session is judged or a full pass finds the closes."
       ],

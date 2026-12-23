@@ -80,7 +80,12 @@ from domain.scopes import WORKSPACE_ANY
 from repositories import thesis_repo
 from securities import cik_lineage, master, sec_tickers
 from securities.cik_lineage import cik10
-from skips.kinds import FORM4_OTHER_ISSUER, FORM4_UNPARSEABLE
+from skips.kinds import (
+    FILING_LIST_UNREAD,
+    FORM4_OTHER_ISSUER,
+    FORM4_UNPARSEABLE,
+    FUND_SHARES_BACKUP,
+)
 from skips.tally import Skip, SkipReporter, SkipTally, dedup_skips
 
 _log = logging.getLogger(__name__)
@@ -832,10 +837,9 @@ def _tape_edge(conn: psycopg.Connection, sec: Security, *, tenant_id: UUID) -> d
 
 def _stop_facts(client: EdgarClient, sec: Security, tally: SkipTally) -> _StopFacts:
     """The stop-classification, rename, deregistration and succession evidence from the name's
-    cached submissions, plus its tickers in SEC's cached ticker map. A fault degrades to empty
-    defaults, which keep a stopped tape loud. Reads the current CIK
-    only: a predecessor's Form 15 is the succession itself, not a stop of this tape. A filing with
-    no readable date goes to ``tally``.
+    cached submissions, plus its tickers in SEC's cached ticker map. Reads the current CIK only: a
+    predecessor's Form 15 is the succession itself, not a stop of this tape. A fault degrades to
+    empty defaults, which keep a stopped tape loud, and goes to ``tally`` with undated filings.
     """
     if not sec.cik:
         return _StopFacts()
@@ -859,6 +863,9 @@ def _stop_facts(client: EdgarClient, sec: Security, tally: SkipTally) -> _StopFa
         )
     except Exception as e:  # noqa: BLE001 — a monitor read never costs a name its result
         print(f"  warn: {sec.ticker or sec.id} delisting read failed: {e}")
+        skips.skip(
+            FILING_LIST_UNREAD, f"SEC filing list of CIK {sec.cik}", f"{type(e).__name__}: {e}"
+        )
         return _StopFacts(mapped=mapped)
 
 
@@ -1056,6 +1063,12 @@ def _ingest_one(
         )
         fs_appended, fs_reversioned = shares.appended, shares.reversioned
         conn.commit()
+        if shares.first_source_failed:
+            skips.reporter(security_id=sec.id, ticker=sec.ticker).skip(
+                FUND_SHARES_BACKUP,
+                f"fund share count of {sec.ticker}",
+                shares.first_source_failed,
+            )
     except Exception as e:  # noqa: BLE001 — fail-visible: a fund with no samplable source is a
         conn.rollback()  # captured error on ITS NameResult, never a silent omission (#7/#9)
         errs.append(f"fund_shares: {e}")

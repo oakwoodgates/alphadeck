@@ -86,7 +86,7 @@ def test_an_artifact_from_before_the_list_reads_counts_and_no_rows():
     assert not any(k.rows_recorded for k in lines.values())
     assert skip_list.kind_rows(old, FORM4_UNPARSEABLE) == []
     assert skip_list.dropped_rows(old, FORM4_UNPARSEABLE) == 0
-    assert [k.total for k in skip_list.kind_lines(None)] == [0] * 6
+    assert [k.total for k in skip_list.kind_lines(None)] == [0] * 9
 
 
 def test_a_correct_kind_keeps_no_reason_and_names_the_other_company():

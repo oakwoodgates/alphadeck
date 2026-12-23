@@ -234,6 +234,25 @@ def run(
             lock.release()
 
 
+def refresh_problems(doc: dict[str, Any]) -> list[str]:
+    """What an applied refresh could not do after it wrote the company list, in plain words for Admin's
+    line: keep SEC's file for the nightly rename check, or refresh the fund list."""
+    out = []
+    for key, done, words in (
+        (
+            "file_cache",
+            "stored",
+            "SEC's file was not kept, so the nightly rename check reads the older copy",
+        ),
+        ("funds", "refreshed", "the fund list was NOT refreshed"),
+    ):
+        block = doc.get(key)
+        if isinstance(block, dict) and block.get(done) is False:
+            why = " ".join(str(block.get("error") or "no reason recorded").split())[:200]
+            out.append(f"{words} ({why})")
+    return out
+
+
 def _refresh(
     *,
     live: bool,
@@ -326,14 +345,15 @@ def _refresh(
     if live:
         try:
             sec_tickers.store_raw(raw, cache_dir)
-        except Exception as e:  # noqa: BLE001
+        except Exception as e:  # noqa: BLE001  # quiet: on the run file, which Admin's line reads
+            doc["file_cache"] = {"stored": False, "error": f"{type(e).__name__}: {e}"}
             print(
                 f"company-list: could not cache SEC's file ({type(e).__name__}: {e}) (continuing)"
             )
         try:
             n = (fund_refresh or (lambda: fund_tickers.refresh(cache_dir=fund_cache_dir)))()
             doc["funds"] = {"refreshed": True, "rows": n}
-        except Exception as e:  # noqa: BLE001
+        except Exception as e:  # noqa: BLE001  # quiet: on the run file, which Admin's line reads
             doc["funds"] = {"refreshed": False, "error": f"{type(e).__name__}: {e}"}
             print(f"company-list: the fund list was NOT refreshed ({type(e).__name__}: {e})")
     when = _market_date(started)

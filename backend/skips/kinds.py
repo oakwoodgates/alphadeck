@@ -29,6 +29,9 @@ FORM4_UNPARSEABLE = "form4_unparseable"
 SCHEDULE13_IDENTITY = "schedule13_identity"
 FILING_DATE_UNREADABLE = "filing_date_unreadable"
 INDEX_DATE_UNREADABLE = "index_date_unreadable"
+FILING_LIST_UNREAD = "filing_list_unread"
+SPAC_ITEMS_UNREAD = "spac_items_unread"
+FUND_SHARES_BACKUP = "fund_shares_backup"
 DISCOVERY_NO_ENTRY = "discovery_no_entry"
 FORM4_OTHER_ISSUER = "form4_other_issuer"
 SCHEDULE13_OUTBOUND = "schedule13_outbound"
@@ -38,6 +41,9 @@ FLAG_FEED_STOP_UNREAD = "flag_feed_stop_unread"
 FLAG_SPLIT_FIX_UNREAD = "flag_split_fix_unread"
 FLAG_RUN_RECORD_UNREAD = "flag_run_record_unread"
 RUN_FILE_UNREAD = "run_file_unread"
+
+# the kinds the SPAC and fund radars report: their filings belong to no thesis
+RADAR_KINDS = (INDEX_DATE_UNREADABLE, SPAC_ITEMS_UNREAD)
 
 
 @dataclass(frozen=True)
@@ -98,6 +104,35 @@ KINDS: dict[str, SkipKind] = {
             "SEC's daily index gives the filing no readable date, so the SPAC or fund radar left it out. The "
             "radars read each day's index three nights running, then the filing leaves this list whether or not "
             "it was read: open it on EDGAR to see what was missed.",
+            LOSS,
+            RUN_REPORT,
+            NIGHTLY_ISSUES,
+        ),
+        _kind(
+            SPAC_ITEMS_UNREAD,
+            "SPAC 8-Ks whose item codes could not be read",
+            "SEC's filing list for the company could not be read, so the SPAC radar stored the 8-K without its "
+            "item codes and it moves no deal status. The radar reads each 8-K three nights running, then the "
+            "filing leaves this list whether or not it was read: open it on EDGAR to see what it says.",
+            LOSS,
+            RUN_REPORT,
+            NIGHTLY_ISSUES,
+        ),
+        _kind(
+            FILING_LIST_UNREAD,
+            "Companies whose SEC filing list could not be read",
+            "The nightly checks for delistings, name changes, deregistrations and company successions went "
+            "without the company. It is read again every night and leaves this list once it reads.",
+            LOSS,
+            RUN_REPORT,
+            NIGHTLY_ISSUES,
+        ),
+        _kind(
+            FUND_SHARES_BACKUP,
+            "Fund share counts taken from a backup source",
+            "The first source failed or its answer could not be read, so the fund's share count came from the "
+            "next one, which may be rounded. The first source is asked again every night, and the fund leaves "
+            "this list once it answers.",
             LOSS,
             RUN_REPORT,
             NIGHTLY_ISSUES,

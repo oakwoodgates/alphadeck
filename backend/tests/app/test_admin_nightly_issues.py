@@ -489,3 +489,12 @@ def test_a_failed_decisions_read_keeps_the_flag_and_says_read_error(
     r = client.get("/admin/status").json()
     assert [c["ticker"] for c in r["nightly_issues"]["newly_missing"]] == ["GONE"]
     assert r["nightly_issues"]["read_error"] is True
+
+
+def test_a_failed_split_source_is_a_line_until_a_clean_pass(client, cron_runs_dir):
+    block = {"evaluated": True, "polygon": "failed: HTTP 503", "called_off_error": None}
+    _art(cron_runs_dir, 1, "2099-01-01", split_detect=block)
+    (step,) = _issues(client)["failed_steps"]
+    assert (step["step"], step["detail"], step["passes"]) == ("split_list", "HTTP 503", 1)
+    _art(cron_runs_dir, 2, "2099-01-02", split_detect={**block, "polygon": "on"})
+    assert _issues(client) is None

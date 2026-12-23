@@ -1311,9 +1311,9 @@ class SplitDetector:
                     status = f"on ({pull.skipped} unreadable row(s) skipped)"
             except CacheMiss:  # quiet: a cache-only run, whose report says so
                 status = "not cached for today (a --no-live pass)"
-            except PolygonSplitsError as e:
+            except PolygonSplitsError as e:  # quiet: Nightly issues reads the status
                 status = f"failed: {e}"[:200]
-            except Exception as e:  # noqa: BLE001 — a source fault never costs the pass
+            except Exception as e:  # noqa: BLE001  # quiet: Nightly issues reads the status
                 status = f"failed: {type(e).__name__}: {e}"[:200]
         whole = status == "on" and rows is not None
         det = cls(
@@ -1555,7 +1555,7 @@ def check_called_off(
     except Exception as e:  # noqa: BLE001 — a check fault is reported, never a failed pass
         msg = " ".join(str(e).split())[:200]
         result.called_off_error = f"{type(e).__name__}: {msg}" if msg else type(e).__name__
-        return result
+        return result  # quiet: the error is on the run record; Nightly issues reads it
     result.called_off_evaluated = True
     result.called_off = found
     result.called_off_new = [c for c in found if prior is None or c.key not in prior]

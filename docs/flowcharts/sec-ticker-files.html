@@ -13,10 +13,10 @@
 window.FLOWCHART_DATA = {
   verified: {
     date: "2026-12-23",
-    fingerprint: "9b0b1514ea8c2cbb",
+    fingerprint: "dfb814ecef16df5d",
     files: {
       "backend/app/company_list_conflicts.py": "22af708ba8d3",
-      "backend/app/routers/admin.py": "5d7990c01e6b",
+      "backend/app/routers/admin.py": "a2b12c7709da",
       "backend/app/routers/admin_company_list.py": "ef69c7c92c5f",
       "backend/app/routers/admin_price_feed.py": "1ce77740a7b2",
       "backend/app/routers/fund_radar.py": "5c77c1eccdab",
@@ -30,7 +30,7 @@ window.FLOWCHART_DATA = {
       "backend/pipeline/detect_splits.py": "1021694a5ead",
       "backend/pipeline/fund_radar.py": "deaf2d881be6",
       "backend/pipeline/onboarding.py": "60a2297081c2",
-      "backend/pipeline/populate_master.py": "f718521ec28f",
+      "backend/pipeline/populate_master.py": "c7fc9300125a",
       "backend/pipeline/rename_probe.py": "8a1fef44a48f",
       "backend/pipeline/run_lock.py": "25b6511cf925",
       "backend/pipeline/split_history.py": "82d74548ce64",
@@ -258,7 +258,7 @@ window.FLOWCHART_DATA = {
       summary: "After Postgres commits, atomically caches the applied exchange file, runs a fail-open refresh of `company_tickers_mf.json`, and writes the JSON run artifact under `data/master_runs/`.",
       details: [
         "1. `sec_tickers.store_raw(raw)` (`--live` only): writes temp file + `os.replace` to `data/sec_cache/company_tickers_exchange.json` so disk matches what was committed.",
-        "2. `fund_tickers.refresh()` (`--live` only, fail-open): one live GET + atomic replace of `data/sec_cache/company_tickers_mf.json`; errors are recorded on `doc['funds']` and never fail the refresh.",
+        "2. `fund_tickers.refresh()` (`--live` only, fail-open): one live GET + atomic replace of `data/sec_cache/company_tickers_mf.json`; errors are recorded on `doc['funds']`, make Admin's company-list line loud and never fail the refresh.",
         "3. `_write_artifact` (fail-open, atomic): writes `data/master_runs/<YYYYMMDDTHHMMSSZ>.json` with `counts`, `written`, `plan` (with carried `conflicts`), `admin_line`, and `attention`."
       ],
       invariants: ["#6 Explainability"],
@@ -550,7 +550,7 @@ window.FLOWCHART_DATA = {
     { stage: "2. Plan", name: "Vanished CIK preservation", cond: "CIK no longer present in SEC's file (delisted)", out: "Leave row untouched (never deleted, never re-flagged)", dial: "Fixed (master_refresh.plan_refresh)", node: "D_DIFF" },
     { stage: "3. Apply", name: "Transaction drift & duplicate-primary guard", cond: "Renamed row no longer holds `old_ticker` OR any file CIK ends with >1 `is_primary` row", out: "Raise `RefreshConflict` and roll back entire refresh transaction (0 rows written)", dial: "Fixed (master_refresh.apply_plan)", node: "DB_SM" },
     { stage: "3. Apply", name: "Rename price-feed pin rule", cond: "Renamed row has `stored_bars > 0` AND `price_symbol IS NULL`", out: "Pin `price_symbol` to `old_ticker` (`system:rename-pin`); else `follows` (0 bars) or `kept` (already set)", dial: "Fixed (Rename.pin)", node: "D_PIN" },
-    { stage: "3. Apply", name: "Fail-open cache & fund tail", cond: "Post-commit disk cache write or `fund_tickers.refresh()` fails", out: "Log one line (and record `doc['funds']` error) without failing the committed master refresh", dial: "Fixed (populate_master._refresh)", node: "CACHE_W" },
+    { stage: "3. Apply", name: "Fail-open cache & fund tail", cond: "Post-commit disk cache write or `fund_tickers.refresh()` fails", out: "Log one line and record the error (`doc['file_cache']`, `doc['funds']`), shown on Admin's company-list line, without failing the committed master refresh", dial: "Fixed (populate_master._refresh)", node: "CACHE_W" },
     { stage: "4. Monitor", name: "Tape-health rename guard", cond: "Stopped price tape has a CIK whose cached ticker map lists a different symbol", out: "Keep row as loud `renamed` repair row instead of silencing it as `closed`", dial: "Fixed (cached_tickers_for_cik, classify_stop)", node: "AUTO_AD" },
     { stage: "4. Monitor", name: "Strict splice auto-adopt", cond: "Standing `system:rename-pin`, never auto-adopted before, `overlap >= AUTO_ADOPT_MIN_OVERLAP`, median ratio reads `x1.000` on `master.ticker`", out: "Adopt `master.ticker` (`system:auto-adopt`, undoable); else leave recommendation on Admin", dial: "AUTO_ADOPT_MIN_OVERLAP (rename_probe.py)", node: "AUTO_AD" },
     { stage: "4. Steward", name: "Steward Apply rename eligibility", cond: "Reading is `held_by_delisted_row`, live overlay OK, our row & holders unmoved, no holder bar within `tape_stale_days`", out: "Offer & execute `apply_rename` under lock 5 + `FOR UPDATE`; else refuse with HTTP 409", dial: "Settings.tape_stale_days", node: "STEW_ACT" },

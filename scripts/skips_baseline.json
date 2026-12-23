@@ -118,12 +118,6 @@
  "backend/ingest/fundamentals.py": {
   "continue": 3
  },
- "backend/ingest/funds/polygon.py": {
-  "except": 1
- },
- "backend/ingest/funds/source.py": {
-  "except": 1
- },
  "backend/ingest/massive_bars.py": {
   "continue": 1,
   "except": 1
@@ -171,14 +165,8 @@
   "continue": 2,
   "except": 2
  },
- "backend/pipeline/cron_run_log.py": {
-  "except": 1
- },
  "backend/pipeline/daily.py": {
-  "except": 4
- },
- "backend/pipeline/detect_splits.py": {
-  "except": 3
+  "except": 1
  },
  "backend/pipeline/fundamentals_failures.py": {
   "continue": 1
@@ -192,15 +180,6 @@
  },
  "backend/pipeline/ingest_fundamentals.py": {
   "except": 1
- },
- "backend/pipeline/ingest_thesis.py": {
-  "except": 1
- },
- "backend/pipeline/nightly_issues.py": {
-  "except": 1
- },
- "backend/pipeline/populate_master.py": {
-  "except": 2
  },
  "backend/pipeline/push_policy.py": {
   "except": 1
@@ -235,9 +214,6 @@
  },
  "backend/radar/funds.py": {
   "continue": 1
- },
- "backend/radar/spac.py": {
-  "except": 1
  },
  "backend/replay/export.py": {
   "except": 1

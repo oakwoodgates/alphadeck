@@ -48,6 +48,7 @@ from app.schemas_api import (
     AdminNightlyNonSessionOut,
     AdminNightlyPassengerOut,
     AdminNightlySkipOut,
+    AdminNightlyStepOut,
     AdminNoSecFactsCompanyOut,
     AdminNoSecFactsOut,
     AdminOAuthClientsOut,
@@ -88,7 +89,13 @@ from domain.trading_days import why_not_a_session
 from notify import HealthEvent, fundamentals_bit, split_called_off_bit
 from notify.escape import one_line
 from pipeline import data_flags as flags_reader
-from pipeline import edition_run_log, extraction_run_log, nightly_issues, skip_list
+from pipeline import (
+    edition_run_log,
+    extraction_run_log,
+    failed_steps,
+    nightly_issues,
+    skip_list,
+)
 from pipeline import fundamentals_failures as fund_failures
 from pipeline.backup import BackupInfo, complete_through, list_backups, run_backup
 from pipeline.backup_job import BackupRunInFlight, start_backup_job
@@ -116,7 +123,12 @@ from pipeline.missing_closes import quiet_line as missing_close_quiet_line
 from pipeline.missing_closes import short_night_line, standing_short_night
 from pipeline.night_coverage import NightCoverage, read_night_coverage
 from pipeline.populate_master import JOB as MASTER_JOB
-from pipeline.populate_master import latest_finished_master_run, latest_master_run, run_date
+from pipeline.populate_master import (
+    latest_finished_master_run,
+    latest_master_run,
+    refresh_problems,
+    run_date,
+)
 from pipeline.run_files import NoReadableRun, UnreadFile, readable, unsaved_at
 from pipeline.run_lock import probe_pass_lock
 from pipeline.schedule import (
@@ -1889,6 +1901,9 @@ def _nightly_reads(
         lambda: _recent_non_session(now),
         None,
     )
+    steps = safe(
+        "failed steps", lambda: failed_steps.failed_steps(live, nightly_issues.asof_of), []
+    )
     short_night = safe("missing closes", lambda: standing_short_night(payloads), None)
     new_skips = safe("skipped filings", lambda: skip_list.new_loss_lines(payloads), [])
 
@@ -1937,6 +1952,16 @@ def _nightly_reads(
             )
             for p in legs
         ],
+        failed_steps=[
+            AdminNightlyStepOut(
+                step=s.step,
+                what=s.what,
+                detail=_bounded(s.detail, _SAMPLE_CHARS),
+                passes=s.passes,
+                since=s.since,
+            )
+            for s in steps
+        ],
         thesis_fundamentals_errors=errors,
         thesis_fundamentals_errors_asof=errors_asof if errors else None,
         fundamentals_not_evaluated_since=not_evaluated,
@@ -1964,6 +1989,7 @@ def _nightly_reads(
     )
     anything = (
         out.passenger_failures
+        or out.failed_steps
         or out.thesis_fundamentals_errors
         or out.fundamentals_not_evaluated_since
         or out.refresh_failed
@@ -2019,7 +2045,7 @@ def _master_refresh_out(
     """The company-list refresh's newest artifact -> its one Admin line (``None`` until it has run).
     The conflicts come from ``finished``, the newest finished run (``conflicts_from`` names its date
     when it is older than ``doc``), overlaid live. ``attention`` is true while an owed conflict
-    stands or when the newest run failed (WB#3). ``renames`` lists the steward's standing renames.
+    stands or the newest run failed, whole or in part (WB#3). ``renames`` lists the standing renames.
     """
     if not doc or not doc.get("admin_line") or not doc.get("started_at"):
         return None
@@ -2035,10 +2061,11 @@ def _master_refresh_out(
             error = error or f"{type(e).__name__}: {e}"[:300]
     refreshed_on = run_date(dict(finished)) if finished else None
     failed = doc.get("status") != "finished" and bool(doc.get("attention"))
+    problems = refresh_problems(doc)
     return AdminMasterRefreshOut(
-        line=str(doc["admin_line"]),
+        line=" · ".join([str(doc["admin_line"]), *problems]),
         ran_at=datetime.fromisoformat(str(doc.get("finished_at") or doc["started_at"])),
-        attention=failed or any(c.owed for c in conflicts),
+        attention=failed or bool(problems) or any(c.owed for c in conflicts),
         renames=renames,
         refreshed_on=refreshed_on,
         conflicts_from=(

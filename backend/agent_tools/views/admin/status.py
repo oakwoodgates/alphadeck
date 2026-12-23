@@ -116,6 +116,9 @@ NIGHTLY_LEGS_SHOWN = 8
 NIGHTLY_TEXT_CHARS = {
     "leg": 60,
     "sample": 120,
+    "step": 40,
+    "what": 160,
+    "detail": 160,
     "error": 160,
     "cron_at_configured": 40,
     "missing_closes": 200,
@@ -218,6 +221,10 @@ def _nightly_scalars(block: dict[str, Any]) -> dict[str, Any]:
         out.update(_cut({key: block.get(key)}))
     legs = [_cut(x) for x in block.get("passenger_failures") or [] if isinstance(x, dict)]
     head(out, "passenger_failures", legs, NIGHTLY_LEGS_SHOWN)
+    # the pass's own steps that failed: a fixed few, present only when there is one
+    steps = [_cut(x) for x in block.get("failed_steps") or [] if isinstance(x, dict)]
+    if steps:
+        out["failed_steps"] = steps[:NIGHTLY_LEGS_SHOWN]
     if block.get("read_error"):
         out["read_error"] = READ_ERROR_LINE
     return out

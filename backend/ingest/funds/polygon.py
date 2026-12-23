@@ -54,14 +54,19 @@ def polygon_ticker_url(ticker: str, d: date) -> str:
     )
 
 
+class PolygonUnreadable(PolygonError):
+    """Massive.com answered with something that is not JSON: no count, and not a fund it does not know."""
+
+
 def parse_polygon(text: str) -> float | None:
     """The integer share count out of a reference-ticker response body, or ``None`` when the payload
     has no honest count: a null-count gap date, a non-``ETF`` ``type`` (the share-class read is only
-    trusted for funds), or an absent/malformed ``results``. Never a zero, never a guess (#9)."""
+    trusted for funds), or an absent/malformed ``results``. Never a zero, never a guess (#9). Raises
+    ``PolygonUnreadable`` when the body is not JSON."""
     try:
         payload = json.loads(text)
     except ValueError:
-        return None
+        raise PolygonUnreadable("Massive.com: the answer is not readable JSON") from None
     results = payload.get("results") if isinstance(payload, dict) else None
     if not isinstance(results, dict):
         return None
@@ -92,8 +97,8 @@ class PolygonFundSource:
         self, ticker: str, *, allow_live: bool = False, force_refresh: bool = False
     ) -> dict | None:
         """The forward daily sample: query TODAY and stamp ``d`` = today (the queried date — Massive.com
-        states no effective date of its own)."""
-        return self.get_snapshot_at(
+        states no effective date of its own). An unreadable answer raises ``PolygonUnreadable``."""
+        return self._snapshot(
             ticker, market_today(), allow_live=allow_live, force_refresh=force_refresh
         )
 
@@ -101,7 +106,16 @@ class PolygonFundSource:
         self, ticker: str, d: date, *, allow_live: bool = False, force_refresh: bool = False
     ) -> dict | None:
         """One dated snapshot ``{d, shares_out, source, source_ref}`` — ``d`` the queried date — or
-        ``None`` (unknown ticker / non-ETF type / a null-count gap date: no sample, honestly)."""
+        ``None`` (unknown ticker / non-ETF type / a null-count gap date / an unreadable answer: no
+        sample, honestly)."""
+        try:
+            return self._snapshot(ticker, d, allow_live=allow_live, force_refresh=force_refresh)
+        except PolygonUnreadable:  # quiet: the backfill counts the date as one with no sample
+            return None
+
+    def _snapshot(
+        self, ticker: str, d: date, *, allow_live: bool, force_refresh: bool
+    ) -> dict | None:
         clean_url = polygon_ticker_url(ticker, d)
         text = self._fetch(clean_url, ticker, d, allow_live=allow_live, force_refresh=force_refresh)
         if text is None:
