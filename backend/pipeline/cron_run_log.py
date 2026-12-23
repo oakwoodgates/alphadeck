@@ -398,7 +398,7 @@ def build_run_payload(
         # Its call-off check rides the same block (``called_off*``; absent = not checked, never a baseline)
         **(split_detect.payload() if split_detect is not None else {}),
         # MISSING CLOSES (``pipeline/missing_closes.MissingCloses.payload``) — one block: ``evaluated``,
-        # ``error``, ``session``, ``is_session``, ``benchmarks``, ``judged``, ``excluded``, ``missing`` (the
+        # ``error``, ``session``, ``is_session``, ``not_judged``, ``benchmarks``, ``judged``, ``excluded``, ``missing`` (the
         # session's missing closes, quiet), ``still_missing`` (older sessions' closes still absent; ``loud`` per
         # row), ``arrived`` (late closes now stored, each with ``lag_h``), ``resolved`` (handed to the stale flag
         # / left the basket), ``usual_late_window``, ``duration_s``. ``None`` writes the not-evaluated block.

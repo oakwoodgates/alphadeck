@@ -54,7 +54,7 @@ Every monitor here follows one discipline, and a new one must too:
 | Successor CIK | `pipeline/successor_cik.py`, `ingest/edgar/succession.py` | A member whose company now files under a new CIK; a successor issuer whose predecessor's CIK is not linked (with the recommended predecessor, or none), quiet when its report is old or its history is on its own CIK, wrong direction after its own Form 15 or 25 unless it kept reporting under a listed ticker | New owed ones page once; quiet ones are one line |
 | Split-basis defects | `pipeline/split_basis.py` | A stored tape that mixes two split bases (island, cliff, flap); a flap no reader sees is settled and named, never a defect | New ones page once |
 | Split-shaped jumps | `pipeline/split_jumps.py` | A jump the split-night hold released with no split listed | Admin Splits panel and one quiet line; never a page |
-| Missing closes | `pipeline/missing_closes.py` | A company with no close for the night's session | Quiet nightly; loud on Admin once still missing after the next session's pass; never a page |
+| Missing closes | `pipeline/missing_closes.py` | A company with no close for the night's session; a night short of closes (more than `SHORT_NIGHT_SHARE`, 10%, of the judged companies have none) | Quiet on a normal night. One company: loud on Admin once still missing after the next session's pass. A short night: loud the same night in the cron log, Nightly issues and the Cron health verdict. Never a page |
 | Tape cross-check | `pipeline/tape_crosscheck.py`, `ingest/massive_bars.py` | Tonight's stored closes against Massive.com's raw bars; a stale price row whose symbol traded tonight; the earlier findings, re-checked | One quiet line, one line per stale row that traded, one naming the earlier findings still open; never a page. Admin, Record freshness: counts over a list, one quiet line when it found nothing |
 | Stale-row reference | `pipeline/massive_evidence.py`, `ingest/massive_reference.py` | What Massive.com says of an open stale price row's symbol | Evidence on the row, drawn on Admin for renamed and never-priced rows only; one quiet line; never a page |
 | Form 4/A inventory | `pipeline/insider_amendment_scan.py` | Amendments owed a steward decision; amendments the system applied | New owed items page, named; system applications are one quiet count |
@@ -96,6 +96,22 @@ expected (`ExpectedPriceMiss`): it leaves the name's errors so `ingest_fresh` st
 quiet line. The fetch still runs for those names, so a relisted name or a vendor that starts serving is
 noticed. A renamed name not yet adopted, an unacknowledged unpriceable name and every non-404 failure stay
 loud.
+
+#### Missing closes
+
+The market calendar (`domain/trading_days`) decides whether a night is judged: every scheduled session whose closes
+were settled at the run is, with or without a SPY or IWM close, because a vendor outage empties those too. A
+holiday, a weekend and a run before `price_settle_time` are not judged, and the quiet line says which.
+
+A short night's line reads "Closing prices missing: 996 of 1780 companies had no close for Dec 17 at the night's
+run, so that night's calls used the prior close for them". It makes the verdict `unhealthy` and marks the run row,
+and stands until a pass judges a later session or a full pass for the same session finds the closes. A catch-up
+does not clear it, because the calls it skips stay on the prior close. A catch-up's own count is out of the night's
+companies, not the few it walked.
+
+Judged leaves out companies on a stale tape, still onboarding, or with no stored bar (`excluded` on the block). A
+vendor outage long enough to age tapes past `tape_stale_days` moves its companies out of the count and onto the
+stale-feed page.
 
 #### The tape cross-check
 
@@ -217,6 +233,7 @@ issues is the block on Overview, Cron health ([ADMIN](ADMIN.md), "Cron health");
 | Any skipped filing, standing or new, loss or correct skip | Issues, Skipped filings: one line per kind, the list under it |
 | A company discovery found has a ticker at SEC and no entry in the shared company list | Issues, Skipped filings, until it has one; loud when the newest discovery run found it first |
 | SEC's cached ticker file is missing or unreadable, so those companies could not be told from unlisted filers | Issues, Skipped filings: "Could not check" |
+| More than 10% of the judged companies had no close at the run | Nightly issues; the Cron health verdict; the run row |
 | Part of the block could not be read | Nightly issues says so in one line |
 | A scheduled step failed or is past its cadence (on a stack whose run history shows the cron) | Issues, Open now (`data/cron_steps`) |
 | The Cron health verdict or alarms are not quiet, or Nightly issues holds anything | Issues, one Open now line linking to the card |

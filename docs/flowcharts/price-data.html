@@ -153,8 +153,7 @@ window.FLOWCHART_DATA = {
       summary: "Seeds the two benchmark master rows, pulls each tape from Yahoo (five years, forced re-pull) and runs its own planner: the settle and no-session guards, the tail and in-window holes, and an exact compare over the newest `benchmark_restate_window` sessions.",
       details: [
         "Own connection, before the loop, each benchmark under its company write lock; the stamp is the database clock read after the pull.",
-        "No split list, no gap fill, no revert hold, no all-or-nothing gate: an older benchmark bar is never re-versioned by a pass. A failed pull counts in `benchmark_errors`, the leg raising sets `benchmark_leg_failed`; both reach the health page.",
-        "Missing closes judges a session only when a benchmark has a stored bar for it, so this tape is also the night's session check."
+        "No split list, no gap fill, no revert hold, no all-or-nothing gate: an older benchmark bar is never re-versioned by a pass. A failed pull counts in `benchmark_errors`, the leg raising sets `benchmark_leg_failed`; both reach the health page."
       ],
       invariants: ["#1 No lookahead", "#7 Inverse loudness"],
       code: ["backend/pipeline/ingest_benchmarks.py::ingest_benchmarks", "backend/pipeline/ingest_benchmarks.py::plan_benchmark_bars", "backend/securities/benchmarks.py::BENCHMARKS"]
@@ -447,7 +446,7 @@ window.FLOWCHART_DATA = {
       kicker: "MONITORS · READ ONLY", title: "Nightly Price Monitors", sub: "after the loop · fail-open · never a call input",
       summary: "Four monitors read what tonight's legs stored; none writes a bar. Missing closes, the Massive.com cross-check, the split-basis scan and unlisted split-shaped jumps.",
       details: [
-        "Missing closes (`run_missing_closes`): every live basket company with no close for tonight's session, judged only when a benchmark has a bar for it. Quiet count nightly; loud on Admin once still missing after a later session's pass; never paged. Stale, onboarding and tape-less companies are left out. Only tonight's session is judged for a new entry: an entry is carried forward until the bar arrives, the tape reads stale or the name leaves the basket, and a hole not caught on its own night never enters the list. A name whose leg failed (a 404 included) is listed with reason `fetch_error`.",
+        "Missing closes (`run_missing_closes`): every live basket company with no close for tonight's session, judged on every scheduled session settled at the run. Quiet count nightly; loud on Admin once still missing after a later session's pass, and the same night when more than 10% of the judged companies have no close; never paged. Stale, onboarding and tape-less companies are left out. Only tonight's session is judged for a new entry: an entry is carried forward until the bar arrives, the tape reads stale or the name leaves the basket, and a hole not caught on its own night never enters the list. A name whose leg failed (a 404 included) is listed with reason `fetch_error`.",
         "Cross-check (`run_tape_crosscheck`): tonight's stored close against Massive.com's raw grouped day: `disagree` (log ratio past `tape_crosscheck_tolerance`), `vendor_gap` (Massive.com traded, nothing stored), `no_trade`, `unmapped`. A stale price row whose symbol traded tonight is a vendor gap, not a rename. An earlier night's finding is carried until that night's stored close agrees.",
         "Split basis (`run_split_scan`): a stored tape mixing two split bases (an island, a cliff, a flap); flag only; a new defect is named on the run's health lines.",
         "Jumps (`run_jump_scan`): a split-shaped step the split-night hold released after 3 sessions with no split listed near it goes to Admin Splits and one quiet line, never a page."
@@ -631,7 +630,7 @@ window.FLOWCHART_DATA = {
       name: "One Session Comes Back Without a Close",
       tone: "warn",
       dot: "amber",
-      summary: "Yahoo serves the series but skips tonight's session. Within 20 sessions of a split in force, the gap fill takes Massive.com's raw bar from tonight's grouped day and writes a `price_bar_fill` row beside it. Otherwise the hole stays: missing closes counts it quietly tonight and turns loud on Admin if it is still missing after a later session's pass, and the cross-check marks it `vendor_gap` when Massive.com traded it.",
+      summary: "Yahoo serves the series but skips tonight's session. Within 20 sessions of a split in force, the gap fill takes Massive.com's raw bar from tonight's grouped day and writes a `price_bar_fill` row beside it. Otherwise the hole stays: missing closes counts it quietly tonight (loud when more than 10% of the companies share the hole) and turns loud on Admin if it is still missing after a later session's pass, and the cross-check marks it `vendor_gap` when Massive.com traded it.",
       steps: ["T_NIGHT","SLIST","SYM","FETCH","DVEND","SETTLE","DGAP","GFILL","NORM","DOVER","DGUARD","STORE","MON","ADMIN"],
       edges: ["e_SLIST_SYM","e_SYM_FETCH","e_FETCH_DVEND","e_DVEND_SETTLE","e_SETTLE_DGAP","e_DGAP_GFILL","e_GFILL_NORM","e_NORM_DOVER","e_DOVER_DGUARD","e_DGUARD_STORE","e_STORE_MON","e_MON_ADMIN"]
     },

@@ -1,8 +1,9 @@
 """Missing closes: did every live basket company get the session's closing price by the night's run?
 
-A monitor, not a signal: never on the CallCard and never paged. Quiet every night (one count line);
-loud only for a close still missing after a later session's pass. A session counts only when a
-benchmark has a stored bar for it. Stale, onboarding and tape-less companies are excluded.
+A monitor: never on the CallCard, never paged. Quiet on a normal night. Loud for a
+close still missing after a later session's pass, and the same night when more than
+``SHORT_NIGHT_SHARE`` of the judged companies have none. The market calendar decides whether a night
+is judged. Stale, onboarding and tape-less names are excluded.
 ``judge`` is pure; ``run_missing_closes`` is the fail-open nightly unit.
 """
 
@@ -18,6 +19,10 @@ from uuid import UUID
 import psycopg
 
 from domain.feed_kinds import PRICE, feed_kind
+from domain.trading_days import why_not_a_session
+
+# A night is short, and loud the same night, when MORE than this share of the judged companies have no close.
+SHORT_NIGHT_SHARE = 0.10
 
 # The carried history the usual-late marker reads: the newest N judged sessions, tonight's included.
 USUAL_LATE_WINDOW = 20
@@ -28,6 +33,8 @@ USUAL_LATE_MIN_NIGHTS = 5
 REASON_NO_BAR = "no_bar"
 REASON_FETCH_ERROR = "fetch_error"
 REASON_NOT_INGESTED = "not_ingested"
+
+NOT_SETTLED = "the session had not settled at the run"
 
 RESOLVED_STALE = "stale"
 RESOLVED_LEFT = "left_basket"
@@ -182,17 +189,19 @@ class Facts:
 
 @dataclass
 class MissingCloses:
-    """One pass's missing-close check (the artifact's ``missing_closes``).
+    """One pass's check (artifact key ``missing_closes``).
 
-    ``is_session`` = the session had a benchmark close; ``missing`` = this session's missing closes;
-    ``still_missing`` = older sessions' closes still absent (``loud`` per row); ``arrived`` = closes
-    that arrived since the previous check; ``resolved`` = entries handed to the stale flag or
-    dropped with the basket; ``excluded`` = companies not judged, by reason."""
+    ``is_session`` = judged (a scheduled, settled session), else ``not_judged`` says why;
+    ``judged`` = companies judged for it, earlier passes included; ``missing`` = its missing
+    closes; ``still_missing`` = older sessions'; ``arrived`` = closes stored since the previous
+    check; ``resolved`` = handed to the stale flag or dropped with the basket; ``excluded`` = counts
+    by reason."""
 
     evaluated: bool = False
     error: str | None = None
     session: date | None = None
     is_session: bool = False
+    not_judged: str | None = None
     benchmarks: tuple[str, ...] = ()
     judged: int = 0
     excluded: dict[str, int] = field(default_factory=dict)
@@ -215,6 +224,7 @@ class MissingCloses:
                 "error": self.error,
                 "session": self.session.isoformat() if self.session else None,
                 "is_session": self.is_session,
+                "not_judged": self.not_judged,
                 "benchmarks": list(self.benchmarks),
                 "judged": self.judged,
                 "excluded": dict(self.excluded),
@@ -332,6 +342,11 @@ def _instant(v: object) -> datetime | None:
     return t if t.tzinfo is not None else None
 
 
+def _count(v: object) -> int:
+    """A stored count; anything else on a malformed artifact reads as 0."""
+    return v if isinstance(v, int) and not isinstance(v, bool) else 0
+
+
 def open_entries(block: Mapping | None) -> list[MissingClose]:
     """The previous evaluated pass's OPEN entries — its ``missing`` plus its ``still_missing`` — as rows to
     re-check. A malformed row is skipped (fail-open); one with no usable first-seen instant is skipped too
@@ -365,6 +380,18 @@ def open_entries(block: Mapping | None) -> list[MissingClose]:
                 )
             )
     return out
+
+
+def _judged_before(blocks: Sequence[Mapping], session: date) -> int:
+    """The most companies an earlier pass judged for ``session`` (0 = none did)."""
+    return max(
+        (
+            _count(b.get("judged"))
+            for b in blocks
+            if b.get("is_session") and _day(b.get("session")) == session
+        ),
+        default=0,
+    )
 
 
 def late_history(
@@ -416,13 +443,14 @@ def judge(
     history: Sequence[Mapping],
     facts: Facts,
     now: datetime,
+    settled: bool,
 ) -> MissingCloses:
-    """THE RULE (module docstring), pure over its inputs. ``session`` = the pass's as-of; ``candidates`` /
-    ``excluded`` / ``stale_ids`` = ``candidates_of`` tonight; ``previous`` = the previous evaluated pass's open
-    entries (``open_entries``); ``history`` = the evaluated blocks newest-first (``evaluated_blocks``);
-    ``facts`` = the DB read; ``now`` = this pass's start instant (a new entry's ``first_seen_at``).
-    """
-    is_session = bool(facts.benchmarks)
+    """THE RULE (module docstring), pure. ``session`` = the pass's as-of; ``candidates`` / ``excluded`` /
+    ``stale_ids`` = ``candidates_of``; ``previous`` = ``open_entries``; ``history`` = ``evaluated_blocks``,
+    newest first; ``now`` = this pass's start (a new entry's ``first_seen_at``); ``settled`` = the session's
+    closes were final by ``now``."""
+    not_judged = why_not_a_session(session) or (None if settled else NOT_SETTLED)
+    is_session = not_judged is None
     exch = facts.exchanges
 
     # (1) re-check every carried entry against the STORED bar for its own session
@@ -483,7 +511,10 @@ def judge(
     judged = 0
     tonight: dict[UUID, MissingClose] = {}
     if is_session:
-        judged = len(candidates)
+        # A catch-up walks only some theses but lists every close the session still lacks, so its count is out
+        # of the night's companies, not the few it walked.
+        unwalked = sum(1 for sid in carried_same if sid not in candidates)
+        judged = max(len(candidates) + unwalked, _judged_before(history, session))
         for sid, c in candidates.items():
             if c.edge is not None and c.edge >= session:
                 continue
@@ -532,6 +563,7 @@ def judge(
         evaluated=True,
         session=session,
         is_session=is_session,
+        not_judged=not_judged,
         benchmarks=tuple(facts.benchmarks),
         judged=judged,
         excluded=dict(excluded),
@@ -644,6 +676,8 @@ def run_missing_closes(
         return MissingCloses()
     t0 = clock()
     try:
+        from ingest.prices.settle import is_settled  # lazy: keep the monitor's import graph narrow
+
         candidates, excluded, stale_ids = candidates_of(results)
         blocks = evaluated_blocks(payloads())
         previous = open_entries(blocks[0] if blocks else None)
@@ -666,6 +700,7 @@ def run_missing_closes(
             history=blocks,
             facts=facts,
             now=started_at,
+            settled=is_settled(asof, now=started_at),
         )
     except Exception as e:  # noqa: BLE001 — a monitor fault is reported, never a failed pass
         return MissingCloses(session=asof, error=_fault(e), duration_s=round(clock() - t0, 3))
@@ -681,27 +716,64 @@ def _companies(n: int) -> str:
 
 
 def quiet_line(mc: MissingCloses | Mapping) -> str:
-    """The QUIET nightly line, from a ``MissingCloses`` or its artifact block — e.g. "Closing prices · 21 of
-    679 companies had no close for Oct 23 at the night's run (17 OTC, a known issue) · usually arrive with the
-    next night's pull". ONE builder for the Admin page and the cron log."""
+    """The QUIET nightly line, from a ``MissingCloses`` or its artifact block: how many of how many had no
+    close, or why the night was not judged. ONE builder for the Admin page and the cron log. An older
+    artifact has no ``not_judged`` reason: the benchmarks' bars decided it."""
     block = mc.payload()["missing_closes"] if isinstance(mc, MissingCloses) else mc
     session = _day(block.get("session"))
     day = fmt_day(session) if session else "the session"
     if not block.get("is_session"):
-        return (
-            f"Closing prices · not judged for {day} — neither SPY nor IWM has a close for it (a market "
-            "holiday, or the session had not settled at the run)"
-        )
+        why = block.get("not_judged") or "neither SPY nor IWM has a close for it"
+        return f"Closing prices · not judged for {day} — {why}"
+    bench = "" if block.get("benchmarks") else " · neither SPY nor IWM had one"
     missing = [m for m in (block.get("missing") or ()) if isinstance(m, Mapping)]
     judged = int(block.get("judged") or 0)
     if not missing:
-        return f"Closing prices · all {judged} companies had a close for {day} at the night's run"
+        return f"Closing prices · all {judged} companies had a close for {day} at the night's run{bench}"
     otc = sum(1 for m in missing if m.get("otc"))
     otc_part = f" ({otc} OTC, a known issue)" if otc else ""
     return (
         f"Closing prices · {len(missing)} of {judged} companies had no close for {day} at the night's "
-        f"run{otc_part} · usually arrive with the next night's pull"
+        f"run{otc_part} · usually arrive with the next night's pull{bench}"
     )
+
+
+def short_night_line(mc: MissingCloses | Mapping) -> str | None:
+    """The LOUD line of a night more than ``SHORT_NIGHT_SHARE`` of whose judged companies had no close, else
+    ``None``. ONE builder for the cron log, Admin's Nightly issues, its cron verdict and the run history.
+    """
+    block = mc.payload()["missing_closes"] if isinstance(mc, MissingCloses) else mc
+    judged, session = _count(block.get("judged")), _day(block.get("session"))
+    rows = block.get("missing")
+    missing = sum(1 for m in rows if isinstance(m, Mapping)) if isinstance(rows, list) else 0
+    if not block.get("is_session") or session is None or judged <= 0:
+        return None
+    if missing / judged <= SHORT_NIGHT_SHARE:
+        return None
+    return (
+        f"Closing prices missing: {missing} of {judged} companies had no close for {fmt_day(session)} at "
+        "the night's run, so that night's calls used the prior close for them"
+    )
+
+
+def standing_short_night(payloads: Sequence[Mapping]) -> str | None:
+    """The newest judged session's ``short_night_line`` (``payloads`` = the run artifacts, newest first).
+
+    It stands until a pass judges a later session, or a full pass for the same session finds the closes. A
+    catch-up cannot clear it: it leaves the calls already recorded on the prior close."""
+    newest: date | None = None
+    for doc in payloads:
+        for block in evaluated_blocks([doc]):
+            session = _day(block.get("session"))
+            if not block.get("is_session") or session is None:
+                continue  # quiet: a night not judged says nothing about the one before it
+            if newest is not None and session != newest:
+                return None
+            newest = session
+            line = short_night_line(block)
+            if line is not None or not doc.get("catch_up"):
+                return line
+    return None
 
 
 def loud_lines(mc: MissingCloses | Mapping) -> list[str]:
@@ -731,14 +803,14 @@ def loud_lines(mc: MissingCloses | Mapping) -> list[str]:
 
 
 def report_lines(mc: MissingCloses) -> list[str]:
-    """The cron's printed block (``pipeline.daily.main``): the loud still-missing lines UPPERCASE-headed, the
-    nightly line and the arrivals lowercase (quiet), a failed check loud, nothing on a ``--no-live`` pass.
-    """
+    """The cron's printed block (``pipeline.daily.main``): the loud lines UPPERCASE-headed, the nightly line and
+    the arrivals lowercase (quiet), a failed check loud, nothing on a ``--no-live`` pass."""
     if mc.error:
         return [f"MISSING-CLOSE CHECK FAILED — {mc.error} (tonight's closes were not checked)"]
     if not mc.evaluated:
         return []
-    out = [f"MISSING CLOSES — {line}" for line in loud_lines(mc)]
+    short = short_night_line(mc)
+    out = [f"MISSING CLOSES — {line}" for line in ([short] if short else []) + loud_lines(mc)]
     q = quiet_line(mc)
     out.append(q[0].lower() + q[1:])
     if mc.arrived:

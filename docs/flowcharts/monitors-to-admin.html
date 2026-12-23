@@ -142,7 +142,7 @@ window.FLOWCHART_DATA = {
         "A failed self-audit check is an alarm: it pages on every pass it fails and turns the cron verdict unhealthy.",
         "Never paged: missing closes, the tape cross-check, the Massive.com reference, unlisted jumps, the rename probe and the auto-adopt.",
         "The shell sweep runs after this page: its failure never reaches the health page (a repeat failure sends its own Slack line).",
-        "Any item on the page marks that night's run row not healthy; only an alarm turns the cron verdict unhealthy."
+        "Any item on the page marks that night's run row not healthy; of these, only an alarm turns the cron verdict unhealthy. A night short of closes does both without a page (stage 3)."
       ],
       invariants: ["#7 Inverse loudness"],
       code: ["backend/pipeline/daily.py::assess_health"]
@@ -410,13 +410,15 @@ window.FLOWCHART_DATA = {
       kicker: "SCAN · RAISES ONLY",
       title: "Missing Closes",
       sub: "run_missing_closes",
-      summary: "Every active basket company with no stored close for tonight's session, judged only when SPY or IWM has a bar for it, and the previous pass's open entries re-checked.",
+      summary: "Every active basket company with no stored close for tonight's session, judged on every settled session of the market calendar, and the previous pass's open entries re-checked.",
       details: [
         "Stale, onboarding and tape-less companies are left out. Writes only its `missing_closes` block on the artifact.",
-        "Never paged, never a call input, never the verdict. A fault is `missing_closes.error`, loud on Admin."
+        "A holiday, a weekend or a run before the settle time is not judged. A scheduled session is judged even when SPY and IWM have no close either.",
+        "A short night: more than `SHORT_NIGHT_SHARE` (10%) of the judged companies have no close. Loud the same night (`short_night_line`): the cron log, Nightly issues, the run row and the cron verdict.",
+        "Never paged, never a call input. A fault is `missing_closes.error`, loud on Admin."
       ],
       invariants: ["#7 Inverse loudness"],
-      code: ["backend/pipeline/missing_closes.py::run_missing_closes", "backend/pipeline/missing_closes.py::judge"]
+      code: ["backend/pipeline/missing_closes.py::run_missing_closes", "backend/pipeline/missing_closes.py::judge", "backend/pipeline/missing_closes.py::short_night_line", "backend/domain/trading_days.py::why_not_a_session"]
     },
     {
       id: "MC_ADMIN",
@@ -430,9 +432,9 @@ window.FLOWCHART_DATA = {
       title: "Record Freshness: Closes",
       sub: "status.missing_closes · MissingClosesBlock",
       summary: "One quiet, foldable line each night; loud only for an older session's close still missing after a pass for a later session.",
-      details: ["OTC names are marked a known issue, chronic latecomers usually late. A newer failed check says so, loud."],
+      details: ["A short night is loud on the Cron health card instead: a Nightly issues line and the verdict `unhealthy`, until a pass judges a later session or a full pass for the same session finds the closes. A catch-up does not clear it.", "OTC names are marked a known issue, chronic latecomers usually late. A newer failed check says so, loud."],
       invariants: ["#7 Inverse loudness"],
-      code: ["backend/app/routers/admin.py::_missing_closes_out", "frontend/src/admin/Admin.tsx::MissingClosesBlock"]
+      code: ["backend/app/routers/admin.py::_missing_closes_out", "backend/pipeline/missing_closes.py::standing_short_night", "frontend/src/admin/Admin.tsx::MissingClosesBlock"]
     },
     {
       id: "MC_CLICK",
@@ -1093,7 +1095,7 @@ window.FLOWCHART_DATA = {
       kicker: "ADMIN · NIGHTLY ISSUES",
       title: "Nightly Issues",
       sub: "passenger_issues · NightlyIssuesBlock",
-      summary: "A failed leg is listed in the Cron health card's Nightly issues block, with how many passes running and since when; the run row carries it too. The same block also carries a new skipped-filing loss (Issues tab).",
+      summary: "A failed leg is listed in the Cron health card's Nightly issues block, with how many passes running and since when; the run row carries it too. The same block also carries a new skipped-filing loss (Issues tab) and a night short of closes (stage 3).",
       details: ["Derived on read from the newest finished live artifacts whose late steps finished."],
       invariants: ["#6 Explainability"],
       code: ["backend/pipeline/nightly_issues.py::passenger_issues", "frontend/src/admin/NightlyIssues.tsx::NightlyIssuesBlock"]
@@ -1327,6 +1329,7 @@ window.FLOWCHART_DATA = {
     { stage: "Splits", name: "New call-off", cond: "A match absent from the previous checked pass", out: "One benign page; display only", dial: "split_calloff_warn, split_calloff_forms, split_calloff_after_days, split_calloff_ratio", node: "CO_SCAN" },
     { stage: "Splits", name: "Unlisted jump", cond: "Released by the hold, no listed split near, within the window, not dismissed", out: "Loud on Splits; never paged", dial: "WINDOW_DAYS (fixed)", node: "JU_SCAN" },
     { stage: "Closes", name: "Missing close loud", cond: "Still missing after a pass for a later session", out: "Loud on the Overview; never paged", dial: "None", node: "MC_SCAN" },
+    { stage: "Closes", name: "Short night", cond: "More than 10% of the judged companies have no close at the run", out: "Loud the same night: Nightly issues, the run row, the cron verdict unhealthy; never paged", dial: "SHORT_NIGHT_SHARE (fixed)", node: "MC_SCAN" },
     { stage: "Closes", name: "Cross-check disagree", cond: "Log ratio past the tolerance and a gap of more than a cent", out: "A `disagree` row on Record freshness until that night's stored close agrees; never paged", dial: "tape_crosscheck, tape_crosscheck_tolerance", node: "XC_SCAN" },
     { stage: "Identity", name: "Rename verified", cond: "Enough shared dates, median ratio near 1", out: "Recommended on Price feed repairs", dial: "VERIFY_MIN_OVERLAP, VERIFY_MAX_DEVIATION (fixed)", node: "RP_SCAN" },
     { stage: "Identity", name: "Auto-adopt", cond: "Pinned by the refresh, 20 or more shared bars at x1.000, no earlier auto-adopt row for the name", out: "Adopted, undoable, no page", dial: "AUTO_ADOPT_MIN_OVERLAP (fixed)", node: "AA_SCAN" },
@@ -1376,6 +1379,7 @@ window.FLOWCHART_DATA = {
       ]
     },
     limits: [
+      "The short-night share counts only judged companies. A vendor outage long enough to age tapes past `tape_stale_days` moves them onto the stale-feed page and out of the count.",
       "The tape cross-check re-checks an earlier finding against the Massive.com close read on its own night: a close Massive.com revises later is not read again, no click closes a finding, and one on a company that left every basket stays listed.",
       "Massive.com's reference (`massive_ref`) is drawn only on renamed and never-priced rows of Price feed repairs; a plain stopped tape on the Overview carries it on the API with no component to draw it, and a closed tape carries none.",
       "A failed auto-adopt (`rename_probe.auto_adopt_error`, or a per-name error) is in the artifact and the cron log only; the renamed row stays loud, so the name is still visible, but not the failure.",

@@ -104,8 +104,9 @@ The first card, from `GET /admin/status`.
   `massive_ref` on the API, but this block draws neither: the cross-check line below names each stopped tape that
   traded, and `massive_ref` here is an open issue for the operator
   ([FEED_MONITORS](FEED_MONITORS.md), "Massive.com's word on a stale row").
-- **Missing closes:** one quiet line each night; loud only for a close still missing after the next session's pass;
-  never a page and never the verdict.
+- **Missing closes:** one quiet line each night; loud here only for a close still missing after the next session's
+  pass; never a page. A night short of closes is loud on Cron health instead: a Nightly issues line and the verdict
+  ([FEED_MONITORS](FEED_MONITORS.md), "Missing closes").
 - **The Massive.com cross-check** (`missing_closes.crosscheck`, `TapeCrossCheck.tsx`), under the missing closes: how
   many stored closes disagree with Massive.com's, how many companies traded with no stored close and how many stopped
   tapes still trade, opening to a table that sorts, filters by finding and pages. Plain, never loud; one quiet line
@@ -249,7 +250,7 @@ The one-word verdict `cron.status`, its detail and alarms, and the last finished
 |---|---|
 | `never_ran` | No finished pass and none running |
 | `running` | A pass is in flight inside the run timeout and nothing else is wrong, including the very first pass; quiet |
-| `unhealthy` | The last finished pass raised an alarm ([FEED_MONITORS](FEED_MONITORS.md), "The health page"), or a status alarm is up |
+| `unhealthy` | The last finished pass raised an alarm ([FEED_MONITORS](FEED_MONITORS.md), "The health page") or was short of closes, or a status alarm is up |
 | `stale` | The edge missed an expected run |
 | `gappy` | The edge is current and the last run clean, but a night in the window is a hole or partial |
 | `healthy` | None of the above |
@@ -259,7 +260,8 @@ first pass is in flight, else `never_ran`. The status alarms (`cron.alarms`): th
 `code_sha`, or one unlike the backend's (only for a cron pass started after this backend); the last live pass paged
 through the log notifier or had no SEC User-Agent; the newest complete dump is older than `backup_stale_hours` in
 schedule time; the newest pass did not finish in the run timeout or crashed; a recorded night has no run artifact
-(this and the backup alarm only where the history shows the cron). A finished pass is re-judged by its own
+(this and the backup alarm only where the history shows the cron); the newest judged night was short of closes and
+the last run does not say so itself. A finished pass is re-judged by its own
 rule, so an old row never changes color. A run history line (`GET /admin/runs`) ends with where the pass spent its
 time.
 

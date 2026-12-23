@@ -784,7 +784,7 @@ window.FLOWCHART_DATA = {
       sub: "run_missing_closes",
       summary: "Every live basket company with no close for tonight's session, and the previous pass's missing closes re-checked.",
       details: [
-        "Judged only when SPY or IWM has a close for the session. Never a call input, never paged; loud on Admin when still missing after a later session's pass."
+        "Judged on every scheduled session settled at the run (the market calendar, not the benchmarks' bars). Never a call input, never paged; loud on Admin when still missing after a later session's pass, and the same night when more than 10% of the judged companies have no close (the cron verdict reads unhealthy)."
       ],
       invariants: ["#3 Deterministic triggers"],
       code: ["backend/pipeline/missing_closes.py::run_missing_closes"]
@@ -1445,7 +1445,8 @@ window.FLOWCHART_DATA = {
       summary: "What is true now about the nightly, derived on read from the finished live artifacts.",
       details: [
         "Failed passenger legs and since when, late steps that never finished, theses whose fundamentals step raised, theses not evaluated, a bad `ALPHADECK_CRON_AT`, the last non-session no-op.",
-        "One line per loss kind of skipped filing with new filings on the newest evaluated live pass, linking to the Skipped filings card on the Issues tab (`skip_list.new_loss_lines`). It reads the newest such pass even when that is a catch-up that walked only some theses."
+        "One line per loss kind of skipped filing with new filings on the newest evaluated live pass, linking to the Skipped filings card on the Issues tab (`skip_list.new_loss_lines`). It reads the newest such pass even when that is a catch-up that walked only some theses.",
+        "A night more than 10% of whose judged companies had no close (`missing_closes.standing_short_night`), until a later session is judged or a full pass finds the closes."
       ],
       invariants: ["#6 Explainability"],
       code: ["backend/pipeline/nightly_issues.py::passenger_issues", "backend/app/routers/admin.py::_nightly_reads"]
@@ -1482,7 +1483,7 @@ window.FLOWCHART_DATA = {
       sub: "docker logs cron · GET /admin/runs",
       summary: "The pass prints one line per leg and per thesis to the `cron` service's log.",
       details: [
-        "Admin's run history and status read the artifacts in `data/cron_runs` and re-derive each night's health verdict, so a night that paged never shows green. A run-history row also names each late step that failed, whole or with item errors."
+        "Admin's run history and status read the artifacts in `data/cron_runs` and re-derive each night's health verdict, so a night that paged, or was short of closes, never shows green. A run-history row also names each late step that failed, whole or with item errors."
       ],
       invariants: ["#6 Explainability"],
       code: ["backend/app/routers/admin.py::get_admin_runs", "backend/pipeline/cron_run_log.py::list_run_logs"]

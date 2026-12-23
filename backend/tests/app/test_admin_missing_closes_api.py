@@ -1,12 +1,14 @@
 """MISSING CLOSES on the Admin surface — ``/admin/status``'s ``missing_closes`` block, read from run artifacts
 written through the REAL writer (``write_cron_run_log``) into the conftest-redirected tmp home.
 
-The loudness rule (operator decision 2026-10-23): a QUIET line every night, LOUD only for an older session's
-close still missing after a later session's pass — and never the cron verdict, never a run-row problem.
+The loudness rule: a QUIET line every night; LOUD for an older session's close still missing after a later
+session's pass (never the cron verdict, never a run-row problem); and, the same night, a night more than 10% of
+whose companies had no close: Nightly issues, the cron verdict and the run row.
 """
 
 from __future__ import annotations
 
+import json
 import uuid
 from datetime import date, datetime, timedelta, timezone
 
@@ -48,7 +50,13 @@ def _judge(session, walks, *, previous=(), stored=None, exchanges=None):
         history=[],
         facts=Facts(benchmarks=("SPY",), stored=stored or {}, exchanges=exchanges or {}),
         now=_at(session),
+        settled=True,
     )
+
+
+def _stored(n: int, d: date) -> list[NameResult]:
+    """``n`` other companies with their close for ``d``, so a test's few missing ones are a normal night."""
+    return [NameResult(f"OK{i}", uuid.uuid4(), 0, 1, tape_edge=d) for i in range(n)]
 
 
 def test_missing_closes_is_NULL_until_a_live_pass_has_run_the_check(client):
@@ -63,6 +71,7 @@ def test_the_QUIET_nightly_line_with_its_companies_and_the_OTC_known_issue(clien
             NameResult("PINK", pink, 0, 0, tape_edge=date(2026, 10, 20)),
             NameResult("BBB", bbb, 0, 0, tape_edge=date(2026, 10, 20)),
             NameResult("AAA", aaa, 0, 1, tape_edge=WED),
+            *_stored(97, WED),
         ],
         exchanges={pink: "OTC"},
     )
@@ -71,7 +80,7 @@ def test_the_QUIET_nightly_line_with_its_companies_and_the_OTC_known_issue(clien
     body = client.get("/admin/status").json()
     got = body["missing_closes"]
     assert got["line"] == (
-        "Closing prices · 2 of 3 companies had no close for Oct 21 at the night's run (1 OTC, a known "
+        "Closing prices · 2 of 100 companies had no close for Oct 21 at the night's run (1 OTC, a known "
         "issue) · usually arrive with the next night's pull"
     )
     assert got["loud_lines"] == [] and got["still_missing"] == []
@@ -79,10 +88,56 @@ def test_the_QUIET_nightly_line_with_its_companies_and_the_OTC_known_issue(clien
         ("PINK", True, "no_bar"),
         ("BBB", False, "no_bar"),
     }
-    assert got["session"] == WED.isoformat() and got["is_session"] is True and got["judged"] == 3
+    assert got["session"] == WED.isoformat() and got["is_session"] is True and got["judged"] == 100
     # never the cron verdict, never a run-row problem (pages: none)
     assert "close" not in body["cron"]["detail"].lower()
     assert all("close" not in p.lower() for p in body["last_run"]["problems"])
+    assert body["last_run"]["healthy"] is True
+    assert (body["nightly_issues"] or {}).get("missing_closes") is None
+
+
+def test_a_night_SHORT_of_closes_is_a_NIGHTLY_ISSUE_and_the_cron_reads_UNHEALTHY(client):
+    prior = date(2026, 10, 20)
+    walks = [NameResult(f"C{i}", uuid.uuid4(), 0, 0, tape_edge=prior) for i in range(56)]
+    short = _judge(WED, [*walks, *_stored(44, WED)])
+    _artifact(WED, short)
+    line = (
+        "Closing prices missing: 56 of 100 companies had no close for Oct 21 at the night's run, so that "
+        "night's calls used the prior close for them"
+    )
+    body = client.get("/admin/status").json()
+    assert body["nightly_issues"]["missing_closes"] == line
+    assert body["cron"]["status"] == "unhealthy" and body["cron"]["detail"].count(line) == 1
+    assert body["last_run"]["healthy"] is False and body["last_run"]["problems"] == [line]
+
+    # a cache-only run on top of it judged nothing: the night still reads unhealthy, through the alarms
+    at = _at(WED) + timedelta(hours=1)
+    write_cron_run_log(
+        [], asof=WED, allow_live=False, started_at=at, finished_at=at + timedelta(minutes=1)
+    )
+    body = client.get("/admin/status").json()
+    assert body["cron"]["status"] == "unhealthy" and line in body["cron"]["alarms"]
+    assert body["nightly_issues"]["missing_closes"] == line
+
+    # the next session's normal pass clears both; the short night's own run row keeps saying it
+    _artifact(THU, _judge(THU, _stored(100, THU)))
+    body = client.get("/admin/status").json()
+    assert (body["nightly_issues"] or {}).get("missing_closes") is None
+    assert line not in body["cron"]["detail"] and line not in body["cron"]["alarms"]
+    runs = {r["asof"]: r for r in client.get("/admin/runs").json()["runs"] if r["mode"] == "live"}
+    assert runs[WED.isoformat()]["problems"] == [line] and runs[THU.isoformat()]["healthy"] is True
+
+
+def test_a_MALFORMED_missing_closes_block_never_fails_the_status_read(client):
+    from pipeline import cron_run_log
+
+    _artifact(WED, _judge(WED, _stored(3, WED)))
+    (path,) = cron_run_log._DEFAULT_CRON_RUNS.glob("*.json")
+    doc = json.loads(path.read_text(encoding="utf-8"))
+    doc["missing_closes"].update(judged="x", missing=7)
+    path.write_text(json.dumps(doc), encoding="utf-8")
+    body = client.get("/admin/status").json()
+    assert body["last_run"]["asof"] == WED.isoformat() and body["last_run"]["healthy"] is True
 
 
 def test_a_close_STILL_missing_after_the_next_pass_is_LOUD_and_an_arrival_is_quiet(client):
