@@ -46,7 +46,7 @@ def timed(leg: str) -> Callable[[F], F]:
 
         try:
             functools.update_wrapper(wrapper, fn)
-        except Exception:  # noqa: BLE001 — cosmetic metadata never costs the call
+        except Exception:  # noqa: BLE001  # quiet: the wrapper only loses its display name
             pass
         return wrapper  # type: ignore[return-value]
 

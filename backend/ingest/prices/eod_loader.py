@@ -32,7 +32,7 @@ def parse_stooq_csv(text: str) -> list[dict]:
     rows: list[dict] = []
     for r in csv.DictReader(StringIO(text)):
         if not r.get("Date"):
-            continue
+            continue  # quiet: a line with no date is not a bar
         rows.append(
             {
                 "d": date.fromisoformat(r["Date"]),

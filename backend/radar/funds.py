@@ -218,7 +218,7 @@ def rows_from_header(
         for filer in h.filers or ():
             key = f"cik:{filer.cik}"
             if key in seen:
-                continue
+                continue  # quiet: the same filer listed twice in one header
             seen.add(key)
             series.append(
                 fund_repo.FundSeriesRow(
@@ -279,7 +279,7 @@ def run_fund_radar(
         for f in filings:
             # the index lists one row per co-registrant: dedupe by accession
             if not keep_filing(f) or f.accession in seen_accessions:
-                continue
+                continue  # quiet: a form this radar does not read, or a co-registrant's copy of one it has
             seen_accessions.add(f.accession)
             result.filings_seen += 1
             try:
@@ -362,7 +362,7 @@ def parse_nasdaq_etf_symbols(text: str) -> set[str]:
         if len(parts) != len(header):  # the trailing "File Creation Time: ..." line
             continue
         if parts[i_etf] != "Y" or parts[i_test] != "N":
-            continue
+            continue  # quiet: a stock or a test issue, not a listed ETF
         for i in sym_cols:
             if parts[i]:
                 out.add(parts[i].upper())

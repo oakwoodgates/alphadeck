@@ -198,13 +198,13 @@ def _extract_between(
     for start_match in start_re.finditer(text):
         start_pos = start_match.start()
         if _is_cross_reference(text, start_pos):
-            continue
+            continue  # quiet: a mention of the section inside a sentence, not its heading
 
         search_from = start_match.end()
         end_pos: int | None = None
         for end_match in end_re.finditer(text, search_from):
             if _is_cross_reference(text, end_match.start()):
-                continue
+                continue  # quiet: a mention of the next section, not where this one ends
             # If the very first next heading is only a handful of characters away,
             # this start heading is almost certainly a Table-of-Contents line.
             end_pos = end_match.start()
@@ -216,7 +216,7 @@ def _extract_between(
             candidate = text[start_pos:end_pos]
 
         if _looks_like_toc_span(candidate):
-            continue
+            continue  # quiet: a table-of-contents line; the search goes on to the body heading
 
         # Strong match: bounded cleanly by an end heading (or substantial prose to EOF).
         capped = _cap_cleanly(candidate, max_chars=max_chars)

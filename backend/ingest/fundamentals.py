@@ -265,9 +265,9 @@ def _fy_total_in_quarter(
     for a in annuals:
         a_val = float(a["val"])
         if a["filed"] > known or a_val <= 0:
-            continue
+            continue  # quiet: not yet filed at this row's date, or no positive total to compare with
         if not (a["start"] <= r["start"] and r["end"] <= a["end"]) or not _near(val, a_val):
-            continue
+            continue  # quiet: not the year this row sits in, or not equal to its total
         # the year's other quarters as of r's filing: the latest version of each, by its filing
         latest: dict[str, tuple[str, float]] = {}
         for q in quarters:
@@ -293,7 +293,7 @@ def _fy_total_in_quarter(
     r_start, r_end = date.fromisoformat(r["start"]), date.fromisoformat(r["end"])
     for y in ytd9:
         if y["filed"] > known:
-            continue
+            continue  # quiet: filed after the row being judged, so not known then
         y_val = float(y["val"])
         gap = (r_start - date.fromisoformat(y["end"])).days
         year = (r_end - date.fromisoformat(y["start"])).days
@@ -362,7 +362,7 @@ def _label_series(
         hit = _fy_total_in_quarter(r, quarters, annuals, ytd9)
         if hit is not None:
             screened.append(ScreenedRow(hit[0], e, f, float(r["val"]), hit[1], r["accn"]))
-            continue
+            continue  # quiet: kept in ``screened``, which the pass reports
         points.setdefault(
             (e, f),
             QuarterPoint(
@@ -383,7 +383,7 @@ def _label_series(
     for a in annuals:
         a_end = date.fromisoformat(a["end"])
         if a_end in native_ends:
-            continue  # a native Q4 already exists — never double it
+            continue  # quiet: a native Q4 already exists, never doubled
         a_filed = date.fromisoformat(a["filed"])
         # the 9-month YTD of the SAME fiscal year (same start), knowable by the FY's filing; latest such wins
         cands = [
@@ -406,7 +406,7 @@ def _label_series(
                     a["accn"],
                 )
             )
-            continue
+            continue  # quiet: kept in ``screened``, which the pass reports
         q4_val = float(a["val"]) - float(y["val"])
         if q4_val <= 0:
             continue  # a non-positive derived quarter is a bad pair, not real revenue — decline (no fabrication)
@@ -726,7 +726,7 @@ def _companyfacts_or_none(client: EdgarClient, cik: str) -> dict[str, Any] | Non
     """
     try:
         return client.get_json(companyfacts_url(cik), f"companyfacts/CIK{int(cik):010d}.json")
-    except Exception as exc:
+    except Exception as exc:  # quiet: a 404 is a predecessor with no XBRL facts; the rest raise
         if getattr(getattr(exc, "response", None), "status_code", None) == 404:
             return None
         raise

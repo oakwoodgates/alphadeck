@@ -229,9 +229,9 @@ def read_new_ipos(
 
         # Exclude blank-check shells (SPAC tab) and ETF/ETP funds (Fund Launches tab).
         if sector == BLANK_CHECKS or is_spac_name(company_name):
-            continue
+            continue  # quiet: a blank-check shell, which the SPAC radar follows
         if inst_kind == "etf" or is_fund_or_etp_name(company_name):
-            continue
+            continue  # quiet: a fund, which the Fund Launches tab follows
 
         item1_text = str(r.get("item1_text") or "")
         segment_text = str(r.get("segment_text") or "")
@@ -244,7 +244,7 @@ def read_new_ipos(
         for t in live_cards:
             sig_hits, brd_hits = matcher.match_term_set(searchable, t.term_set)
             if not sig_hits and not brd_hits:
-                continue
+                continue  # quiet: no match on this card; the filing is still listed
             card_matches.append(
                 IpoMatch(
                     thesis_id=t.id,

@@ -129,7 +129,7 @@ class PolygonFundSource:
             )
         try:
             import httpx  # lazy, mirroring the other clients
-        except ImportError:  # pragma: no cover — polite_get itself needs httpx; surfaced below
+        except ImportError:  # pragma: no cover  # quiet: polite_get raises it
             httpx = None
         try:
             resp = polite_get(
@@ -140,7 +140,7 @@ class PolygonFundSource:
                 backoff_cap=_RETRY_WAIT_S,
                 sleep=_SLEEP,
             )
-        except Exception as e:
+        except Exception as e:  # quiet: a 404 is an unlisted ticker; the rest raise
             # `from None` THROUGHOUT, deliberately: httpx error messages embed the full request URL —
             # apiKey included — and a chained cause would re-leak it into any printed traceback.
             if httpx is not None and isinstance(e, httpx.HTTPStatusError):

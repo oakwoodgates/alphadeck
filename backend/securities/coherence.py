@@ -90,7 +90,7 @@ def classify_members(
         shown_norm = (shown or "").strip().upper()
         if sid is None:
             out.append(CoherenceFinding(kind=CoherenceKind.UNBOUND, shown_ticker=shown))
-            continue
+            continue  # quiet: reported as UNBOUND just above
         row = secs.get(sid)
         if row is None:
             out.append(
@@ -100,13 +100,13 @@ def classify_members(
                     detail="security_id has no master row under this tenant",
                 )
             )
-            continue
+            continue  # quiet: reported as MISSING_ROW just above
         bound = dict(
             bound_ticker=row.ticker, bound_name=row.name, bound_cik=row.cik, shown_ticker=shown
         )
         if not shown_norm or (row.ticker or "").upper() == shown_norm:
             out.append(CoherenceFinding(kind=CoherenceKind.OK, **bound))
-            continue
+            continue  # quiet: reported as OK just above
         if shown_norm in former.get(sid, ()):
             out.append(
                 CoherenceFinding(
@@ -115,7 +115,7 @@ def classify_members(
                     detail=f"the same row, renamed {shown_norm} -> {row.ticker} by the company list",
                 )
             )
-            continue
+            continue  # quiet: reported as RENAMED just above
         shown_ciks = ciks_by_ticker.get(shown_norm, set())
         if row.cik and row.cik in shown_ciks:
             out.append(

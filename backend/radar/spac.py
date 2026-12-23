@@ -216,7 +216,7 @@ def run_spac_radar(
         result.dates_scanned.append(str(d))
         for f in filings:
             if f.form not in WATCH_FORMS or f.accession in seen_accessions:
-                continue
+                continue  # quiet: a form this radar does not watch, or a filing already taken
             seen_accessions.add(f.accession)
             cik10 = f.cik.zfill(10)
             result.filings_seen += 1
@@ -372,7 +372,7 @@ def _match_events(
         for t in theses:
             signal_hits, broad_hits = matcher.match_term_set(text, t.term_set)
             if not signal_hits and not broad_hits:
-                continue
+                continue  # quiet: the filing holds none of this card's terms
             m = repo.SpacMatch(
                 thesis_id=t.id,
                 cik=ev.cik,
@@ -436,7 +436,7 @@ def _notify_announced(
     sids = [sid_by_cik[c] for c in transitioned if c in sid_by_cik]
     try:
         ticker_by_sid = repo.tickers_for(conn, sids, tenant_id=tenant_id)
-    except Exception:  # noqa: BLE001 — an enrichment read must not poison the committed radar txn
+    except Exception:  # noqa: BLE001  # quiet: the page goes out without a ticker
         conn.rollback()
         ticker_by_sid = {}
     live_theses = thesis_repo.list_all(conn, workspace=workspace)
@@ -497,7 +497,7 @@ def announcements(
     best: dict[tuple[str, UUID], repo.SpacMatch] = {}
     for m in matches:
         if m.cik not in transitioned:
-            continue
+            continue  # quiet: the company did not turn announced in this run
         key = (m.cik, m.thesis_id)
         cur = best.get(key)
         if cur is None or (len(m.matched_signal) + len(m.matched_broad)) > (

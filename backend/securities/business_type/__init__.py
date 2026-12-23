@@ -103,7 +103,7 @@ def load_royalty_patterns(path: Path) -> list[re.Pattern[str]]:
     for lineno, line in enumerate(path.read_text(encoding="utf-8").splitlines(), start=1):
         text = line.strip()
         if not text or text.startswith("#"):
-            continue
+            continue  # quiet: a blank or comment line
         try:
             patterns.append(re.compile(text, re.IGNORECASE))
         except re.error as exc:

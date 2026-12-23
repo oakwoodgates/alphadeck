@@ -228,7 +228,7 @@ def _parse_iso_date(val: date | str | None) -> date | None:
     if isinstance(val, str) and val.strip():
         try:
             return date.fromisoformat(val.strip()[:10])
-        except ValueError:
+        except ValueError:  # quiet: an unread date is never stale, so it demotes nobody
             return None
     return None
 
@@ -540,7 +540,7 @@ def _normalize_terms(terms: Sequence[Any], scope_segment: str | None) -> list[_N
             t_tier = getattr(raw, "tier", TermTier.BROAD)
             t_seg = getattr(raw, "scope_segment", None)
         if not t_str:
-            continue
+            continue  # quiet: a blank term has nothing to search for
         tier = (
             t_tier
             if isinstance(t_tier, TermTier)
@@ -665,7 +665,7 @@ def _run_corpus_net(
     try:
         search_mod = importlib.import_module("corpus.search")
         hybrid_search = getattr(search_mod, "hybrid_search", None)
-    except Exception:  # noqa: BLE001 — corpus module may not be present in isolated unit tests
+    except Exception:  # noqa: BLE001  # quiet: named in failed_nets just below
         hybrid_search = None
     if not callable(hybrid_search):
         if report is not None:
@@ -702,7 +702,7 @@ def _run_corpus_net(
         try:
             with _savepoint(conn):
                 hits = hybrid_search(conn, query_text, tenant_id=data_tenant_id)
-        except TypeError:
+        except TypeError:  # quiet: tried again without the tenant; a second failure is counted
             try:
                 with _savepoint(conn):
                     hits = hybrid_search(conn, query_text)
@@ -1194,11 +1194,11 @@ def _parse_tail_sweep_lines(synthesis: str | None) -> tuple[list[_TailEntry], li
             continue
         body = b.group(1).replace("**", "").replace("__", "")
         if not re.search(r"[A-Za-z0-9]", body):
-            continue  # a bare rule or a stray marker: nothing to show
+            continue  # quiet: a bare rule or a stray marker: nothing to show
         entry = _parse_tail_line(body, line.strip()[:_TAIL_RAW_CLIP])
         key = (entry.ticker or entry.name).casefold()
         if key in seen:
-            continue
+            continue  # quiet: the same company again, already listed
         seen.add(key)
         out.append(entry)
     return out, [e.raw for e in out if e.raw]
@@ -1243,7 +1243,7 @@ def _load_corpus_profiles(
                             "form": getattr(prof, "form", None),
                         }
                 return out
-    except Exception:  # noqa: BLE001 — fall through to direct guarded SQL read
+    except Exception:  # noqa: BLE001  # quiet: the direct read below is tried instead
         pass
 
     try:
@@ -1302,7 +1302,7 @@ def run_multinet_discovery(
             return
         try:
             on_progress(stage, detail)
-        except Exception:  # noqa: BLE001 — progress hook must never abort discovery
+        except Exception:  # noqa: BLE001  # quiet: only the progress line is lost; the run goes on
             _log.debug(
                 "discovery_v2: on_progress callback raised for stage=%s", stage, exc_info=True
             )
@@ -1517,7 +1517,7 @@ def run_multinet_discovery(
                 should_cache=lambda: holder["result"].status
                 == "ran",  # never cache a truncated sweep
             )
-        except ResearchInFlight:
+        except ResearchInFlight:  # quiet: the status "busy" goes on the run report
             # another discovery for this card is sweeping right now: this run has NO sweep. Not the user's
             # configuration (that is "skipped"), so it is its own loud state (#9)
             _log.warning(

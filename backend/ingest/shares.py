@@ -81,7 +81,7 @@ def count_publication(
 def _num(v: Any) -> float | None:
     try:
         return float(v)
-    except (TypeError, ValueError):
+    except (TypeError, ValueError):  # quiet: not a number, so it equals no count
         return None
 
 
@@ -125,7 +125,7 @@ def cited_publication(
         raw = (Path(cache_dir) / "forms" / accession / document).read_text(
             encoding="utf-8", errors="replace"
         )
-    except OSError:
+    except OSError:  # quiet: not cached, so the count dates later, never early
         return None, None
     cover = inline_xbrl.read_cover(raw)
     if cover is None or cover.asof != as_of:
@@ -179,7 +179,7 @@ def cited_text_publication(
         raw = (Path(cache_dir) / "forms" / accession / document).read_text(
             encoding="utf-8", errors="replace"
         )
-    except OSError:
+    except OSError:  # quiet: no cached cover to read; the count dates later, never early
         return None, None
     text = clean_filing_text(raw)
     m = ann._COVER_INSTRUCTION_RE.search(text) or ann._COVER_INSTRUCTION_ALT_RE.search(text)
@@ -218,7 +218,7 @@ def publication_bases(
                 )
             )
         except (OSError, ValueError):
-            cf = None
+            cf = None  # quiet: no readable companyfacts on disk; the cited filing is still tried below
         if cf is not None:
             accn, at = count_publication(
                 cover_rows(cf), cached_listings(cache_dir, cik), shares, as_of, cache_dir

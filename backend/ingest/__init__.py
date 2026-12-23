@@ -28,7 +28,7 @@ def write_atomic(path: Path, text: str) -> None:
         try:
             os.replace(tmp, path)
             return
-        except PermissionError:
+        except PermissionError:  # quiet: retried, then overwritten in place below
             time.sleep(0.01 * (attempt + 1))
     try:
         path.write_text(text, encoding="utf-8")

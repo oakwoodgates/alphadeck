@@ -91,7 +91,7 @@ def _day(v: object) -> date | None:
         return None
     try:
         return date.fromisoformat(v[:10])
-    except ValueError:
+    except ValueError:  # quiet: only the delisting date is blank; ``active`` still says it
         return None
 
 
@@ -131,7 +131,7 @@ def share_count(v: object) -> Decimal | None:
         return None
     try:
         d = v if isinstance(v, Decimal) else Decimal(str(v))
-    except (InvalidOperation, ValueError):
+    except (InvalidOperation, ValueError):  # quiet: None is the documented "no count", never a zero
         return None
     return d if d.is_finite() and d > 0 else None
 
@@ -230,7 +230,7 @@ class MassiveReferenceSource:
         sep = "&" if "?" in clean_url else "?"
         try:
             import httpx  # lazy, mirroring the other clients
-        except ImportError:  # pragma: no cover — polite_get itself needs httpx
+        except ImportError:  # pragma: no cover  # quiet: polite_get raises it
             httpx = None
         try:
             resp = polite_get(
@@ -241,7 +241,7 @@ class MassiveReferenceSource:
                 backoff_cap=RETRY_WAIT_S,
                 sleep=self._sleep,
             )
-        except Exception as e:
+        except Exception as e:  # quiet: a 404 is an unlisted symbol; the rest raise
             # `from None` throughout: an httpx message embeds the full URL, apiKey included
             if httpx is not None and isinstance(e, httpx.HTTPStatusError):
                 code = e.response.status_code
@@ -275,7 +275,7 @@ class MassiveReferenceSource:
         if path.exists():
             try:
                 read, has_shares = _cached(path.read_text(encoding="utf-8"))
-            except (ValueError, TypeError, AttributeError):
+            except (ValueError, TypeError, AttributeError):  # quiet: read live below, or raised
                 if not allow_live:
                     raise CacheMiss(
                         f"the cached Massive.com overview of {symbol} for {day} is unreadable"
@@ -313,11 +313,11 @@ class MassiveReferenceSource:
         for p in self._cache_dir.iterdir():
             m = _CACHE_NAME.match(p.name)
             if m is None:
-                continue
+                continue  # quiet: not one of this cache's files
             try:
                 if date.fromisoformat(m.group(1)) < cutoff:
                     p.unlink()
-            except (ValueError, OSError):
+            except (ValueError, OSError):  # quiet: an old cache file stays until the next prune
                 continue  # a prune never costs the read
 
 

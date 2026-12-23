@@ -85,7 +85,7 @@ def derive_launches(
             (r for r in rows if r.kind == KIND_NEW), key=lambda r: (r.public_date, r.accession)
         )
         if not news:
-            continue  # only a fund some filing announced as new is a launch
+            continue  # quiet: only a fund some filing announced as new is a launch
         first = news[0]
         filed = first.public_date
         effective = min(
