@@ -13,10 +13,10 @@
 window.FLOWCHART_DATA = {
   verified: {
     date: "2026-12-23",
-    fingerprint: "7cb93250abaef41d",
+    fingerprint: "b232d7bd54513be4",
     files: {
       "backend/app/allowance.py": "735240807424",
-      "backend/app/routers/admin_onboarding.py": "7a62ba9a6177",
+      "backend/app/routers/admin_onboarding.py": "749fcf41586b",
       "backend/app/routers/build_studio.py": "997acd9aced9",
       "backend/app/routers/fund_radar.py": "5c77c1eccdab",
       "backend/app/routers/radar.py": "08781e8f02f1",
@@ -33,12 +33,13 @@ window.FLOWCHART_DATA = {
       "backend/ingest/prices/source.py": "1a2c11acbd73",
       "backend/pipeline/backfill_splits.py": "b4e8eb86e624",
       "backend/pipeline/cron_steps.py": "9d5eb537739b",
-      "backend/pipeline/daily.py": "e420588a9770",
+      "backend/pipeline/daily.py": "4a1181daeb25",
       "backend/pipeline/data_flags.py": "970197c9c9ca",
       "backend/pipeline/ingest_fundamentals.py": "ca109c8e2153",
       "backend/pipeline/ingest_thesis.py": "bdcf4934bde5",
       "backend/pipeline/missing_closes.py": "d23136e7c72d",
-      "backend/pipeline/onboarding.py": "e043eb40ab3d",
+      "backend/pipeline/onboard_retry.py": "925727fb59a4",
+      "backend/pipeline/onboarding.py": "69c781780afb",
       "backend/pipeline/split_history.py": "82d74548ce64",
       "backend/pipeline/walk_memo.py": "0b63df6b352d",
       "backend/repositories/calls_repo.py": "df306e0be381",
@@ -73,7 +74,7 @@ window.FLOWCHART_DATA = {
   stats: [
     { label: "Fast lane", value: "At most `onboard_fast_lane_max` (5) cold names, outside the nightly window, under `ingest_jobs_max_running` (4), one `price_pull` unit per new name for a plain user" },
     { label: "Staged job", value: "Every `ONBOARD_EVERY_S` (1800 s) after the last run ends; 50 names or 1500 s a run, 200 names attempted a day (counted from midnight market time); refuses 21:30 to 23:30 market time by default" },
-    { label: "Done when", value: "Form 4 (and 4/A), 8-K and 13D/G legs all succeeded; a failure re-queues, three failed runs mark `failed`" },
+    { label: "Done when", value: "Form 4 (and 4/A), 8-K and 13D/G legs all succeeded; a failure re-queues, three failed runs mark `failed`, which the nightly then tries again on 3 more nights" },
     { label: "Meanwhile", value: "The nightly windows Form 4 and 13D/G to 30 days, skips 4/A, caps the treatment at 300 names, and records `ingest_fresh=false`" }
   ],
   stages: [
@@ -122,7 +123,7 @@ window.FLOWCHART_DATA = {
     {
       id: "CLI", stage: "S1", kind: "trigger", x: 1152, y: 80, w: 300, h: 88,
       kicker: "BY HAND", title: "Operator CLI and Steward Retry", sub: "pipeline.onboarding --enqueue-thesis · --retry-failed · Admin Retry",
-      summary: "`--enqueue-thesis` queues a card's cold members (for a name added without a basket writer); `--retry-failed` and the Admin Retry put a `failed` name back to `queued` with its attempts reset and its checkpoint kept.",
+      summary: "`--enqueue-thesis` queues a card's cold members (for a name added without a basket writer); `--retry-failed` and the Admin Retry put a `failed` name back to `queued` with its attempts and nightly retries reset and its checkpoint kept.",
       details: [
         "Admin Retry answers 409 when the name is not failed and 404 when it has no row.",
         "`--status` prints the queue, read-only."
@@ -339,7 +340,7 @@ window.FLOWCHART_DATA = {
       kicker: "THE PASS READS THE QUEUE ONCE", title: "Names Not Yet Loaded", sub: "_pending_onboarding · _OnboardingPlan",
       summary: "The nightly reads every `queued`, `in_progress` and `failed` row once. The first `onboard_nightly_max_names` (300) distinct such names it meets get the windowed walk, in the loop's order (cards by name, each card's members in basket order); later ones are deferred, and a name met again keeps its first treatment. A failed read warns and walks every member in full.",
       details: [
-        "A `failed` name counts as not loaded: it keeps the windowed treatment every night until a Retry and a `done` run."
+        "A `failed` name counts as not loaded: it keeps the windowed treatment every night until a load ends `done` (the nightly's retry or a steward's Retry)."
       ],
       invariants: ["#9 Recall is sacred"],
       code: ["backend/pipeline/daily.py::_pending_onboarding", "backend/pipeline/daily.py::_OnboardingPlan", "backend/pipeline/onboarding.py::pending_status"]
@@ -414,7 +415,7 @@ window.FLOWCHART_DATA = {
     {
       id: "ADMIN", stage: "S5", kind: "ui", x: 440, y: 1580, w: 300, h: 88,
       kicker: "STEWARD · ADMIN", title: "Admin Onboarding Panel", sub: "GET /admin/onboarding · Users and Issues tabs",
-      summary: "Counts by status, the nightly window, the latest run and why it stopped; each pending name with its checkpoint. Loud: failed names (with Retry) and a stalled queue (names waiting and no finished run for `onboard_stalled_after_h`, 6 h). Quiet: paused at the daily cap, parked names.",
+      summary: "Counts by status, the nightly window, the latest run and why it stopped; each pending name with its checkpoint. Loud: failed names (with Retry) and a stalled queue (names waiting and no finished run for `onboard_stalled_after_h`, 6 h). Quiet: paused at the daily cap, parked names. A failed name says whether the nightly tries it again or has stopped (`retry_note`).",
       details: [
         "The Users tab shows each workspace's count of companies still queued or in progress; the Issues tab judges the sidecar's `onboarding` step. A `failed` name counts in neither the waiting figures nor the stalled test; it shows only as failed.",
         "`python -m pipeline.onboarding --status` prints the same."
@@ -425,9 +426,9 @@ window.FLOWCHART_DATA = {
     {
       id: "FAILED", stage: "S5", kind: "event", x: 796, y: 1580, w: 300, h: 88,
       kicker: "LOUD · NEEDS A PERSON", title: "Failed After Three Runs", sub: "status failed · last_error",
-      summary: "The job stops trying. The nightly keeps the windowed walk for it, so every card holding it records `ingest_fresh=false` and its editions pages wait, until a steward's Retry and a run that ends `done`.",
+      summary: "The job stops trying; the nightly's retry takes over for a name a live card holds. Until a load ends `done`, the nightly keeps the windowed walk for it, so every card holding it records `ingest_fresh=false` and its editions pages wait.",
       details: [
-        "Retry keeps the checkpoint: the legs already done are not re-run."
+        "A steward's Retry works at any time and keeps the checkpoint: the legs already done are not re-run."
       ],
       invariants: ["#7 Inverse loudness", "#9 Recall is sacred"],
       code: ["backend/pipeline/onboarding.py::finish", "backend/pipeline/onboarding.py::retry"]
@@ -442,6 +443,18 @@ window.FLOWCHART_DATA = {
       ],
       invariants: ["#6 Explainability", "#7 Inverse loudness"],
       code: ["backend/pipeline/onboarding.py::finish", "backend/domain/data_flags.py::SHORT_HISTORY"]
+    },
+    {
+      id: "NRETRY", stage: "S5", kind: "process", x: 796, y: 1710, w: 300, h: 88,
+      kicker: "LATE IN THE NIGHTLY · BOUNDED", title: "The Nightly Tries Again", sub: "pipeline/onboard_retry.py · MAX_NIGHTS",
+      summary: "Late in the cron's live pass, after the calls are recorded: names a live card holds whose row is `failed`, or still waiting 24 hours after it was queued. At most 5 names and 900 s a night, 3 nights a name; then the row is `failed` for good and only a steward's Retry starts it again.",
+      details: [
+        "The night is counted on the row (`nightly_retries`, `last_retry_asof`) before any work, so a killed run counts and a second pass for the same night tries nothing twice. The checkpoint is kept.",
+        "It takes the job's lock and the company lock, uses the recurring lane of the SEC budget, and starts no request past its deadline; out of time, the half-done leg is rolled back.",
+        "Its block `onboarding_retry` goes on the finished artifact; a name that failed again or an early stop is a passenger failure. Fail-open. An Admin run and a `--no-live` pass skip it."
+      ],
+      invariants: ["#1 No lookahead", "#9 Recall is sacred"],
+      code: ["backend/pipeline/onboard_retry.py::run", "backend/pipeline/onboard_retry.py::is_due", "backend/pipeline/onboard_retry.py::MAX_NIGHTS", "backend/pipeline/daily.py::_onboarding_retry_leg"]
     },
     {
       id: "HAND", stage: "S5", kind: "event", x: 1152, y: 1710, w: 300, h: 88,
@@ -499,6 +512,8 @@ window.FLOWCHART_DATA = {
 
     // Stage 5
     { id: "e_FAILED_ADMIN", from: "FAILED", to: "ADMIN", label: "Retry", labelPos: [768,1610], pts: [[796,1624],[740,1624]] },
+    { id: "e_FAILED_NRETRY", from: "FAILED", to: "NRETRY", label: "late that night", labelPos: [1010,1696], pts: [[980,1668],[980,1710]] },
+    { id: "e_NRETRY_READY", from: "NRETRY", to: "READY", label: "done", labelPos: [1124,1700], pts: [[1096,1754],[1124,1754],[1124,1640],[1152,1640]] },
     { id: "e_FAILED_UNOTE", from: "FAILED", to: "UNOTE", label: "failed in the card's read", labelPos: [590,1690], pts: [[946,1668],[946,1690],[234,1690],[234,1668]] },
     { id: "e_READY_HAND", from: "READY", to: "HAND", pts: [[1302,1668],[1302,1710]] }
   ],
@@ -544,7 +559,7 @@ window.FLOWCHART_DATA = {
       name: "A History Leg Fails Three Runs",
       tone: "drop",
       dot: "red",
-      summary: "The Form 4 leg raises on three runs in a row. Each run counts an attempt and re-queues the name; the third marks it `failed`. Admin lists it loud with Retry, and the card's onboarding read reports it failed. Until Retry and a run that ends `done`, the nightly keeps the windowed walk and every card holding it records `ingest_fresh=false`.",
+      summary: "The Form 4 leg raises on three runs in a row. Each run counts an attempt and re-queues the name; the third marks it `failed`. Admin lists it loud with Retry, and the card's onboarding read reports it failed. The nightly tries it again on up to 3 nights, and Retry works at any time. Until a load ends `done`, the nightly keeps the windowed walk and every card holding it records `ingest_fresh=false`.",
       steps: ["WORK","ONE","LEGH","LEGT","FINISH","FAILED","ADMIN","UNOTE"],
       edges: ["e_WORK_ONE","e_ONE_LEGH","e_LEGH_LEGT","e_LEGT_FINISH","e_FINISH_FAILED","e_FAILED_ADMIN","e_FAILED_UNOTE"]
     },
@@ -575,11 +590,13 @@ window.FLOWCHART_DATA = {
     { stage: "Job", name: "May it run", cond: "Outside the window, no other batch, no pass holding the call-of-record lock", out: "Run, else refused with one line", dial: "Settings.onboard_window_before_min, onboard_window_after_min", node: "GUARD" },
     { stage: "Job", name: "Batch bounds", cond: "Names this run, wall time, names attempted today", out: "Stop between names or legs; the rest resume next run", dial: "Settings.onboard_batch_max_names, onboard_batch_budget_s, onboard_daily_max_names", node: "WORK" },
     { stage: "Job", name: "Done", cond: "Form 4, 8-K and 13D/G legs all succeeded", out: "done; else re-queued, failed after the attempts", dial: "Settings.onboard_max_attempts", node: "FINISH" },
+    { stage: "Nightly", name: "Try the load again", cond: "On a live card; `failed`, or waiting over 24 h; under 3 nights used; not tried this night; the cron's live pass", out: "Up to 5 names in 900 s, least-tried first; `failed` after the third night", dial: "Fixed (pipeline/onboard_retry.py)", node: "NRETRY" },
     { stage: "Nightly", name: "Windowed walk", cond: "Row queued, in progress or failed; among the first names met", out: "Form 4 and 13D/G since asof minus the window, no 4/A", dial: "Settings.onboard_nightly_window_days, onboard_nightly_max_names", node: "WIN" },
     { stage: "Nightly", name: "Fresh", cond: "No error, no busy company and no onboarding name on the card", out: "`ingest_fresh` true, else false", dial: "Fixed", node: "RGATE" },
     { stage: "Admin", name: "Stalled", cond: "Names waiting, oldest past the limit, no finished run within it, daily cap not reached", out: "Loud stalled line on Admin", dial: "Settings.onboard_stalled_after_h", node: "ADMIN" }
   ],
   codeRows: [
+    { resp: "The nightly's retry", mod: "backend/pipeline/onboard_retry.py", sym: "run, is_due, due, retry_note, MAX_NIGHTS, MAX_NAMES_PER_NIGHT, BUDGET_S", node: "NRETRY" },
     { resp: "The one load lane for added companies", mod: "backend/app/routers/workbench.py", sym: "start_member_load, _plan_lane, _kick_member_ingest, _run_member_ingest, get_thesis_onboarding, get_member_ingest_job", node: "ADD" },
     { resp: "Fast-lane jobs and the global cap", mod: "backend/workbench/ingest_jobs.py", sym: "start_ingest_job, has_room, IngestCapReached, IngestJobError", node: "FJOB" },
     { resp: "Daily allowance", mod: "backend/app/allowance.py", sym: "consume, take, exempt", node: "LANE" },
@@ -625,7 +642,8 @@ window.FLOWCHART_DATA = {
       "The fast lane runs no split detection, no gap fill and no fundamentals; a fast-lane name gets those from the next onboarding batch (split history) and the next nightly.",
       "A warm new name in a closed lane (window, cap or allowance) gets no load until the nightly. A write that adds only warm names takes the fast lane even inside the nightly window.",
       "The cold test takes another live card's membership as proof the history is loaded; a name added to that card by a path that queued nothing is the exception. `--enqueue-thesis` queues one by hand.",
-      "A `failed` name keeps the windowed walk and `ingest_fresh=false` on every card holding it, and holds those cards' editions pages, until a steward's Retry.",
+      "A `failed` name keeps the windowed walk and `ingest_fresh=false` on every card holding it, and holds those cards' editions pages, until the nightly's retry or a steward's Retry loads it.",
+      "A parked name (no live card holds it) is loaded by nothing, however long it waits; adding it to a card starts it.",
       "The fast-lane job's state is in the backend's memory: a restart loses the poll, though the queue rows resume in the staged job.",
       "Nothing gates a call on readiness: a partly loaded name is assembled into the call each night, marked only by `ingest_fresh=false`."
     ],

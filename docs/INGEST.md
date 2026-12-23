@@ -22,7 +22,7 @@ freshness: [DATA_SOURCES](DATA_SOURCES.md).
 | Company write lock | `db/write_lock.py` |
 | Skip kinds and the tally a leg reports to | `skips/kinds.py`, `skips/tally.py` |
 | Skipped-filing diff and baseline | `pipeline/ingest_skips.py`, `pipeline/cron_run_log.py` (`previous_ingest_skips`) |
-| Cold-name onboarding | `pipeline/onboarding.py`, `domain/onboarding.py`, `pipeline/split_history.py` |
+| Cold-name onboarding | `pipeline/onboarding.py`, `pipeline/onboard_retry.py`, `domain/onboarding.py`, `pipeline/split_history.py` |
 
 ## How it works
 
@@ -196,7 +196,20 @@ it leads to stay append-only.
   checkpoint, so a crash resumes at the next leg. The history legs (Form 4 and 4/A, 8-K, 13D/G) decide `done`;
   the tail legs (filing index, price, fund shares, fundamentals) never block it. A history-leg failure
   re-queues the name; `onboard_max_attempts` failures mark it `failed`, loud on Admin, where the steward's
-  Retry re-queues it with its checkpoint.
+  Retry re-queues it with its checkpoint. The attempts run back to back, so one short SEC outage can spend
+  them all.
+- **Parked is not stuck.** Nothing loads a parked row, however long it has waited, so a company nobody holds costs
+  no SEC request; adding it to a card starts it. With only parked rows queued the job is alive but writes no run
+  record, so an old last run on Admin says nothing is waiting, not that the job died.
+- **The nightly's retry** (`pipeline/onboard_retry.py`), late in the cron's live pass and after the calls are
+  recorded. It tries names a live basket holds that are `failed`, or still waiting `STUCK_AFTER_H` (24) hours after
+  they were queued: at most `MAX_NAMES_PER_NIGHT` (5), least-tried first, inside `BUDGET_S` (900) and the pass's own
+  time limit. The night is counted on the row before any work (`nightly_retries`, `last_retry_asof`; migration
+  0244), so a killed run counts and a second pass for one night tries nothing twice. After `MAX_NIGHTS` (3) the row
+  stays `failed` until the steward's Retry, which resets the count. A name another writer holds, or one with too
+  little time left to start, uses no night. It takes the job's lock and the company lock, uses the recurring lane,
+  and starts no SEC request past its deadline. Its block (`onboarding_retry`) goes on the pass's artifact.
+  Fail-open; an Admin run and a `--no-live` pass skip it. The constants are in the module, not settings.
 - **The window and the yield.** The job refuses to start inside the nightly window (`onboard_window_before_min`
   and `onboard_window_after_min` around `RUN_AT`) and stops between names and legs when it enters it, when a
   pass holds the call-of-record lock (probed, never taken), or when its batch budget (`onboard_batch_max_names`,

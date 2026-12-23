@@ -13,7 +13,7 @@
 window.FLOWCHART_DATA = {
   verified: {
     date: "2026-12-23",
-    fingerprint: "e991c6b2c5f6e31a",
+    fingerprint: "764623780687235b",
     files: {
       "backend/app/routers/admin.py": "9f4b6c2d5ecd",
       "backend/app/routers/admin_issues.py": "28ac9da9cd01",
@@ -32,7 +32,7 @@ window.FLOWCHART_DATA = {
       "backend/pipeline/call_for_thesis.py": "51e2e51e173d",
       "backend/pipeline/cron_run_log.py": "884c47329438",
       "backend/pipeline/cron_steps.py": "9d5eb537739b",
-      "backend/pipeline/daily.py": "e420588a9770",
+      "backend/pipeline/daily.py": "4a1181daeb25",
       "backend/pipeline/daily_job.py": "d428a1e584e0",
       "backend/pipeline/detect_splits.py": "1021694a5ead",
       "backend/pipeline/edgar_coverage.py": "c97aa05a3232",
@@ -47,7 +47,8 @@ window.FLOWCHART_DATA = {
       "backend/pipeline/missing_closes.py": "d23136e7c72d",
       "backend/pipeline/nightly_extraction.py": "f381a0e2b8b9",
       "backend/pipeline/nightly_issues.py": "8c73cd11650f",
-      "backend/pipeline/onboarding.py": "e043eb40ab3d",
+      "backend/pipeline/onboard_retry.py": "925727fb59a4",
+      "backend/pipeline/onboarding.py": "69c781780afb",
       "backend/pipeline/populate_master.py": "1a448f3329aa",
       "backend/pipeline/price_feed.py": "f5464810e3da",
       "backend/pipeline/push_policy.py": "65c8d3e3b781",
@@ -978,7 +979,7 @@ window.FLOWCHART_DATA = {
       summary: "Finalizes this pass's start artifact as `finished` with every thesis's result, the monitors, the audit, the run identity and the timings.",
       details: [
         "Write-only, no database, fail-open.",
-        "Later steps add blocks to the same file: `audit_submissions`, `platform_extraction`, `passenger_failures` and the final timings.",
+        "Later steps add blocks to the same file: `audit_submissions`, `platform_extraction`, `onboarding_retry`, `passenger_failures` and the final timings.",
         "Every later pass's baselines and the catch-up guard read these files; so do Admin's run history, status and Nightly issues."
       ],
       invariants: ["#6 Explainability"],
@@ -1086,17 +1087,20 @@ window.FLOWCHART_DATA = {
       w: 300,
       h: 88,
       kicker: "PASSENGER · PLATFORM VALUES",
-      title: "Platform-value Extraction",
-      sub: "_platform_extraction_leg",
-      summary: "Background extraction of platform values (share counts, cash and burn) within what is left of the pass's time bound.",
+      title: "Platform-value Extraction, Then the First-load Retry",
+      sub: "_platform_extraction_leg · _onboarding_retry_leg",
+      summary: "Background extraction of platform values (share counts, cash and burn) within what is left of the pass's time bound, then a bounded retry of first loads that failed or never finished.",
       details: [
         "Nothing it writes is read by the call path. Its block is added to the finished artifact and marks the late steps as finished for Nightly issues.",
-        "A `--no-live` pass writes a skipped block. Detail: the `periodic-filings` chart."
+        "A `--no-live` pass writes a skipped block. Detail: the `periodic-filings` chart.",
+        "The retry (`pipeline/onboard_retry.py`) runs on the cron's live pass only: at most 5 names a live card holds, 900 s, 3 nights a name; its block is `onboarding_retry`. Detail: the `onboarding` chart."
       ],
       invariants: ["#3 Deterministic triggers"],
       code: [
         "backend/pipeline/nightly_extraction.py::run_nightly_extraction",
-        "backend/pipeline/daily.py::_platform_extraction_leg"
+        "backend/pipeline/daily.py::_platform_extraction_leg",
+        "backend/pipeline/onboard_retry.py::run",
+        "backend/pipeline/daily.py::_onboarding_retry_leg"
       ]
     },
     {
@@ -1738,7 +1742,7 @@ window.FLOWCHART_DATA = {
   dataRows: [
     { src: "The pass's start", raw: "started_at, asof, mode, catch_up, run_kind, code sha, config hash, env fingerprint", col: "`data/cron_runs/<started-at>.json`, status `running`", note: "Timings checkpointed after each thesis; re-marked `crashed` on a crash.", node: "START" },
     { src: "The pass's results", raw: "per thesis: recorded, skipped, withheld reason, errors, transition, ingest counts; monitors; audit; coverage", col: "The same file, status `finished`", note: "The catch-up guard, every baseline and Admin read it.", node: "ART" },
-    { src: "The late steps", raw: "audit_submissions, platform_extraction, passenger_failures, final timings", col: "Blocks added to the finished artifact", note: "`platform_extraction` or `passenger_failures` present means the late steps ran to their end.", node: "PASS" },
+    { src: "The late steps", raw: "audit_submissions, platform_extraction, onboarding_retry, passenger_failures, final timings", col: "Blocks added to the finished artifact", note: "`platform_extraction` or `passenger_failures` present means the late steps ran to their end.", node: "PASS" },
     { src: "Each thesis's card", raw: "state, verdict, grade, triggers, provenance", col: "`calls` (append-only): `ingest_fresh`, `ingest_errors`, `code_sha`, `config_hash`, `run_kind`", note: "Appended only when the card changed (`record_if_changed`).", node: "CALL" },
     { src: "A sidecar non-session no-op", raw: "asof, invocation shape, why, run kind", col: "`cron_non_session.json` beside the artifacts", note: "Shown on Nightly issues for seven days.", node: "CLI" },
     { src: "Each sidecar step", raw: "step, rc, at, seconds, state (ran or off)", col: "`data/cron_steps/<step>.json`", note: "Rewritten after every run, success included; read by the Issues tab.", node: "ISSUES" },
@@ -1773,7 +1777,7 @@ window.FLOWCHART_DATA = {
     { resp: "The lock", mod: "backend/pipeline/run_lock.py", sym: "acquire_pass_lock, PassAlreadyRunning, EXIT_ALREADY_RUNNING", node: "LOCK" },
     { resp: "The run artifact and its readers", mod: "backend/pipeline/cron_run_log.py", sym: "write_run_start, write_cron_run_log, amend_run_block, mark_run_crashed, already_ran_live, night_fully_recorded, RunLogs, list_run_logs", node: "ART" },
     { resp: "Admin's Run daily now", mod: "backend/pipeline/bounded_pass.py, backend/pipeline/daily_job.py", sym: "run_admin_pass, start_daily_job", node: "ADMIN" },
-    { resp: "The late steps", mod: "backend/radar/shell_sweep.py, backend/radar/spac.py, backend/radar/funds.py, backend/pipeline/audit_submissions.py, backend/pipeline/nightly_extraction.py, backend/pipeline/vendor_share_evidence.py", sym: "run_shell_sweep, run_spac_radar, run_fund_radar, run, run_nightly_extraction, run_vendor_share_evidence", node: "SHELL" },
+    { resp: "The late steps", mod: "backend/radar/shell_sweep.py, backend/radar/spac.py, backend/radar/funds.py, backend/pipeline/audit_submissions.py, backend/pipeline/nightly_extraction.py, backend/pipeline/onboard_retry.py, backend/pipeline/vendor_share_evidence.py", sym: "run_shell_sweep, run_spac_radar, run_fund_radar, run, run_nightly_extraction, run_vendor_share_evidence", node: "SHELL" },
     { resp: "Where it shows", mod: "backend/pipeline/nightly_issues.py, backend/pipeline/cron_steps.py, backend/app/routers/admin_issues.py", sym: "passenger_issues, late_steps_done, read_steps, get_admin_issues", node: "NIGHTLY" },
     { resp: "The shell's failure page", mod: "backend/notify/page.py", sym: "main", node: "PAGE" }
   ],

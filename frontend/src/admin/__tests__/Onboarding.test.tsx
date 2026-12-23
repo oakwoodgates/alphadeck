@@ -18,6 +18,8 @@ const name = (over: Partial<OnboardingNameOut>): OnboardingNameOut => ({
   status: "queued",
   legs_done: [],
   attempts: 0,
+  nightly_retries: 0,
+  retry_note: null,
   last_error: null,
   source: "promote",
   in_live_basket: true,
@@ -140,6 +142,16 @@ describe("Onboarding (X1)", () => {
     expect(row).toHaveTextContent("3 attempt(s)");
     await userEvent.click(within(row).getByRole("button", { name: "Retry" }));
     expect(fn(h.retry)).toHaveBeenCalledWith(FAILED.security_id);
+  });
+
+  it("says on a failed row that the nightly has stopped trying, beside its reason and its Retry", () => {
+    const note = "the nightly tried it on 3 nights and has stopped; Retry starts it again";
+    serve(readout({ pending: [{ ...FAILED, nightly_retries: 3, retry_note: note }] }));
+    render(<Onboarding />);
+    const row = screen.getByTestId("adm-onboarding-failed-row");
+    expect(row).toHaveTextContent(note);
+    expect(row).toHaveTextContent("form8k: EDGAR said 503");
+    expect(within(row).getByRole("button", { name: "Retry" })).toBeEnabled();
   });
 
   it("is LOUD when the queue STALLED, and a capped day reads as quiet PAUSED instead", () => {

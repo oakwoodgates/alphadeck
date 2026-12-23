@@ -210,6 +210,23 @@ def _basket(db, *sids):
     db.commit()
 
 
+def test_an_exhausted_name_stays_on_admin_with_its_reason_and_retry_resets_its_nights(client, db):
+    sid = _add_security(db, "FAIL", "0001000001")
+    _seed(db, (sid, "failed", 6, "form4: EDGAR said 503", 200))
+    _basket(db, sid)
+    db.execute("UPDATE security_onboarding SET nightly_retries = 3")
+    db.commit()
+
+    (row,) = client.get("/admin/onboarding").json()["pending"]
+    assert (row["status"], row["last_error"]) == ("failed", "form4: EDGAR said 503")
+    assert (row["nightly_retries"], row["retry_note"]) == (
+        3,
+        "the nightly tried it on 3 nights and has stopped; Retry starts it again",
+    )
+    (row,) = client.post(f"/admin/onboarding/{sid}/retry").json()["pending"]
+    assert (row["status"], row["nightly_retries"], row["retry_note"]) == ("queued", 0, None)
+
+
 def test_the_ADMIN_readout_counts_orders_failed_first_and_Retry_requeues(client, db, settings_env):
     settings_env(onboard_window_before_min=60, onboard_window_after_min=60)
     f = _add_security(db, "FAIL", "0001000001")

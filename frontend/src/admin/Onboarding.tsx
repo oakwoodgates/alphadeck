@@ -114,6 +114,7 @@ export function Onboarding() {
                 <b>{n.ticker ?? n.security_id}</b>
                 {n.name ? <span className="adm-sub"> ({n.name})</span> : null} — <Legs n={n} history={d.history_legs} />{" "}
                 · {n.attempts} attempt(s)
+                {n.retry_note ? ` · ${n.retry_note}` : ""}
                 {n.last_error ? <div className="adm-sub adm-mono">{n.last_error}</div> : null}
                 <div className="adm-repair-act">
                   <button
@@ -150,6 +151,7 @@ export function Onboarding() {
                     · {n.attempts} failed attempt(s): {n.last_error}
                   </span>
                 ) : null}
+                {n.retry_note ? <span className="adm-sub"> · {n.retry_note}</span> : null}
               </li>
             ))}
           </ul>

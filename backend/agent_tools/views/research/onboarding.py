@@ -56,9 +56,15 @@ ERROR_CUT_BRIEF = 120
 ERROR_CUT_FULL = 300
 
 
+def _retry(n: dict[str, Any]) -> dict[str, Any]:
+    """The nightly's retry of a failed load, only on a row that has one: most rows do not."""
+    return pick(n, ("nightly_retries", "retry_note")) if n.get("retry_note") else {}
+
+
 def _pending_brief(n: dict[str, Any]) -> dict[str, Any]:
     out = pick(n, ("ticker", "status", "legs_done", "attempts"))
     put_cut(out, "last_error", n.get("last_error"), ERROR_CUT_BRIEF)
+    out.update(_retry(n))
     out["enqueued_at"] = n.get("enqueued_at")
     out["in_live_basket"] = n.get("in_live_basket")
     out["parked"] = n.get("parked")
@@ -72,6 +78,7 @@ def _recent_brief(n: dict[str, Any]) -> dict[str, Any]:
 def _full(n: dict[str, Any]) -> dict[str, Any]:
     out = pick(n, tuple(k for k in NAME_KEYS if k != "last_error"))
     put_cut(out, "last_error", n.get("last_error"), ERROR_CUT_FULL)
+    out.update(_retry(n))
     return out
 
 

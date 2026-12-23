@@ -15,7 +15,7 @@ import logging
 import os
 from collections.abc import Callable, Collection, Iterable, Mapping
 from dataclasses import dataclass, field
-from datetime import datetime, time, timedelta, timezone
+from datetime import date, datetime, time, timedelta, timezone
 from pathlib import Path
 from time import monotonic
 from typing import Any
@@ -94,6 +94,9 @@ class OnboardingRow:
     ticker: str | None = None
     name: str | None = None
     in_live_basket: bool = True
+    # the nightly's retry (``pipeline/onboard_retry.py``): the nights used, and the newest one's as-of
+    nightly_retries: int = 0
+    last_retry_asof: date | None = None
 
     @property
     def history_done(self) -> bool:
@@ -102,7 +105,7 @@ class OnboardingRow:
 
 _ROW_SQL = """SELECT so.tenant_id, so.security_id, so.status, so.legs_done, so.attempts, so.last_error,
                      so.source, so.thesis_id, so.enqueued_at, so.last_attempt_at, so.finished_at,
-                     sm.ticker, sm.name,
+                     so.nightly_retries, so.last_retry_asof, sm.ticker, sm.name,
                      EXISTS (SELECT 1 FROM basket_member bm JOIN thesis t ON t.id = bm.thesis_id
                               WHERE bm.security_id = so.security_id
                                 AND t.archived_at IS NULL) AS in_live_basket
@@ -126,6 +129,8 @@ def _row(r: Mapping[str, Any]) -> OnboardingRow:
         ticker=r.get("ticker"),
         name=r.get("name"),
         in_live_basket=bool(r.get("in_live_basket", True)),
+        nightly_retries=r["nightly_retries"],
+        last_retry_asof=r["last_retry_asof"],
     )
 
 
@@ -351,12 +356,14 @@ def finish(
 
 
 def retry(conn: psycopg.Connection, security_id: UUID, *, tenant_id: UUID) -> bool:
-    """The operator's Retry: a ``failed`` name back to ``queued`` with its attempts reset (its checkpoint kept —
-    the legs it completed are not re-run). Returns whether a row changed. The caller commits."""
+    """The operator's Retry: a ``failed`` name back to ``queued`` with its attempts and nightly retries reset
+    (its checkpoint kept: the legs it completed are not re-run). Returns whether a row changed. The caller
+    commits."""
     with conn.cursor() as cur:
         cur.execute(
             """UPDATE security_onboarding
-                  SET status = 'queued', attempts = 0, finished_at = NULL, updated_at = now()
+                  SET status = 'queued', attempts = 0, nightly_retries = 0, finished_at = NULL,
+                      updated_at = now()
                 WHERE tenant_id = %s AND security_id = %s AND status = 'failed'""",
             (tenant_id, security_id),
         )
@@ -537,7 +544,8 @@ def pass_holder(conn: psycopg.Connection) -> str | None:
             conn.rollback()
 
 
-def _try_job_lock(conn: psycopg.Connection) -> bool:
+def try_job_lock(conn: psycopg.Connection) -> bool:
+    """Take the onboarding job's lock if it is free (never waits). Ends the transaction."""
     got = conn.execute(
         "SELECT pg_try_advisory_lock(%s, %s) AS got", (LOCK_NAMESPACE, ONBOARD_LOCK_ID)
     ).fetchone()["got"]
@@ -545,7 +553,8 @@ def _try_job_lock(conn: psycopg.Connection) -> bool:
     return bool(got)
 
 
-def _release_job_lock(conn: psycopg.Connection) -> None:
+def release_job_lock(conn: psycopg.Connection) -> None:
+    """Release ``try_job_lock``'s lock. Never raises."""
     try:
         if conn.closed:
             return
@@ -652,6 +661,10 @@ def _run_leg(
     raise ValueError(f"unknown onboarding leg {leg!r}")
 
 
+def _is_waiting(row: OnboardingRow) -> bool:
+    return row.status in (STATUS_QUEUED, STATUS_IN_PROGRESS)
+
+
 def onboard_one(
     conn: psycopg.Connection,
     row: OnboardingRow,
@@ -661,10 +674,13 @@ def onboard_one(
     should_stop: Callable[[], str | None],
     max_attempts: int,
     clock: Callable[[], float] = monotonic,
+    takes: Callable[[OnboardingRow], bool] = _is_waiting,
+    start: Callable[[psycopg.Connection, OnboardingRow], None] = mark_started,
 ) -> NameOutcome:
     """Onboard one name: under its company lock (tried once; a held company is skipped), re-read its
     row, run the legs not yet checkpointed, committing each leg and then its checkpoint, and check
-    ``should_stop`` before every leg (a stop leaves the name ``in_progress``); then ``finish``.
+    ``should_stop`` before every leg (a stop leaves the name as ``start`` marked it); then ``finish``.
+    ``takes`` judges the re-read row: a row it refuses is ``skipped``, untouched.
     """
     t0 = clock()
     _end_transaction(conn)  # never take or wait for a lock "idle in transaction"
@@ -677,7 +693,7 @@ def onboard_one(
     with lock:  # released after every leg's commit — the commits happen under the lock
         fresh = rows(conn, tenant_id=row.tenant_id, security_ids=[row.security_id])
         conn.rollback()
-        if not fresh or fresh[0].status not in (STATUS_QUEUED, STATUS_IN_PROGRESS):
+        if not fresh or not takes(fresh[0]):
             now_status = fresh[0].status if fresh else "gone"
             return NameOutcome(
                 row.security_id,
@@ -690,6 +706,7 @@ def onboard_one(
         sec = master.get(conn, row.security_id, tenant_id=row.tenant_id)
         conn.rollback()
         if sec is None:
+            start(conn, row)  # counts the try, so a caller's bound holds here too
             status = finish(
                 conn,
                 row,
@@ -705,7 +722,7 @@ def onboard_one(
                 seconds=clock() - t0,
             )
         out = NameOutcome(sec.id, sec.ticker, "done")
-        mark_started(conn, row)
+        start(conn, row)
         done = set(row.legs_done)
         failed: dict[str, str] = {}
         for leg in LEGS:
@@ -726,6 +743,9 @@ def onboard_one(
                 failed[leg] = _clip(str(e) or type(e).__name__, 400) or type(e).__name__
                 out.legs_run.append(leg)
                 continue
+            except BaseException:
+                conn.rollback()  # the half-done leg, before the lock's release stamps and unlocks
+                raise
             out.legs_run.append(leg)
             mark_leg_done(conn, row, leg)
         out.legs_failed = failed
@@ -969,7 +989,7 @@ def run_split_history_now(conn: psycopg.Connection, *, allow_live: bool = True) 
     w = window_now()
     if w is not None:
         return refused(f"inside the nightly window ({_window_label(*w)})")
-    if not _try_job_lock(conn):
+    if not try_job_lock(conn):
         return refused("an onboarding batch is running (it fills split history itself)")
     try:
         holder = pass_holder(conn)
@@ -994,7 +1014,7 @@ def run_split_history_now(conn: psycopg.Connection, *, allow_live: bool = True) 
             memo_dir=_memo_dir(client),
         )
     finally:
-        _release_job_lock(conn)
+        release_job_lock(conn)
 
 
 def _write_atomic(path: Path, payload: dict) -> None:
@@ -1077,7 +1097,7 @@ def run_batch(
     try:
         name_session(conn, "alphadeck-writer:onboard")  # how a waiting writer names this one (W1)
         set_statement_timeout(conn, s.cron_statement_timeout_s)
-        if not _try_job_lock(conn):
+        if not try_job_lock(conn):
             return refuse("already_running", "another onboarding batch is running")
         try:
             holder = pass_holder(conn)
@@ -1130,7 +1150,7 @@ def run_batch(
             )
             return result
         finally:
-            _release_job_lock(conn)
+            release_job_lock(conn)
     finally:
         conn.close()
 
@@ -1428,6 +1448,8 @@ def _print_batch(o: BatchOutcome) -> None:
 
 
 def _print_status(conn: psycopg.Connection) -> None:
+    from pipeline.onboard_retry import retry_note  # lazy: it imports this module
+
     r = readout(conn)
     print(f"onboarding queue: {describe_counts(r.counts)} · nightly window {r.window}")
     if r.stalled:
@@ -1435,6 +1457,8 @@ def _print_status(conn: psycopg.Connection) -> None:
     for row in r.pending[:50]:
         legs = ",".join(row.legs_done) or "-"
         err = f" — {row.last_error}" if row.last_error else ""
+        note = retry_note(row)
+        err += f" ({note})" if note else ""
         park = " (parked: in no live basket)" if not row.in_live_basket else ""
         print(
             f"  {row.ticker or row.security_id}: {row.status} · legs {legs} · attempts {row.attempts}{park}{err}"
