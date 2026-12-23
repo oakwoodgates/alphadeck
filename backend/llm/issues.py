@@ -60,9 +60,7 @@ def _report(kind: str, seam: str | None, message: str) -> None:
         from db import ops_issue
 
         ops_issue.report(kind, subject=seam, message=message)
-    except (
-        Exception
-    ):  # noqa: BLE001  # quiet: ``report`` counts its own losses; only a failed import gets here
+    except Exception:  # noqa: BLE001  # quiet: ``report`` counts its own losses
         try:
             _log.debug("model issue report skipped (fail-open)", exc_info=True)
         except Exception:  # noqa: BLE001
