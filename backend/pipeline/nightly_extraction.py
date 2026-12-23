@@ -211,7 +211,7 @@ def run_nightly_extraction(
         )
     except (
         Exception
-    ) as exc:  # noqa: BLE001 — the step is a passenger: its fault is its block, never the pass's
+    ) as exc:  # noqa: BLE001  # quiet: the error block it returns is the leg's report
         return error_block(exc, started)
 
 

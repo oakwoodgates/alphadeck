@@ -267,7 +267,7 @@ def candidates_of(
         for x in getattr(r, "ingested", ()) or ():
             sid = getattr(x, "security_id", None)
             if sid is None:
-                continue
+                continue  # quiet: a result that names no company has no close to miss
             if getattr(x, "onboarding", None) or getattr(x, "onboarding_deferred", False):
                 onboarding.add(sid)
             prev = walked.get(sid)
@@ -313,7 +313,7 @@ def evaluated_blocks(payloads: Sequence[Mapping]) -> list[Mapping]:
     out: list[Mapping] = []
     for doc in payloads:
         if not isinstance(doc, Mapping) or doc.get("mode") != "live" or not is_finished(doc):
-            continue
+            continue  # quiet: a killed or cache-only pass judged no closes
         block = doc.get("missing_closes")
         if isinstance(block, Mapping) and block.get("evaluated"):
             out.append(block)
@@ -323,21 +323,21 @@ def evaluated_blocks(payloads: Sequence[Mapping]) -> list[Mapping]:
 def _sid(v: object) -> UUID | None:
     try:
         return UUID(str(v))
-    except (TypeError, ValueError):
+    except (TypeError, ValueError):  # quiet: None = no readable id; the caller decides
         return None
 
 
 def _day(v: object) -> date | None:
     try:
         return date.fromisoformat(str(v))
-    except (TypeError, ValueError):
+    except (TypeError, ValueError):  # quiet: None = no readable date; the caller decides
         return None
 
 
 def _instant(v: object) -> datetime | None:
     try:
         t = datetime.fromisoformat(str(v))
-    except (TypeError, ValueError):
+    except (TypeError, ValueError):  # quiet: None = no readable time; the caller decides
         return None
     return t if t.tzinfo is not None else None
 
@@ -404,10 +404,10 @@ def late_history(
     sessions: dict[date, set[UUID]] = {session: set(tonight)} if tonight is not None else {}
     for b in blocks:  # newest-first: the first block seen for a session wins
         if not b.get("is_session"):
-            continue
+            continue  # quiet: no closes were due that night
         d = _day(b.get("session"))
         if d is None or d > session or d in sessions or (tonight is not None and d == session):
-            continue
+            continue  # quiet: a newer pass already spoke for this session, or it is outside the window
         sessions[d] = {
             s
             for m in (b.get("missing") or ())
@@ -462,7 +462,7 @@ def judge(
     for e in previous:
         pair = (e.security_id, e.session)
         if pair in seen_pairs:
-            continue
+            continue  # quiet: the same company and session is already re-checked
         seen_pairs.add(pair)
         got = facts.stored.get(pair)
         if got is not None:
@@ -478,20 +478,20 @@ def judge(
                     otc=is_otc(exch.get(e.security_id)),
                 )
             )
-            continue
+            continue  # quiet: listed as arrived
         if e.security_id in stale_ids:
             resolved.append(
                 ResolvedClose(e.security_id, e.ticker, e.session, e.first_seen_at, RESOLVED_STALE)
             )
-            continue
+            continue  # quiet: listed as resolved; the stale-price list has it now
         if facts.members is not None and e.security_id not in facts.members:
             resolved.append(
                 ResolvedClose(e.security_id, e.ticker, e.session, e.first_seen_at, RESOLVED_LEFT)
             )
-            continue
+            continue  # quiet: listed as resolved; it left every live basket
         if e.session == session:
             carried_same[e.security_id] = e
-            continue
+            continue  # quiet: listed with tonight's missing closes below
         # still absent for an OLDER session: loud once a session pass for a later session re-checked it
         carried_older.append(
             MissingClose(
@@ -517,7 +517,7 @@ def judge(
         judged = max(len(candidates) + unwalked, _judged_before(history, session))
         for sid, c in candidates.items():
             if c.edge is not None and c.edge >= session:
-                continue
+                continue  # quiet: its close for the session is stored
             earlier = carried_same.get(sid)
             tonight[sid] = MissingClose(
                 security_id=sid,
@@ -702,7 +702,7 @@ def run_missing_closes(
             now=started_at,
             settled=is_settled(asof, now=started_at),
         )
-    except Exception as e:  # noqa: BLE001 — a monitor fault is reported, never a failed pass
+    except Exception as e:  # noqa: BLE001  # quiet: the block's error reports it
         return MissingCloses(session=asof, error=_fault(e), duration_s=round(clock() - t0, 3))
     out.duration_s = round(clock() - t0, 3)
     return out
@@ -783,7 +783,7 @@ def loud_lines(mc: MissingCloses | Mapping) -> list[str]:
     by_session: dict[date, list[str]] = {}
     for m in block.get("still_missing") or ():
         if not isinstance(m, Mapping) or not m.get("loud"):
-            continue
+            continue  # quiet: still carried; loud once a later session's pass re-checks it
         d = _day(m.get("session"))
         if d is None:
             continue

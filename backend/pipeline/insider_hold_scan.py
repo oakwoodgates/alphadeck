@@ -239,7 +239,7 @@ def run_hold_scan(
             conn.rollback()
         finally:
             conn.close()
-    except Exception as e:  # noqa: BLE001 — a monitor fault is reported, never a failed pass
+    except Exception as e:  # noqa: BLE001  # quiet: the scan's error carries it
         return HoldScan(error=_err(e), duration_s=clock() - t0)
     prior = previous()
     by_reason: dict[str, int] = {}
@@ -279,7 +279,7 @@ def previous_hold_keys(
             or not block.get("evaluated")
             or not is_finished(doc)
         ):
-            continue
+            continue  # quiet: not a finished live scan; the newest one that is becomes the baseline
         return keys_of(doc)
     return None
 

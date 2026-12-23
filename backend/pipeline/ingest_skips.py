@@ -122,14 +122,14 @@ class SkipDiff:
         out: list[str] = []
         for k in self.kinds:
             if not k.total:
-                continue
+                continue  # quiet: nothing of this kind was skipped
             out.extend(s.line() for s in k.new)
             if not self.evaluated:
                 out.append(
                     f"{k.kind}: {k.total} filing(s) skipped — not diffed (a --no-live pass is never a "
                     "baseline); every filing in the run artifact"
                 )
-                continue
+                continue  # quiet: the line above gives the count; a cache-only pass has no diff to print
             delta = "" if k.delta is None else f", {k.delta:+d} vs the last pass"
             first = " (no baseline yet)" if k.previous_total is None else ""
             out.append(

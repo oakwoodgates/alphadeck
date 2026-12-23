@@ -100,7 +100,7 @@ class RefreshFailure:
 def _asof(doc: Mapping[str, Any]) -> date | None:
     try:
         return date.fromisoformat(str(doc["asof"])[:10])
-    except (KeyError, ValueError):
+    except (KeyError, ValueError):  # quiet: the pass still counts; its listings carry no date
         return None
 
 
@@ -127,14 +127,14 @@ def histories(
     out: dict[str, list[tuple[str, Mapping[str, Any] | None, date | None]]] = {}
     for doc in payloads:
         if not isinstance(doc, Mapping) or not evaluated_pass(doc):
-            continue
+            continue  # quiet: a killed, cache-only or older pass says nothing about the refresh
         on = _asof(doc)
         if skip_asof is not None and on == skip_asof:
-            continue
+            continue  # quiet: the caller leaves this as-of out on purpose
         for key, (state, row) in _listings(doc).items():
             seen = out.setdefault(key, [])
             if len(seen) >= depth or any(x[2] == on for x in seen):
-                continue  # a newer pass of this as-of already decided it
+                continue  # quiet: a newer pass of this as-of already decided it, or the depth is reached
             seen.append((state, row, on))
     return out
 
@@ -236,7 +236,7 @@ def no_facts(payloads: Iterable[Mapping[str, Any]], stored: Collection[UUID] = (
         if seen and all(state == ABSENT for state, _row, _on in seen):
             try:
                 sid = UUID(key)
-            except ValueError:
+            except ValueError:  # quiet: missing_walk lists the same id as unread for the data flags
                 continue
             if sid not in have:
                 out.append(sid)
@@ -282,12 +282,12 @@ def _thesis_errors_new(results: Sequence[Any], earlier: Sequence[Mapping[str, An
     count = 0
     for r in results:
         if not getattr(r, "fundamentals_error", None):
-            continue
+            continue  # quiet: this thesis's step did not raise
         tid = str(getattr(r, "thesis_id", ""))
         before = None
         for doc in earlier:
             if not evaluated_pass(doc):
-                continue
+                continue  # quiet: that pass did not evaluate the refresh, so an older one decides
             entry = next(
                 (
                     t

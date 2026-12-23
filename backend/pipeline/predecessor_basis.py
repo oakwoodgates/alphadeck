@@ -34,7 +34,7 @@ def _key(path: Path) -> str:
 def _sig(path: Path) -> tuple[int, int] | None:
     try:
         st = path.stat()
-    except OSError:
+    except OSError:  # quiet: read_bases lists the missing file as unread
         return None
     return st.st_mtime_ns, st.st_size
 
@@ -42,7 +42,7 @@ def _sig(path: Path) -> tuple[int, int] | None:
 def _load(path: Path) -> dict[str, Any] | None:
     try:
         doc = json.loads(path.read_text(encoding="utf-8"))
-    except (OSError, ValueError):
+    except (OSError, ValueError):  # quiet: read_bases lists the damaged file as unread
         return None
     return doc if isinstance(doc, dict) else None
 

@@ -42,7 +42,7 @@ def plan_tickers(
     wanted: list[tuple[UUID, ...]] = []
     for thesis in theses:
         if thesis.id in skip:
-            continue
+            continue  # quiet: its call for tonight already stands, so the pass does not ingest it
         wanted.append(tuple(m.security_id for m in thesis.basket if m.security_id is not None))
     secs = master.get_many(conn, {sid for ids in wanted for sid in ids}, tenant_id=DATA_TENANT_ID)
     out: list[str] = []
@@ -51,7 +51,7 @@ def plan_tickers(
         for sid in ids:
             sec = secs.get(sid)
             if sec is None or not fund_shares_applies(sec) or sec.ticker in seen:
-                continue
+                continue  # quiet: not a tracked fund, or already planned; the ingest reports a member the master lacks
             seen.add(sec.ticker)
             out.append(sec.ticker)
     return out
@@ -82,7 +82,7 @@ class FundSharesAhead:
         try:
             fn = timed("fund_shares")(self._inner.get_snapshot)
             return ("ok", fn(ticker, allow_live=True, force_refresh=self._force_refresh))
-        except Exception as exc:  # noqa: BLE001 — handed to the leg, which records it
+        except Exception as exc:  # noqa: BLE001  # quiet: handed to the leg, which records it
             return ("err", exc)
 
     def take(self, ticker: str, allow_live: bool, force_refresh: bool) -> _Outcome | None:
@@ -95,7 +95,7 @@ class FundSharesAhead:
             return None
         try:
             outcome, child = fut.result()
-        except (CancelledError, Exception) as exc:  # noqa: BLE001 — machinery fault: read in line
+        except (CancelledError, Exception) as exc:  # noqa: BLE001  # quiet: the leg reads in line
             print(
                 f"  warn: {ticker} fund-shares fetch-ahead failed ({type(exc).__name__}) — read in line"
             )
@@ -150,7 +150,7 @@ def start(
     """
     try:
         tickers = plan_tickers(conn, theses, skip=skip)
-    except Exception as exc:  # noqa: BLE001 — a planning fault never costs the pass
+    except Exception as exc:  # noqa: BLE001  # quiet: every ticker is then read in line
         print(f"  warn: fund-shares fetch-ahead not planned ({type(exc).__name__}: {exc})")
         return None
     finally:
@@ -159,6 +159,6 @@ def start(
         return None
     try:
         return FundSharesAhead(default_fund_source(), tickers, force_refresh=force_refresh)
-    except Exception as exc:  # noqa: BLE001
+    except Exception as exc:  # noqa: BLE001  # quiet: every ticker is then read in line
         print(f"  warn: fund-shares fetch-ahead not started ({type(exc).__name__}: {exc})")
         return None

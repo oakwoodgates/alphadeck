@@ -172,7 +172,7 @@ def thesis_errors(live: list[Mapping[str, Any]]) -> tuple[int, date | None]:
         for doc in evaluated:
             entry = _entries(doc).get(tid)
             if entry is None or entry.get("skipped"):
-                continue
+                continue  # quiet: that pass did not run this thesis, so an older one decides
             if entry.get("fundamentals_error"):
                 count += 1
                 on = asof_of(doc)
@@ -192,7 +192,7 @@ def not_evaluated_since(live: list[Mapping[str, Any]]) -> date | None:
         for doc in live:
             entry = _entries(doc).get(tid)
             if entry is None or entry.get("skipped"):
-                continue
+                continue  # quiet: that pass did not run this thesis, so it says nothing of it
             if EVALUATED_KEY not in doc or doc.get(EVALUATED_KEY):
                 break
             since = asof_of(doc)
@@ -283,7 +283,7 @@ def recent_non_session(rows: list[dict], *, now: datetime) -> NonSession | None:
         return None
     try:
         asof = date.fromisoformat(str(row.get("asof"))[:10])
-    except ValueError:
+    except ValueError:  # quiet: the entry still shows, without its session date
         asof = None
     shape, kind = row.get("shape"), row.get("run_kind")
     return NonSession(
