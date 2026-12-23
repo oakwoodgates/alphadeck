@@ -764,7 +764,7 @@ def _batch_price_and_adv(
     for sid in ids:
         bars = pit.price_history(sid)
         if not bars:
-            continue
+            continue  # quiet: the candidate says "no price on file"
         latest = bars[-1]
         volume = volume_regime.compute(bars, asof)
         adv = next((m for m in (volume.metrics if volume else ()) if m.key == _ADV_KEY), None)
@@ -815,7 +815,7 @@ def _batch_shares_read(
     for sid, rows in batch.items():
         picked = pick_current(rows, not_after=asof)
         if picked is None:
-            continue
+            continue  # quiet: no share count is in effect yet, so the count and cap stay blank
         if withholds(held.get(sid), picked):
             withheld.add(sid)
         else:
@@ -868,7 +868,7 @@ def _batch_confirmed_purity(
     best: dict[UUID, dict[str, Any]] = {}
     for sid, rows in batch.items():
         if not rows:
-            continue
+            continue  # quiet: a company with no confirmed purity shows none
         best_row = max(rows, key=lambda r: float(r["mix_pct"]))
         best[sid] = {
             "mix_pct": float(best_row["mix_pct"]),
@@ -1544,7 +1544,7 @@ def _commit_single_card(
         with conn.cursor() as cur:
             for cand in upserted_cands:
                 if cand.security_id is None:
-                    continue
+                    continue  # quiet: every row written here came from a company id
                 target_state, target_segs = target_by_sid[cand.security_id]
                 if cand.state != target_state:
                     cur.execute(
@@ -1591,7 +1591,7 @@ def _commit_single_card(
         for txt in draft_kill_criteria:
             clean = txt.strip()
             if not clean or clean.lower() in existing_ktext:
-                continue
+                continue  # quiet: blank, or already on the card word for word
             existing_ktext.add(clean.lower())
             new_kills.append(KillCriterion(id=uuid4(), text=clean))
         thesis_repo.set_kill_criteria(conn, thesis_obj.id, new_kills, tenant_id=workspace)
@@ -2226,7 +2226,7 @@ def start_discovery(
                 missing_list_saved=saved,
             )
         except Exception as exc:  # noqa: BLE001 — capture visible job failure
-            own.rollback()
+            own.rollback()  # quiet: the job is marked failed, with a reference the user sees
             if isinstance(
                 exc, DiscoveryDegraded
             ):  # failed on too many search pages: the counts only
@@ -2245,7 +2245,7 @@ def start_discovery(
                 )
                 own.commit()
             except Exception:  # noqa: BLE001
-                own.rollback()
+                own.rollback()  # quiet: the stale-job sweep marks a job left running as failed
         finally:
             own.close()
 
@@ -2266,7 +2266,7 @@ def start_discovery(
                 workspace=workspace,
             )
             conn.commit()
-        except Exception:  # noqa: BLE001
+        except Exception:  # noqa: BLE001  # quiet: the raise below still fails the request
             conn.rollback()
         raise
     refreshed = draft_job_repo.get_job(conn, job_id, workspace=workspace) or job
@@ -2810,7 +2810,7 @@ def extract_candidate_purity(
 
     for fact in extraction.facts:
         if fact.fact_type != "revenue_mix":
-            continue
+            continue  # quiet: the model estimates purity only
         prop = propose_purity(purity_llm, thesis.narrative, fact)
         if prop is not None:
             fact.value = prop.pct

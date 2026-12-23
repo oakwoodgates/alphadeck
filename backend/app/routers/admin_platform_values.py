@@ -954,7 +954,7 @@ def _filed(v: Any) -> date | None:
     """A stored filing day (``YYYY-MM-DD`` text) as a date; anything else is no date."""
     try:
         return date.fromisoformat(v) if isinstance(v, str) else None
-    except ValueError:
+    except ValueError:  # quiet: the filing is still listed and linked, with its day blank
         return None
 
 
@@ -1340,7 +1340,7 @@ def _company_cap(conn: psycopg.Connection, security_id: UUID, day: date) -> dict
     try:
         with conn.transaction():
             cell = live_caps(conn, [security_id], asof=day).get(security_id)
-    except Exception:  # noqa: BLE001 — evidence on the page, never the page's failure
+    except Exception:  # noqa: BLE001  # quiet: the page says the cap could not be read
         _log.exception("company page: the market cap could not be read (%s)", security_id)
         return {
             "cap_usd": None,
@@ -1743,7 +1743,7 @@ def _flag_counts(
             counts[PAST_AGE_LIMIT] += 1
         item = getattr(r.awaiting, value) if r.awaiting is not None else None
         if item is None:
-            continue
+            continue  # quiet: this company has no value of this kind waiting
         found = set(item.candidate.get("flags") or ())
         if item.state.value is not None:
             found.add(NEWER_FILING_FLAG)

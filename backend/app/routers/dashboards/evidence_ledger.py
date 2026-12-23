@@ -237,7 +237,7 @@ def read_night(
         return None, False
     try:
         card = CallCard.model_validate(row["card"])
-    except ValidationError:
+    except ValidationError:  # quiet: the page says the recorded call could not be read
         return None, True
     return RecordedNight(row["asof"], row["reconstructed"], card), False
 

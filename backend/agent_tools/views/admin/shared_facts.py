@@ -581,7 +581,7 @@ def _company(payload: dict[str, Any], req: ResearchRequest) -> dict[str, Any]:
         try:
             return fit(_company_reply(payload, req, lv), BUDGET, trim)
         except OutputTooLarge as too_large:
-            last = too_large
+            last = too_large  # quiet: a smaller reply is tried; if none fits, it raises
     assert last is not None
     raise OutputTooLarge("fact" if req.fact is None else last.hint, last.chars, last.budget)
 

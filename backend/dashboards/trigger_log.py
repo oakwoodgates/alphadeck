@@ -169,10 +169,10 @@ def card_events(
     for night in cn.nights:
         if night.card is None:
             prior = night
-            continue
+            continue  # quiet: the page counts the night in nights_unreadable
         for ident, refs in copies(night.card).items():
             if ident[0] not in wanted or ident in before_ids:
-                continue
+                continue  # quiet: another role, or already on the card before the window
             first = firsts.get(ident)
             if first is None:
                 first = firsts[ident] = _First(
@@ -384,7 +384,7 @@ def _bar_date(p: Provenance) -> date | None:
         return None
     try:
         return date.fromisoformat(p.ref.rsplit(":", 1)[-1])
-    except ValueError:
+    except ValueError:  # quiet: the source still shows, as its reference text
         return None
 
 

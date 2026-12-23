@@ -129,9 +129,9 @@ def check_redirect_uris(uris: list[str]) -> None:
             )
         parts = urlsplit(uri)
         if parts.scheme == "https" and parts.hostname:
-            continue
+            continue  # quiet: an https address is allowed; the next one is checked
         if _is_loopback(uri):
-            continue
+            continue  # quiet: http on the user's own machine is allowed too
         raise RegistrationError(
             "invalid_redirect_uri", "a redirect URI must be https, or http on localhost"
         )
@@ -359,7 +359,7 @@ class AlphaDeckAuthProvider:
                     scopes=list(scopes),
                     resource=refresh_token.resource or self.resource,
                 )
-            except store.Replayed:
+            except store.Replayed:  # quiet: the client gets invalid_grant below
                 # return None so _db commits the grant revocation rotate_refresh recorded
                 return None
 

@@ -460,7 +460,7 @@ def run_summary(doc: Mapping[str, Any] | None, thesis_id: UUID, thesis_name: str
     if isinstance(finished, str):
         try:
             finished_on = datetime.fromisoformat(finished).astimezone(market_tz()).date()
-        except ValueError:
+        except ValueError:  # quiet: the run still shows, without its finish day
             finished_on = None
     deferred = [d for d in doc.get("deferred") or [] if str(d.get("thesis_id")) == str(thesis_id)]
     failed = [f for f in doc.get("failed") or [] if thesis_name in (f.get("cards") or [])]

@@ -180,7 +180,7 @@ class AdminHoldRevokeIn(BaseModel):
 def _f(v: Any) -> float | None:
     try:
         return float(v) if v is not None and v != "" else None
-    except (TypeError, ValueError):
+    except (TypeError, ValueError):  # quiet: the held row is still listed, with this figure blank
         return None
 
 

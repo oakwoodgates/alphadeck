@@ -192,7 +192,7 @@ def layout_bubbles(
                 d2 = dx * dx + dy * dy
                 reach = radii[i] + radii[j] + REPEL_MARGIN
                 if d2 >= reach * reach:
-                    continue
+                    continue  # quiet: too far apart to push each other
                 if d2 < 1e-9:  # coincident: a stable direction from the pair's keys
                     u1, _ = _unit_pair(keys[i] + keys[j])
                     dx, dy, d2 = math.cos(2 * math.pi * u1), math.sin(2 * math.pi * u1), 1.0
@@ -207,7 +207,7 @@ def layout_bubbles(
             dy = ys[j] - ys[i]
             d = math.sqrt(dx * dx + dy * dy)
             if d < 1e-9:
-                continue
+                continue  # quiet: on the same spot, a spring has no direction to pull
             pull = k * (d - rest) / d  # toward each other past the rest length, apart inside it
             fx[i] += dx * pull
             fy[i] += dy * pull
@@ -272,7 +272,7 @@ def _separate(
                 dy = ys[j] - ys[i]
                 d2 = dx * dx + dy * dy
                 if d2 >= need * need:
-                    continue
+                    continue  # quiet: these two bubbles do not touch
                 if d2 < 1e-9:
                     u1, _ = _unit_pair(keys[i] + keys[j])
                     dx, dy, d2 = math.cos(2 * math.pi * u1), math.sin(2 * math.pi * u1), 1.0

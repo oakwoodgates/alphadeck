@@ -83,7 +83,7 @@ def bars_of(rows: Iterable[Mapping[str, Any]]) -> list[Bar]:
     for r in rows:
         close = r.get("close")
         if close is None or float(close) <= 0:
-            continue
+            continue  # quiet: a bar with no positive close is not a trading day's price
         vol = r.get("volume")
         by_day[r["d"]] = Bar(r["d"], float(close), float(vol) if vol is not None else None)
     return [by_day[d] for d in sorted(by_day)]
@@ -509,7 +509,7 @@ def span_obs(rows: Iterable[RecordRow], entry: str, horizon: str, comparison: st
         read = r.entry(entry)
         span = read.spans.get(horizon) if read else None
         if span is None or span.status != "counted" or span.ret is None:
-            continue
+            continue  # quiet: not counted at this horizon; horizon_counts gives each status
         bench = {"iwm": span.iwm, "spy": span.spy}.get(comparison)
         out.append(Obs(span.ret, bench))
     return out
@@ -602,7 +602,7 @@ def horizon_counts(rows: Iterable[RecordRow], entry: str) -> dict[str, HorizonCo
     for r in rows:
         read = r.entry(entry)
         if read is None:
-            continue
+            continue  # quiet: no entry was read for a row left out, which has its own count
         for h in HORIZONS:
             per[h][read.spans[h].status] += 1
     return {

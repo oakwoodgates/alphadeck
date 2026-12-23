@@ -43,7 +43,7 @@ def _ledger_out(ledger: BacktestLedger) -> BacktestLedgerOut:
     for sid, ref in ledger.securities.items():
         try:
             key = UUID(sid)
-        except ValueError:  # a key that is not an id resolves nothing; the row still renders
+        except ValueError:  # quiet: a key that is not an id names no company; its row still renders
             continue
         ciks[key], tickers[key], names[key] = ref.cik, ref.ticker, ref.name
     snap = ledger.snapshot

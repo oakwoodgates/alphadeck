@@ -243,7 +243,7 @@ def cap_routine(
     for r in rows:
         if not r.row.routine:
             listed.append(r)
-            continue
+            continue  # quiet: not routine, so it is listed and never capped
         key = (r.row.security_id, r.row.fold)
         n = seen.get(key, 0)
         if n < cap:

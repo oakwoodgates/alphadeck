@@ -54,7 +54,7 @@ def _since_rule(value: Any) -> str | None:
     if ok and _DATE_SHAPE.match(value):
         try:
             date.fromisoformat(value)
-        except ValueError:
+        except ValueError:  # quiet: the caller gets the rule for a valid date
             ok = False
     return None if ok else "since takes last_night, 7d or a real date as YYYY-MM-DD."
 

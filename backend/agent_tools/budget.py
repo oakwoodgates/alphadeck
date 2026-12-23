@@ -87,7 +87,7 @@ def fit(
     for rule in trim:
         full = list(_get_list(reply, rule.path))
         if len(full) <= rule.min_keep:
-            continue
+            continue  # quiet: this list is already at its shortest; the next rule trims another
 
         def attempt(keep: int, rule: TrimRule = rule, full: list = full) -> int:
             _set_list(reply, rule.path, full[:keep])

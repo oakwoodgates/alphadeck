@@ -196,7 +196,7 @@ def member_clocks(
     out: dict[UUID, MemberClock] = {}
     for i, m in enumerate(armed_members):
         if not (m.entry_window_closing or m.lapsing) or m.security_id in out:
-            continue
+            continue  # quiet: no window flag on this member, or it already has its clock
         left, closed = (
             entry_clock(calendar, asof, m.arm_until) if m.entry_window_closing else (None, None)
         )
@@ -365,7 +365,7 @@ def catalysts_in_window(
     out: list[CatalystTick] = []
     for c in catalysts:
         if c.when_date is None or not (start <= c.when_date <= end) or c.id in seen:
-            continue
+            continue  # quiet: undated, outside the window, or already placed
         seen.add(c.id)
         out.append(CatalystTick(c.label, c.kind, c.when_date, c.when_date < origin))
     out.sort(key=lambda t: (t.when_date, t.label))
@@ -581,7 +581,7 @@ def entry_windows(
     for tid, name in ordered:
         run = runs.get(tid)
         if run is None:
-            continue
+            continue  # quiet: not Armed at the as-of; the page counts it by state
         card = recorded[(tid, run.last)]
         arm_night = run.first
         sids = _armed_sids(card)

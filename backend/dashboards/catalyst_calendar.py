@@ -202,7 +202,7 @@ def catalyst_calendar(
         state = call.state if call else None
         for c in t.catalysts:
             if c.when_date is None:
-                continue
+                continue  # quiet: an undated catalyst goes in its card's undated group below
             item = _catalyst_item(c, c.when_date, t, state, today)
             (upcoming if item.days >= 0 else passed).append(item)
         dl = _deadline_items(t, call, today)

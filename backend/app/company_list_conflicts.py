@@ -46,7 +46,7 @@ def _uuid(v: object) -> UUID | None:
 def _date(v: object) -> date | None:
     try:
         return date.fromisoformat(str(v)) if v else None
-    except ValueError:
+    except ValueError:  # quiet: the conflict is still listed, with that day blank
         return None
 
 
@@ -265,7 +265,7 @@ def conflicts_out(
         try:
             with conn.transaction():
                 live = _Live.read(conn, tenant, ids, ciks, keys)
-        except Exception as e:  # noqa: BLE001 — the overlay is a passenger on the rows
+        except Exception as e:  # noqa: BLE001  # quiet: shown on the conflict card as this error
             live, error = _Live(), f"{type(e).__name__}: {e}"[:300]
     live_ok = conn is not None and error is None
     successors = _successors(repairs)

@@ -200,17 +200,17 @@ def code_fingerprint() -> tuple[str | None, int]:
     for path in single_files:
         try:
             mtime = path.stat().st_mtime_ns
-        except OSError:
+        except OSError:  # quiet: a code file gone since the build has no edit time to compare
             continue
         if mtime > max_mtime_ns:
             max_mtime_ns = mtime
     for root in roots:
         if not root.is_dir():
-            continue
+            continue  # quiet: a code folder this build lacks has no edits to track
         for p in root.rglob("*.py"):
             try:
                 mtime = p.stat().st_mtime_ns
-            except OSError:
+            except OSError:  # quiet: a code file removed during the scan has no edit time
                 continue
             if mtime > max_mtime_ns:
                 max_mtime_ns = mtime
@@ -222,7 +222,7 @@ def _latest_run_identity() -> tuple[Any, ...] | None:
     try:
         logs = list_run_logs(limit=1)
     except Exception:  # noqa: BLE001 — fail-open
-        return None
+        return None  # quiet: the run is one part of the key; stored changes still move the rest
     if not logs:
         return None
     doc = logs[0]
@@ -251,7 +251,7 @@ def workspace_token(conn: psycopg.Connection, workspace: UUID) -> tuple[Any, ...
                     extra_vals = tuple(extra.values()) if isinstance(extra, dict) else tuple(extra)
                     vals = vals + extra_vals
     except Exception:  # noqa: BLE001 — fail-open: skip caching
-        return None
+        return None  # quiet: with no key nothing is cached, and the answer is computed fresh
     return (run_ident, *vals)
 
 
@@ -287,7 +287,7 @@ class CallCache:
                 (code_fingerprint(), token, disk_key), protocol=pickle.HIGHEST_PROTOCOL
             )
         except (pickle.PickleError, TypeError, AttributeError):
-            return None
+            return None  # quiet: a reply whose key cannot be hashed only misses the disk copy
         digest = hashlib.sha256(raw).hexdigest()
         return ddir / f"{digest}.pkl"
 
@@ -308,7 +308,7 @@ class CallCache:
             TypeError,
             AttributeError,
             ImportError,
-        ):
+        ):  # quiet: a damaged cache file is a miss; the reply is computed again
             return None
         if stored_gen == (code_fingerprint(), token) and stored_key == disk_key:
             return value
@@ -320,7 +320,7 @@ class CallCache:
         for p in ddir.glob("*.pkl"):
             try:
                 entries.append((p.stat().st_mtime_ns, p))
-            except OSError:
+            except OSError:  # quiet: a cache file already removed needs no pruning
                 continue
         if len(entries) <= limit:
             return
@@ -328,7 +328,7 @@ class CallCache:
         for _, victim in entries[: len(entries) - limit]:
             try:
                 victim.unlink(missing_ok=True)
-            except OSError:
+            except OSError:  # quiet: a file that would not delete is pruned on a later write
                 pass
 
     def _write_disk(self, token: tuple[Any, ...], disk_key: tuple[Any, ...], value: Any) -> None:
@@ -351,11 +351,11 @@ class CallCache:
             os.replace(tmp_name, path)
             tmp_name = None
             self._prune_disk(ddir)
-        except (OSError, pickle.PickleError, TypeError, AttributeError):
+        except (OSError, pickle.PickleError, TypeError, AttributeError):  # quiet: memory keeps it
             if tmp_name is not None:
                 try:
                     os.unlink(tmp_name)
-                except OSError:
+                except OSError:  # quiet: a leftover .tmp file is never read as a cached reply
                     pass
 
     def _clear_disk(self) -> None:
@@ -366,7 +366,7 @@ class CallCache:
             try:
                 p.unlink(missing_ok=True)
             except OSError:
-                pass
+                pass  # quiet: a file left behind is served only for the exact data it was built from
 
     def clear(self) -> None:
         """Drop all cached call, display-signal, and workspace responses."""

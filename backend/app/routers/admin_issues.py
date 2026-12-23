@@ -212,7 +212,7 @@ def _step_items(
         if (
             s.step in failed_names
         ):  # already open as a failure (or a superseded one): one line per step
-            continue
+            continue  # quiet: already listed as a failed job, one line per step
         opened.append(
             AdminIssueOut(
                 area="jobs",

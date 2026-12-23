@@ -46,6 +46,6 @@ def request_warm(
         return False
     try:
         return bool(fn(workspace, asof, reason))
-    except Exception:  # noqa: BLE001 — warm-up triggers are best-effort and fail-open
+    except Exception:  # noqa: BLE001  # quiet: a page not warmed is computed when it is opened
         _log.warning("dashboard warm hook failed (reason=%s)", reason, exc_info=True)
         return False
