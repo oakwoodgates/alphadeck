@@ -532,17 +532,22 @@ def test_the_new_counts_reach_the_issue_log_as_counts_only():
     report = MultiNetRunReport(
         efts_unbound_count=40,
         failed_nets=["SPAC radar"],
-        etf_unread=["SECRT: no N-PORT holdings filing found"],
+        etf_unread=[
+            "SECRT: no N-PORT holdings filing found",
+            "SECRU: the filing date of N-PORT acc-newer could not be read, so an older one was used",
+        ],
         corpus_no_id_count=2,
         etf_nameless_count=1,
     )
     gaps = discovery_issues.build_studio_gaps(report)
     assert gaps == [
         "failed: SPAC radar",
-        "1 attached ETF not read",
+        "2 attached ETFs not read, or read from what may be an older filing",
         "2 business-text hits with no id",
         "1 fund holding with no name",
     ]
-    assert not any("SECRT" in g for g in gaps)  # a ticker never reaches the steward's log
+    assert not any(
+        "SECR" in g or "acc-newer" in g for g in gaps
+    )  # a ticker never reaches the steward's log
     # a name dropped for having no master row is expected on most runs: on the report only, never a gap
     assert discovery_issues.build_studio_gaps(MultiNetRunReport(efts_unbound_count=40)) == []

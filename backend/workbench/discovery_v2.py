@@ -483,7 +483,8 @@ class MultiNetRunReport(DomainModel):
     fund_unbound_count: int = 0  # fund radar tickers
     corpus_no_id_count: int = 0  # business-text hits that carried no company id
     etf_nameless_count: int = 0  # unresolved fund holdings with no name to show
-    # attached ETFs whose holdings were not read, one "TICKER: reason" line each
+    # attached ETFs whose holdings were not read, or were read from a filing that may not be the latest,
+    # one "TICKER: reason" line each
     etf_unread: list[str] = Field(default_factory=list)
     # attached ETFs whose CUSIP-to-ticker lookup failed, one "TICKER: reason" line each, with the number of
     # holdings left unanswered: those stay unresolved, and the holdings that were answered bind as usual

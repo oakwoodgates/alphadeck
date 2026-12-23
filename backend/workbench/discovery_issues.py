@@ -82,7 +82,8 @@ def build_studio_gaps(report: Any) -> list[str]:
         parts.append("failed: " + ", ".join(failed_nets))
     etf_unread = len(getattr(report, "etf_unread", None) or [])
     if etf_unread:
-        parts.append(f"{_plural(etf_unread, 'attached ETF', 'attached ETFs')} not read")
+        etfs = _plural(etf_unread, "attached ETF", "attached ETFs")
+        parts.append(f"{etfs} not read, or read from what may be an older filing")
     lookups = len(getattr(report, "etf_lookup_failed", None) or [])
     if lookups:
         parts.append(

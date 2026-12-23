@@ -279,7 +279,7 @@ window.FLOWCHART_DATA = {
     {
       id: "ETF_SKIP", stage: "S3", kind: "skip", x: 1020, y: 1060, w: 440, h: 84,
       kicker: "SKIPPED · NAMED ON THE REPORT", title: "An ETF the Net Cannot Read", sub: "no ticker · no series · no N-PORT · series mismatch · fault",
-      summary: "An attached ETF not in the master, or with no ticker, no resolvable series, no N-PORT filing, a mismatched series or a read fault, is skipped and named with its reason in the run report's `etf_unread`; the discovery strip goes loud.",
+      summary: "An attached ETF not in the master, or with no ticker, no resolvable series, no N-PORT filing, a mismatched series or a read fault, is skipped and named with its reason in the run report's `etf_unread`. An ETF read while a listed N-PORT gives no readable date keeps its holdings and is named there too, since they may be from an older filing. Either way the discovery strip goes loud.",
       details: [
         "A holding with no name is also skipped, and counted in `etf_nameless_count`."
       ],

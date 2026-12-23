@@ -45,6 +45,7 @@ window.FLOWCHART_STAMPS = {
     "date": "2026-12-22",
     "count": 28,
     "changed": [
+      "backend/workbench/discovery_issues.py",
       "backend/workbench/discovery_v2.py"
     ]
   },
@@ -212,6 +213,7 @@ window.FLOWCHART_STAMPS = {
     "count": 35,
     "changed": [
       "backend/ingest/edgar/dailyindex.py",
+      "backend/workbench/discovery_issues.py",
       "backend/workbench/discovery_v2.py"
     ]
   },

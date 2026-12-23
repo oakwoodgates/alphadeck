@@ -1238,7 +1238,8 @@ export function BuildStudio({
                 <>
                   {" · "}
                   <strong title={etfUnread.join("\n")}>
-                    {etfUnread.length} attached ETF{etfUnread.length === 1 ? "" : "s"} not read
+                    {etfUnread.length} attached ETF{etfUnread.length === 1 ? "" : "s"} not read, or read
+                    from what may be an older filing
                   </strong>{" "}
                   ({etfUnread.join("; ")})
                 </>
