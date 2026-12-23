@@ -86,8 +86,10 @@ from ingest.prices.split_normalize import VENDOR_NOISE
 from pipeline.fundamentals_failures import (
     NewlyMissing,
     RefreshFailure,
+    RefreshSkip,
     evaluated_pass,
     last_failures,
+    last_skips,
     missing_walk,
 )
 from pipeline.fundamentals_lag import MISSING, UNDATED, FundamentalsLag, read_lag
@@ -415,14 +417,15 @@ def first_night_corrections(
 @dataclass(frozen=True)
 class ArtifactReads:
     """Everything ``read_flags`` borrows from the run artifacts on disk, from ONE read of them (``artifact_reads``):
-    the stopped-feed readings, the "history corrected" record, the fundamentals refresh failures, the companies
-    whose SEC fundamentals newly went missing, and what could not be read. ``run_unread`` is the part of
+    the stopped-feed readings, the "history corrected" record, the fundamentals refresh failures and skips, the
+    companies whose SEC fundamentals newly went missing, and what could not be read. ``run_unread`` is the part of
     ``unread`` that leaves every company's flags resting on an older run.
     """
 
     readings: dict[UUID, StopReading]
     corrections: dict[tuple[str, date], Correction]
     refresh_failures: dict[UUID, RefreshFailure]
+    refresh_skips: dict[UUID, RefreshSkip] = field(default_factory=dict)
     newly_missing: dict[UUID, NewlyMissing] = field(default_factory=dict)
     # the 404-now companies with no clean listing in the walk: id -> the first 404 of the run (stored rows decide)
     missing_unproven: dict[UUID, date | None] = field(default_factory=dict)
@@ -433,7 +436,7 @@ class ArtifactReads:
 def artifact_reads() -> ArtifactReads:
     """One read of the last 20 run artifacts on disk: the stopped-feed readings, the "history
     corrected" record (repair-tool provenance plus first-night corrections), the fundamentals
-    refresh failures and the newly missing companyfacts. No artifacts reads as none; a damaged one, or a
+    refresh failures and skips, and the newly missing companyfacts. No artifacts reads as none; a damaged one, or a
     damaged row, is in ``unread``.
     """
     # lazy: the run-artifact module is the nightly's writer; keep this reader's import graph unchanged
@@ -455,12 +458,13 @@ def artifact_reads() -> ArtifactReads:
     unread_ids: list[str] = []
     found, unproven = missing_walk(logs, unread=unread_ids)
     failures = last_failures(logs, unread=unread_ids)
+    skips = last_skips(logs, unread=unread_ids)
     tally.extend(
         UnreadInput(FLAG_RUN_RECORD_UNREAD, f"fundamentals row {x[:60]!r}", _RUN_RECORD_REASON)
         for x in unread_ids
     )
     return ArtifactReads(
-        readings, corrections, failures, found, unproven, tally.rows(), tuple(run_unread)
+        readings, corrections, failures, skips, found, unproven, tally.rows(), tuple(run_unread)
     )
 
 
@@ -943,6 +947,43 @@ def refresh_failed_flag(failure: RefreshFailure | None) -> DataFlag | None:
     )
 
 
+FUNDAMENTALS_REFRESH_SKIPPED = "fundamentals_refresh_skipped"
+
+
+@dataclass(frozen=True)
+class RefreshSkippedFlag(DataFlag):
+    """The skipped-refresh flag, which carries its own label. The kind lives here, not with the others:
+    every module in ``domain/`` is part of the editions fingerprint, and this one is display only.
+    """
+
+    @property
+    def label(self) -> str:
+        return "fundamentals refresh skipped"
+
+
+def refresh_skipped_flag(skip: RefreshSkip | None) -> DataFlag | None:
+    """The nightly fundamentals refresh skipped the company because another job held it, and no pass has
+    reached it since (``fundamentals_failures.last_skips``): in doubt, reaching no Cockpit cell. Who held it
+    is the steward's to see (Admin, Nightly issues), so the reason leaves it out."""
+    if skip is None:
+        return None
+    when = f" on the {md(skip.asof)} pass" if skip.asof is not None else ""
+    return RefreshSkippedFlag(
+        kind=FUNDAMENTALS_REFRESH_SKIPPED,
+        level=IN_DOUBT,
+        reason=(
+            f"The nightly fundamentals refresh skipped this company{when} because another job held it. "
+            "The stored fundamentals stay as last refreshed."
+        ),
+        clears=(
+            "Clears when a later nightly pass refreshes this company's fundamentals without an error, or "
+            "finds it has no companyfacts (a 404). If the refresh fails instead, the fundamentals refresh "
+            "failed flag takes over."
+        ),
+        since=skip.asof,
+    )
+
+
 def newly_missing_flag(missing: NewlyMissing | None) -> DataFlag | None:
     """SEC's companyfacts for the company returned not found (a 404) on the newest live pass that walked it, after
     it last read clean inside the walk (``fundamentals_failures.newly_missing``): in doubt, reaching no Cockpit
@@ -1178,6 +1219,7 @@ def member_flags(
     held_bases: Sequence[ShareBasis] = (),
     current_cik: str | None = None,
     refresh_failure: RefreshFailure | None = None,
+    refresh_skip: RefreshSkip | None = None,
     newly_missing: NewlyMissing | None = None,
 ) -> MemberFlags:
     """Every flag and quiet marker on one security as of ``asof``. Pure over the view's reads.
@@ -1279,6 +1321,11 @@ def member_flags(
     if missing is not None:
         flags.append(missing)
 
+    # 12. the nightly fundamentals refresh skipped it: another job held the company (panel + Admin only)
+    skipped = refresh_skipped_flag(refresh_skip)
+    if skipped is not None:
+        flags.append(skipped)
+
     # the quiet marker: information, not a defect (never a row mark)
     note = short_history_note(bar_dates, asof)
 
@@ -1335,6 +1382,7 @@ def read_flags(
     edgar_cache_dir: Path | None = None,
     price_only: bool = False,
     refresh_failures: Mapping[UUID, RefreshFailure] | None = None,
+    refresh_skips: Mapping[UUID, RefreshSkip] | None = None,
     newly_missing: Mapping[UUID, NewlyMissing] | None = None,
     missing_unproven: Mapping[UUID, date | None] | None = None,
     pit: Any | None = None,
@@ -1423,8 +1471,10 @@ def read_flags(
     # a share count the steward withheld (``platform_values.stale``, one read, on the live view only: invariant 1)
     # is read as none, so the market cap's flag says nothing about a cap no screen shows
     held = withhold_rows(conn, ids, live=live and not price_only)
-    # the fundamentals refresh failures: today's record, so the live view only (a history view never borrows it)
+    # the fundamentals refresh failures and skips: today's record, so the live view only (a history view never
+    # borrows it)
     failures = (refresh_failures or {}) if live and not price_only else {}
+    skips = (refresh_skips or {}) if live and not price_only else {}
     missing: dict[UUID, NewlyMissing] = {}
     if live and not price_only:
         missing = fundamentals_missing(
@@ -1465,6 +1515,7 @@ def read_flags(
             held_bases=bases[sid][0] if sid in bases else (),
             current_cik=bases[sid][1] if sid in bases else None,
             refresh_failure=failures.get(sid),
+            refresh_skip=skips.get(sid),
             newly_missing=missing.get(sid),
         )
         out[sid] = MemberReads(

@@ -319,7 +319,7 @@ def _refresh_fundamentals(
 
     Runs after the submissions re-pull, so a quarter filed today reaches tonight's call. ``memo``
     spans the pass: a company is refreshed at most once. ``ciks``, when given, is filled with each
-    security's CIK so the artifact can name a failing company."""
+    security's CIK so the artifact can name a failing company or one another writer held."""
     from pipeline.fetch_ahead import fetch_workers
     from pipeline.ingest_fundamentals import ingest_fundamentals_for_securities
 
@@ -331,6 +331,11 @@ def _refresh_fundamentals(
             # The ingest did not walk it (another writer held the company past the wait): it is not
             # refreshed here either, rather than waiting out the same holder a second time. Nor is a name
             # the pass DEFERRED past its onboarding cap (the job loads its fundamentals with its history)
+            if ciks is not None and getattr(n, "lock_busy", None):
+                # the artifact lists a held company as skipped, unless it has no CIK to refresh
+                held = master.get(conn, n.security_id, tenant_id=DATA_TENANT_ID)
+                if held is not None:
+                    ciks[held.id] = held.cik
             continue  # quiet: the lock-wait and onboarding lines of the report name it
         # the master and the fundamentals are DATA (domain.scopes): read + written under the data tenant
         sec = master.get(conn, n.security_id, tenant_id=DATA_TENANT_ID)

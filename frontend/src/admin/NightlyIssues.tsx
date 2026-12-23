@@ -19,6 +19,7 @@ export function nightlyIssuesEmpty(issues: AdminNightlyIssuesOut | null | undefi
     (issues.thesis_fundamentals_errors ?? 0) === 0 &&
     issues.fundamentals_not_evaluated_since == null &&
     (issues.refresh_failed ?? []).length === 0 &&
+    (issues.refresh_skipped ?? []).length === 0 &&
     (issues.newly_missing ?? []).length === 0 &&
     !issues.cron_at_fallback &&
     issues.non_session == null &&
@@ -51,6 +52,7 @@ export function NightlyIssuesBlock({ issues }: { issues: AdminNightlyIssuesOut |
   if (!issues || nightlyIssuesEmpty(issues)) return null;
   const legs = issues.passenger_failures ?? [];
   const failed = issues.refresh_failed ?? [];
+  const skipped = issues.refresh_skipped ?? [];
   const missing = issues.newly_missing ?? [];
   return (
     <div className="adm-stale" data-testid="adm-nightly-issues">
@@ -125,6 +127,19 @@ export function NightlyIssuesBlock({ issues }: { issues: AdminNightlyIssuesOut |
           <CompanyRows
             rows={failed}
             detail={(c) => `since the ${c.since ?? "newest"} pass${c.error ? `: ${c.error}` : ""}`}
+          />
+        </details>
+      )}
+      {skipped.length > 0 && (
+        <details className="adm-quietlist" data-testid="adm-ni-refresh-skipped">
+          <summary className="adm-line">
+            Fundamentals refresh skipped for {skipped.length} {plural(skipped.length, "company", "companies")}{" "}
+            because another job held {plural(skipped.length, "it", "them")}; the stored fundamentals stay as last
+            refreshed
+          </summary>
+          <CompanyRows
+            rows={skipped}
+            detail={(c) => `skipped on the ${c.since ?? "newest"} pass${c.error ? `: ${c.error}` : ""}`}
           />
         </details>
       )}

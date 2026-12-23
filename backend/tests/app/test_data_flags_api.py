@@ -12,6 +12,8 @@ import uuid
 from datetime import date, timedelta
 from pathlib import Path
 
+import pytest
+
 from db.session import DEFAULT_TENANT_ID
 from domain import market_time
 from domain.trading_days import is_scheduled_day
@@ -192,11 +194,28 @@ def test_todays_view_says_secs_data_is_behind_and_marks_a_short_history_quietly(
     )
 
 
-def test_todays_view_says_the_fundamentals_refresh_failed_and_a_history_view_does_not(
-    client, db, cron_runs_dir, pinned_today
+@pytest.mark.parametrize(
+    "kind, label, listed, says",
+    [
+        (
+            "fundamentals_refresh_failed",
+            "fundamentals refresh failed",
+            {"fundamentals_failures": {"error": "HTTP 500"}},
+            "HTTP 500",
+        ),
+        (
+            "fundamentals_refresh_skipped",
+            "fundamentals refresh skipped",
+            {"fundamentals_skipped": {"held_by": "another writer holds this company"}},
+            "because another job held it",
+        ),
+    ],
+)
+def test_todays_view_says_the_fundamentals_refresh_failed_or_was_skipped_and_a_history_view_does_not(
+    client, db, cron_runs_dir, pinned_today, kind, label, listed, says
 ):
-    """The ``fundamentals_refresh_failed`` flag, end to end: a run artifact whose live pass recorded the
-    company's refresh failing. Today's view carries it (in doubt, the error and that pass's as-of, no cell, so
+    """The refresh failed and refresh skipped flags, end to end: a run artifact whose live pass recorded the
+    company's refresh so. Today's view carries it (in doubt, why and that pass's as-of, no cell, so
     the row is not marked); a history view never borrows tonight's record; the read writes nothing.
     """
     tid, sid = uuid.uuid4(), uuid.uuid4()
@@ -231,10 +250,12 @@ def test_todays_view_says_the_fundamentals_refresh_failed_and_a_history_view_doe
                 "asof": night.isoformat(),
                 "started_at": "2099-12-31T03:30:00+00:00",
                 "fundamentals_evaluated": True,
-                "fundamentals_failures": [
-                    {"security_id": str(sid), "ticker": "RFSH", "cik": None, "error": "HTTP 500"}
-                ],
+                "fundamentals_failures": [],
                 "fundamentals_clean": [],
+                **{
+                    key: [{"security_id": str(sid), "ticker": "RFSH", "cik": None, **row}]
+                    for key, row in listed.items()
+                },
             }
         ),
         encoding="utf-8",
@@ -244,22 +265,18 @@ def test_todays_view_says_the_fundamentals_refresh_failed_and_a_history_view_doe
     r = client.get(f"/theses/{tid}/data-flags", params={"asof": str(pinned_today)})
     assert r.status_code == 200, r.text
     (mm,) = r.json()["members"]
-    flags = [f for f in mm["flags"] if f["kind"] == "fundamentals_refresh_failed"]
+    flags = [f for f in mm["flags"] if f["kind"] == kind]
     assert len(flags) == 1
     (flag,) = flags
     assert flag["level"] == "in_doubt" and flag["columns"] == []
-    assert flag["since"] == night.isoformat() and "HTTP 500" in flag["reason"]
-    assert flag["label"] == "fundamentals refresh failed"
+    assert flag["since"] == night.isoformat() and says in flag["reason"]
+    assert flag["label"] == label
     union = client.get("/data-flags", params={"asof": str(pinned_today)}).json()
-    assert any(
-        f["kind"] == "fundamentals_refresh_failed" for u in union["members"] for f in u["flags"]
-    )
+    assert any(f["kind"] == kind for u in union["members"] for f in u["flags"])
 
     before_the_night = market_time.current_night() - timedelta(days=1)
     past = client.get(f"/theses/{tid}/data-flags", params={"asof": str(before_the_night)}).json()
-    assert not any(
-        f["kind"] == "fundamentals_refresh_failed" for u in past["members"] for f in u["flags"]
-    )
+    assert not any(f["kind"] == kind for u in past["members"] for f in u["flags"])
     assert _count(db) == before
 
 

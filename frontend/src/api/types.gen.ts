@@ -7105,7 +7105,7 @@ export interface components {
         /**
          * AdminNightlyCompanyOut
          * @description One company a fundamentals data flag holds today: ``since`` = the as-of the flag dates from, ``error`` = the
-         *     refresh error on one line (refresh failed), ``last_clean`` = the as-of it last read clean (newly missing).
+         *     refresh error on one line (refresh failed) or who held the company (refresh skipped), ``last_clean`` = the as-of it last read clean (newly missing).
          *     ``beyond_walk`` (newly missing) = no clean read is in the recent run artifacts Admin reads, but fundamentals rows
          *     are stored for the company: ``since`` is then the oldest 404 those artifacts hold ("at least since"). ``ticker``
          *     and ``cik`` come from the company list, else the artifact; null when neither has one. Texts are one bounded line.
@@ -7142,8 +7142,9 @@ export interface components {
          *     that evaluated the refresh and ran that thesis (a catch-up's skipped theses keep their earlier verdict); the
          *     as-of is the newest deciding pass's. A count, never a card name.
          *     ``fundamentals_not_evaluated_since`` = a thesis's newest passes did not evaluate the fundamentals refresh; the
-         *     as-of since which. ``refresh_failed`` and ``newly_missing`` = the companies the data flags
-         *     ``fundamentals_refresh_failed`` and ``fundamentals_newly_missing`` hold today. ``cron_at_fallback`` = the
+         *     as-of since which. ``refresh_failed``, ``refresh_skipped`` and ``newly_missing`` = the companies the data flags
+         *     ``fundamentals_refresh_failed``, ``fundamentals_refresh_skipped`` (another job held the company) and
+         *     ``fundamentals_newly_missing`` hold today. ``cron_at_fallback`` = the
          *     configured ``ALPHADECK_CRON_AT`` (``cron_at_configured``, one line of at most 40 characters) is not a valid
          *     ``HH:MM``, so the sidecar runs at 22:30. ``non_session`` = the newest catch-up or scheduled-shape run on a
          *     non-session date, within the last seven days. ``skipped_filings_new`` = the loss kinds of skipped filing with
@@ -7174,6 +7175,11 @@ export interface components {
              * @default []
              */
             refresh_failed: components["schemas"]["AdminNightlyCompanyOut"][];
+            /**
+             * Refresh Skipped
+             * @default []
+             */
+            refresh_skipped: components["schemas"]["AdminNightlyCompanyOut"][];
             /**
              * Newly Missing
              * @default []
