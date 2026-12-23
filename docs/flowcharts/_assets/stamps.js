@@ -2,10 +2,12 @@
 // cites. Never edit by hand. CI runs `--check`.
 window.FLOWCHART_STAMPS = {
   "breakout-to-call": {
-    "state": "verified",
+    "state": "stale",
     "date": "2026-12-23",
     "count": 33,
-    "changed": []
+    "changed": [
+      "backend/pipeline/daily.py"
+    ]
   },
   "call-assembly": {
     "state": "verified",
@@ -14,16 +16,23 @@ window.FLOWCHART_STAMPS = {
     "changed": []
   },
   "companyfacts-xbrl": {
-    "state": "verified",
+    "state": "stale",
     "date": "2026-12-23",
     "count": 54,
-    "changed": []
+    "changed": [
+      "backend/agent_tools/views/admin/status.py",
+      "backend/pipeline/daily.py",
+      "backend/pipeline/nightly_issues.py"
+    ]
   },
   "daily-index": {
-    "state": "verified",
+    "state": "stale",
     "date": "2026-12-23",
     "count": 32,
-    "changed": []
+    "changed": [
+      "backend/pipeline/daily.py",
+      "backend/radar/spac.py"
+    ]
   },
   "discovery-to-basket": {
     "state": "verified",
@@ -38,46 +47,79 @@ window.FLOWCHART_STAMPS = {
     "changed": []
   },
   "form-25-and-15": {
-    "state": "verified",
+    "state": "stale",
     "date": "2026-12-23",
     "count": 24,
-    "changed": []
+    "changed": [
+      "backend/app/routers/admin.py",
+      "backend/pipeline/cron_run_log.py",
+      "backend/pipeline/daily.py",
+      "backend/pipeline/ingest_thesis.py",
+      "backend/radar/spac.py"
+    ]
   },
   "form-4-and-4a": {
-    "state": "verified",
+    "state": "stale",
     "date": "2026-12-23",
     "count": 66,
-    "changed": []
+    "changed": [
+      "backend/pipeline/daily.py",
+      "backend/pipeline/ingest_thesis.py"
+    ]
   },
   "form-8k": {
-    "state": "verified",
+    "state": "stale",
     "date": "2026-12-23",
     "count": 59,
-    "changed": []
+    "changed": [
+      "backend/pipeline/ingest_thesis.py",
+      "backend/radar/spac.py"
+    ]
   },
   "form-nport": {
-    "state": "verified",
+    "state": "stale",
     "date": "2026-12-23",
     "count": 16,
-    "changed": []
+    "changed": [
+      "backend/pipeline/populate_master.py"
+    ]
   },
   "monitors-to-admin": {
-    "state": "verified",
+    "state": "stale",
     "date": "2026-12-23",
     "count": 29,
-    "changed": []
+    "changed": [
+      "backend/app/routers/admin.py",
+      "backend/app/routers/admin_issues.py",
+      "backend/pipeline/cron_run_log.py",
+      "backend/pipeline/daily.py",
+      "backend/pipeline/nightly_issues.py"
+    ]
   },
   "nightly-pass": {
-    "state": "verified",
+    "state": "stale",
     "date": "2026-12-23",
     "count": 59,
-    "changed": []
+    "changed": [
+      "backend/app/routers/admin.py",
+      "backend/app/routers/admin_issues.py",
+      "backend/pipeline/cron_run_log.py",
+      "backend/pipeline/daily.py",
+      "backend/pipeline/ingest_thesis.py",
+      "backend/pipeline/nightly_issues.py",
+      "backend/pipeline/populate_master.py",
+      "backend/radar/spac.py"
+    ]
   },
   "onboarding": {
-    "state": "verified",
+    "state": "stale",
     "date": "2026-12-23",
     "count": 30,
-    "changed": []
+    "changed": [
+      "backend/ingest/funds/ingest_security.py",
+      "backend/pipeline/daily.py",
+      "backend/pipeline/ingest_thesis.py"
+    ]
   },
   "periodic-filings": {
     "state": "verified",
@@ -86,34 +128,53 @@ window.FLOWCHART_STAMPS = {
     "changed": []
   },
   "platform-values": {
-    "state": "verified",
+    "state": "stale",
     "date": "2026-12-23",
     "count": 42,
-    "changed": []
+    "changed": [
+      "backend/pipeline/daily.py",
+      "backend/pipeline/nightly_issues.py"
+    ]
   },
   "price-data": {
-    "state": "verified",
+    "state": "stale",
     "date": "2026-12-23",
     "count": 51,
-    "changed": []
+    "changed": [
+      "backend/app/routers/admin.py",
+      "backend/pipeline/daily.py",
+      "backend/pipeline/ingest_thesis.py"
+    ]
   },
   "product-map": {
-    "state": "verified",
+    "state": "stale",
     "date": "2026-12-23",
     "count": 40,
-    "changed": []
+    "changed": [
+      "backend/pipeline/daily.py",
+      "backend/pipeline/ingest_thesis.py",
+      "backend/pipeline/nightly_issues.py",
+      "backend/pipeline/populate_master.py",
+      "backend/radar/spac.py"
+    ]
   },
   "record-and-push": {
-    "state": "verified",
+    "state": "stale",
     "date": "2026-12-23",
     "count": 13,
-    "changed": []
+    "changed": [
+      "backend/pipeline/cron_run_log.py",
+      "backend/pipeline/daily.py"
+    ]
   },
   "schedule-13d-13g": {
-    "state": "verified",
+    "state": "stale",
     "date": "2026-12-23",
     "count": 34,
-    "changed": []
+    "changed": [
+      "backend/pipeline/daily.py",
+      "backend/pipeline/ingest_thesis.py"
+    ]
   },
   "scoreboard": {
     "state": "verified",
@@ -122,39 +183,57 @@ window.FLOWCHART_STAMPS = {
     "changed": []
   },
   "sec-efts": {
-    "state": "verified",
+    "state": "stale",
     "date": "2026-12-23",
     "count": 35,
-    "changed": []
+    "changed": [
+      "backend/app/routers/admin_issues.py",
+      "backend/db/ops_issue.py"
+    ]
   },
   "sec-ticker-files": {
-    "state": "verified",
+    "state": "stale",
     "date": "2026-12-23",
     "count": 34,
-    "changed": []
+    "changed": [
+      "backend/app/routers/admin.py",
+      "backend/pipeline/populate_master.py"
+    ]
   },
   "side-flows": {
-    "state": "verified",
+    "state": "stale",
     "date": "2026-12-23",
     "count": 44,
-    "changed": []
+    "changed": [
+      "backend/pipeline/daily.py",
+      "backend/pipeline/populate_master.py",
+      "backend/radar/spac.py"
+    ]
   },
   "sign-in-and-workspaces": {
-    "state": "verified",
+    "state": "stale",
     "date": "2026-12-23",
     "count": 24,
-    "changed": []
+    "changed": [
+      "backend/app/routers/admin.py"
+    ]
   },
   "submissions-json": {
-    "state": "verified",
+    "state": "stale",
     "date": "2026-12-23",
     "count": 40,
-    "changed": []
+    "changed": [
+      "backend/pipeline/daily.py",
+      "backend/pipeline/ingest_thesis.py",
+      "backend/radar/spac.py"
+    ]
   },
   "views-and-decisions": {
-    "state": "verified",
+    "state": "stale",
     "date": "2026-12-23",
     "count": 27,
-    "changed": []
+    "changed": [
+      "backend/agent_tools/server.py"
+    ]
   }
 };

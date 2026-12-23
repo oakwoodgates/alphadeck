@@ -9,6 +9,7 @@ import { NightlyIssuesBlock, NoSecFactsLine } from "../NightlyIssues";
 const EMPTY: AdminNightlyIssuesOut = {
   asof: "2026-11-06",
   passenger_failures: [],
+  failed_steps: [],
   thesis_fundamentals_errors: 0,
   thesis_fundamentals_errors_asof: null,
   fundamentals_not_evaluated_since: null,
@@ -25,6 +26,10 @@ const FULL: AdminNightlyIssuesOut = {
   passenger_failures: [
     { leg: "fund_radar", raised: true, errors: 0, passes: 3, since: "2026-11-04", sample: "RuntimeError: x" },
     { leg: "shell_sweep", raised: false, errors: 2, passes: 1, since: "2026-11-06", sample: "first item" },
+  ],
+  failed_steps: [
+    { step: "split_list", what: "The split list could not be read", detail: "HTTP 503", passes: 2, since: "2026-11-05" },
+    { step: "split_calloffs", what: "The check failed", detail: null, passes: 1, since: "2026-11-06" },
   ],
   thesis_fundamentals_errors: 2,
   thesis_fundamentals_errors_asof: "2026-11-06",
@@ -65,6 +70,10 @@ describe("NightlyIssuesBlock", () => {
     expect(legs[1]).toHaveTextContent(
       "Passenger leg shell_sweep finished with 2 item errors on the 2026-11-06 pass: first item",
     );
+    expect(screen.getAllByTestId("adm-ni-step").map((x) => x.textContent)).toEqual([
+      "The split list could not be read (2 passes running, since the 2026-11-05 pass): HTTP 503",
+      "The check failed (the 2026-11-06 pass)",
+    ]);
     expect(screen.getByTestId("adm-ni-thesis-errors")).toHaveTextContent(
       "The fundamentals refresh failed for 2 whole theses on the 2026-11-06 pass",
     );

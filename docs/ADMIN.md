@@ -95,7 +95,8 @@ The first card, from `GET /admin/status`.
 - **One-line fields,** each only when it has something: splits needing review (loud, linking to Prices & splits);
   revenue rows the data-quality screen set aside (quiet); `data_tenant_theses`, cards no user can open, and
   `platform_rows_in_workspaces`, share counts or cash/burn under a workspace (each loud above 0); the editions job's
-  line and, a week after an automatic cut, the cut's ([EDITIONS](EDITIONS.md)); the weekly company-list refresh
+  line and, a week after an automatic cut, the cut's ([EDITIONS](EDITIONS.md)); the weekly company-list refresh, loud
+  when it failed or could not refresh the fund list or keep SEC's file
   ([DATA_SOURCES](DATA_SOURCES.md), "Company list and identity"); the newest background-extraction run
   ([PLATFORM_EXTRACTION](PLATFORM_EXTRACTION.md)). A part whose own read failed is null and named in `status.unread`:
   one loud line lists those parts, so a missing line means "none" only without it. On Prices & splits a card takes the
@@ -312,6 +313,9 @@ before). Two tones:
 | `schedule13_identity` | Loss | A 13D/G stored with no filer or stake because the filer could not be read; retried nightly |
 | `filing_date_unreadable` | Loss | A filing SEC's own list for the company gives no readable date, so whatever needs the date went without it; read again nightly |
 | `index_date_unreadable` | Loss | A SPAC or fund filing SEC's daily index gives no readable date, so its radar left it out. Its company need not be on our list: the row then shows the CIK alone. It leaves once its day is out of the radars' three-day window, read or not |
+| `spac_items_unread` | Loss | A SPAC's 8-K stored without its item codes because SEC's filing list for the company could not be read. Leaves with its day, as above |
+| `filing_list_unread` | Loss | A company whose SEC filing list could not be read, so the delisting, name-change, deregistration and succession checks went without it; read again nightly |
+| `fund_shares_backup` | Loss | A fund whose share count came from a backup source because the first one failed or could not be read; asked again nightly |
 | `discovery_no_entry` | Loss | A company a Build Studio search or radar found that has a ticker at SEC and no company-list entry, so it never reached an Inbox |
 | `flag_fundamentals_unread` | Loss | A company's cached SEC filing list or fundamentals file, or its stored fundamentals, could not be read, or the list gives a report that may be its latest no readable date |
 | `flag_predecessor_unread` | Loss | A company's or its predecessor's cached fundamentals file could not be read |
@@ -327,7 +331,7 @@ sorted and paged on the server (`GET /admin/skips/{kind}`): company, CIK, form, 
 its EDGAR index), why (a loss) or the company it belongs to (a correct skip), and new. Every column sorts; the
 filters are company (ticker, CIK or accession), form, a filed-date range and new only. The view lives in the URL
 (`?sk.*`, `admin/skipView.ts`). A row links to the company page; nothing on the card changes data, and a loss
-leaves the list once a later pass reads the filing (`index_date_unreadable` aside). A pass written before the list existed shows its counts and
+leaves the list once a later pass reads the filing (`index_date_unreadable` and `spac_items_unread` aside). A pass written before the list existed shows its counts and
 says the list starts with the next run. A catch-up pass that walked only some theses holds only their skips: the
 card flags it above the counts ("Partial pass: this catch-up walked N of M theses") and on the list, and the next
 full pass lists them all.

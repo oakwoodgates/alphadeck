@@ -699,6 +699,15 @@ def status() -> dict[str, Any]:
                     "sample": "RuntimeError: synthetic",
                 }
             ],
+            "failed_steps": [
+                {
+                    "step": "split_list",
+                    "what": "Massive.com's split list could not be read",
+                    "detail": "HTTP 503",
+                    "passes": 1,
+                    "since": ASOF,
+                }
+            ],
             "thesis_fundamentals_errors": 1,
             "thesis_fundamentals_errors_asof": ASOF,
             "skipped_filings_new": [

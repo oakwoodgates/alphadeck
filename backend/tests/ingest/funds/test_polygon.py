@@ -23,6 +23,7 @@ from ingest.funds import polygon as poly_mod
 from ingest.funds.polygon import (
     PolygonError,
     PolygonFundSource,
+    PolygonUnreadable,
     parse_polygon,
     polygon_ticker_url,
 )
@@ -84,7 +85,8 @@ def test_parse_non_etf_type_is_rejected_by_the_type_gate_not_the_count():
 
 
 def test_parse_malformed_payloads_are_misses_never_guesses():
-    assert parse_polygon("not json") is None
+    with pytest.raises(PolygonUnreadable):  # an answer that is not JSON is a failure, not a miss
+        parse_polygon("not json")
     assert parse_polygon('{"status":"OK"}') is None  # no results
     assert parse_polygon('{"results":[]}') is None  # wrong shape
     assert parse_polygon('{"results":{"type":"ETF","share_class_shares_outstanding":true}}') is None

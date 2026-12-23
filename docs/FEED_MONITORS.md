@@ -221,6 +221,10 @@ issues is the block on Overview, Cron health ([ADMIN](ADMIN.md), "Cron health");
 | Issue | Where it stays visible |
 |---|---|
 | A passenger leg failed (raised or item errors) | Nightly issues, with passes running; the run row |
+| Massive.com's split list failed or was read in part, or the check for canceled splits failed | Nightly issues (`failed_steps`), with passes running, until a later pass runs it clean |
+| A catch-up could not read which theses were already recorded, so it ran every one | Nightly issues (`failed_steps`), while that catch-up is the newest pass |
+| Part of a run's record, or the non-session record, could not be written | Issues, Last 7 days (the issue log, `run_record_not_saved`), by part and reason |
+| The company-list refresh could not refresh the fund list or keep SEC's file | Overview, the company-list line, loud, until the next refresh |
 | The late steps did not finish on the newest pass (past `cron_run_timeout_s` from its start) | Nightly issues |
 | A thesis's whole fundamentals step failed | Nightly issues (a count and the as-of); the run row |
 | The fundamentals refresh check did not run | Nightly issues, since which as-of |
@@ -231,7 +235,7 @@ issues is the block on Overview, Cron health ([ADMIN](ADMIN.md), "Cron health");
 | A company has no SEC companyfacts at all | One quiet line beside Nightly issues (a fact, not an alarm) |
 | `ALPHADECK_CRON_AT` is not a valid `HH:MM` (the sidecar runs at 22:30) | Nightly issues |
 | A catch-up or scheduled-shape run met a non-session date (exit 4) | Nightly issues, seven days, naming sidecar or person (`data/cron_non_session.json`) |
-| A Form 4, a 13D/G filer or a filing's date could not be read, new since the pass before (a loss kind) | Nightly issues, one line per kind, linking to Issues, Skipped filings |
+| A Form 4, a 13D/G filer, a filing's date, a company's SEC filing list or a SPAC 8-K's item codes could not be read, or a fund's share count came from a backup source, new since the pass before (a loss kind) | Nightly issues, one line per kind, linking to Issues, Skipped filings |
 | Any skipped filing, standing or new, loss or correct skip | Issues, Skipped filings: one line per kind, the list under it |
 | A company discovery found has a ticker at SEC and no entry in the shared company list | Issues, Skipped filings, until it has one; loud when the newest discovery run found it first |
 | SEC's cached ticker file is missing or unreadable, so those companies could not be told from unlisted filers | Issues, Skipped filings: "Could not check" |
@@ -247,7 +251,7 @@ issues is the block on Overview, Cron health ([ADMIN](ADMIN.md), "Cron health");
 | The failure alert itself was not delivered | Issues, Last 7 days, for seven days, with why |
 | A step is off or refused; the newest dump on disk; step files with no scheduler | Issues, Facts (records, not issues) |
 | The tape cross-check found a disagreement, a missing close or a stopped tape that traded; or could not run | Overview, Record freshness, until the stored close for that night agrees; a check that could not run, until the next pass |
-| Massive.com's word on a plain stopped tape; a failed auto-adopt; a fault of the call-off check, jump scan, Form 4/A scan, held-row scan or Massive.com reference read | No Admin page: the cron log, and for some the artifact, only. An open issue for the operator |
+| Massive.com's word on a plain stopped tape; a failed auto-adopt; a fault of the jump scan, Form 4/A scan, held-row scan or Massive.com reference read | No Admin page: the cron log, and for some the artifact, only. An open issue for the operator |
 
 ## Contracts
 
@@ -290,6 +294,10 @@ on its own field, never as a `problems` line. A first failure never pages. A leg
 finished live pass too sends one plain line to the env webhook, once: the entry records `repeat_paged`, and a leg
 that keeps raising sends nothing more until it recovers. A platform-extraction block with `status: error` counts
 as the leg failing.
+
+The pass's own steps that failed while it carried on are read by `pipeline/failed_steps.py`: the split sources from
+`split_detect` (`polygon`, `called_off_error`), and any other step from `failed_steps`, step to one-line error (the
+catch-up's read of the theses already recorded). Never a page, never a verdict.
 
 ## Who can do what
 

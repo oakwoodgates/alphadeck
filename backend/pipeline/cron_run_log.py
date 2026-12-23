@@ -13,14 +13,16 @@ from __future__ import annotations
 import json
 import logging
 import os
-from collections.abc import Iterable, Sequence
+from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass
 from datetime import date, datetime, time, tzinfo
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
+from db import ops_issue
 from domain.feed_kinds import StaleFeedLabel, feed_kind
 from pipeline.edgar_coverage import EdgarCoverage, pass_fresh
+from pipeline.failed_steps import FAILED_STEPS_KEY
 from pipeline.fundamentals_failures import FundamentalsPage, assess, flat_error
 from pipeline.ingest_skips import SkipDiff, stored_accessions
 from pipeline.insider_amendment_scan import AmendmentScan
@@ -31,7 +33,7 @@ from pipeline.rename_probe import RenameProbe
 from pipeline.split_basis import SplitScan, defect_keys_of
 from pipeline.successor_cik import SuccessorScan
 from pipeline.tape_crosscheck import TapeCrossCheck
-from skips.kinds import INDEX_DATE_UNREADABLE
+from skips.kinds import RADAR_KINDS
 from skips.tally import dedup_skips
 
 if TYPE_CHECKING:  # avoid importing the pipeline module at import time (keeps the layering one-way)
@@ -212,23 +214,28 @@ def amend_run_timings(
         return None  # quiet: the record keeps the timings it already had
 
 
+def _block_lost(key: str, why: str) -> None:
+    ops_issue.run_record_not_saved(key, why)
+
+
 def amend_run_block(path: Path, *, started_at: datetime, key: str, block: dict) -> Path | None:
     """Add or replace one top-level ``key`` on this pass's finished artifact, for a leg that runs
-    after the artifact is written. Same guards as ``amend_run_timings``; atomic and fail-open."""
+    after the artifact is written. Same guards as ``amend_run_timings``; atomic and fail-open. A block
+    that was not written is counted in the issue log, so every caller may ignore the ``None``."""
     try:
         if not path.exists():
-            return None
+            return _block_lost(key, "the record is missing")
         doc = json.loads(path.read_text(encoding="utf-8"))
         if not isinstance(doc, dict) or run_status(doc) != RUN_STATUS_FINISHED:
-            return None
+            return _block_lost(key, "the record is not a finished pass's")
         if doc.get("started_at") != started_at.isoformat():
-            return None  # not THIS pass's artifact
+            return _block_lost(key, "the record is another pass's")
         doc[key] = block
         _write_atomic(path, doc)
         return path
-    except Exception:  # noqa: BLE001 — fail-open: a passenger's record never fails the cron
+    except Exception as exc:  # noqa: BLE001 — fail-open: a passenger's record never fails the cron
         _log.exception("cron run block write failed (fail-open — the pass is unaffected)")
-        return None
+        return _block_lost(key, type(exc).__name__)  # quiet: counted in the issue log
 
 
 def latest_run_block(key: str, *, base_dir: Path | None = None, limit: int = 20) -> dict | None:
@@ -328,6 +335,7 @@ def build_run_payload(
     missing_closes: MissingCloses | None = None,
     tape_crosscheck: TapeCrossCheck | None = None,
     fundamentals: FundamentalsPage | None = None,
+    failed_steps: Mapping[str, str] | None = None,
 ) -> dict:
     """The run-of-record payload (pure), shared by the artifact writer and the Admin "run now" poll
     (``bounded_pass``), so both show one schema.
@@ -411,6 +419,8 @@ def build_run_payload(
         # Massive.com shows traded tonight), and ``carried``, the earlier passes' findings still open (the next
         # pass's baseline when ``carried_ok``; ``carried_error``). ``None`` writes the not-run block.
         **(tape_crosscheck or TapeCrossCheck()).payload(),
+        # the pass's own steps that failed while it carried on (``pipeline/failed_steps.py``): step -> what failed
+        FAILED_STEPS_KEY: dict(failed_steps or {}),
         # EDGAR network pulls this run ATTEMPTED (a pull that then failed counts too) — "times we reached out".
         "edgar_fetches": edgar_fetches,
         # THE FREEZE DETECTOR: the attempts that COMPLETED (a 2xx body arrived). A frozen index
@@ -739,6 +749,7 @@ def write_cron_run_log(
     missing_closes: MissingCloses | None = None,
     tape_crosscheck: TapeCrossCheck | None = None,
     fundamentals: FundamentalsPage | None = None,
+    failed_steps: Mapping[str, str] | None = None,
 ) -> Path | None:
     """Write one pass's payload (``build_run_payload``) to ``<base>/<started-at>.json``, atomically
     finalizing the start artifact ``write_run_start`` left at the same path. Returns the path, or
@@ -777,6 +788,7 @@ def write_cron_run_log(
             missing_closes=missing_closes,
             tape_crosscheck=tape_crosscheck,
             fundamentals=fundamentals,
+            failed_steps=failed_steps,
         )
         run_dir = base_dir or _DEFAULT_CRON_RUNS
         run_dir.mkdir(parents=True, exist_ok=True)
@@ -1101,8 +1113,9 @@ def previous_ingest_skips(
         return None
     for doc in _history(runs, base_dir):
         if doc.get("mode") == "live" and is_finished(doc) and doc.get("ingest_skips_evaluated"):
-            if listed := stored_accessions(doc, INDEX_DATE_UNREADABLE):
-                out[INDEX_DATE_UNREADABLE] = listed
+            for kind in RADAR_KINDS:
+                if listed := stored_accessions(doc, kind):
+                    out[kind] = listed
             break
     return out
 

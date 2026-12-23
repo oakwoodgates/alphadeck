@@ -16,6 +16,7 @@ export function nightlyIssuesEmpty(issues: AdminNightlyIssuesOut | null | undefi
   if (!issues) return true;
   return (
     (issues.passenger_failures ?? []).length === 0 &&
+    (issues.failed_steps ?? []).length === 0 &&
     (issues.thesis_fundamentals_errors ?? 0) === 0 &&
     issues.fundamentals_not_evaluated_since == null &&
     (issues.refresh_failed ?? []).length === 0 &&
@@ -67,6 +68,15 @@ export function NightlyIssuesBlock({ issues }: { issues: AdminNightlyIssuesOut |
               ? ` on ${p.passes} passes running, since the ${p.since ?? "earlier"} pass`
               : ` on the ${issues.asof ?? "newest"} pass`}
             {p.sample ? `: ${p.sample}` : ""}
+          </li>
+        ))}
+        {(issues.failed_steps ?? []).map((s) => (
+          <li key={s.step} data-testid="adm-ni-step">
+            {s.what}
+            {(s.passes ?? 1) > 1
+              ? ` (${s.passes} passes running, since the ${s.since ?? "earlier"} pass)`
+              : ` (the ${s.since ?? "newest"} pass)`}
+            {s.detail ? `: ${s.detail}` : ""}
           </li>
         ))}
         {(issues.thesis_fundamentals_errors ?? 0) > 0 && (

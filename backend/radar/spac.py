@@ -30,6 +30,7 @@ from radar import matcher, repo
 from radar.state import StateEvent, deal_state
 from repositories import thesis_repo
 from securities import master
+from skips.kinds import SPAC_ITEMS_UNREAD
 from skips.tally import Skip, SkipTally
 from workbench.enrichment import enrich_for_ciks
 
@@ -72,7 +73,8 @@ class RadarRunResult:
     docs_matched: int = 0  # DA-class docs fetched + matched this run
     status_notifications: int = 0  # ANNOUNCED-only pages emitted this run
     errors: list[str] = field(default_factory=list)
-    # index rows left out because their date could not be read, for the caller to record
+    # index rows left out because their date could not be read, and 8-Ks stored with no item codes
+    # because the filer's submissions could not be read, for the caller to record
     skips: tuple[Skip, ...] = ()
     edgar_fetches: int = 0
 
@@ -90,7 +92,7 @@ class RadarRunResult:
         if self.status_notifications:
             parts.append(f"+{self.status_notifications} announced pages")
         if self.skips:
-            parts.append(f"{len(self.skips)} filings with no readable date")
+            parts.append(f"{len(self.skips)} filings with no readable date or item codes")
         if self.errors:
             parts.append(f"{len(self.errors)} ERRORS")
         return " · ".join(parts)
@@ -124,31 +126,37 @@ def _resolve_shell(
 
 def _items_for(
     client: EdgarClient,
-    cik10: str,
-    accession: str,
+    f: IndexFiling,
     submissions_by_cik: dict[str, dict[str, Any] | None],
+    tally: SkipTally[Skip],
 ) -> list[str] | None:
     """The 8-K's item codes from the filer's submissions JSON, parsed by
     ``submissions.parse_item_codes``.
 
     ``None`` means unknown: the accession is not in the JSON yet, or the submissions read failed
-    (not recorded as an error). The state derive counts unknown as nothing; a re-scan inside the
+    (then the filing goes to ``tally``). The state derive counts unknown as nothing; a re-scan inside the
     ``days`` window versions the row.
     """
+    cik10 = f.cik.zfill(10)
+    why = "SEC's filing list for the company could not be read"
     if cik10 not in submissions_by_cik:
         try:
             subs = fetch_submissions(client, cik10)
             submissions_by_cik[cik10] = subs if subs.get("cik") is not None else None
-        except Exception:  # noqa: BLE001
+        except Exception as e:  # noqa: BLE001  # quiet: the filing goes to the tally below
             submissions_by_cik[cik10] = None
+            why = f"{why}: {type(e).__name__}: {e}"
     subs = submissions_by_cik[cik10]
     if subs is None:
+        tally.reporter(security_id=None, ticker=None, cik=cik10).skip(
+            SPAC_ITEMS_UNREAD, f.accession, f"{f.company}: {why}", form=f.form, filed=f.filed
+        )
         return None
     recent = subs.get("filings", {}).get("recent", {})
     accns = recent.get("accessionNumber", [])
     items = recent.get("items", [])
     for i, a in enumerate(accns):
-        if a == accession:
+        if a == f.accession:
             return parse_item_codes(items[i] if i < len(items) else None)
     return None
 
@@ -195,7 +203,7 @@ def run_spac_radar(
     admitted: set[str] = set()
     collected: list[IndexFiling] = []
     seen_accessions: set[str] = set()
-    undated: SkipTally[Skip] = SkipTally()
+    unread: SkipTally[Skip] = SkipTally()
 
     def watched(cik: str, _company: str, form: str) -> bool:
         return form in ACCRETE_FORMS or (form in KNOWN_ONLY_FORMS and cik.zfill(10) in tracked)
@@ -203,7 +211,7 @@ def run_spac_radar(
     for offset in range(days - 1, -1, -1):  # oldest → newest, so accretion helps later days
         d = until - timedelta(days=offset)
         try:
-            filings = fetch_daily_index(client, d, tally=undated, wanted=watched)
+            filings = fetch_daily_index(client, d, tally=unread, wanted=watched)
         except CacheMiss:
             result.dates_skipped.append(f"{d} (not cached)")
             continue
@@ -239,8 +247,6 @@ def run_spac_radar(
             if cik10 in tracked or name_matched_da:
                 collected.append(f)
 
-    result.skips = undated.rows()
-
     # canonical master join for every event CIK (padded keys in and out)
     sid_by_cik = master.ids_for_ciks(
         conn, [f.cik.zfill(10) for f in collected], tenant_id=tenant_id
@@ -259,9 +265,7 @@ def run_spac_radar(
     for f in collected:
         cik10 = f.cik.zfill(10)
         items = (
-            _items_for(client, cik10, f.accession, submissions_by_cik)
-            if f.form.startswith("8-K")
-            else None
+            _items_for(client, f, submissions_by_cik, unread) if f.form.startswith("8-K") else None
         )
         events.append(
             repo.SpacEvent(
@@ -275,6 +279,7 @@ def run_spac_radar(
                 security_id=sid_by_cik.get(cik10),
             )
         )
+    result.skips = unread.rows()
     # ANNOUNCED-only page baseline: the PRIOR deal-state per CIK, from the RECORDED history read BEFORE
     # this run's appends. This is the idempotency anchor — a re-scan finds these events already stored, so
     # prior == new and nothing pages (the "baseline is the prior recorded state, not a fresh re-compare"

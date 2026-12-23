@@ -1,6 +1,6 @@
 # Price data flowchart
 
-> **Verified against code, 2026-12-23.** The 51 backend files this chart cites are unchanged since that check (docstrings, comments and whitespace aside).
+> **Code changed since last check** (verified 2026-12-23). Changed since then: `backend/app/routers/admin.py`, `backend/pipeline/daily.py`, `backend/pipeline/ingest_thesis.py`. Re-check this chart against the code before trusting it (`docs/flowcharts/README.md`, "Re-verify a chart").
 
 How an end-of-day price bar gets into Alpha Deck and becomes readable by a detector, traced from the code. Bars come from Yahoo's chart API. Massive.com is not the bar source: it supplies the split reference, fills a session Yahoo left without a close near a split, and cross-checks tonight's closes. The nightly pass updates the split list before each company's price leg; the price leg then stores only settled session bars, on the split list's scale, as append-only versions. The chart ends where the bars are readable on the public clock; the `breakout-to-call` chart starts there.
 

@@ -18,18 +18,24 @@ import psycopg
 from db.bitemporal import append_fact
 from domain.enums import InstrumentKind
 from domain.security import Security
-from ingest.funds.source import FundSharesSource, FundSharesUnavailable, default_fund_source
+from ingest.funds.source import (
+    FIRST_SOURCE_FAILED,
+    FundSharesSource,
+    FundSharesUnavailable,
+    default_fund_source,
+)
 
 
 @dataclass(frozen=True)
 class FundSharesResult:
     """The fund-shares leg's receipt: ``appended`` = a first sample for its ``d``; ``reversioned`` = a
-    changed count re-stored for an already-sampled ``d`` (a restatement) — the exceptional path,
-    surfaced loudly only when nonzero. At most one of the two is 1 per run (one snapshot per pull).
+    changed count re-stored for an already-sampled ``d`` (a restatement), the exceptional path.
+    At most one of the two is 1 per run. ``first_source_failed``: why a backup source gave the sample.
     """
 
     appended: int
     reversioned: int
+    first_source_failed: str | None = None
 
     @property
     def total(self) -> int:
@@ -95,11 +101,13 @@ def ingest_fund_shares_for_security(
         # the composite raises with both stories; a bare adapter returning None lands here — the same
         # visible "no source" condition either way, never a quiet skip (#7/#9)
         raise FundSharesUnavailable(f"no samplable fund-shares source for {sec.ticker}")
+    failed = snap.get(FIRST_SOURCE_FAILED)
     prior = stored_shares_for_day(conn, sec.id, snap["d"], tenant_id=tenant_id)
     # counts are integral; abs_tol 0.5 makes an integer-equal re-sample a skip while any real change
     # (creations/redemptions move whole creation units, >=~10k shares) re-versions
     if prior is not None and math.isclose(prior, float(snap["shares_out"]), abs_tol=0.5):
-        return FundSharesResult(0, 0)  # same (d, count) — an idempotent re-sample appends nothing
+        # same (d, count) — an idempotent re-sample appends nothing
+        return FundSharesResult(0, 0, failed)
     append_fact(
         conn,
         "fact_fund_shares",
@@ -113,4 +121,4 @@ def ingest_fund_shares_for_security(
             "valid_from": snap["d"],
         },
     )
-    return FundSharesResult(1, 0) if prior is None else FundSharesResult(0, 1)
+    return FundSharesResult(1, 0, failed) if prior is None else FundSharesResult(0, 1, failed)

@@ -17,6 +17,7 @@ from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any
 
+from db import ops_issue
 from pipeline import cron_run_log
 from pipeline.fundamentals_failures import EVALUATED_KEY, evaluated_pass
 
@@ -238,7 +239,7 @@ def record_non_session(
 ) -> None:
     """Keep the fact that a catch-up or scheduled-shape run met a non-session date (the newest
     ``NON_SESSION_KEEP``), with who ran it (``run_kind``: ``cron`` = the sidecar, else a person). FAIL-OPEN: any
-    error is swallowed, so the caller's exit code never changes."""
+    error is counted in the issue log, never raised, so the caller's exit code never changes."""
     try:
         target = path or non_session_path()
         at = (now or datetime.now(timezone.utc)).astimezone(timezone.utc)
@@ -254,8 +255,8 @@ def record_non_session(
         tmp = target.with_name(f".{target.name}.tmp")
         tmp.write_text(json.dumps({"entries": rows}, indent=2), encoding="utf-8")
         os.replace(tmp, target)
-    except Exception:  # noqa: BLE001 — fail-open by contract
-        pass
+    except Exception as exc:  # noqa: BLE001 — fail-open by contract
+        ops_issue.run_record_not_saved("non_session", type(exc).__name__)  # quiet: in the issue log
 
 
 @dataclass(frozen=True)

@@ -215,7 +215,7 @@ window.FLOWCHART_DATA = {
       details: [
         "`_resolve_shell`: fetches `submissions/CIK<10>.json` (memoized per CIK for the run); if `parse_identity(subs).sector == 'Blank Checks'`, admits CIK to `shells` and durably enriches its canonical `security_master` row via `enrich_for_ciks`.",
         "Non-6770 fallback: if SIC is not `Blank Checks` but `is_spac_name` matches the company or submissions name (`Acquisition Corp/Holdings/Company` or `SPAC`), tracks the CIK for events without mutating `security_master.sector`.",
-        "`_items_for`: for every collected `8-K`/`8-K/A`, reads the parallel `items` array from `submissions` (`parse_item_codes`); returns `None` if the accession is not listed yet or the submissions read failed (that failure is swallowed, not put on `errors`). `None` contributes nothing to state; only a re-scan while the filing is still inside the `days` window re-versions it.",
+        "`_items_for`: for every collected `8-K`/`8-K/A`, reads the parallel `items` array from `submissions` (`parse_item_codes`); returns `None` if the accession is not listed yet or the submissions read failed (a failed read puts the filing on the run's skips, `spac_items_unread`, for Admin's Skipped filings card). `None` contributes nothing to state; only a re-scan while the filing is still inside the `days` window re-versions it.",
         "Canonical master join (`master.ids_for_ciks`): sets `security_id` when present, `NULL` for off-master shells (never dropped, invariant #9)."
       ],
       invariants: ["#3 Deterministic triggers", "#9 Recall is sacred", "#11 Exact membership"],
@@ -670,7 +670,7 @@ window.FLOWCHART_DATA = {
     },
     limits: [
       "An 8-K from a never-seen SPAC shell whose CIK is neither `Blank Checks` in `security_master` nor already in `fact_spac_event` is skipped (whole-market 8-K volume prevents per-8-K submissions lookups). The pre-radar shell sweep (only companies already in `security_master` with a units ticker or an acquisition-company name) and merger-specific `ACCRETE_FORMS` narrow this gap; they do not close it.",
-      "An 8-K whose item codes were unknown when scanned (not yet listed in the filer's submissions, or the read failed silently) keeps `items` NULL once it leaves the 3-day window, so a 1.01, 1.02 or 2.01 on it never moves `deal_state`.",
+      "An 8-K whose item codes were unknown when scanned (not yet listed in the filer's submissions, or the read failed, which Admin's Skipped filings card lists) keeps `items` NULL once it leaves the 3-day window, so a 1.01, 1.02 or 2.01 on it never moves `deal_state`.",
       "`fact_spac_match` captures matched terms at scan time (a later card term-set edit re-matches stored filings only when `pipeline.spac_radar` is re-run with a `--days` window that covers them).",
       "Neither `company_tickers_mf.json` nor the Nasdaq Trader symbol directories carry historical dates, so `fact_fund_symbol` dates each symbol to the night first observed and a `--since` backfill marks symbols once on the night it runs.",
       "Nasdaq listing sightings match only symbols already discovered via SEC's ticker file or a filing header, so an out-of-order backfill can date an older listing to the night its ticker first appeared.",

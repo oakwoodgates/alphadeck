@@ -458,7 +458,7 @@ def test_the_step_uses_the_recurring_sec_client_in_the_pass_s_mode():
 # --- the artifact amend --------------------------------------------------------------------------------------------
 
 
-def test_the_block_lands_only_on_this_pass_s_finished_artifact(tmp_path):
+def test_the_block_lands_only_on_this_pass_s_finished_artifact(tmp_path, ops_issue_sink):
     started = datetime(2026, 11, 13, 3, 30, tzinfo=timezone.utc)
     path = tmp_path / "a.json"
 
@@ -489,6 +489,14 @@ def test_the_block_lands_only_on_this_pass_s_finished_artifact(tmp_path):
         )
         is None
     )
+    # each block that did not land is counted in the issue log, by its key and why
+    assert {(r.kind, r.subject) for r in ops_issue_sink.reports} == {("run_record_not_saved", "k")}
+    assert [r.message for r in ops_issue_sink.reports] == [
+        "the record is not a finished pass's",
+        "the record is not a finished pass's",
+        "the record is another pass's",
+        "the record is missing",
+    ]
 
 
 # --- the operator's hand run (the fork: no cron, no User-Agent) ------------------------------------------------------

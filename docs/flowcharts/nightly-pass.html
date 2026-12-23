@@ -731,7 +731,7 @@ window.FLOWCHART_DATA = {
       details: [
         "Of the stale feeds and failing pairs, only what is new pages; closed tapes and acknowledged rows never page as newly stale. Skipped filings never page.",
         "With no evaluated baseline yet, the current inventory pages once. A `--no-live` pass is recorded but never a baseline.",
-        "The skipped-filing diff is computed here, against the last evaluated live pass, and printed only by the CLI's report at the exit step: a line per filing that pass did not skip, then one quiet line per kind with its known and new counts. The artifact keeps the counts per kind and one compact row per filing for Admin's Skipped filings card (Issues tab); a new loss also adds a Nightly issues line. The SPAC and fund radars run later: the filings they left out for an unreadable date are added to the finished artifact then (`_record_radar_skips`)."
+        "The skipped-filing diff is computed here, against the last evaluated live pass, and printed only by the CLI's report at the exit step: a line per filing that pass did not skip, then one quiet line per kind with its known and new counts. The artifact keeps the counts per kind and one compact row per filing for Admin's Skipped filings card (Issues tab); a new loss also adds a Nightly issues line. The SPAC and fund radars run later: the filings they left out for an unreadable date, and SPAC 8-Ks stored without their item codes, are added to the finished artifact then (`_record_radar_skips`)."
       ],
       invariants: ["#7 Inverse loudness", "#9 Recall is sacred"],
       code: [
@@ -1450,7 +1450,7 @@ window.FLOWCHART_DATA = {
       sub: "GET /admin/status · nightly_issues",
       summary: "What is true now about the nightly, derived on read from the finished live artifacts.",
       details: [
-        "Failed passenger legs and since when, late steps that never finished, theses whose fundamentals step raised, theses not evaluated, a bad `ALPHADECK_CRON_AT`, the last non-session no-op.",
+        "Failed passenger legs and since when, the pass's own failed steps (Massive.com's split list, the call-off check, a catch-up's read of what was already recorded), late steps that never finished, theses whose fundamentals step raised, theses not evaluated, a bad `ALPHADECK_CRON_AT`, the last non-session no-op.",
         "One line per loss kind of skipped filing with new filings on the newest evaluated live pass, linking to the Skipped filings card on the Issues tab (`skip_list.new_loss_lines`). It reads the newest such pass even when that is a catch-up that walked only some theses.",
         "A night more than 10% of whose judged companies had no close (`missing_closes.standing_short_night`), until a later session is judged or a full pass finds the closes."
       ],

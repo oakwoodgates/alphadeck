@@ -2951,8 +2951,7 @@ class AdminMasterRefreshOut(BaseModel):
     """The weekly company-list refresh (``python -m pipeline.populate_master --live --apply``), as ONE
     plain-English line from its newest APPLIED run artifact (``data/master_runs``) — e.g. "Company list ·
     refreshed Oct 25 · 298 new · 23 renames · 0 conflicts". Backend-authored copy (the FE renders, never
-    composes). ``attention`` is true only when the run left a CONFLICT (a ticker another company holds — not
-    applied) or failed: the one case worth a louder line.
+    composes). The line also says when that run could not refresh the fund list or keep SEC's file.
 
     ``conflicts`` lists those unapplied changes, from the newest FINISHED run (``refreshed_on``); when the newest
     run failed, ``conflicts_from`` names the finished run they come from. ``conflicts_error`` says why the live
@@ -2961,7 +2960,7 @@ class AdminMasterRefreshOut(BaseModel):
     be read at all, so one may be missing from the list. ``successor_scan_unread`` = the successor-CIK scan could not
     be fully read, so a conflict may be a possible successor without saying so, and no rename is offered. ``renames`` lists the steward's standing renames, each with its
     Undo (it stays after its conflict clears). ``attention`` is true while an OWED conflict stands (touching a live
-    basket, neither acknowledged nor renamed) or when the newest run failed."""
+    basket, neither acknowledged nor renamed) or when the newest run failed, whole or in part."""
 
     line: str
     ran_at: datetime
@@ -3283,6 +3282,18 @@ class AdminNightlyPassengerOut(BaseModel):
     sample: str | None = None
 
 
+class AdminNightlyStepOut(BaseModel):
+    """One of the pass's own steps that went wrong on the newest finished live pass that ran it
+    (``pipeline/failed_steps.py``): ``what`` in plain words and ``detail``, the failure on one line. ``passes`` = how
+    many such passes running, ``since`` = the as-of of the oldest of them."""
+
+    step: str
+    what: str
+    detail: str | None = None
+    passes: int = 1
+    since: date | None = None
+
+
 class AdminNightlyCompanyOut(BaseModel):
     """One company a fundamentals data flag holds today: ``since`` = the as-of the flag dates from, ``error`` = the
     refresh error on one line (refresh failed) or who held the company (refresh skipped), ``last_clean`` = the as-of it last read clean (newly missing).
@@ -3350,6 +3361,8 @@ class AdminNightlyIssuesOut(BaseModel):
     ``passenger_failures`` = the passenger legs that failed on the newest finished live pass that reported
     its legs (``asof``), each with how many such passes running. ``late_steps_unfinished_asof`` = the newest finished
     live pass's late steps did not finish and its run timeout has passed.
+    ``failed_steps`` = the pass's own steps that failed while it carried on: Massive.com's split list, the check for
+    canceled splits, and a catch-up's read of the theses already recorded.
     ``thesis_fundamentals_errors`` = how many theses' whole fundamentals step raised, each judged on the newest pass
     that evaluated the refresh and ran that thesis (a catch-up's skipped theses keep their earlier verdict); the
     as-of is the newest deciding pass's. A count, never a card name.
@@ -3368,6 +3381,7 @@ class AdminNightlyIssuesOut(BaseModel):
 
     asof: date | None = None
     passenger_failures: list[AdminNightlyPassengerOut] = []
+    failed_steps: list[AdminNightlyStepOut] = []
     thesis_fundamentals_errors: int = 0
     thesis_fundamentals_errors_asof: date | None = None
     fundamentals_not_evaluated_since: date | None = None

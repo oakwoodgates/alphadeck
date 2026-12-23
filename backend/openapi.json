@@ -15472,7 +15472,7 @@
           "ran_at"
         ],
         "title": "AdminMasterRefreshOut",
-        "description": "The weekly company-list refresh (``python -m pipeline.populate_master --live --apply``), as ONE\nplain-English line from its newest APPLIED run artifact (``data/master_runs``) \u2014 e.g. \"Company list \u00b7\nrefreshed Oct 25 \u00b7 298 new \u00b7 23 renames \u00b7 0 conflicts\". Backend-authored copy (the FE renders, never\ncomposes). ``attention`` is true only when the run left a CONFLICT (a ticker another company holds \u2014 not\napplied) or failed: the one case worth a louder line.\n\n``conflicts`` lists those unapplied changes, from the newest FINISHED run (``refreshed_on``); when the newest\nrun failed, ``conflicts_from`` names the finished run they come from. ``conflicts_error`` says why the live\noverlay (the current rows, baskets, tapes, the successor scan and the steward's actions) could not be read; the\nrows then carry what the run recorded alone. ``conflicts_unreadable`` counts the run's conflicts that could not\nbe read at all, so one may be missing from the list. ``successor_scan_unread`` = the successor-CIK scan could not\nbe fully read, so a conflict may be a possible successor without saying so, and no rename is offered. ``renames`` lists the steward's standing renames, each with its\nUndo (it stays after its conflict clears). ``attention`` is true while an OWED conflict stands (touching a live\nbasket, neither acknowledged nor renamed) or when the newest run failed."
+        "description": "The weekly company-list refresh (``python -m pipeline.populate_master --live --apply``), as ONE\nplain-English line from its newest APPLIED run artifact (``data/master_runs``) \u2014 e.g. \"Company list \u00b7\nrefreshed Oct 25 \u00b7 298 new \u00b7 23 renames \u00b7 0 conflicts\". Backend-authored copy (the FE renders, never\ncomposes). The line also says when that run could not refresh the fund list or keep SEC's file.\n\n``conflicts`` lists those unapplied changes, from the newest FINISHED run (``refreshed_on``); when the newest\nrun failed, ``conflicts_from`` names the finished run they come from. ``conflicts_error`` says why the live\noverlay (the current rows, baskets, tapes, the successor scan and the steward's actions) could not be read; the\nrows then carry what the run recorded alone. ``conflicts_unreadable`` counts the run's conflicts that could not\nbe read at all, so one may be missing from the list. ``successor_scan_unread`` = the successor-CIK scan could not\nbe fully read, so a conflict may be a possible successor without saying so, and no rename is offered. ``renames`` lists the steward's standing renames, each with its\nUndo (it stays after its conflict clears). ``attention`` is true while an OWED conflict stands (touching a live\nbasket, neither acknowledged nor renamed) or when the newest run failed, whole or in part."
       },
       "AdminMissingCloseOut": {
         "properties": {
@@ -15782,6 +15782,14 @@
             "title": "Passenger Failures",
             "default": []
           },
+          "failed_steps": {
+            "items": {
+              "$ref": "#/components/schemas/AdminNightlyStepOut"
+            },
+            "type": "array",
+            "title": "Failed Steps",
+            "default": []
+          },
           "thesis_fundamentals_errors": {
             "type": "integer",
             "title": "Thesis Fundamentals Errors",
@@ -15900,7 +15908,7 @@
         },
         "type": "object",
         "title": "AdminNightlyIssuesOut",
-        "description": "What about the nightly pass is true NOW (``pipeline/nightly_issues.py``), derived on read from the newest run\nartifacts, the Settings and the non-session record; every field empty or null when fine, and the whole block\nnull when nothing is. The block itself is never a cron verdict, never paged.\n\n``passenger_failures`` = the passenger legs that failed on the newest finished live pass that reported\nits legs (``asof``), each with how many such passes running. ``late_steps_unfinished_asof`` = the newest finished\nlive pass's late steps did not finish and its run timeout has passed.\n``thesis_fundamentals_errors`` = how many theses' whole fundamentals step raised, each judged on the newest pass\nthat evaluated the refresh and ran that thesis (a catch-up's skipped theses keep their earlier verdict); the\nas-of is the newest deciding pass's. A count, never a card name.\n``fundamentals_not_evaluated_since`` = a thesis's newest passes did not evaluate the fundamentals refresh; the\nas-of since which. ``refresh_failed``, ``refresh_skipped`` and ``newly_missing`` = the companies the data flags\n``fundamentals_refresh_failed``, ``fundamentals_refresh_skipped`` (another job held the company) and\n``fundamentals_newly_missing`` hold today. ``cron_at_fallback`` = the\nconfigured ``ALPHADECK_CRON_AT`` (``cron_at_configured``, one line of at most 40 characters) is not a valid\n``HH:MM``, so the sidecar runs at 22:30. ``non_session`` = the newest catch-up or scheduled-shape run on a\nnon-session date, within the last seven days. ``skipped_filings_new`` = the loss kinds of skipped filing with\nnew filings on the newest finished live pass, one line per kind. ``missing_closes`` = the line for a night\nmore than 10% of whose judged companies had no close (how many of how many, and the session); it also makes\nthe cron verdict ``unhealthy``. ``read_error`` = some part of this block could\nnot be read: that part reads as empty, the rest is shown."
+        "description": "What about the nightly pass is true NOW (``pipeline/nightly_issues.py``), derived on read from the newest run\nartifacts, the Settings and the non-session record; every field empty or null when fine, and the whole block\nnull when nothing is. The block itself is never a cron verdict, never paged.\n\n``passenger_failures`` = the passenger legs that failed on the newest finished live pass that reported\nits legs (``asof``), each with how many such passes running. ``late_steps_unfinished_asof`` = the newest finished\nlive pass's late steps did not finish and its run timeout has passed.\n``failed_steps`` = the pass's own steps that failed while it carried on: Massive.com's split list, the check for\ncanceled splits, and a catch-up's read of the theses already recorded.\n``thesis_fundamentals_errors`` = how many theses' whole fundamentals step raised, each judged on the newest pass\nthat evaluated the refresh and ran that thesis (a catch-up's skipped theses keep their earlier verdict); the\nas-of is the newest deciding pass's. A count, never a card name.\n``fundamentals_not_evaluated_since`` = a thesis's newest passes did not evaluate the fundamentals refresh; the\nas-of since which. ``refresh_failed``, ``refresh_skipped`` and ``newly_missing`` = the companies the data flags\n``fundamentals_refresh_failed``, ``fundamentals_refresh_skipped`` (another job held the company) and\n``fundamentals_newly_missing`` hold today. ``cron_at_fallback`` = the\nconfigured ``ALPHADECK_CRON_AT`` (``cron_at_configured``, one line of at most 40 characters) is not a valid\n``HH:MM``, so the sidecar runs at 22:30. ``non_session`` = the newest catch-up or scheduled-shape run on a\nnon-session date, within the last seven days. ``skipped_filings_new`` = the loss kinds of skipped filing with\nnew filings on the newest finished live pass, one line per kind. ``missing_closes`` = the line for a night\nmore than 10% of whose judged companies had no close (how many of how many, and the session); it also makes\nthe cron verdict ``unhealthy``. ``read_error`` = some part of this block could\nnot be read: that part reads as empty, the rest is shown."
       },
       "AdminNightlyNonSessionOut": {
         "properties": {
@@ -16026,6 +16034,53 @@
         ],
         "title": "AdminNightlySkipOut",
         "description": "A loss kind of skipped filing with new filings on the newest finished live pass (``pipeline/skip_list.py``):\nthe kind, its label and how many are new. The list is the Issues tab's Skipped filings card."
+      },
+      "AdminNightlyStepOut": {
+        "properties": {
+          "step": {
+            "type": "string",
+            "title": "Step"
+          },
+          "what": {
+            "type": "string",
+            "title": "What"
+          },
+          "detail": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Detail"
+          },
+          "passes": {
+            "type": "integer",
+            "title": "Passes",
+            "default": 1
+          },
+          "since": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Since"
+          }
+        },
+        "type": "object",
+        "required": [
+          "step",
+          "what"
+        ],
+        "title": "AdminNightlyStepOut",
+        "description": "One of the pass's own steps that went wrong on the newest finished live pass that ran it\n(``pipeline/failed_steps.py``): ``what`` in plain words and ``detail``, the failure on one line. ``passes`` = how\nmany such passes running, ``since`` = the as-of of the oldest of them."
       },
       "AdminNoSecFactsCompanyOut": {
         "properties": {
