@@ -12,8 +12,8 @@
 <script>
 window.FLOWCHART_DATA = {
   verified: {
-    date: "2026-12-22",
-    fingerprint: "b3178c8a6996d029",
+    date: "2026-12-23",
+    fingerprint: "7cfaa909e197846c",
     files: {
       "backend/app/routers/fund_radar.py": "5c77c1eccdab",
       "backend/app/routers/radar.py": "08781e8f02f1",
@@ -27,7 +27,7 @@ window.FLOWCHART_DATA = {
       "backend/ingest/edgar/dailyindex.py": "5c0c7a3afb7a",
       "backend/ingest/sec_budget.py": "8ee5d084cde8",
       "backend/pipeline/business_corpus.py": "11a56bcfcf43",
-      "backend/pipeline/daily.py": "e420588a9770",
+      "backend/pipeline/daily.py": "4a1181daeb25",
       "backend/pipeline/fund_radar.py": "7c3f712c31f7",
       "backend/pipeline/gardener.py": "d342faf2dabd",
       "backend/pipeline/spac_radar.py": "543400092531",
@@ -610,7 +610,7 @@ window.FLOWCHART_DATA = {
       head: ["Entry point, route, or CLI", "Who", "Enforced by"],
       rows: [
         [
-          "Nightly passenger legs (`shell_sweep`, `spac_radar`, `fund_radar`, followed by `audit_submissions`, `platform_extraction`, and `vendor_share_evidence` in `pipeline/daily.py`)",
+          "Nightly passenger legs (`shell_sweep`, `spac_radar`, `fund_radar`, followed by `audit_submissions`, `platform_extraction`, `onboarding_retry`, and `vendor_share_evidence` in `pipeline/daily.py`)",
           "Machine (cron sidecar), Steward (`POST /admin/run-daily`), or Operator (live `pipeline.daily`)",
           "`backend/scripts/daily_cron.sh`, `require_super_admin`; fail-open on own connections while Lock ID 1 (`LOCK_ID_CALL_OF_RECORD`) is held; subprocess `sys.modules` guard in `tests/radar/test_fund_match.py::test_the_radar_never_imports_the_call_machinery` and AST guard in `tests/radar/test_shell_sweep.py::test_shell_sweep_cannot_touch_the_call_path_or_the_llm`"
         ],

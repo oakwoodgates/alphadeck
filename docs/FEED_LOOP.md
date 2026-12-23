@@ -43,10 +43,12 @@ model runs on this path (invariant 3): every fact is a filing or a price bar.
 | i | The health page | `assess_health` | Fail-open |
 | j | Passenger legs: shell sweep, SPAC radar, fund radar, the audit's missing filings | `radar/shell_sweep.py`, `radar/spac.py`, `radar/funds.py`, `pipeline/audit_submissions.py` | Fail-open; failures go on the artifact (`passenger_failures`) |
 | k | Platform-value extraction | `pipeline/nightly_extraction.py` | Fail-open; its block is added to the finished artifact, and an error block counts in `passenger_failures` |
+| k2 | First loads that failed or never finished, tried again (the cron's live pass only) | `pipeline/onboard_retry.py` | Fail-open; its block is added to the finished artifact; a name that failed again or an early stop counts in `passenger_failures` |
 | l | Massive.com share counts for the steward's share-count queue, then the filing search, last | `pipeline/vendor_share_evidence.py` | Fail-open; one quiet report line each |
 
 Leg a, the shell sweep and the two radars of leg j, and leg l run on a live pass only. On a `--no-live` pass
 the audit's missing filings and leg k fetch nothing and write a skipped block onto the artifact.
+Leg k2's bounds are [INGEST](INGEST.md)'s ("Cold names (onboarding)").
 Each fail-open leg uses its own connection, so its fault cannot reach the per-thesis counters or the
 recording gate. Leg k budgets against what is left of the pass's time limit ([PLATFORM_EXTRACTION](PLATFORM_EXTRACTION.md), "The nightly step"); the fund radar is
 [FUND_RADAR](FUND_RADAR.md)'s.

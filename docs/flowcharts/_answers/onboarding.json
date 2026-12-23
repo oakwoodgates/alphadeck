@@ -10,7 +10,7 @@
     },
     {
       "question": "A name's Form 4 leg fails on three onboarding runs. Where does anyone see it, and what does the nightly do with it meanwhile?",
-      "answer": "It is `failed`: loud on Admin with Retry, and failed in the card's onboarding read. The nightly keeps the windowed walk, every card holding it records `ingest_fresh=false`, and the editions nightly holds those cards until Retry and a `done` run."
+      "answer": "It is `failed`: loud on Admin with Retry, and failed in the card's onboarding read. The nightly keeps the windowed walk, every card holding it records `ingest_fresh=false`, and the editions nightly holds those cards until a `done` run. Late in the cron's pass the nightly also tries the load again, on up to three nights; after that only Retry starts it."
     },
     {
       "question": "A batch of 400 cold names is queued. What does tonight's pass do with them?",

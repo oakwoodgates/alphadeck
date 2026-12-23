@@ -1,6 +1,6 @@
 # Volume breakout to call flowchart
 
-> **Verified against code, 2026-12-22.** The 33 backend files this chart cites are unchanged since that check (docstrings, comments and whitespace aside).
+> **Verified against code, 2026-12-23.** The 33 backend files this chart cites are unchanged since that check (docstrings, comments and whitespace aside).
 
 How a volume breakout on one basket member becomes a call, traced from the code: the settled end-of-day bars a detector reads, the three detectors that supply the confirmation key, the convictions it needs on the same name, the risks that withhold or de-arm it, the member call and the card it rolls into, and the record and the push. Read this companion beside the interactive chart, [breakout-to-call.html](./breakout-to-call.html); the owning docs are `docs/CALL_LOGIC.md` and `docs/DETECTORS.md`.
 
