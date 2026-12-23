@@ -142,14 +142,14 @@ def _newest():
 def _asof(doc) -> date | None:
     try:
         return date.fromisoformat(str(doc["asof"])[:10]) if doc else None
-    except (KeyError, ValueError):
+    except (KeyError, ValueError):  # quiet: the list still shows, with its run day blank
         return None
 
 
 def _started(doc) -> datetime | None:
     try:
         return datetime.fromisoformat(str(doc["started_at"])) if doc else None
-    except (KeyError, ValueError):
+    except (KeyError, ValueError):  # quiet: the list still shows, with the run's start blank
         return None
 
 
@@ -271,7 +271,7 @@ def _ciks(conn: psycopg.Connection, ids: set[str]) -> dict[str, str | None]:
     for s in ids:
         try:
             uuids.append(UUID(s))
-        except ValueError:
+        except ValueError:  # quiet: the row is still listed, without a ticker or CIK
             continue
     if not uuids:
         return {}
@@ -288,7 +288,7 @@ def _url(cik: str | None, accession: str) -> str | None:
         return None  # a filing SEC's list gave no accession for
     try:
         return filing_index_url(cik, accession) if cik else None
-    except ValueError:
+    except ValueError:  # quiet: the filing is still listed, without a link
         return None
 
 

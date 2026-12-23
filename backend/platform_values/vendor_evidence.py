@@ -123,7 +123,7 @@ def filing_hits(search: Mapping[str, Any]) -> list[FilingHit]:
     for h in search.get("hits") or []:
         accession = str(h.get("accession") or "")
         if not accession:
-            continue
+            continue  # quiet: every stored hit has an accession, so this cannot happen
         url: str | None = None
         if cik.isdigit():
             folder = f"{base}/{int(cik)}/{accession.replace('-', '')}"

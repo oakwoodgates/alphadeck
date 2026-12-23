@@ -327,12 +327,12 @@ def chain_map(inputs: MapInputs, *, asof: date) -> ChainMap:
                 side = ROLE_SIDE[role]
                 n = node(f"rail:{side}|{ck}", ck, r)
                 rail_rows[side].append((ROLE_ORDER.index(role), n, role))
-            continue
+            continue  # quiet: drawn once on its role's rail instead of in a column
         if role is not None and r.segment in SILENT_LABELS:
-            continue  # the Context and Bench columns hold the names with no role
+            continue  # quiet: the Context and Bench columns hold the names with no role
         ckey, kind, label = column_of(r.segment)
         if (ckey, ck) in seen_in_column:
-            continue  # a company is one node per column
+            continue  # quiet: a company is one node per column
         seen_in_column.add((ckey, ck))
         cols.setdefault(ckey, (kind, label, []))[2].append(node(f"{ckey}|{ck}", ck, r))
 

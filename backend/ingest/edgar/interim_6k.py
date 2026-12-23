@@ -128,7 +128,7 @@ def tagged_6ks(submissions: dict[str, Any]) -> list[TaggedSixK]:
     out: list[TaggedSixK] = []
     for i, form in enumerate(forms):
         if form != "6-K" or parse_is_xbrl(at("isXBRL", i)) is not True:
-            continue
+            continue  # quiet: not a 6-K, or one with no tagged numbers
         filed, report = _iso(at("filingDate", i)), _iso(at("reportDate", i))
         if filed is None or report is None or not at("accessionNumber", i):
             continue
@@ -235,7 +235,7 @@ def fetch_interim(
         url = f"{base}/{doc}"
         raw = client.get_text(url, f"forms/{filing.accession}/{doc}")
         if "nonfraction" not in raw.lower():
-            continue
+            continue  # quiet: this document tags no counts; with none left the result is ``no-share-count``, flagged
         reading = read_interim(raw, filing, url)
         if reading is not None:
             return reading, "read"

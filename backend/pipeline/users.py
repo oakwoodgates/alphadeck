@@ -377,10 +377,10 @@ def _report_reset(conn: psycopg.Connection, email: str) -> None:
         conn.rollback()  # end the read
         if row is not None:
             access_issues.account_event("password_reset", row["id"], access_issues.BY_CLI, now=True)
-    except Exception as exc:  # noqa: BLE001
+    except Exception as exc:  # noqa: BLE001  # quiet: the note below tells the steward
         try:
             conn.rollback()
-        except Exception:  # noqa: BLE001
+        except Exception:  # noqa: BLE001  # quiet: the note below still prints
             pass
         print(
             f"note: the reset is done; its issue-log report failed ({type(exc).__name__})",
@@ -511,7 +511,7 @@ def run(
             emit(f"added OAuth client {args.client_id.strip()} ({kind})")
             if secret is not None:
                 emit(f"client secret (shown once): {secret}")
-    except UserError as exc:
+    except UserError as exc:  # quiet: the refusal is printed and exits 1
         conn.rollback()
         emit(f"refused: {exc}")
         return 1

@@ -145,7 +145,7 @@ class OpenAIResponsesProvider:
             raise LLMTruncated(f"tool call '{tool.name}' was cut off", partial=partial or None)
         for call in _items(data, "function_call"):
             if call.get("name") != tool.name:
-                continue
+                continue  # quiet: a call to some other tool, not the one asked for
             args = _parse_args(call.get("arguments"))
             if args is None:
                 _log.warning("LLM tool call '%s' returned arguments that are not JSON", tool.name)

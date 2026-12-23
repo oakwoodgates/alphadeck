@@ -143,7 +143,7 @@ def spac_tape(
     for mr in match_rows:
         name = thesis_name.get(mr["thesis_id"])
         if name is None:  # archived/deleted thesis — a stale match never renders a ghost badge
-            continue
+            continue  # quiet: a match to an archived or deleted card gets no badge
         matches_by_accession.setdefault(mr["accession"], []).append(
             SpacMatchOut(
                 thesis_id=mr["thesis_id"],

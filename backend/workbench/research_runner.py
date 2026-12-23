@@ -33,10 +33,10 @@ def assert_single_worker(env: Mapping[str, str]) -> None:
     for var in ("WEB_CONCURRENCY", "UVICORN_WORKERS"):
         raw = env.get(var)
         if raw is None or not raw.strip():
-            continue
+            continue  # quiet: not set, so there is no worker count to check
         try:
             workers = int(raw.strip())
-        except ValueError:
+        except ValueError:  # quiet: the web server ignores the value too, and starts one worker
             _log.warning("%s=%r is not an integer — ignoring (uvicorn would too)", var, raw)
             continue
         if workers > 1:

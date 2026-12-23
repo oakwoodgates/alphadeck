@@ -64,7 +64,7 @@ def latest_master_run(
             continue
         if isinstance(doc, dict) and doc.get("kind") == PASS_KIND and doc.get("mode") == MODE_APPLY:
             if finished_only and doc.get("status") != _STATUS_FINISHED:
-                continue
+                continue  # quiet: a failed run holds no conflict list; the caller asked for a finished one
             return doc
     return None
 
@@ -106,7 +106,7 @@ def run_date(doc: dict[str, Any]) -> date | None:
     """The market date a run artifact started on (``None`` when its stamp is unreadable)."""
     try:
         return _market_date(datetime.fromisoformat(str(doc["started_at"])))
-    except (KeyError, ValueError, TypeError):
+    except (KeyError, ValueError, TypeError):  # quiet: None is the documented unreadable stamp
         return None
 
 
@@ -182,7 +182,7 @@ def run(
             return 0
         try:
             ran = datetime.fromisoformat(str(last.get("finished_at") or last["started_at"]))
-        except (KeyError, ValueError):
+        except (KeyError, ValueError):  # quiet: no readable date, so the refresh runs
             ran = None
         if ran is not None and started - ran < timedelta(days=if_stale_days):
             print(
@@ -209,7 +209,7 @@ def run(
             lock = acquire_job_lock(
                 lock_id=LOCK_ID_MASTER_REFRESH, holder="master-refresh", what="company-list refresh"
             )
-        except JobAlreadyRunning as e:
+        except JobAlreadyRunning as e:  # quiet: refused before any read; exit 75 tells the caller
             print(f"company-list: REFUSED — {e}; nothing written (exit {EXIT_ALREADY_RUNNING})")
             return EXIT_ALREADY_RUNNING
         holder = lock.call_of_record_holder()
@@ -284,9 +284,9 @@ def _refresh(
             raw = sec_tickers.read_cached_raw(cache_dir)
             file_at = sec_tickers.cached_at(cache_dir)
         rows = sec_tickers.quadruples(raw)
-    except CacheMiss:
+    except CacheMiss:  # quiet: failed() records the run as failed
         return failed("no cached copy of SEC's company_tickers_exchange.json — run with --live")
-    except Exception as e:  # noqa: BLE001 — a fetch / parse fault is the run's failure, one line
+    except Exception as e:  # noqa: BLE001  # quiet: failed() records the run as failed
         return failed(f"reading SEC's company file: {type(e).__name__}: {e}")
     doc["source"] = {
         "live": live,
@@ -306,7 +306,7 @@ def _refresh(
             conn.read_only = True  # structurally a look: the dry run cannot write a row
         try:
             plan = master_refresh.plan_refresh(conn, rows, tenant_id=tenant_id)
-        except Exception as e:  # noqa: BLE001
+        except Exception as e:  # noqa: BLE001  # quiet: failed() records the run as failed
             conn.rollback()
             return failed(f"planning: {type(e).__name__}: {e}")
         for line in plan.report_lines():
@@ -320,7 +320,7 @@ def _refresh(
         try:
             written = master_refresh.apply_plan(conn, plan)
             conn.commit()
-        except Exception as e:  # noqa: BLE001 — rolled back whole: nothing written
+        except Exception as e:  # noqa: BLE001  # quiet: failed() records the run as failed
             conn.rollback()
             return failed(f"applying (rolled back, nothing written): {type(e).__name__}: {e}")
     finally:

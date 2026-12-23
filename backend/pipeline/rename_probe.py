@@ -276,7 +276,7 @@ def _clip(s: str) -> str:
 def _positive(v: object) -> float | None:
     try:
         f = float(v)  # type: ignore[arg-type]
-    except (TypeError, ValueError):
+    except (TypeError, ValueError):  # quiet: no usable close; the overlap leaves it out
         return None
     return f if f > 0 else None
 
@@ -323,9 +323,9 @@ def renamed_rows(results: Iterable) -> list[tuple]:
         names = {x.security_id: x for x in getattr(r, "ingested", ()) or ()}
         for s in getattr(r, "tape_stale", ()) or ():
             if feed_kind(s.kind).key != PRICE.key or not s.renamed or not s.edgar_tickers:
-                continue
+                continue  # quiet: not a renamed price row with symbols to probe
             if s.security_id in seen:
-                continue
+                continue  # quiet: already listed from another thesis
             seen.add(s.security_id)
             out.append((s, names.get(s.security_id)))
     return out
@@ -364,12 +364,12 @@ def unpriced_rows(results: Iterable) -> list[tuple]:
         names = {x.security_id: x for x in getattr(r, "ingested", ()) or ()}
         for s in getattr(r, "tape_stale", ()) or ():
             if feed_kind(s.kind).key != PRICE.key or not s.unpriceable or s.acknowledged:
-                continue
+                continue  # quiet: not a never-priced row, or the steward chose to keep it unpriced
             if s.security_id in seen:
-                continue
+                continue  # quiet: already listed from another thesis
             name = names.get(s.security_id)
             if not unpriced_candidates(s, name):
-                continue
+                continue  # quiet: EDGAR lists no other symbol; the row stays on the stale list
             seen.add(s.security_id)
             out.append((s, name))
     return out
@@ -388,11 +388,11 @@ def recommend_unpriced(
     Pure."""
     for c in candidates:
         if c.error or c.bars <= 0 or c.last_bar is None:
-            continue
+            continue  # quiet: not recommended; it is still listed with its error or bar count
         if is_tape_stale(c.last_bar, asof=asof, stale_days=stale_days):
-            continue
+            continue  # quiet: not recommended; it is still listed with its last bar
         if c.listing_class != member_class:
-            continue
+            continue  # quiet: not recommended; it is still listed with its class
         return c.symbol
     return None
 
@@ -460,7 +460,7 @@ def run_rename_probe(
                 conn.rollback()
             finally:
                 conn.close()
-        except Exception as e:  # noqa: BLE001 — a probe fault is reported, never a failed pass
+        except Exception as e:  # noqa: BLE001  # quiet: the probe's error reports it
             return RenameProbe(
                 error=f"{type(e).__name__}: {_clip(str(e))}", duration_s=clock() - t0
             )
@@ -476,7 +476,7 @@ def run_rename_probe(
             if sym not in fetched:
                 try:
                     fetched[sym] = list(src.get_bars(sym, allow_live=True, force_refresh=True))
-                except Exception as e:  # noqa: BLE001 — one candidate's fetch, recorded
+                except Exception as e:  # noqa: BLE001  # quiet: the candidate shows this error
                     fetched[sym] = f"{type(e).__name__}: {_clip(str(e))}"
             return fetched[sym]
 
@@ -509,7 +509,7 @@ def run_rename_probe(
                 mark = listing_class(sym)
                 if isinstance(got, str):
                     found.append(UnpricedCandidate(symbol=sym, error=got, listing_class=mark))
-                    continue
+                    continue  # quiet: the candidate above carries its fetch error
                 days = [b.get("d") for b in got if b.get("d") is not None]
                 found.append(
                     UnpricedCandidate(
@@ -619,11 +619,11 @@ def run_auto_adopt(
                     or m["auto_before"]
                     or not m["ticker"]
                 ):
-                    continue
+                    continue  # quiet: not a rename pin, or adopted once before; the recommendation stays for a person
                 new = str(m["ticker"]).upper()
                 cand = next((c for c in rec.candidates if c.symbol.upper() == new), None)
                 if cand is None or not auto_adoptable(cand):
-                    continue
+                    continue  # quiet: the match is short of the automatic rule; the recommendation stays for a person
                 standing = price_feed_repo.standing_change_for(conn, rec.security_id)
                 conn.rollback()
                 if (
@@ -632,7 +632,7 @@ def run_auto_adopt(
                     or (standing.new_symbol, standing.new_basis)
                     != (m["price_symbol"], m["price_symbol_basis"])
                 ):
-                    continue  # the pin is not the standing repair any more — the operator's call
+                    continue  # quiet: a later repair replaced the pin; the recommendation stays for a person
                 row = AutoAdoption(
                     security_id=rec.security_id,
                     ticker=m["ticker"],
@@ -652,12 +652,12 @@ def run_auto_adopt(
                     )
                     conn.commit()
                     out.append(replace(row, change_id=change.id))
-                except Exception as e:  # noqa: BLE001 — one name's write, recorded
+                except Exception as e:  # noqa: BLE001  # quiet: the adoption shows its error
                     conn.rollback()
                     out.append(replace(row, error=f"{type(e).__name__}: {_clip(str(e))}"))
         finally:
             conn.close()
-    except Exception as e:  # noqa: BLE001 — the step is a passenger on the pass
+    except Exception as e:  # noqa: BLE001  # quiet: auto_adopt_error reports it
         return replace(
             probe,
             auto_adopted=tuple(out),
@@ -706,10 +706,10 @@ def describe_unpriced(rec: UnpricedRecommendation) -> str:
     for c in rec.candidates:
         if c.error:
             bits.append(f"{c.symbol}: fetch failed")
-            continue
+            continue  # quiet: the line above says its fetch failed
         if not c.bars:
             bits.append(f"{c.symbol}: no bars")
-            continue
+            continue  # quiet: the line above says it has no bars
         to = f" to {c.last_bar.isoformat()}" if c.last_bar else ""
         bit = f"{c.symbol}: {c.bars} bars{to}"
         if rec.member_class and c.listing_class and c.listing_class != rec.member_class:

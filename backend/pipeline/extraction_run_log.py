@@ -70,7 +70,7 @@ def latest_extraction_run(
         except Exception:  # noqa: BLE001 — skip-unreadable, never a failed read
             continue
         if not isinstance(doc, dict) or doc.get("kind") != KIND:
-            continue
+            continue  # quiet: another job's file, not an extraction run
         if run_kind is None or doc.get("run_kind") == run_kind:
             return doc
     return None

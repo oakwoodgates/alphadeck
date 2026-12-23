@@ -73,7 +73,7 @@ def expected_miss_reasons(rows: Iterable[StaleTape]) -> dict[UUID, str]:
     out: dict[UUID, str] = {}
     for s in rows:
         if feed_kind(s.kind).key != PRICE.key:
-            continue
+            continue  # quiet: another feed's row; only a price 404 can be excused here
         if s.closed:
             out.setdefault(s.security_id, EXPECTED_CLOSED)
         elif s.acknowledged:
@@ -97,7 +97,7 @@ def excuse_expected_misses(
         price_msgs = [m for leg, m in (r.leg_errors or ()) if leg == "price"]
         if reason is None or not getattr(r, "price_not_found", False) or not price_msgs:
             out.append(r)
-            continue
+            continue  # quiet: nothing to excuse; the result is kept as it was
         rest = tuple((leg, m) for leg, m in r.leg_errors if leg != "price")
         out.append(
             replace(

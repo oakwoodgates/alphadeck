@@ -100,7 +100,7 @@ def _load_corpus_repo() -> Any | None:
         from repositories import corpus_repo
 
         return corpus_repo
-    except ImportError:
+    except ImportError:  # quiet: the callers run their own SQL instead
         return None
 
 
@@ -365,7 +365,7 @@ def _dedup_best_per_security(hits: list[_ChunkHit]) -> list[_ChunkHit]:
     out: list[_ChunkHit] = []
     for h in hits:
         if h.security_id in seen:
-            continue
+            continue  # quiet: a lower-ranked passage of a company already in the list
         seen.add(h.security_id)
         out.append(h)
     return out

@@ -92,7 +92,7 @@ def _ingest_form4_once(
     count = 0
     for accession, fname in filings:
         if accession in seen:
-            continue
+            continue  # quiet: this fixture filing is already stored
         count += ingest_form4(
             conn,
             security_id,
@@ -553,7 +553,7 @@ def seed_nuclear_revenue_mix(
         if fact_exists(
             conn, "fact_revenue_mix", security_id=sid, tenant_id=workspace, source_ref=ref
         ):
-            continue
+            continue  # quiet: this 10-K fixture is already stored
         ingest_revenue_mix(
             conn,
             sid,
@@ -606,7 +606,7 @@ def seed_nuclear_shares(conn: psycopg.Connection) -> None:
             tenant_id=DATA_TENANT_ID,
             source_ref=ref,
         ):
-            continue
+            continue  # quiet: this share-count fixture is already stored
         ingest_shares_outstanding(
             conn,
             sid,
@@ -666,7 +666,7 @@ def seed_nuclear_cash_burn(conn: psycopg.Connection) -> None:
         if fact_exists(
             conn, "fact_cash_burn", security_id=sid, tenant_id=DATA_TENANT_ID, source_ref=ref
         ):
-            continue
+            continue  # quiet: this cash fixture is already stored
         ingest_cash_burn(
             conn,
             sid,

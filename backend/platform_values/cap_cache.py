@@ -74,7 +74,7 @@ class CapCache:
             for sid in ids:
                 got = self._cells.get(sid)
                 if got is None:
-                    continue
+                    continue  # quiet: not cached; the caller computes what is missing
                 if got[0] == stamps.get(sid, NO_STAMP):
                     out[sid] = got[1]
                 else:

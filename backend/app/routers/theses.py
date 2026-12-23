@@ -96,7 +96,7 @@ def list_theses(
     for t in theses:
         rec = recorded.get(t.id)
         if rec is None:
-            continue
+            continue  # quiet: no recorded call yet, and the reply says so with a null call
         sids = sids_by_tenant.setdefault(t.tenant_id, set())
         if rec.card.armed_security_id is not None:
             sids.add(rec.card.armed_security_id)

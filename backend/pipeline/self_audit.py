@@ -419,7 +419,7 @@ def check_splits_applied(ctx: AuditContext) -> AuditResult:
                 window = {r["d"]: r for r in cur.fetchall()}
             state, first_night = boundary(window, (), s)
             if first_night:
-                continue  # no bar on/after the first session stored yet: nothing to judge
+                continue  # quiet: no bar since the split; a tape that stopped is the stale list's
             checked += 1
             tk = tickers.get(sid)
             label = f"{tk or str(sid)[:8]} {s.label} {s.effective_date.isoformat()}"
@@ -468,11 +468,11 @@ def check_splits_applied(ctx: AuditContext) -> AuditResult:
                     cannot_check.append(f"{label} (too soon to tell)" if br.too_soon else label)
                 elif verdict == STEP_OTHER:
                     other_step.append(f"{label} ({moved}, the split x{float(s.factor):.3g})")
-                continue
+                continue  # quiet: applied, or named in one of the lists above
             if state != STORE_RAW:
                 why = "unreadable" if state != STORE_CONTINUOUS else "announced, not confirmed"
                 unverified.append(f"{label} ({why})")
-                continue
+                continue  # quiet: named as not verified in the result
             # the command names the company: bare, the tool would dry-run every one on the list
             cmd = f"{_REPAIR_TOOL} --ticker {tk}" if tk else _REPAIR_TOOL
             fix = f"{label} — run {cmd} (dry run), then --apply"
@@ -560,11 +560,11 @@ def run_audit(
             name = getattr(check, "__name__", "check").removeprefix("check_")
             try:
                 out.append(check(ctx))
-            except Exception as exc:  # noqa: BLE001 — a broken check is a FAILED check, loud
+            except Exception as exc:  # noqa: BLE001  # quiet: reported below as a failed check
                 try:
                     if ctx._conn is not None:
                         ctx._conn.rollback()
-                except Exception:  # noqa: BLE001 — the next check gets a fresh chance regardless
+                except Exception:  # noqa: BLE001  # quiet: the check already failed; reconnect
                     ctx.close()
                 msg = " ".join(str(exc).split())[:200]
                 out.append(

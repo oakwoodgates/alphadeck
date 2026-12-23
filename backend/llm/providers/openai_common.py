@@ -78,7 +78,7 @@ def _error_code(resp: Any) -> str | None:
     try:
         data = resp.json()
     except Exception:  # noqa: BLE001 - any unreadable body has no code
-        return None
+        return None  # quiet: a body with no code; the check then answers with the HTTP status
     err = data.get("error") if isinstance(data, dict) else None
     code = err.get("code") if isinstance(err, dict) else None
     return code if isinstance(code, str) else None
@@ -93,7 +93,7 @@ def _error_fields(resp: Any) -> list[tuple[str, str | None]]:
     try:
         data = resp.json()
     except Exception:  # noqa: BLE001 - any unreadable body has neither
-        return []
+        return []  # quiet: the raised error still carries the HTTP status
     err = data.get("error") if isinstance(data, dict) else None
     if not isinstance(err, dict):
         return []
@@ -117,18 +117,20 @@ def check_model(
         return ModelCheck("unverified", NO_KEY)
     try:
         import httpx  # lazy, like post_json
-    except ImportError:
+    except ImportError:  # quiet: the answer is unverified, with this reason shown
         return ModelCheck("unverified", "The HTTP client is not installed.")
     url = (base_url or DEFAULT_BASE_URL).rstrip("/") + "/models/" + quote(model, safe=":")
     try:
         with httpx.Client(timeout=timeout_s) as client:
             resp = client.get(url, headers={"Authorization": f"Bearer {api_key}"})
-    except httpx.TimeoutException:
+    except httpx.TimeoutException:  # quiet: the answer says the provider timed out
         return ModelCheck("unverified", no_answer(timeout_s))
-    except httpx.HTTPError:
+    except httpx.HTTPError:  # quiet: the answer says the provider was unreachable
         return ModelCheck("unverified", UNREACHABLE)
     except Exception as e:  # noqa: BLE001 - a check never raises; only the error's class is logged
-        _log.warning("OpenAI model check failed: %s", type(e).__name__)
+        _log.warning(
+            "OpenAI model check failed: %s", type(e).__name__
+        )  # quiet: the answer below is unverified, with its reason shown
         return ModelCheck("unverified", "The check failed before the provider answered.")
     status = resp.status_code
     if 200 <= status < 300:

@@ -184,14 +184,14 @@ def _size(path: Path) -> int | None:
     try:
         return path.stat().st_size
     except OSError:
-        return None
+        return None  # quiet: the plan counts a live read with no known size
 
 
 def _read_json(path: Path) -> dict[str, Any] | None:
     try:
         doc = json.loads(path.read_text(encoding="utf-8"))
     except (OSError, ValueError):
-        return None
+        return None  # quiet: the plan shows this company's index as not cached
     return doc if isinstance(doc, dict) else None
 
 
@@ -204,7 +204,7 @@ def _filing_size(subs: Mapping[str, Any], accession: str) -> int | None:
             try:
                 n = int(sizes[i])
             except (TypeError, ValueError):
-                return None
+                return None  # quiet: no size listed: the plan counts it as unknown
             return n if n > 0 else None
     return None
 
@@ -216,12 +216,12 @@ def _latest_annual(subs: Mapping[str, Any]) -> tuple[str, dict[str, str]] | None
     for form in ("20-F", "40-F"):
         hits = filings_of(dict(subs), form)
         if not hits:
-            continue
+            continue  # quiet: the company files no annual report on this form
         f = hits[0]
         try:
             d = date.fromisoformat(f.get("report_date") or f["filed"])
         except ValueError:
-            continue
+            continue  # quiet: only the dry run's estimate; the real read records an error attempt
         if best is None or d > best[0]:
             best = (d, form, f)
     return None if best is None else (best[1], best[2])
@@ -310,7 +310,7 @@ def plan_company(item: WorkItem, *, cache_dir: Path, now: datetime) -> CompanyPl
     try:
         period = date.fromisoformat(row.get("report_date") or row["filed"])
     except ValueError:
-        period = None
+        period = None  # quiet: cannot happen: _latest_annual already read this date
     six_k = newest_tagged_6k(dict(subs), after=period) if period is not None else None
     if six_k is not None:
         headers = f"forms/{six_k.accession}/{six_k.accession}-index-headers.html"
@@ -411,7 +411,7 @@ def _print_plan(
     rate = get_settings().sec_global_rate_per_sec
     for n, (label, ps) in enumerate((("this run", plans), (all_label, all_plans))):
         if n == 1 and len(all_plans) == len(plans):
-            continue
+            continue  # quiet: this run is the whole list, so a second total would repeat the first
         t = PlanTotals.of(ps)
         paths = ", ".join(f"{n} {k}" for k, n in sorted(t.by_path.items())) or "none"
         if live:
@@ -641,7 +641,7 @@ def run(
             )
         except JobAlreadyRunning as e:
             out(f"{NAME}: REFUSED: {e}; nothing written (exit {EXIT_ALREADY_RUNNING})")
-            return EXIT_ALREADY_RUNNING
+            return EXIT_ALREADY_RUNNING  # quiet: the refusal is printed and the exit code says so
         holder = lock.call_of_record_holder()
         if holder is not None:
             lock.release()

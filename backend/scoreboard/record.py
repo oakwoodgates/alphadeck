@@ -322,10 +322,10 @@ def _risk_events(cards_by_asof: dict[date, CallCard], ep: Episode) -> list[Trigg
     for asof in sorted(d for d in cards_by_asof if ep.arm_date <= d <= walk_end):
         for r in cards_by_asof[asof].risk_signals:
             if r.security_id != ep.security_id:
-                continue
+                continue  # quiet: another member's risk
             key = (r.kind, r.event_date)
             if key in seen:
-                continue
+                continue  # quiet: the same risk firing again on a later night
             seen.add(key)
             out.append(r if r.event_date is not None else r.model_copy(update={"event_date": asof}))
     return out
@@ -345,12 +345,12 @@ def _transitions(snaps: list[CallSnapshot], ep: Episode) -> list[Transition]:
     out: list[Transition] = []
     for s in snaps:
         if not (ep.arm_date <= s.asof <= ep.last_armed_date):
-            continue
+            continue  # quiet: outside the armed run
         row = next(
             (m for m in s.members if m.tier == "armed" and m.security_id == ep.security_id), None
         )
         if row is None:
-            continue
+            continue  # quiet: not armed that night, so there is no reading to compare
         if prev is not None:
             for field in _TRANSITION_FIELDS:
                 a, b = getattr(prev, field), getattr(row, field)
@@ -910,7 +910,7 @@ def scoreboard_records(
     for thesis in theses:
         if thesis.id in errors_by_id:
             result.theses.append(errors_by_id[thesis.id])
-            continue
+            continue  # quiet: the thesis is listed with its error
         p = prepared_by_id[thesis.id]
         try:
             if p.episodes:
@@ -946,7 +946,7 @@ def scoreboard_records(
                 basket_size=p.basket_size,
                 archived=thesis.archived_at is not None,
                 error=f"{type(e).__name__}: {e}",
-            )
+            )  # quiet: the thesis is listed with its error
         result.theses.append(record)
 
     result.n_theses = len(result.theses)

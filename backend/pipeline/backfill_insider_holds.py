@@ -300,7 +300,7 @@ def _issuer_cik(xml: str) -> str | None:
     try:
         return _norm_cik(ET.fromstring(xml).findtext("issuer/issuerCik"))
     except ET.ParseError:
-        return None
+        return None  # quiet: with no issuer CIK the caller lists the filing as unplaced
 
 
 def scan(
@@ -329,7 +329,7 @@ def scan(
             log(f"  ... {plan.scanned:,} of {len(pairs):,} stored accessions read")
         xml = _read(cache_dir, accession, plan, log)
         if xml is None:
-            continue
+            continue  # quiet: _read lists it as not cached or unparseable
         company = master.get(sid) or Company(sid, None, None)
         _plan_filing(
             plan,
@@ -350,14 +350,14 @@ def scan(
         plan.scanned += 1
         xml = _read(cache_dir, accession, plan, log)
         if xml is None:
-            continue
+            continue  # quiet: _read lists it as not cached or unparseable
         company = place_on
         if company is None:
             matches = by_cik.get(_issuer_cik(xml) or "", [])
             company = matches[0] if len(matches) == 1 else None
         if company is None:
             plan.unplaced.append(accession)
-            continue
+            continue  # quiet: plan.unplaced on the line above is printed with the plan
         _plan_filing(plan, company, accession, xml, held, stored=False, log=log)
     return plan
 

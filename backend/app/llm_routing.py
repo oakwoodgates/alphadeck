@@ -175,7 +175,7 @@ def _key_present(provider: str) -> bool:
     try:
         p = build_provider(provider, api_key=None, timeout_s=1.0, base_url=None, max_retries=None)
         return bool(p.api_key)
-    except Exception:  # noqa: BLE001 - a provider that cannot be built has no usable key
+    except Exception:  # noqa: BLE001  # quiet: the readout says this provider has no key
         return False
 
 

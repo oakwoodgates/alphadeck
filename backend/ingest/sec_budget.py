@@ -98,7 +98,7 @@ class BudgetStore:
         if conn is not None:
             try:
                 conn.close()
-            except Exception:  # noqa: BLE001 — closing a broken session is best-effort
+            except Exception:  # noqa: BLE001  # quiet: the next call opens a new one
                 pass
 
     def close(self) -> None:
@@ -165,7 +165,7 @@ class SecBudget:
             return None
         try:
             reserved = self._store.reserve(1.0 / self.rate_per_sec)
-        except Exception as exc:  # noqa: BLE001 — fail toward politeness, never a failed fetch
+        except Exception as exc:  # noqa: BLE001  # quiet: paced locally, and metered
             self._fell_back(exc)
             return None
         if self._degraded:
@@ -201,7 +201,7 @@ class SecBudget:
             return
         try:
             self._store.penalize(seconds)
-        except Exception as exc:  # noqa: BLE001
+        except Exception as exc:  # noqa: BLE001  # quiet: this process paused above
             self._fell_back(exc)
 
 

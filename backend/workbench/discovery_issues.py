@@ -31,7 +31,7 @@ def _n(value: Any) -> int:
     try:
         return max(0, int(value or 0))
     except (TypeError, ValueError):
-        return 0
+        return 0  # quiet: cannot happen: the run report stores these counts as integers
 
 
 def _plural(n: int, one: str, many: str) -> str:
@@ -131,7 +131,7 @@ def report_degraded(
         ops_issue.report(
             "discovery_degraded", user_id=user_id, subject=run, message=" · ".join(gaps)
         )
-    except Exception:  # noqa: BLE001 - a report never costs the run
+    except Exception:  # noqa: BLE001  # quiet: the run's own stored report still shows every gap
         _log.debug("discovery issue report skipped (fail-open)", exc_info=True)
 
 
@@ -148,7 +148,7 @@ def report_failed(run: str, user_id: UUID | None, exc: BaseException) -> None:
             subject=run,
             message=f"{_n(failed)} of {_n(attempted)} search pages failed after the retry",
         )
-    except Exception:  # noqa: BLE001
+    except Exception:  # noqa: BLE001  # quiet: the job itself is still marked failed for the user
         _log.debug("discovery issue report skipped (fail-open)", exc_info=True)
 
 

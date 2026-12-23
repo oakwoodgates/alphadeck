@@ -416,10 +416,10 @@ def mark_from_results(
     for sid, row in current.items():
         results_for = by_id[sid]
         if any(getattr(r, "lock_busy", None) for r in results_for):
-            continue
+            continue  # quiet: its row stays pending; the staged job loads it
         failed = {leg for r in results_for for leg, _ in getattr(r, "leg_errors", ())}
         if "master" in failed:
-            continue
+            continue  # quiet: its row stays pending; the staged job tries it and records why
         # the filing index (0070) is a PASSENGER in `ingest_thesis`: its failure rides `filing_index_error`,
         # never `leg_errors` — so it is checkpointed only when no result for the name carries one
         fi_errors = [err for r in results_for if (err := getattr(r, "filing_index_error", None))]
@@ -562,7 +562,7 @@ def release_job_lock(conn: psycopg.Connection) -> None:
             conn.rollback()
         conn.execute("SELECT pg_advisory_unlock(%s, %s)", (LOCK_NAMESPACE, ONBOARD_LOCK_ID))
         conn.commit()
-    except Exception:  # noqa: BLE001 — closing the session releases it anyway
+    except Exception:  # noqa: BLE001  # quiet: the lock ends with the session anyway
         _log.warning("onboarding: explicit job-lock unlock failed (it ends with the session)")
 
 
@@ -686,7 +686,7 @@ def onboard_one(
     _end_transaction(conn)  # never take or wait for a lock "idle in transaction"
     try:
         lock = acquire_company_lock(conn, row.security_id, wait_s=0)
-    except CompanyLockBusy as busy:
+    except CompanyLockBusy as busy:  # quiet: the outcome says busy; its row stays queued
         return NameOutcome(
             row.security_id, row.ticker, "busy", stop_reason=str(busy), seconds=clock() - t0
         )
@@ -727,7 +727,7 @@ def onboard_one(
         failed: dict[str, str] = {}
         for leg in LEGS:
             if leg in done:
-                continue
+                continue  # quiet: this leg's history is already loaded
             reason = should_stop()
             if reason is not None:
                 out.outcome, out.stop_reason = "yielded", reason
@@ -859,7 +859,7 @@ def _split_history_step(
         )
         outcome.split_history = res.to_json()
         outcome.split_history_line = res.summary()
-    except Exception as e:  # noqa: BLE001 — fail-open
+    except Exception as e:  # noqa: BLE001  # quiet: outcome.split_history has the error
         if not conn.closed:
             conn.rollback()  # a company's half-done transaction; the companies already committed stay
         msg = _clip(f"{type(e).__name__}: {e}", 400)
@@ -934,11 +934,11 @@ def _extraction_step(
         outcome.platform_extraction_line = payload["admin_line"]
         if run.attempted or run.status == "error":
             extraction_run_log.write_extraction_run(payload)
-    except Exception as e:  # noqa: BLE001 — fail-open: the batch's own work is done and recorded
+    except Exception as e:  # noqa: BLE001  # quiet: the extraction block has the error
         if not conn.closed:
             try:
                 conn.rollback()
-            except Exception:  # noqa: BLE001
+            except Exception:  # noqa: BLE001  # quiet: the step's own error is recorded just below
                 pass
         msg = _clip(f"{type(e).__name__}: {e}", 400)
         outcome.platform_extraction = {"status": "error", "detail": msg}

@@ -157,7 +157,7 @@ def fetch_form25_class(client: EdgarClient, filing: DelistingFiling) -> Form25Cl
             f"forms/{filing.accession}/{doc_name}",
         )
     except Exception as e:  # noqa: BLE001 — a monitor read never costs the pass; unknown is counted
-        msg = " ".join(str(e).split())[:160]
+        msg = " ".join(str(e).split())[:160]  # quiet: told in ``why``; still a delisting
         return Form25Class(text=None, kind=None, why=f"the document could not be read ({msg})")
     text = class_description(doc)
     if text is None:

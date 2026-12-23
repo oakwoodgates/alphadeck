@@ -159,7 +159,7 @@ def guard_refusal(
         return f"--confirm must be exactly 'reset {database}' (got {confirm!r})"
     try:
         assert_cutover_target(current, prod=prod)
-    except NotACutoverTarget as exc:
+    except NotACutoverTarget as exc:  # quiet: the reason is returned as the refusal
         return str(exc)
     if prod and apply and not expect_plan:
         return "--prod --apply needs --expect-plan PATH (the file a dry run wrote with --plan-out)"
@@ -216,7 +216,7 @@ def _url_dbname(url: str) -> str | None:
     itself is never printed."""
     try:
         return conninfo_to_dict(url).get("dbname") or None
-    except Exception:  # noqa: BLE001 - an unparseable string names no database: refused
+    except Exception:  # noqa: BLE001  # quiet: a string that names no database is refused
         return None
 
 
@@ -455,7 +455,7 @@ def preflight(conn: Any, opts: Options, name: str) -> Preflight:
                     f"the founding workspace {scopes.FOUNDING_WORKSPACE_ID} is missing (kind {kind!r})"
                 )
             ok("P2 the data tenant and the founding workspace exist")
-        except scopes.DataTenantMissing as exc:
+        except scopes.DataTenantMissing as exc:  # quiet: refusal P2 stops the run
             conn.rollback()
             refuse(f"P2 {exc}")
             return Preflight(lines, refusals, False, None, None, None, None)
@@ -619,7 +619,7 @@ def run(
                 locks.append(acquire_repair_lock(holder=TOOL))
                 for lock_id, what in JOB_LOCKS:
                     locks.append(acquire_job_lock(lock_id=lock_id, holder=TOOL, what=what))
-            except (PassAlreadyRunning, JobAlreadyRunning) as exc:
+            except (PassAlreadyRunning, JobAlreadyRunning) as exc:  # quiet: printed; exits 75
                 print(f"REFUSE: P4 {exc}")
                 return _result(EXIT_BUSY, "BUSY - nothing written")
             print("ok: P4 holding the repair lock and job locks 3-7")
@@ -640,7 +640,7 @@ def run(
         if opts.expect_plan is not None:
             try:
                 expected = json.loads(Path(opts.expect_plan).read_text(encoding="utf-8"))
-            except (OSError, ValueError) as exc:
+            except (OSError, ValueError) as exc:  # quiet: printed as a refusal
                 print(
                     f"REFUSE: --expect-plan {opts.expect_plan} cannot be read ({exc.__class__.__name__})"
                 )
@@ -723,7 +723,7 @@ def _backup_step(
             res = backup.run_backup(
                 label=BACKUP_LABEL, database_url=url, base_dir=backups_dir, dump_runner=dump_runner
             )
-        except Exception as exc:  # noqa: BLE001 - any failure is a failed backup: nothing written
+        except Exception as exc:  # noqa: BLE001  # quiet: printed as a failed backup, and stops
             print(f"REFUSE: backup failed: {_scrub(f'{exc.__class__.__name__}: {exc}', url)}")
             return None
         problem = verify_dump(res.path, backups_dir=backups_dir)
@@ -743,7 +743,7 @@ def _backup_step(
                 # never empty: an empty table list dumps the whole database (pinned by a test)
                 tables=[f"public.{t}" for t in HISTORY_TABLES],
             )
-        except Exception as exc:  # noqa: BLE001
+        except Exception as exc:  # noqa: BLE001  # quiet: printed as a failed archive, and stops
             print(
                 f"REFUSE: history archive failed: {_scrub(f'{exc.__class__.__name__}: {exc}', url)}"
             )
@@ -864,13 +864,13 @@ def _apply(
             json.dumps(_jsonable(prov), indent=2, sort_keys=True) + "\n", encoding="utf-8"
         )
         conn.commit()
-    except v2_move.MoveRefused as exc:
+    except v2_move.MoveRefused as exc:  # quiet: rolled back and printed as a refusal
         _undo(conn, disabled, pending)
         print(f"REFUSE: {exc}")
         return _result(
             EXIT_REFUSED, f"REFUSED - rolled back, nothing written (backup kept: {full})"
         )
-    except Exception as exc:  # noqa: BLE001 - every other failure: rolled back, exit 4
+    except Exception as exc:  # noqa: BLE001  # quiet: rolled back, printed as FAILED, exit 4
         _undo(conn, disabled, pending)
         print(f"FAILED: {_scrub(f'{exc.__class__.__name__}: {exc}', database_url())}")
         return _result(EXIT_ROLLED_BACK, f"ROLLED BACK - nothing written (backup kept: {full})")
@@ -883,7 +883,7 @@ def _apply(
         doc_done["committed_at"] = datetime.now(timezone.utc).isoformat()
         pending.write_text(json.dumps(doc_done, indent=2, sort_keys=True) + "\n", encoding="utf-8")
         os.replace(pending, final)
-    except OSError as exc:
+    except OSError as exc:  # quiet: the warning says where the pending file is
         print(
             f"WARNING: the cutover COMMITTED, but the provenance file could not be finalized "
             f"({exc.__class__.__name__}); it is at {pending}"
@@ -903,7 +903,7 @@ def _undo(conn: Any, disabled: list[str], pending: Path) -> None:
     """A failed transaction: roll back, check every trigger it disabled is on again, drop the pending file."""
     try:
         conn.rollback()
-    except Exception:  # noqa: BLE001 - a dead session's transaction is already gone
+    except Exception:  # noqa: BLE001  # quiet: a dead session's transaction is already gone
         pass
     v2_move._restore_triggers(conn, disabled)
     pending.unlink(missing_ok=True)

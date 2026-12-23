@@ -259,7 +259,7 @@ def read_nights(
                 try:
                     card: CallCard | None = CallCard.model_validate(r["card"])
                 except ValidationError:
-                    card = None
+                    card = None  # quiet: a night with no card, counted on the page as unreadable
                 nights[r["thesis_id"]].append(Night(r["asof"], r["seq"], r["reconstructed"], card))
     return [CardNights(tid, name, None, tuple(nights[tid])) for tid, name in cards]
 

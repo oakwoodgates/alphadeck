@@ -361,7 +361,9 @@ def research_tail_sweep(client: Any, narrative: str, found_names: list[str]) -> 
             client.research(system=system, user=user, max_searches=_research_max_searches()), "ran"
         )
     except LLMUnavailable:  # no key / live disabled — the deliberate off switch, not a fault
-        return TailSweep(None, "skipped")
+        return TailSweep(
+            None, "skipped"
+        )  # quiet: the sweep's status says skipped; no key is an off switch, not a fault
     except (
         LLMTruncated
     ) as exc:  # cut off: keep what arrived (the parser reads it), but on the record (#9)

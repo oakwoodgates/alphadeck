@@ -92,7 +92,7 @@ def _latest(filings: Iterable[PeriodicFiling]) -> dict[str, PeriodicFiling]:
     out: dict[str, PeriodicFiling] = {}
     for f in filings:
         if f.form not in KEY_FORMS:
-            continue
+            continue  # quiet: a form the inputs key does not track
         cur = out.get(f.form)
         if cur is None or f._order() > cur._order():
             out[f.form] = f
@@ -132,11 +132,11 @@ def _new_filings(ref_key: str, filings: Sequence[PeriodicFiling]) -> list[Period
     for form, f in _latest(filings).items():
         seen_acc = read.get(form, "")
         if f.accession == seen_acc:
-            continue
+            continue  # quiet: the last attempt already read this filing
         if seen_acc:
             seen = by_acc.get((form, seen_acc))
             if seen is None or f._order() <= seen._order():
-                continue
+                continue  # quiet: the last attempt read a newer filing, or one the stored index lacks yet
         new.append(f)
     return new
 
@@ -173,9 +173,9 @@ def due(
         streak = 0
         for a in attempts:
             if a.status == "busy":
-                continue
+                continue  # quiet: another writer held the company; that is not a failure
             if a.run_kind == "steward" and a.status == "error":
-                continue  # a failed steward click never counts toward the cap
+                continue  # quiet: a failed steward click never counts toward the cap
             if a.status != "error" or a.inputs_key != ref.inputs_key:
                 break
             streak += 1
@@ -204,7 +204,7 @@ def filings_from_submissions(submissions: Mapping[str, Any]) -> list[PeriodicFil
         filed = parse_filing_date(r["filed"])
         tagged = r["form"] == TAGGED_6K and parse_is_xbrl(r.get("is_xbrl")) is True
         if (r["form"] not in PERIODIC_FORMS and not tagged) or not r["accession"] or filed is None:
-            continue
+            continue  # quiet: not a tracked form, or a row the filing-index ingest lists as skipped
         accepted = resolve_public_acceptance(r["accepted_raw"] or None, filed).at
         out.append(PeriodicFiling(r["form"], r["accession"], filed, accepted))
     return out
@@ -285,7 +285,7 @@ def work_list(
         sid = c["security_id"]
         count = counts.get(sid)
         if count is None:  # archived between the two reads: on no live card now
-            continue
+            continue  # quiet: archived between the two reads: on no live card now
         rows = [
             AttemptRow(a["status"], a["inputs_key"], a["recorded_at"], a["run_kind"])
             for a in attempts.get(sid, [])
@@ -295,7 +295,7 @@ def work_list(
         if d.reason is None:
             held += d.note == "held"
             waiting += d.note == "waiting"
-            continue
+            continue  # quiet: nothing due: held and waiting are counted above, the rest are up to date
         if d.reason == "never" and not with_never:
             withheld += 1
             continue
@@ -400,7 +400,7 @@ def rescan_list(
             continue
         if sid in closed:
             decided.append(c["ticker"] or str(sid))
-            continue
+            continue  # quiet: named in the list's decided tickers
         if since is not None and any(
             a["status"] == "done" and a["recorded_at"] >= since for a in attempts.get(sid, [])
         ):
@@ -582,9 +582,14 @@ def extract_one(
             fact_types=company.fact_types,
         )
     except CompanyLockBusy:
-        status, detail = "busy", "company busy"
+        status, detail = (
+            "busy",
+            "company busy",
+        )  # quiet: recorded as a busy attempt, which a later run retries
     except Exception as exc:  # noqa: BLE001 — fail-open per company: recorded as an error attempt
-        status, err = "error", error_reason(exc)
+        status, err = "error", error_reason(
+            exc
+        )  # quiet: recorded as an error attempt with its reason
     conn.rollback()  # the writer committed or rolled back already; leave nothing open
     after = _fetches(client)
     fetched = after - before if before is not None and after is not None else None
@@ -855,7 +860,10 @@ def run_extraction(
                 run._fail(item, "could not record the attempt")
             slowest = max(slowest, clock() - start)
     except Exception as exc:  # noqa: BLE001 — no connection: the run reports it, never raises
-        run.status, run.error = "error", f"no database connection ({type(exc).__name__})"
+        run.status, run.error = (
+            "error",
+            f"no database connection ({type(exc).__name__})",
+        )  # quiet: the run's status and error carry it, and deferred counts what was left
         run.deferred = len(work) - run.attempted
     finally:
         if conn is not None and not conn.closed:

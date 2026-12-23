@@ -153,7 +153,7 @@ def scan(
         parsed: DoeCatalyst | None = None
         try:
             parsed = parse_award(client, award_id, ticker or "", cfg)
-        except CacheMiss:
+        except CacheMiss:  # quiet: the plan lists it as having no payload
             action = NO_PAYLOAD
         else:
             if parsed is None:

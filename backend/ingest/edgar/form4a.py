@@ -381,7 +381,7 @@ def _opt_date(raw: str | None) -> date | None:
     try:
         return _txn_date(raw)
     except ValueError:
-        return None  # a malformed header date is unknown, never a guess (the link falls back)
+        return None  # quiet: the link falls back to other evidence, and one it cannot settle waits on Admin
 
 
 def parse_form4a(xml: str) -> ParsedAmendment:
@@ -592,7 +592,7 @@ def ingest_form4a(
     for r in parsed.rows:
         seq = r["txn_seq"]
         if r.get("txn_date") is None or seq not in to_hold:
-            continue
+            continue  # quiet: not a held row
         if write_hold(
             conn,
             tenant_id=tenant_id,

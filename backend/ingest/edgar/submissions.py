@@ -212,7 +212,7 @@ def delisting_filings(
     out: list[DelistingFiling] = []
     for i, form in enumerate(forms):
         if form not in DELISTING_FORMS:
-            continue
+            continue  # quiet: not a delisting form
         accession = accns[i] if i < len(accns) else ""
         filed = filed_or_report(
             dates[i] if i < len(dates) else None, skips, accession=accession, form=form
@@ -395,7 +395,7 @@ def deregistration(
     events: list[DeregistrationEvent] = []
     for i, form in enumerate(forms):
         if form not in CORPORATE_EVENT_FORMS:
-            continue
+            continue  # quiet: not an 8-K form
         filed = filed_at(i)
         if filed is None or not 0 <= (filed15 - filed).days <= DEREGISTRATION_EVENT_DAYS:
             continue  # quiet: outside the window, or filed_or_report reported it
@@ -481,9 +481,9 @@ def name_change_filings(
     out: list[NameChangeFiling] = []
     for f in form8k_filings(submissions):
         if f["form"] not in ORDINARY_8K_FORMS:
-            continue
+            continue  # quiet: a succession report, not a rename
         if not f["items"] or "5.03" not in f["items"]:
-            continue
+            continue  # quiet: no item 5.03, or items not listed yet and read again nightly
         filed = filed_or_report(f["filed"], skips, accession=f["accession"], form=f["form"])
         if filed is None:
             continue  # quiet: filed_or_report reported it
@@ -635,7 +635,7 @@ def _tolerable_page_error(e: Exception) -> bool:
     try:
         import httpx  # lazy, mirroring the clients — the package imports without it
     except ImportError:  # pragma: no cover — with httpx absent, no httpx error can have been raised
-        return False
+        return False  # quiet: no httpx, so no httpx error; the caller raises it again
     return isinstance(e, httpx.HTTPError)
 
 
@@ -656,7 +656,7 @@ def parse_acceptance(raw: str | None) -> datetime | None:
     try:
         dt = datetime.fromisoformat(s)
     except ValueError:
-        return None
+        return None  # quiet: read as no listed time; the filing date stands
     return dt if dt.tzinfo is not None else dt.replace(tzinfo=timezone.utc)
 
 

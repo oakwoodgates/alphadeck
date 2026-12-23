@@ -329,7 +329,7 @@ def union_members(
     for r in rows:
         m = member_of(r)
         if want is not None and not (m.symbols & want):
-            continue
+            continue  # quiet: left out by the operator's own ticker filter
         out.append(m)
     return out
 
@@ -389,7 +389,7 @@ def _wide_filings(submissions: dict[str, Any], lo: date, hi: date) -> list[Filin
     out = []
     for i, f in enumerate(forms):
         if f not in WIDE_FORMS:
-            continue
+            continue  # quiet: not a form the wide search reads
         try:
             filed = date.fromisoformat(dates[i])
         except (IndexError, ValueError):
@@ -436,16 +436,16 @@ def _submission_filings(submissions: dict[str, Any], lo: date, hi: date) -> list
     out = []
     for i, f in enumerate(forms):
         if f not in SEC_FORMS:
-            continue
+            continue  # quiet: not a form that can announce a split
         try:
             filed = date.fromisoformat(dates[i])
         except (IndexError, ValueError):
             continue  # quiet: the nightly's filing index reports a row with no readable date
         if not lo <= filed <= hi:
-            continue
+            continue  # quiet: filed outside this split's window
         codes = parse_item_codes(items[i] if i < len(items) else None)
         if f in _8K_FORMS and codes is not None and not (SPLIT_8K_ITEMS & set(codes)):
-            continue
+            continue  # quiet: an 8-K whose items carry no split item
         out.append(
             FilingRef(
                 accession=accns[i], form=f, filed=filed, items=tuple(codes) if codes else None
@@ -463,7 +463,7 @@ def _tolerable(e: Exception) -> bool:
     try:
         import httpx
     except ImportError:  # pragma: no cover
-        return False
+        return False  # quiet: without httpx it is not a fetch error, so the caller raises it
     return isinstance(e, httpx.HTTPError)
 
 
@@ -507,7 +507,7 @@ def _memo_load(path: Path) -> SplitExtraction | None:
     try:
         raw = json.loads(path.read_text(encoding="utf-8"))
     except (OSError, ValueError):
-        return None
+        return None  # quiet: no usable memo: the filing itself is read again
     c = raw.get("calloff")
     return SplitExtraction(
         ratio_from=_dec(raw["ratio_from"]),
@@ -566,7 +566,7 @@ def _memo_save(path: Path, x: SplitExtraction) -> None:
             encoding="utf-8",
         )
         tmp.replace(path)
-    except OSError:  # a memo that cannot be written only costs the next read its speed
+    except OSError:  # quiet: the reading is used now and made again next time
         _log.warning("split extraction memo not written: %s", path)
 
 
@@ -782,7 +782,7 @@ class SecReader:
                     if not _tolerable(e):
                         raise
                     _log.warning("split filing: %s %s unread (%s)", m.ticker, acc, type(e).__name__)
-                    self.evidence[key] = None
+                    self.evidence[key] = None  # quiet: the caller gets it back in its unread count
             ev = self.evidence[key]
             if ev is None:
                 unread += 1
@@ -799,7 +799,7 @@ class SecReader:
             if acc not in self.adr:
                 try:
                     self.adr[acc] = adr_reading(self.edgar, m.cik, refs[acc])  # type: ignore[arg-type]
-                except Exception as e:
+                except Exception as e:  # quiet: no termination read, so the split stays in review
                     if not _tolerable(e):
                         raise
                     self.adr[acc] = None

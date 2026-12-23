@@ -68,7 +68,7 @@ def seed_benchmarks(
             found = _lookup(cur, tenant_id, ticker)
             if found is not None:
                 out[ticker] = found
-                continue
+                continue  # quiet: already seeded, and returned
             sid = uuid4()
             cur.execute(
                 "INSERT INTO security_master "

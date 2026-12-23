@@ -211,4 +211,4 @@ def listed_date(value: date | str | None) -> date | None:
     try:
         return date.fromisoformat(str(value)[:10])
     except ValueError:
-        return None
+        return None  # quiet: the skip is still recorded, without its filing date

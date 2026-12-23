@@ -113,7 +113,9 @@ def post_flag(text: str) -> None:
         if not delivered:
             _log.warning("a flag's Slack message was not delivered: %s", one_line(detail))
     except Exception as exc:  # noqa: BLE001 — best-effort delivery: the flag is already stored
-        _log.warning("a flag's Slack message failed (%s)", type(exc).__name__)
+        _log.warning(
+            "a flag's Slack message failed (%s)", type(exc).__name__
+        )  # quiet: only the Slack copy is lost; the flag is stored in the steward's queue
 
 
 __all__ = ["FLAG_TIMEOUT_S", "flag_message", "flag_webhook", "post_flag"]

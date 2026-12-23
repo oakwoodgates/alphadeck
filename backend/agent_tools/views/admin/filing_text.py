@@ -110,7 +110,7 @@ def view_text(payload: dict[str, Any], *, cursor: int = 0) -> dict[str, Any]:
             reply["window"]["cut_from_end"] = window.get("end")  # read on from end
         try:
             return fit(reply, BUDGET, [])
-        except OutputTooLarge as too_large:  # a shorter cut, down to the floor
+        except OutputTooLarge as too_large:  # quiet: a shorter cut is tried, down to the floor
             if cut <= WINDOW_FLOOR:
                 raise OutputTooLarge("at", too_large.chars, too_large.budget) from None
             cut = max(WINDOW_FLOOR, cut // 2)

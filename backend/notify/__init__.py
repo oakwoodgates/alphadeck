@@ -659,7 +659,7 @@ def _retry_wait(resp: Any) -> float | None:
     try:
         asked = float(str(raw).strip()) if raw is not None else None
     except ValueError:
-        asked = None  # an HTTP-date or junk: the short default
+        asked = None  # quiet: an HTTP date or junk: the default wait applies
     if asked is None or asked < 0:
         return RETRY_DEFAULT_WAIT_S
     return asked if asked <= RETRY_AFTER_CAP_S else None
@@ -689,7 +689,7 @@ def _failure_code(exc: BaseException) -> str:
         if isinstance(exc, httpx.TransportError):
             return "connection_failed"
     except Exception:  # noqa: BLE001 — a class lookup never raises out of delivery
-        pass
+        pass  # quiet: the failure is still recorded, with the code error
     return "error"
 
 
@@ -721,13 +721,15 @@ def deliver(
                 if wait is not None:
                     (sleep or _sleep)(wait)
                     retried = " (after one retry)"
-                    continue
+                    continue  # quiet: the one retry of a 429 or 5xx answer
             return Delivery(False, f"Slack answered {status}{retried}", _http_code(status))
         return Delivery(
             False, "Slack did not answer", "error"
         )  # pragma: no cover — the loop always returns
     except Exception as exc:  # noqa: BLE001 — best-effort delivery, never raises
-        status = getattr(getattr(exc, "response", None), "status_code", None)
+        status = getattr(
+            getattr(exc, "response", None), "status_code", None
+        )  # quiet: the returned Delivery says it failed and why
         if status is not None:
             return Delivery(False, f"Slack answered {status}", _http_code(status))
         return Delivery(
@@ -743,7 +745,7 @@ def _http_code(status: object) -> str:
     try:
         n = int(status)  # type: ignore[call-overload]
     except (TypeError, ValueError):
-        return "error"
+        return "error"  # quiet: the stored code says error
     return f"http_{n}" if 100 <= n <= 999 else "error"
 
 
@@ -791,7 +793,7 @@ def _subject(event: object) -> str:
     try:
         return one_line(getattr(event, "label"))
     except Exception:  # noqa: BLE001 — a malformed event still gets its warning
-        return f"a {type(event).__name__}"
+        return f"a {type(event).__name__}"  # quiet: the warning names the event by its type instead
 
 
 class SlackNotifier:

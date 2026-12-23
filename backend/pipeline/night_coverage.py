@@ -161,7 +161,7 @@ def judge_coverage(
     for s in stamps:
         if s.reconstructed:
             recon.setdefault(s.asof, set()).add(s.thesis_id)
-            continue
+            continue  # quiet: a rebuilt row is no on-time record; it is kept as reconstructed
         start, end = on_time_window(s.asof, run_at, tz)
         if s.recorded_at >= start:
             post.setdefault(s.asof, set()).add(s.thesis_id)
@@ -196,7 +196,7 @@ def on_time_theses(
     out: dict[UUID, datetime] = {}
     for s in stamps:
         if s.asof != asof or s.reconstructed:
-            continue
+            continue  # quiet: another night's row, or a rebuilt one that proves nothing on time
         if is_on_time(s.recorded_at, asof, run_at=run_at, tz=tz):
             prev = out.get(s.thesis_id)
             if prev is None or s.recorded_at < prev:

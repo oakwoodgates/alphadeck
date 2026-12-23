@@ -113,7 +113,7 @@ def run_backfill(
                 f"did not exist on {asof} — created {born.astimezone(tz).date()} (market time)"
             )
             out.append(res)
-            continue
+            continue  # quiet: the result carries why it was skipped, printed and written to the run's file
         try:
             # the row this night already has (the missed-night case has none) — reported, never a gate:
             # record_if_changed does its own canonical compare against exactly this row
@@ -145,7 +145,7 @@ def run_backfill(
                 )
                 conn.commit()
         except Exception as e:  # noqa: BLE001 — one thesis's failure never aborts the backfill
-            conn.rollback()
+            conn.rollback()  # quiet: the next line puts the error on the thesis's own result
             res.error = f"call: {e}"
         out.append(res)
     return out
@@ -230,10 +230,10 @@ def _report(results: list[BackfillResult], *, dry_run: bool) -> int:
     for r in results:
         if r.error:
             print(f"  {r.name}: ERROR: {r.error}")
-            continue
+            continue  # quiet: its ERROR line is printed just above
         if r.skipped:
             print(f"  {r.name}: SKIPPED — {r.skipped} (no row written)")
-            continue
+            continue  # quiet: its SKIPPED line is printed just above
         if dry_run:
             mark = "DRY-RUN (nothing written)"
         elif r.recorded:
@@ -286,7 +286,7 @@ def main(argv: list[str] | None = None) -> None:
         )
     try:
         asof = date.fromisoformat(args.asof)
-    except ValueError:
+    except ValueError:  # quiet: p.error prints why and exits
         p.error(f"--asof {args.asof!r} is not a YYYY-MM-DD date")
     today = market_today()
     if asof >= today:
@@ -299,7 +299,7 @@ def main(argv: list[str] | None = None) -> None:
     if args.thesis:
         try:
             thesis_id = UUID(args.thesis)
-        except ValueError:
+        except ValueError:  # quiet: p.error prints why and exits
             p.error(f"--thesis {args.thesis!r} is not a uuid")
 
     # the cap the night is judged at, in BOTH clocks, before anything happens
@@ -311,7 +311,7 @@ def main(argv: list[str] | None = None) -> None:
     )
     try:
         outcome = run_backfill_pass(asof=asof, thesis_id=thesis_id, dry_run=args.dry_run)
-    except LookupError as exc:
+    except LookupError as exc:  # quiet: p.error prints the unknown thesis and exits
         p.error(str(exc))
     except PassAlreadyRunning as exc:
         print(

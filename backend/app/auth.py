@@ -173,7 +173,7 @@ def _verify(password_hash: str, password: str) -> bool:
     try:
         return _HASHER.verify(password_hash, password)
     except (VerifyMismatchError, VerificationError, InvalidHashError):
-        return False
+        return False  # quiet: the caller refuses the sign-in, and the user sees it fail
 
 
 def verify_password(password_hash: str, password: str) -> bool:

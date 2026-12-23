@@ -200,7 +200,7 @@ def _theme(clean: str, lower: str, terms: list[_PreparedTerm]) -> ThemeMatch | N
     broad: set[str] = set()
     for term, is_signal, needle, acronym, pat in terms:
         if (needle not in clean) if acronym else (needle not in lower):
-            continue
+            continue  # quiet: the fund's name does not hold this term
         if pat.search(clean):
             (signal if is_signal else broad).add(term)
     if not signal and not broad:
@@ -250,7 +250,7 @@ def _names(
             ).search(clean)
             if m and (len(pc.tick) >= 3 or wrapped):
                 hits.append(NameHit(c.ticker, c.link, m.group(0), "ticker"))
-                continue
+                continue  # quiet: matched by ticker already; the name would repeat it
         if pc.name is not None and pc.name_lower in lower:
             m = _phrase(pc.name, hyphen_joins=True).search(clean)
             if m:
@@ -310,7 +310,7 @@ def match_launches(
     out: list[CardMatch] = []
     for lc in launches:
         if lc.private_to_public and not include_private:
-            continue
+            continue  # quiet: a released confidential filing; the Fund Launches page counts those held back
         clean, lower = _fund_facts(lc.name)
         theme = _theme(clean, lower, terms)
         names = tuple(_names(clean, lower, _wrapped(clean, words), prepared))

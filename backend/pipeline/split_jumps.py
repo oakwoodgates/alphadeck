@@ -70,7 +70,7 @@ def jumps_for(
     out: list[UnlistedJump] = []
     for step in find_steps(bars):
         if (asof - step.d).days > WINDOW_DAYS or not unlisted(step, split_rows, asof=asof):
-            continue
+            continue  # quiet: too old to show, or a listed split explains it
         after = tuple(
             (b["d"], _num(b.get("close")), _num(b.get("volume"))) for b in bars if b["d"] > step.d
         )[:AFTER_BARS]
@@ -165,9 +165,7 @@ def run_jump_scan(
             conn.rollback()
         finally:
             conn.close()
-    except (
-        Exception
-    ) as e:  # noqa: BLE001 — an escalation read fault is reported, never a failed pass
+    except Exception as e:  # noqa: BLE001  # quiet: the scan's ``error`` reports it
         msg = " ".join(str(e).split())[:200]
         return JumpScan(error=f"{type(e).__name__}: {msg}" if msg else type(e).__name__)
     return JumpScan(evaluated=True, jumps=keep, dismissed=len(gone))

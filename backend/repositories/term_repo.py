@@ -113,7 +113,7 @@ def _dedup_card_union(terms: Sequence[ThesisTerm]) -> list[TermSetEntry]:
     for item in terms:
         key = item.term.strip().lower()
         if not key:
-            continue
+            continue  # quiet: a blank term
         existing = by_key.get(key)
         entry = TermSetEntry(
             term=item.term.strip(),
@@ -187,7 +187,7 @@ def replace_terms(
             item = raw if isinstance(raw, TermInput) else TermInput(**dict(raw))
             cleaned_term = item.term.strip()
             if not cleaned_term:
-                continue
+                continue  # quiet: a blank term
             scope = _normalize_scope(item.scope_segment)
             normalized = item.model_copy(
                 update={
@@ -295,7 +295,7 @@ def update_probe_stats(
                 tickers = [str(t) for t in raw_tickers]
                 probed_at = raw.get("probed_at", raw.get("last_probe_at")) or now
             if not term:
-                continue
+                continue  # quiet: a blank term matches no stored row
             if scope_arg is _UNSET:
                 cur.execute(
                     """

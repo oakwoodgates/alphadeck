@@ -202,7 +202,7 @@ def newly_armed(prior: CallCard | None, card: CallCard) -> list[MemberCall]:
     out: list[MemberCall] = []
     for m in card.armed_members:
         if m.security_id in before or m.security_id in seen:
-            continue
+            continue  # quiet: armed on the last call too, or already listed
         seen.add(m.security_id)
         out.append(m)
     return out
@@ -232,9 +232,7 @@ def digest_entry(
                 conn, [m.security_id for m in members], tenant_id=DATA_TENANT_ID
             )  # the master is DATA (domain.scopes)
             conn.commit()  # end the read transaction it opened (the record is already committed)
-        except (
-            Exception
-        ):  # noqa: BLE001 — an unresolved name is still LISTED (by id), never dropped
+        except Exception:  # noqa: BLE001  # quiet: the names are still listed, by security id
             conn.rollback()
             _log.warning("digest identity read failed for %s (fail-open)", thesis.id, exc_info=True)
             ident = {}
@@ -274,9 +272,7 @@ def left_entry(
         try:
             ident = identities(conn, sids, tenant_id=DATA_TENANT_ID) if sids else {}
             conn.commit()  # end the read transaction it opened (the record is already committed)
-        except (
-            Exception
-        ):  # noqa: BLE001 — an unresolved name is still LISTED (by id), never dropped
+        except Exception:  # noqa: BLE001  # quiet: the names are still listed, by security id
             conn.rollback()
             _log.warning(
                 "left-armed identity read failed for %s (fail-open)", thesis.id, exc_info=True
@@ -342,7 +338,7 @@ def split_rearms(
     out: list[DigestThesis] = []
     for e in entries:
         if not e.all_names:
-            continue
+            continue  # quiet: no newly armed name, so there is no line to send
         first: list[ArmedName] = []
         rearms: list[ArmedName] = []
         for n in e.all_names:

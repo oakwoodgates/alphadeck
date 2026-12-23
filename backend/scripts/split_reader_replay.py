@@ -194,7 +194,7 @@ def load_index(path: Path | None) -> dict[str, dict[str, Any]]:
     with path.open(encoding="utf-8", newline="") as fh:
         for row in csv.reader(fh):
             if not row or row[0].strip().lower() in ("accession", ""):
-                continue
+                continue  # quiet: a blank line or the header row
             acc = row[0].strip()
             rec: dict[str, Any] = {}
             if len(row) > 1 and row[1].strip():
@@ -266,7 +266,7 @@ def _item(p: Path, index: dict[str, dict[str, Any]]) -> Item:
         if submission or "<SEC-HEADER>" in text[:2000]:
             head = parse_header(text)
     except (OSError, EOFError, gzip.BadGzipFile):
-        pass  # reported when it is read
+        pass  # quiet: the replay reads the file again and counts it as unreadable
     base = _base_name(p)
     acc = head.get("accession")
     if acc is None:
@@ -479,7 +479,10 @@ def _read(mod: ModuleType, item: Item, text: str, screen: str, known: tuple) -> 
     try:
         return as_dict(extract(mod, documents(item, mod, text), item, screen, known))
     except Exception as e:  # one filing's failure is reported, never the run's
-        return {"error": f"{type(e).__name__}: {e}", "trace": traceback.format_exc(limit=3)}
+        return {
+            "error": f"{type(e).__name__}: {e}",
+            "trace": traceback.format_exc(limit=3),
+        }  # quiet: the replay lists it with the run's errors
 
 
 def replay(
@@ -560,7 +563,7 @@ def replay(
             if readings_fh is not None:
                 readings_fh.write(json.dumps({**head, "class": cls, "old": ro, "new": rn}) + "\n")
             if cls is None:
-                continue
+                continue  # quiet: both readers agree, so there is no change to list
             is_guard = item.accession in guard
             hit = is_guard and cls not in _TEXT_CLASSES
             extra: dict[str, Any] = {}

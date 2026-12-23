@@ -102,7 +102,7 @@ def parse_filing_date(filed: str | date | None) -> date | None:
     try:
         return date.fromisoformat(str(filed or "").strip()[:10])
     except ValueError:
-        return None
+        return None  # quiet: no readable date; the nightly's filing index reports the row
 
 
 def listed_is_trusted(listed: datetime | None, filed: date | None) -> bool:
@@ -130,7 +130,7 @@ def parse_header_acceptance(text: str) -> datetime | None:
     try:
         wall = datetime.strptime(m.group(1), "%Y%m%d%H%M%S")
     except ValueError:
-        return None
+        return None  # quiet: not a real time; the caller keeps the filing date, later and never earlier
     return wall.replace(tzinfo=EDGAR_TZ).astimezone(timezone.utc)
 
 
@@ -158,7 +158,7 @@ def _unreadable(e: Exception) -> bool:
     try:
         import httpx  # lazy, mirroring the clients
     except ImportError:  # pragma: no cover — with httpx absent no httpx error can have been raised
-        return False
+        return False  # quiet: no httpx, so no httpx error; the caller raises it again
     return isinstance(e, httpx.HTTPError)
 
 
@@ -171,7 +171,7 @@ def read_header_acceptance(client: Any, cik: str | int | None, accession: str) -
         text = client.get_text(header_url(cik, accession), header_cache_key(accession))
     except Exception as e:
         if _unreadable(e):
-            return None
+            return None  # quiet: the end of the filing date stands in, and the nightly's tally counts it
         raise
     return parse_header_acceptance(text)
 
@@ -279,7 +279,7 @@ def cached_header_acceptance(cache_dir: Path | None, accession: str) -> datetime
             encoding="utf-8", errors="replace"
         )
     except OSError:
-        return None
+        return None  # quiet: no header on file; the filing date stands
     return parse_header_acceptance(text)
 
 
@@ -322,7 +322,7 @@ def cached_listings(cache_dir: Path | None, cik: str | int | None) -> dict[str, 
     try:
         subs = json.loads((root / f"CIK{int(cik):010d}.json").read_text(encoding="utf-8"))
     except (OSError, ValueError):
-        return {}
+        return {}  # quiet: the company's data flag names a missing or damaged filing list
     merged: dict[str, tuple[str, str]] = {}
     for name in submissions_page_names(subs):
         try:

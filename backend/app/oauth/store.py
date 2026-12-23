@@ -365,7 +365,7 @@ def upsert_grant(
             )
             live = cur.fetchone()
             if live is None:
-                continue  # the grant that blocked the insert was revoked meanwhile: insert again
+                continue  # quiet: the grant that blocked the insert was revoked meanwhile: insert again
             cur.execute("UPDATE oauth_grant SET scopes = %s WHERE id = %s", (scopes, live["id"]))
             if set(live["scopes"]) - set(scopes):
                 cur.execute(

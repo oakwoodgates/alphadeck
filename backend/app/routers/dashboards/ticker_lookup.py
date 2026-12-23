@@ -244,7 +244,7 @@ def read_archived(
     for tid in ids:
         # a missing created_at keeps the card (the counted cards' recall-first rule)
         if tid in born and not thesis_existed_on(born[tid], asof, tz):
-            continue
+            continue  # quiet: the card did not exist yet on this date
         card = thesis_repo.get_asof(conn, tid, known_at, workspace=workspace)
         if card is not None:
             out.append(card)
@@ -321,7 +321,7 @@ def read_company(
     asked: list[str] = []
     for member in registered_display_members():
         if member.name == etf_flow.MEMBER_NAME and not is_etf:
-            continue
+            continue  # quiet: only a fund has a fund-flow reading
         asked.append(member.name)
         signals[member.name] = member(pit, sid, asof)
     bars = [b for b in pit.price_history(sid) if b.get("close") is not None]
@@ -540,7 +540,7 @@ def read_company_extras(
     for f in pit.catalyst_facts(security_id):
         vf = f.get("valid_from")
         if vf is None:
-            continue
+            continue  # quiet: valid_from is a required column, so a stored catalyst has one
         if entry_signal_is_live(vf, catalyst_conviction.liveness(f, DEFAULT_CONFIG), asof):
             ctype = str(f.get("catalyst_type") or "catalyst").replace("_", " ")
             headline = f"{ctype}: {f.get('label') or 'no label stated'}"

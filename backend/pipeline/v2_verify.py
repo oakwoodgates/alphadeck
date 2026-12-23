@@ -176,7 +176,7 @@ def check_surprises(ctx: Ctx) -> Result:
             ctx.note(
                 f"V1 rule 8 acknowledged (--orphan-purity leave): {s.count} unratified data-tenant purity row(s)"
             )
-            continue
+            continue  # quiet: acknowledged by the operator, and noted in the output
         ctx.fatal = ctx.fatal or s.fatal
         problems.append(f"rule {s.rule}: {s.text}")
     if problems:
@@ -254,7 +254,7 @@ def check_users(ctx: Ctx) -> Result:
         r = now.get(str(u["id"]))
         if r is None:
             diffs.append(f"user {u['id']} is gone")
-            continue
+            continue  # quiet: the missing user is already in the differences
         for key in ("role", "workspace_id"):
             if _s(r[key]) != _s(u[key]):
                 diffs.append(f"user {u['id']} {key} {u[key]} -> {r[key]}")
@@ -282,7 +282,7 @@ def check_theses(ctx: Ctx) -> Result:
         r = now.get(str(t["id"]))
         if r is None:
             hard.append(f"thesis {t['id']} is gone")
-            continue
+            continue  # quiet: the missing thesis is already a hard failure
         if _s(r["tenant_id"]) != _s(t["tenant_id"]):
             hard.append(f"thesis {t['id']} moved tenant {t['tenant_id']} -> {r['tenant_id']}")
         if _ts(r["created_at"]) != _ts(t["created_at"]):
@@ -326,7 +326,7 @@ def check_recall(ctx: Ctx) -> Result:
                 == key
             )
             if same_row and key in keys:
-                continue
+                continue  # quiet: the member is still in its basket
             why = "its row id is gone" if key in keys else "no row for it"
             dropped.append(
                 f"thesis {tid} lost {m['ticker']} (security {m['security_id']}, segment {m['segment']!r}, "
@@ -573,7 +573,7 @@ def _http_status(url: str) -> int:
             url, timeout=10
         ) as r:  # noqa: S310 - an operator-given health URL
             return int(r.status)
-    except urllib.error.HTTPError as exc:
+    except urllib.error.HTTPError as exc:  # quiet: the error status is the answer
         return int(exc.code)
 
 
@@ -585,7 +585,7 @@ def check_health(ctx: Ctx) -> Result:
         return None
     try:
         status = ctx.health_get(url)
-    except Exception as exc:  # noqa: BLE001 - any failure to answer is the failure
+    except Exception as exc:  # noqa: BLE001  # quiet: the failed check says the URL did not answer
         return False, f"{url} did not answer ({exc.__class__.__name__})"
     if status != 200:
         return False, f"{url} answered {status}, not 200"
@@ -888,7 +888,7 @@ def check_edition(ctx: Ctx) -> Result:
                 f"workspace {ws} has no Edition {n + 1} after the kept Edition {n} yet: cut it "
                 "(editions.run cut) (not yet)"
             )
-            continue
+            continue  # quiet: the missing edition is in the problems
         bad = []
         if str(new["parent_id"]) != str(k["id"]):
             bad.append(f"its parent is {new['parent_id']}, not the kept Edition {n} ({k['id']})")
@@ -919,7 +919,7 @@ def check_entries(ctx: Ctx) -> Result:
     for ws, theses in sorted(live.items()):
         mine = eds.get(ws, [])
         if not mine or str(mine[-1]["id"]) in kept:
-            continue  # no edition, or no new one yet (E1 names it)
+            continue  # quiet: no edition, or no new one yet (E1 names it)
         have = {
             str(r["thesis_id"])
             for r in _rows(
@@ -1011,7 +1011,7 @@ def target_refusal(*, current: str, database: str, prod: bool) -> str | None:
         return f"--database {database!r} is not the database this connection is on ({current!r})"
     try:
         reset.assert_cutover_target(current, prod=prod)
-    except reset.NotACutoverTarget as exc:
+    except reset.NotACutoverTarget as exc:  # quiet: the reason is returned as the refusal
         return str(exc)
     return None
 
@@ -1039,7 +1039,7 @@ def load_provenance(path: Path | str | None, name: str) -> tuple[dict[str, Any] 
         return None, f"the provenance file {p} does not exist"
     try:
         doc = json.loads(p.read_text(encoding="utf-8"))
-    except (OSError, ValueError) as exc:
+    except (OSError, ValueError) as exc:  # quiet: the reason is returned with no document
         return None, f"the provenance file {p.name} cannot be read ({exc.__class__.__name__})"
     base = doc.get("baseline") if isinstance(doc, dict) else None
     if (

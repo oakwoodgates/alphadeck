@@ -129,7 +129,7 @@ def _filing_index_url(cik: str, accession: str) -> str:
         return ""
     try:
         cik_int = int(cik)
-    except ValueError:
+    except ValueError:  # quiet: the event is still raised, without a filing link
         return ""
     nodash = accession.replace("-", "")
     return f"{get_settings().sec_archives_base}/{cik_int}/{nodash}/{accession}-index.htm"
@@ -220,7 +220,7 @@ def detect_lifecycle_events(
         if filed is None:
             continue  # quiet: the nightly's filing index reports a row with no readable date
         if since is not None and filed < since:
-            continue
+            continue  # quiet: filed before the window this run was asked for
         accession = str(row.get("accession") or "")
         form = str(row.get("form") or "8-K")
         accepted = resolve_public_acceptance(row.get("accepted"), filed).at
@@ -263,9 +263,9 @@ def detect_lifecycle_events(
     # 2. Form 25 / 25-NSE delistings (suppress warrant/preferred/unit/note removals).
     for df in delisting_filings(submissions):
         if df.form not in FORM_25:
-            continue
+            continue  # quiet: a Form 15, read in part 3 below
         if since is not None and df.filed < since:
-            continue
+            continue  # quiet: delisted before the window this run was asked for
         if form25_is_other is not None and form25_is_other(df.accession):
             continue
         df_cik = df.cik.zfill(10) if df.cik.isdigit() else (df.cik or cik10)
@@ -424,12 +424,12 @@ def detect_new_entrants_from_profiles(
     for prof in profiles:
         sid = _read_profile_field(prof, "security_id")
         if sid is None or sid in existing_sids:
-            continue
+            continue  # quiet: already on this card, so not a new entrant
         item1 = str(_read_profile_field(prof, "item1_text", "") or "")
         segment = str(_read_profile_field(prof, "segment_text", "") or "")
         haystack = f"{item1}\n\n{segment}".strip() if segment else item1.strip()
         if not haystack:
-            continue
+            continue  # quiet: cannot happen: the loader takes only profiles with business text
 
         matched_terms: set[str] = set()
         matched_segments: set[str] = set()
@@ -438,7 +438,7 @@ def detect_new_entrants_from_profiles(
         for term, scope_seg, pat in compiled:
             m = pat.search(haystack)
             if m is None:
-                continue
+                continue  # quiet: this term is not in the text; the card's other terms are still tried
             matched_terms.add(term)
             if scope_seg:
                 matched_segments.add(scope_seg)
@@ -446,7 +446,7 @@ def detect_new_entrants_from_profiles(
                 first_span = (m.start(), m.end())
 
         if not matched_terms:
-            continue
+            continue  # quiet: the profile holds none of the card's terms
 
         form = str(_read_profile_field(prof, "form", "") or "")
         is_ipo = form in _IPO_FORMS
@@ -502,7 +502,7 @@ def detect_radar_matches(
                     sid = resolved
                     break
             if sid is not None and sid in existing_sids:
-                continue
+                continue  # quiet: the card already holds this fund
 
             terms: list[str] = []
             if hit.theme is not None:
@@ -534,18 +534,18 @@ def detect_radar_matches(
         get = m.get if isinstance(m, Mapping) else lambda k, d=None: getattr(m, k, d)
         m_thesis = get("thesis_id")
         if m_thesis != thesis_id:
-            continue
+            continue  # quiet: another card's match, raised on that card's own turn
         cik_raw = str(get("cik") or "").strip()
         cik10 = cik_raw.zfill(10) if cik_raw.isdigit() else cik_raw
         sid = cik_map.get(cik10) or cik_map.get(cik_raw)
         if sid is not None and sid in existing_sids:
-            continue
+            continue  # quiet: the card already holds this SPAC
 
         sig_terms = list(get("matched_signal") or ())
         broad_terms = list(get("matched_broad") or ())
         all_terms = tuple(sorted(set(sig_terms + broad_terms)))
         if not all_terms:
-            continue
+            continue  # quiet: cannot happen: the radar stores a match only when a term hit
 
         filed = get("filed") or get("valid_from")
         if isinstance(filed, str):

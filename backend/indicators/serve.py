@@ -111,7 +111,7 @@ def _daily(bars: Sequence[Mapping[str, object]], asof: date) -> list[dict]:
             raise ValueError(f"bars must be strictly ascending by date ({prev} then {d})")
         prev = d
         if d > asof:
-            continue
+            continue  # quiet: a bar after the as-of day must never be read
         out.append(
             {
                 "d": d,
@@ -151,7 +151,7 @@ def _line_notes(
     blanked = [False] * n
     for j, missing in enumerate(gaps):
         if not missing:
-            continue
+            continue  # quiet: this bar lacks nothing
         last = min(j + window - 1, n - 1)
         for t in range(max(j, window - 1), last + 1):
             blanked[t] = True
@@ -205,12 +205,12 @@ def _walk(
     for t, side in enumerate(sides):
         if side is None:
             effective, open_ended = None, True
-            continue
+            continue  # quiet: a gap ends the run; the notes say why the value is blank
         if side == 0:
-            continue
+            continue  # quiet: the lines touch, which is not a cross
         if effective is None:
             effective, run_start = side, t
-            continue
+            continue  # quiet: the first side after a gap is a start, not a cross
         if side != effective:
             effective, run_start, open_ended = side, t, False
             if t >= start:

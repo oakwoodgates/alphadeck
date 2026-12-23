@@ -129,7 +129,7 @@ class OpenAICompatProvider:
         for call in message.get("tool_calls") or []:
             fn = call.get("function") if isinstance(call, dict) else None
             if not isinstance(fn, dict) or fn.get("name") != tool.name:
-                continue
+                continue  # quiet: a call to some other tool, not the one asked for
             found = True
             raw = fn.get("arguments")
             try:

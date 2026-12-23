@@ -111,7 +111,7 @@ class CompanyLock:
                 "company lock: explicit unlock failed for %s (it ends with the session)",
                 self.security_id,
                 exc_info=True,
-            )
+            )  # quiet: the session's end releases the lock
 
     def __enter__(self) -> CompanyLock:
         return self
@@ -213,13 +213,13 @@ def _describe(conn: psycopg.Connection, classid: int, objid: int, mode: str = ""
             cur.execute(_HOLDER_SQL.format(mode=mode), (classid, objid))
             row = cur.fetchone()
     except Exception:  # noqa: BLE001 — a descriptive read never changes the outcome
-        return None
+        return None  # quiet: the busy error is still raised, without naming the holder
     finally:
         if was_idle and not conn.closed:
             try:
                 conn.rollback()
             except Exception:  # noqa: BLE001
-                pass
+                pass  # quiet: a broken connection; the caller's next statement says so
     if row is None:
         return None
     app = row["application_name"] or "unnamed session"

@@ -333,7 +333,7 @@ def _pair(
     moved: list[tuple[Episode, Episode]] = []
     for *_, i, j in candidates:
         if i in used_b or j in used_a:
-            continue
+            continue  # quiet: already paired; what stays unpaired is returned below
         used_b.add(i)
         used_a.add(j)
         moved.append((rest_b[i], rest_a[j]))
@@ -700,7 +700,7 @@ def edition_diff(
     for thesis in theses:
         if thesis.id in errors:
             result.theses.append(errors[thesis.id])
-            continue
+            continue  # quiet: the thesis is listed with its error
         ident = {
             "name": thesis.name,
             "archived": thesis.archived_at is not None,
@@ -720,7 +720,7 @@ def edition_diff(
         except Exception as e:  # noqa: BLE001 — one thesis's bad page never blanks the comparison
             result.theses.append(
                 ThesisDiff(thesis_id=thesis.id, error=f"{type(e).__name__}: {e}", **ident)
-            )
+            )  # quiet: the thesis is listed with its error
     firsts = [t.first_night for t in result.theses if t.first_night is not None]
     result.first_night = min(firsts) if firsts else None
     result.counts = count(result.theses)

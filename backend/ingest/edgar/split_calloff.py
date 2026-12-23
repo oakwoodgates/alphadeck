@@ -369,7 +369,7 @@ def read_sentence(text: str, wording: CalloffWording = WORDING) -> CallOffCue | 
     for cue in r.cues:
         for m in cue.rx.finditer(text):
             if _distance(mentions, *m.span()) > wording.near:
-                continue
+                continue  # quiet: too far from the split's mention to be about it
             if _set_aside(r, wording, cue, text, m):
                 continue
             return CallOffCue(cue.kind, cue.name, m.span())

@@ -287,7 +287,7 @@ class FetchAhead:
             print(
                 f"  warn: {label} fetch-ahead failed ({type(exc).__name__}: {exc}) — read in line"
             )
-            return None
+            return None  # quiet: the writer reads this company itself, and any failure raises there
         handoff.pending = []
         return handoff
 
@@ -301,7 +301,7 @@ class FetchAhead:
                 self._conn.rollback()  # only planning reads are open here — every leg already committed
                 label = self._members[index].ticker or self._members[index].security_id
                 print(f"  warn: {label} fetch-ahead not planned ({type(exc).__name__}: {exc})")
-                continue
+                continue  # quiet: the writer reads this company itself, and any failure raises there
             if job is not None:
                 self._futures[index] = self._pool.submit(self._job, job)
 
@@ -382,7 +382,7 @@ class FetchAhead:
                 bars = timed("price")(self._source.get_bars)(
                     job.symbol, allow_live=self._allow_live, force_refresh=self._force_refresh
                 )
-            except Exception as exc:  # noqa: BLE001 — handed over: the price leg raises it in place
+            except Exception as exc:  # noqa: BLE001 # quiet: the price leg raises it in place
                 handoff.prices[key] = _Outcome("bars", error=exc)
             else:
                 handoff.prices[key] = _Outcome("bars", value=bars)
@@ -395,7 +395,7 @@ class FetchAhead:
         try:
             subs = self._fetch_submissions(rec, filer)
         except Exception:  # noqa: BLE001 — recorded: the writer's first read raises it in place
-            return
+            return  # quiet: recorded: the writer's own read of the index raises it
         # exactly the documents the Form 4 leg will read (THE ONE RULE, ``form4_leg_filings``): for a name still
         # onboarding (X1) only the in-window Form 4s and no 4/A, so a cold name never pulls its history here
         originals, amendments = form4_leg_filings(subs, filed_since=job.filed_since)
@@ -406,7 +406,7 @@ class FetchAhead:
             key = f"forms/{f['accession']}/{f['primary_doc'].rsplit('/', 1)[-1]}"
             with self._claim_lock:
                 if key in self._claimed:
-                    continue  # another company of this walk lists the same filing: fetched once
+                    continue  # quiet: another company of this walk lists the same filing: fetched once
                 self._claimed.add(key)
             url = form4_doc_url(filer, f["accession"], f["primary_doc"])
             handoff.pending.append(self._pool.submit(self._doc_job, rec, url, key))
@@ -416,7 +416,7 @@ class FetchAhead:
         try:
             timed("form4")(rec.get_text)(url, key)
         except Exception:  # noqa: BLE001 — recorded: the writer's read raises it in place
-            pass
+            pass  # quiet: recorded: the writer's own read of the document raises it
         finally:
             rec.handoff.add_completed(thread_completed(self._client) - before)
 
@@ -436,4 +436,4 @@ def _cik_key(cik: Any) -> Any:
     try:
         return int(cik)
     except (TypeError, ValueError):
-        return str(cik)
+        return str(cik)  # quiet: a CIK that is not a number is compared as text

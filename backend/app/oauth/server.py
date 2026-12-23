@@ -234,7 +234,7 @@ def _error_code(body: bytes) -> str | None:
     """The ``error`` field of an RFC 6749 error body, or None when the body is not one."""
     try:
         doc = json.loads(body.decode("utf-8", "replace"))
-    except ValueError:
+    except ValueError:  # quiet: the failure is still counted, under the code "other"
         return None
     error = doc.get("error") if isinstance(doc, dict) else None
     return error if isinstance(error, str) else None
@@ -283,7 +283,7 @@ def _secret_from(scope: Scope, body: bytes) -> str | None:
         try:
             decoded = base64.b64decode(raw[6:]).decode("utf-8")
         except (ValueError, UnicodeDecodeError, binascii.Error):
-            return None
+            return None  # quiet: a malformed header holds no secret for the client check
         if ":" in decoded:
             return unquote(decoded.split(":", 1)[1]) or None
         return None

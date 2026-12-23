@@ -52,16 +52,16 @@ def match_term_set(text: str, term_set: list[TermSetEntry]) -> tuple[list[str], 
     for entry in term_set:
         t = entry.term.strip()
         if not t:
-            continue
+            continue  # quiet: a blank term
         is_acronym, needles, pat = _compiled_spec(t)
         if is_acronym:
             if needles[0] not in text:
-                continue
+                continue  # quiet: the acronym is not in the text, so the pattern cannot match
         elif needles:
             if text_lower is None:
                 text_lower = text.lower()
             if not all(tok in text_lower for tok in needles):
-                continue
+                continue  # quiet: a word of the term is not in the text, so the pattern cannot match
         if pat.search(text):
             (signal if entry.tier is TermTier.SIGNAL else broad).append(entry.term)
     return sorted(set(signal)), sorted(set(broad))

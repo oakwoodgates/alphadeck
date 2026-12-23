@@ -253,7 +253,7 @@ def _number(shown: str, fmt: str) -> float | None:
     try:
         return float(s)
     except ValueError:
-        return None
+        return None  # quiet: kept with no value; ``read_cover`` then offers no count
 
 
 def read_facts(
@@ -267,7 +267,7 @@ def read_facts(
         attrs = dict(_ATTR_RE.findall(m.group(1)))
         concept = _local(attrs.get("name", ""))
         if concepts is not None and concept not in concepts:
-            continue
+            continue  # quiet: not a concept the caller asked for
         c = ctx.get(attrs.get("contextRef", ""))
         close = _FACT_CLOSE_RE.search(raw, m.end())
         if c is None or close is None:
@@ -280,7 +280,7 @@ def read_facts(
             try:
                 value *= 10 ** int(attrs.get("scale", "0") or "0")
             except ValueError:
-                value = None
+                value = None  # quiet: the fact is kept with no value, and ``read_cover`` then offers no count
         if value is not None and attrs.get("sign") == "-":
             value = -value
         out.append(
@@ -302,7 +302,7 @@ def _decimals(attr: str | None) -> int | None:
     try:
         return int(attr) if attr is not None and attr.strip().upper() != "INF" else None
     except ValueError:
-        return None
+        return None  # quiet: the precision is unstated, so the figure is compared as printed
 
 
 def table_spans(raw: str) -> list[tuple[int, int]]:
@@ -335,7 +335,7 @@ def document_period_end(raw: str, contexts: dict[str, Context] | None = None) ->
     for m in _NONNUMERIC_RE.finditer(raw):
         attrs = dict(_ATTR_RE.findall(m.group(1)))
         if _local(attrs.get("name", "")) != "DocumentPeriodEndDate":
-            continue
+            continue  # quiet: another tag, not a table's
         c = ctx.get(attrs.get("contextRef", ""))
         if c is not None and (c.end or c.instant):
             ends.append((bool(c.members), c.end or c.instant))  # type: ignore[arg-type]
@@ -375,13 +375,13 @@ def read_cover(raw: str, contexts: dict[str, Context] | None = None) -> CoverRea
         if f.value is None:
             if ok:
                 return None
-            continue
+            continue  # quiet: a figure on another axis, never a share count
         count = CoverCount(member, f.value, f.shown, f.offset)
         if not ok:
             axes = {a for a, _ in f.context.members}
             why = OTHER_REGISTRANT if _ENTITY_AXIS in axes else "a context on another axis"
             aside.append((CoverCount(_entity_member(f.context), f.value, f.shown, f.offset), why))
-            continue
+            continue  # quiet: named in ``set_aside``
         why = set_aside_reason(member) if member else None
         if why:
             aside.append((count, why))
@@ -454,7 +454,7 @@ def eps_share_base(
             }
         )
         if not spans:
-            continue
+            continue  # quiet: no EPS share base ends here; the next period end is tried
         pick = [
             f
             for f in facts
@@ -512,7 +512,7 @@ def eps_per_share_by_class(
     for f in read_facts(raw, EPS_PER_SHARE_CONCEPTS, ctx):
         c = f.context
         if f.value is None or c.start != eps.start or c.end != eps.end:
-            continue
+            continue  # quiet: another period, or a figure with no number
         ok, member = _class_member(c)
         if ok and member and not set_aside_reason(member):
             out.setdefault(member, (f.value, f.shown))

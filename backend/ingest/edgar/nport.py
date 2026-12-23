@@ -111,7 +111,7 @@ def latest_nport_accession(
         if filed is None:
             continue  # quiet: filed_or_report reported it
         if asof is not None and filed > asof:
-            continue  # not knowable at asof (#1)
+            continue  # quiet: not public yet at ``asof``
         cik_m = _HREF_CIK.search(href)
         if cik_m is None:
             continue  # no trust CIK -> no archives URL to fetch; skip visibly-nothing, never guess
@@ -188,7 +188,7 @@ def parse_nport_holdings(xml: str) -> NportReport:
         try:
             return to_float(_clean(fund.findtext(f"{{*}}{tag}")))
         except ValueError:
-            return None
+            return None  # quiet: the fund's totals are read by no screen or call
 
     net_assets = _fund_num("netAssets")
     total_assets = _fund_num("totAssets")
@@ -200,7 +200,7 @@ def parse_nport_holdings(xml: str) -> NportReport:
         try:
             val_usd = to_float(_clean(sec.findtext("{*}valUSD")))
         except ValueError:
-            val_usd = None
+            val_usd = None  # quiet: a holding is matched and weighed without its dollar value
         try:
             pct_val = to_float(_clean(sec.findtext("{*}pctVal")))
         except ValueError:

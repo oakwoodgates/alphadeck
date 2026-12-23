@@ -162,7 +162,7 @@ def _end_tx(conn: Any) -> None:
         try:
             rollback()
         except Exception:  # noqa: BLE001
-            pass
+            pass  # quiet: a connection that cannot roll back is already closed
 
 
 def _close_conn(conn: Any) -> None:
@@ -172,7 +172,7 @@ def _close_conn(conn: Any) -> None:
     if callable(close):
         try:
             close()
-        except Exception:  # noqa: BLE001
+        except Exception:  # noqa: BLE001  # quiet: a connection that cannot close is already gone
             pass
 
 
@@ -199,11 +199,11 @@ def _nightly_pass_running() -> bool:
         ident = latest_run_identity()
         if ident is not None and ident[1] == "running":
             return True
-    except Exception:  # noqa: BLE001 — fail-open
+    except Exception:  # noqa: BLE001  # quiet: the lock probe just below still answers
         pass
     try:
         return _probe_pass_lock() is not None
-    except Exception:  # noqa: BLE001 — fail-open
+    except Exception:  # noqa: BLE001  # quiet: an unknown answer lets the warm run; it only reads
         _log.debug("pass lock probe failed during auto-warm check (fail-open)", exc_info=True)
         return False
 
@@ -234,7 +234,7 @@ def _track_record_cache_params(
             exclude_late = False
             number = chosen.number
     except Exception:  # noqa: BLE001 — fallback when test stubs do not back scoreboard editions
-        number = 0
+        number = 0  # quiet: a wrong key only leaves the page to be computed when opened
         exclude_late = track_record.resolve_exclude_late(None)
     return (number, not exclude_late, clock)
 
@@ -664,7 +664,7 @@ def _run_warm_job(job: WarmJob) -> None:
             try:
                 holder = _describe_holder(conn)
             except Exception:  # noqa: BLE001 — fail-open
-                holder = None
+                holder = None  # quiet: with no holder known the warm runs, and it only reads
             finally:
                 _end_tx(conn)
             if holder is not None:
@@ -685,7 +685,7 @@ def _run_warm_job(job: WarmJob) -> None:
             if job.is_auto:
                 with _lock:
                     if _last_auto_warmed.get((ws, job.asof)) == start_gen:
-                        continue
+                        continue  # quiet: already warmed for this exact data
             ws_aborted, ws_errors = _warm_workspace(conn, ws, job.asof, mclock, start_gen)
             errors.extend(ws_errors)
             if ws_aborted:
@@ -715,7 +715,7 @@ def _launch_job(job: WarmJob) -> None:
     global _running, _active_workspace, _active_asof, _current_page, _error
     try:
         _DEFAULT_EXECUTOR(job, lambda: _run_warm_job(job))
-    except Exception as exc:  # noqa: BLE001
+    except Exception as exc:  # noqa: BLE001  # quiet: the warm status shows this error
         _log.warning("failed to launch dashboard warm job", exc_info=True)
         with _lock:
             _running = False

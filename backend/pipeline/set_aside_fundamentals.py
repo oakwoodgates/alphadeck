@@ -94,7 +94,7 @@ def screen_hits(
     for tax, concept in REVENUE_CONCEPTS:
         rows = _stampable_usd_duration_rows(facts.get(tax, {}).get(concept))
         if not rows:
-            continue
+            continue  # quiet: no dated dollar rows under this label to screen
         points, screened = _label_series(rows)
         kept[concept] = {(p.period_end, p.filed, float(p.value)) for p in points}
         mine: dict[_Key, ScreenHit] = {}
@@ -182,7 +182,7 @@ def match_company(
     conflicts: list[Conflict] = []
     for r in stored:
         if r["metric_key"] != REVENUE_METRIC:
-            continue
+            continue  # quiet: only revenue rows are screened here
         value = float(r["value"])
         key = (r["period_end"], r["valid_from"], r["accession"], r["basis"], value)
         named = _label_of(r.get("source") or "")
@@ -201,7 +201,7 @@ def match_company(
                 if (k[0], k[2], k[3], k[4]) == alias
             ]
         if not found:
-            continue
+            continue  # quiet: the screen keeps this row, so it stays
         hit = found[0]  # REVENUE_CONCEPTS order: deterministic
         kept_under = tuple(
             c for c, pts in kept.items() if (r["period_end"], hit.filed, value) in pts
@@ -219,7 +219,7 @@ def match_company(
                     kept_under,
                 )
             )
-            continue
+            continue  # quiet: the conflict is listed and the row kept
         k = (r["metric_key"], r["period_end"], r["valid_from"])
         out.append(
             Candidate(
@@ -347,7 +347,7 @@ def scan(
         stored = stored_revenue(conn, co["security_id"], co["tenant_id"])
         scanned.stored = len(stored)
         if not co["cik"]:
-            continue
+            continue  # quiet: the report names it as not judged when it holds revenue
         lineage = preds.get(co["security_id"], ())
         for c in (co["cik"], *lineage):
             if c not in docs:
@@ -355,7 +355,7 @@ def scan(
         doc, source, err = lineage_document(co["cik"], lineage, docs)
         scanned.source, scanned.error = source, err
         if doc is None:
-            continue
+            continue  # quiet: the report names it with the document's source and error
         scanned.candidates, scanned.conflicts = match_company(stored, doc, ticker=co["ticker"])
         for c in scanned.candidates:
             prior = judged.get(c.fact_id)
@@ -506,7 +506,7 @@ def write_payload(payload: dict[str, Any], base_dir: Path | None = None) -> Path
         path = run_dir / f"{stamp}-set-aside-fundamentals.json"
         path.write_text(json.dumps(payload, indent=2), encoding="utf-8")
         return path
-    except Exception:  # noqa: BLE001 — fail-open by contract
+    except Exception:  # noqa: BLE001  # quiet: the run prints ``provenance: None``
         _log.exception("set-aside provenance write failed (fail-open — the rows are committed)")
         return None
 
@@ -522,7 +522,7 @@ def report(result: SetAsideResult) -> None:
                     f"  {name}: not judged — companyfacts {co.source}"
                     + (f" ({co.error})" if co.error else "")
                 )
-            continue
+            continue  # quiet: not judged, as printed above; it has no candidates
         for c in co.candidates:
             tags = [c.hit.reason, f"label {c.hit.label}"]
             if c.outranked:

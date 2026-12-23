@@ -865,7 +865,7 @@ def stated_ratio(ratio_from: Any, ratio_to: Any) -> tuple[Decimal, Decimal] | No
         return None
     try:
         rf, rt = Decimal(ratio_from), Decimal(ratio_to)
-    except ArithmeticError:
+    except ArithmeticError:  # quiet: the filing is still listed, with its ratio as written
         return None
     if not (rf.is_finite() and rt.is_finite() and rf > 0 and rt > 0):
         return None
@@ -1280,7 +1280,7 @@ def splits_out(
         )
     except (
         Exception
-    ) as e:  # noqa: BLE001 — a failed jump read is shown on the panel, never a failed panel
+    ) as e:  # noqa: BLE001  # quiet: the panel shows this error in place of the jumps
         conn.rollback()
         out.unlisted_jumps_error = f"{type(e).__name__}: {' '.join(str(e).split())[:200]}"
     by_security: dict[UUID, list[SplitVersion]] = defaultdict(list)
@@ -1318,7 +1318,7 @@ def splits_out(
         _needs_attention(conn, entries, versions, read.calloffs, tenant_id=tenant_id)
     except (
         Exception
-    ) as e:  # noqa: BLE001 — a failed unplaced read is shown on the panel, never a failed panel
+    ) as e:  # noqa: BLE001  # quiet: the panel shows this error in place of the unplaced filings
         conn.rollback()
         out.unplaced_error = f"{type(e).__name__}: {' '.join(str(e).split())[:200]}"
     return out

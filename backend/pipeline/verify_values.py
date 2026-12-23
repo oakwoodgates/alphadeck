@@ -70,7 +70,7 @@ def run_snapshot(
             make_client=make_client,
             progress=lambda s: echo(f"{NAME}: snapshot {label}: {s}"),
         )
-    except verify.VerifyRefused as e:
+    except verify.VerifyRefused as e:  # quiet: the refusal is printed with its exit code
         code = EXIT_USAGE if "unknown ticker" in str(e) else EXIT_FAILED
         echo(f"{NAME}: REFUSED: {e}; nothing written (exit {code})")
         return code
@@ -107,7 +107,7 @@ def run_compare(
     try:
         a = json.loads(Path(a_path).read_text(encoding="utf-8"))
         b = json.loads(Path(b_path).read_text(encoding="utf-8"))
-    except (OSError, ValueError) as e:
+    except (OSError, ValueError) as e:  # quiet: the unreadable snapshot is printed as a refusal
         echo(
             f"{NAME}: REFUSED: cannot read a snapshot ({type(e).__name__}: {e}) (exit {EXIT_USAGE})"
         )
@@ -126,7 +126,7 @@ def run_compare(
         finally:
             conn.close()
         report = verify.compare(a, b, key)
-    except verify.VerifyRefused as e:
+    except verify.VerifyRefused as e:  # quiet: the mismatched pair is printed as a refusal
         echo(f"{NAME}: REFUSED: {e}; nothing written (exit {EXIT_USAGE})")
         return EXIT_USAGE
     md = verify.render_markdown(report)
@@ -197,7 +197,7 @@ def run_audit(
     conn = _read_only(connect_fn)
     try:
         rep = audit_mod.audit(conn, today=day, cache_dir=cache, tickers=tickers)
-    except verify.VerifyRefused as e:
+    except verify.VerifyRefused as e:  # quiet: the audit's refusal is printed and exits 1
         echo(f"{NAME}: REFUSED: {e}; nothing written (exit {EXIT_FAILED})")
         return EXIT_FAILED
     finally:

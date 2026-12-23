@@ -87,9 +87,9 @@ def open_basis_split(
     own = _own_change(values)
     for s in splits:
         if not event_date < s.effective_date <= today:
-            continue
+            continue  # quiet: this split is not in force between the count's date and today
         if own is not None and abs(session_distance(s.effective_date, own)) <= SESSION_TOLERANCE:
-            continue
+            continue  # quiet: the count's own ADS ratio change, already in its stated ratio
         return s
     return None
 
@@ -106,9 +106,9 @@ def split_ahead(
     own = _own_change(values)
     for s in splits:
         if s.effective_date <= max(event_date, today):
-            continue
+            continue  # quiet: already in force; open_basis_split judges it
         if own is not None and abs(session_distance(s.effective_date, own)) <= SESSION_TOLERANCE:
-            continue
+            continue  # quiet: the count's own ADS ratio change, already in its stated ratio
         return s
     return None
 
@@ -135,9 +135,9 @@ def split_listed_at_acceptance(
     own = _own_change(values)
     for s in splits:
         if s.effective_date <= event_date:
-            continue
+            continue  # quiet: the count is dated on or after this split
         if own is not None and abs(session_distance(s.effective_date, own)) <= SESSION_TOLERANCE:
-            continue
+            continue  # quiet: the count's own ADS ratio change, already in its stated ratio
         if s.first_listed_at is None or s.first_listed_at <= at:
             return s
     return None

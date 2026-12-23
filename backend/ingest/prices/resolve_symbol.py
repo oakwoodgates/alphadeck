@@ -84,7 +84,7 @@ def resolve_price_symbol(
         already = {tkr, sec.name.strip().upper()}
         for query in shortened_name_queries(sec.name):
             if query.strip().upper() in already:
-                continue
+                continue  # quiet: this query was already searched
             already.add(query.strip().upper())
             shortened = search_quotes(
                 query,

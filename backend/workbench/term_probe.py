@@ -82,11 +82,11 @@ def _parse_form_aggregation(aggs: dict[str, Any]) -> tuple[int, int, int] | None
     non_op = 0
     for b in buckets:
         if not isinstance(b, dict):
-            continue
+            continue  # quiet: not a form count; only this probe's estimate is lower
         key = b.get("key")
         cnt = b.get("doc_count")
         if not isinstance(key, str) or not isinstance(cnt, int) or isinstance(cnt, bool) or cnt < 0:
-            continue
+            continue  # quiet: no usable form or count; the probe is an estimate, not the search
         if is_operating_form(key):
             op += cnt
         else:
@@ -110,7 +110,7 @@ def _probe_one_term(edgar: Any, term: str) -> _RawProbe:
     try:
         doc = edgar.get_json(url, key, validate=_check_efts_page)
         _check_efts_page(doc)
-    except Exception as exc:  # noqa: BLE001 — fail-open per term
+    except Exception as exc:  # noqa: BLE001  # quiet: the error is on the probe the user sees
         _log.warning("term_probe: failed for %r (%s: %s)", term, type(exc).__name__, exc)
         return _RawProbe(term=term, error=f"{type(exc).__name__}: {exc}")
 
@@ -132,10 +132,10 @@ def _probe_one_term(edgar: Any, term: str) -> _RawProbe:
     display_tickers: dict[str, str] = {}
     for h in page_hits:
         if not isinstance(h, dict):
-            continue
+            continue  # quiet: not a filing hit; discovery runs its own search
         src = h.get("_source") or {}
         if not isinstance(src, dict):
-            continue
+            continue  # quiet: a hit with no filing data; discovery runs its own search
         form, _, _ = _extract_hit_meta(src)
         if form:
             if is_operating_form(form):
@@ -153,7 +153,7 @@ def _probe_one_term(edgar: Any, term: str) -> _RawProbe:
     if isinstance(entity_agg, dict) and isinstance(entity_agg.get("buckets"), list):
         for b in entity_agg["buckets"]:
             if not isinstance(b, dict) or not isinstance(b.get("key"), str):
-                continue
+                continue  # quiet: not a company count; only the probe's sample is smaller
             cnt = b.get("doc_count", 1)
             weight = cnt if isinstance(cnt, int) and not isinstance(cnt, bool) and cnt > 0 else 1
             for found_cik in _EMBED_CIK_RE.findall(b["key"]):
@@ -248,7 +248,7 @@ def probe_terms(
                     error=p.error,
                 )
             )
-            continue
+            continue  # quiet: its row, with the error, was added just above
 
         matched_ciks = [cik for cik in p.cik_counts if cik in cik_to_sid]
         matched_ciks.sort(

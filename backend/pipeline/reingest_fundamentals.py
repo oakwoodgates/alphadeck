@@ -149,7 +149,7 @@ def active_securities(
     for thesis in theses:
         for m in thesis.basket:
             if m.security_id is None or m.security_id in seen:
-                continue
+                continue  # quiet: the basket member names no company yet, or another basket already listed it
             seen.add(m.security_id)
             sec = master.get(conn, m.security_id, tenant_id=DATA_TENANT_ID)  # DATA (domain.scopes)
             if sec is None or (wanted and (sec.ticker or "").upper() not in wanted):
@@ -177,9 +177,9 @@ def load_companyfacts(
         return None, NOT_CACHED, None
     try:
         return client.get_json(companyfacts_url(cik), key), FETCHED, None
-    except CacheMiss as e:
+    except CacheMiss as e:  # quiet: reported as not cached
         return None, NOT_CACHED, str(e)
-    except Exception as e:  # noqa: BLE001 — fail-visible: reported, the company is skipped
+    except Exception as e:  # noqa: BLE001  # quiet: reported as FETCH FAILED
         return None, FAILED, f"{type(e).__name__}: {e}"
 
 
@@ -286,14 +286,14 @@ def reingest_fundamentals(
                 result.companies.append(
                     CompanyPlan(sec.ticker, sec.id, sec.tenant_id, None, NO_CIK)
                 )
-                continue
+                continue  # quiet: the plan above lists it as having no CIK
             lineage = preds.get(sec.id, ())
             doc, source, err = lineage_document(sec.cik, lineage, docs)
             if doc is None:
                 result.companies.append(
                     CompanyPlan(sec.ticker, sec.id, sec.tenant_id, sec.cik, source, error=err)
                 )
-                continue
+                continue  # quiet: the plan above lists it with its source and error
             held = held_versions(conn, sec.id, sec.tenant_id)
             result.companies.append(
                 plan_company(
@@ -406,7 +406,7 @@ def write_payload(payload: dict[str, Any], base_dir: Path | None = None) -> Path
         path = run_dir / f"{stamp}-reingest-fundamentals.json"
         path.write_text(json.dumps(payload, indent=2), encoding="utf-8")
         return path
-    except Exception:  # noqa: BLE001 — fail-open by contract
+    except Exception:  # noqa: BLE001  # quiet: the repair journal row then names no file
         _log.exception("reingest provenance write failed (fail-open — the appends are committed)")
         return None
 
@@ -435,9 +435,9 @@ def report(result: ReingestResult, *, verbose: bool = False) -> None:
                 NO_CIK: "no CIK — nothing to parse",
             }[c.source]
             print(f"  {name}: {why}")
-            continue
+            continue  # quiet: the line above says why it was not parsed
         if not c.planned and not c.screened and not verbose:
-            continue
+            continue  # quiet: nothing to add; the summary still counts it
         rev, sup = c.count(revenue=True, supersedes=False), c.count(revenue=True, supersedes=True)
         shares = c.count(revenue=False)
         switched = (

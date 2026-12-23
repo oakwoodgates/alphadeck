@@ -96,7 +96,7 @@ def _count(v: Any) -> Fraction | None:
     try:
         f = Fraction(Decimal(repr(v))) if isinstance(v, float) else Fraction(Decimal(str(v)))
     except (ArithmeticError, ValueError):
-        return None
+        return None  # quiet: the comparison then says the vendor or stored count is missing
     return f if f > 0 else None
 
 

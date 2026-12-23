@@ -40,7 +40,7 @@ def loopback_base(value: str) -> str:
     host = parsed.hostname or ""
     try:
         loopback = host == "localhost" or ipaddress.ip_address(host).is_loopback
-    except ValueError:
+    except ValueError:  # quiet: a host that is no address is refused just below
         loopback = False
     if not loopback or not parsed.port:
         raise ValueError("Base URLs must be loopback HTTP(S) origins with an explicit port.")
@@ -55,7 +55,7 @@ def segment(value: str) -> str:
 def _detail(response: httpx.Response) -> str:
     try:
         body = response.json()
-    except ValueError:
+    except ValueError:  # quiet: the status code is the message
         return f"HTTP {response.status_code}"
     detail = body.get("detail") if isinstance(body, dict) else None
     if isinstance(detail, str):

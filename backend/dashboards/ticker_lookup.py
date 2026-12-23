@@ -193,7 +193,7 @@ def detail_lines(detail: Mapping[str, Any]) -> tuple[str, ...]:
     out: list[str] = []
     for k, v in sorted(detail.items()):
         if v is None:
-            continue
+            continue  # quiet: a value the detector did not state asserts nothing
         if isinstance(v, (list, tuple)) and all(isinstance(x, (str, int, float, bool)) for x in v):
             out.append(f"{k}: {', '.join(_scalar_words(x) for x in v)}")
         elif isinstance(v, (dict, list, tuple)):
@@ -280,7 +280,7 @@ def trigger_log(
             for role, found in sides:
                 for tid, copies in found.items():
                     if tid in pre:
-                        continue
+                        continue  # quiet: already on the card before the window, so not new
                     if tid not in firsts:
                         firsts[tid] = (night, role, copies[0])
                     others = {c.label for c in copies} - {firsts[tid][2].label}
@@ -885,7 +885,7 @@ def _printed_on(m: DisplayMetric | None) -> date | None:
         return None
     try:
         return date.fromisoformat(m.note[3:13])
-    except ValueError:
+    except ValueError:  # quiet: the level still shows, with its day blank
         return None
 
 
@@ -945,7 +945,7 @@ def tape_of(
         sig = signals.get(member)
         m = _metric(sig, key)
         if sig is None or m is None:
-            continue
+            continue  # quiet: a member with no reading is listed in the tape's gaps
         level = on = None
         if key in ("pct_off_52w_high", "pct_above_52w_low"):
             lvl = _metric(sig, "high_52w" if key == "pct_off_52w_high" else "low_52w")

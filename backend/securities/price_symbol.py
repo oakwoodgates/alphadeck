@@ -97,10 +97,10 @@ def us_equity_name_matches(search: Mapping | None, name: str | None) -> list[str
     out: list[str] = []
     for q in quotes:
         if str(q.get("quoteType") or "").upper() != "EQUITY":
-            continue
+            continue  # quiet: a fund, warrant or other non-stock quote
         symbol = str(q.get("symbol") or "").strip().upper()
         if not _is_us_symbol(symbol):
-            continue
+            continue  # quiet: a foreign listing, never this company's US line
         qname = q.get("shortname") or q.get("longname") or q.get("longName") or ""
         if normalize_company_name(qname) == target:
             out.append(symbol)

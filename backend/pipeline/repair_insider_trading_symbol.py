@@ -154,7 +154,7 @@ def run_repair(
         doc = cached_form_doc(cache_dir, acc)
         if doc is None:
             res.not_cached.append(acc)
-            continue
+            continue  # quiet: the filing is in ``not_cached``, which the report prints
         try:
             parsed = parse_form4(doc.read_text(encoding="utf-8"))
         except (ET.ParseError, ValueError, OSError, UnicodeDecodeError) as e:
@@ -169,7 +169,7 @@ def run_repair(
                 log(
                     f"  warn: {acc}#{row['txn_seq']} does not match the cached filing — left as stored"
                 )
-                continue
+                continue  # quiet: the row is in ``seq_mismatch``, which the report prints
             title = p.get("security_title")
             if title is None:
                 res.filing_states_no_title += 1

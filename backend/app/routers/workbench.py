@@ -396,7 +396,7 @@ def extract_scoring_facts(
     if thesis is not None:
         for c in result.facts:
             if c.fact_type != "revenue_mix":
-                continue
+                continue  # quiet: only purity gets a model estimate; the other facts stay as read
             prop = propose_purity(purity_llm, thesis.narrative, c)
             if prop is not None:
                 c.value = prop.pct
@@ -463,7 +463,7 @@ def _run_member_ingest(
             try:
                 onboarding.mark_from_results(own, results, tenant_id=tenant_id, security_ids=ids)
             except Exception:  # noqa: BLE001 — bookkeeping never fails the fetch it records
-                own.rollback()
+                own.rollback()  # quiet: the names stay queued, and the staged job loads them
                 _log.warning(
                     "member load: could not mark the fast lane's onboarding rows for thesis %s — the staged "
                     "job will resume them",
@@ -604,7 +604,7 @@ def start_member_load(
     if plan.fast:
         try:
             job = _kick_member_ingest(thesis_id, new_ids, tenant_id=DATA_TENANT_ID)
-        except ingest_jobs.IngestCapReached:  # the last slot went between the check and the kick
+        except ingest_jobs.IngestCapReached:  # quiet: the reply says the names wait, and why
             job = None
             plan = onboarding.PromotePlan(plan.cold, False, INGEST_AT_CAPACITY)
         if job is not None:
@@ -626,7 +626,7 @@ def _plan_lane(
         plan = onboarding.plan_promote(conn, new_ids, tenant_id=tenant_id, thesis_id=thesis_id)
         conn.commit()
         return plan
-    except Exception:  # noqa: BLE001 — the queue is bookkeeping; the write stands
+    except Exception:  # noqa: BLE001  # quiet: every new name is loaded now instead of queued
         conn.rollback()
         _log.exception(
             "member load: the onboarding queue could not be written for thesis %s — kicking the "

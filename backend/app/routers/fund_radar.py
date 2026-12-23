@@ -180,7 +180,7 @@ def _filings(
             if not only_matched_funds or matches.get(lc.key)
         ]
         if not funds:
-            continue
+            continue  # quiet: this card's list shows only filings with a matching fund
         first = lcs[0]
         out.append(
             FundFilingOut(
@@ -425,7 +425,7 @@ def read_fund_launches(
     window: list[fund_stage.FundLaunch] = []
     for lc in fund_stage.derive_launches(views, symbols):
         if lc.private_to_public:
-            continue
+            continue  # quiet: an old confidential filing SEC released is not a launch
         inside = [
             d for d in fund_stage.activity_dates(lc.stage, lc.first_stored) if cutoff <= d <= asof
         ]

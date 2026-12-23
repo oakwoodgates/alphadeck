@@ -180,7 +180,7 @@ def float_of(v: Any) -> float | None:
     try:
         return float(v)
     except (TypeError, ValueError):
-        return None
+        return None  # quiet: callers pass database numbers; anything else shows as no value
 
 
 def cap_of(

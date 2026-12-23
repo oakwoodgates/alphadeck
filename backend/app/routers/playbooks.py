@@ -276,7 +276,7 @@ def _build_playbook_detail(
     for tid in tids:
         t = theses_map.get(tid)
         if t is None:
-            continue
+            continue  # quiet: deleting a card removes its playbook row, so every card is found
         for m in t.basket:
             if m.security_id is not None and m.security_id not in all_sids:
                 all_sids.append(m.security_id)
@@ -297,7 +297,7 @@ def _build_playbook_detail(
     for pc in pb.cards:
         t = theses_map.get(pc.thesis_id)
         if t is None:
-            continue
+            continue  # quiet: a playbook only holds this workspace's cards, all loaded above
         live_call = read_call(conn, t, asof, mclock=mclock)
         v_cnt, s_cnt, e_cnt, v_sids = _card_member_counts(t)
         card_inbox = inbox_total.get(t.id, 0)
@@ -334,7 +334,7 @@ def _build_playbook_detail(
                 continue
             key = (sid, m.segment)
             if key in seen_in_card:
-                continue
+                continue  # quiet: the same company in the same link already has its badge
             seen_in_card.add(key)
             sec = secs_map.get(sid)
             badge = PlaybookCompanyCardBadgeOut(
@@ -476,7 +476,7 @@ def list_playbooks(
         for pc in pb.cards:
             t = theses_map.get(pc.thesis_id)
             if t is None:
-                continue
+                continue  # quiet: the list loads archived cards too, so every playbook card is found
             rec = recorded.get(t.id)
             v_cnt, s_cnt, e_cnt, v_sids = card_stats[t.id]
             c_inbox = inbox_total.get(t.id, 0)

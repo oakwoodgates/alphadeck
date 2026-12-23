@@ -43,7 +43,7 @@ def cached_index(client: EdgarClient) -> Callable[[UUID, str | None], repo.Filin
             return None
         try:
             subs = fetch_submissions(client, cik)
-        except (CacheMiss, OSError, ValueError):
+        except (CacheMiss, OSError, ValueError):  # quiet: the plan lists it under no_index
             return None
         originals = filings_of(subs, "4")
         return filed_dates(originals), accepted_times(originals)

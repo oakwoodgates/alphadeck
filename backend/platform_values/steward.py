@@ -535,7 +535,7 @@ def _check_ads_parts(values: Mapping[str, Any]) -> None:
         try:
             ads.storage(ratio)
         except ValueError:
-            bad = True
+            bad = True  # quiet: refused as bad_ads just below
     if bad:
         raise PlatformValueInvalid(
             "bad_ads",
@@ -1082,11 +1082,11 @@ def stale_decide(
         if action in stale.DECIDING_ACTIONS and picked is not None:
             for f in flag_repo.company_open(conn, security_id):
                 if f["origin"] != "audit" or f["value_type"] != "shares_outstanding":
-                    continue
+                    continue  # quiet: a user's flag, or one on another value, is not this decision's to close
                 if stale.stale_only_key(f.get("note")) is None:
-                    continue
+                    continue  # quiet: the finding says more than stale, so it stays open
                 if f.get("seen_fact_id") != picked["id"]:
-                    continue
+                    continue  # quiet: the finding is about another version of the count
                 flags.close(
                     conn,
                     f["id"],

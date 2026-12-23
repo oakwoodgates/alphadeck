@@ -126,7 +126,7 @@ def ingest_benchmarks(
         # the artifact as `benchmark_errors`), never a hang and never a silent skip.
         try:
             lock = acquire_company_lock(conn, sid, wait_s=get_settings().ingest_lock_wait_s)
-        except CompanyLockBusy as busy:
+        except CompanyLockBusy as busy:  # quiet: its result carries the error to benchmark_errors
             results.append(BenchmarkResult(ticker, sid, 0, f"not refreshed: {busy}"))
             continue
         try:
@@ -158,7 +158,7 @@ def ingest_benchmarks(
                     bars_closed_day=plan.closed_day,
                 )
             )
-        except Exception as e:  # noqa: BLE001 — fail-visible: capture, roll back, keep going
+        except Exception as e:  # noqa: BLE001  # quiet: its result carries the error
             conn.rollback()
             results.append(BenchmarkResult(ticker, sid, 0, str(e)))
         finally:

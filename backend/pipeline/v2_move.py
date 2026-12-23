@@ -276,7 +276,7 @@ def _restore_triggers(conn: Any, tables: Sequence[str]) -> None:
     ):  # noqa: BLE001 - the original failure is the one to report; a dead session rolled back
         try:
             conn.rollback()
-        except Exception:  # noqa: BLE001 - a closed connection's transaction is already gone
+        except Exception:  # noqa: BLE001  # quiet: its transaction is already gone
             pass
 
 
@@ -405,7 +405,7 @@ def run(*, apply: bool) -> int:
         conn.rollback()
         try:
             assert_rehearsal_db(name)
-        except NotARehearsalDatabase as exc:
+        except NotARehearsalDatabase as exc:  # quiet: the refusal is printed with its own exit code
             print("V2 MOVE - share counts and cash/burn to the data tenant - REFUSED")
             print(f"target DB : {name} (NOT a rehearsal database)")
             print(f"REFUSE: {exc}")
@@ -439,7 +439,7 @@ def run(*, apply: bool) -> int:
             return EXIT_OK
         try:
             result = apply_move(conn, plan)
-        except MoveRefused as exc:
+        except MoveRefused as exc:  # quiet: the refusal is printed and exits 1
             print(f"REFUSE: {exc}")
             print(f"RESULT: REFUSED - nothing written. Exit {EXIT_REFUSED}.")
             return EXIT_REFUSED

@@ -452,7 +452,7 @@ class AlphaDeckServer(MCPServer):
             )
         try:
             result = await super().call_tool(name, arguments, context)
-        except UnexpectedToolError as exc:
+        except UnexpectedToolError as exc:  # quiet: the failure is the tool's answer to the caller
             cause = exc.__cause__
             if isinstance(cause, OutputTooLarge):
                 failure = ToolFailure(
@@ -464,7 +464,7 @@ class AlphaDeckServer(MCPServer):
                 log.error("tool=%s internal_error class=%s", name, type(cause).__name__)
                 failure = ToolFailure("internal_error", "The tool failed unexpectedly.")
             result = _failure_result(failure)
-        except ToolError as exc:
+        except ToolError as exc:  # quiet: the caller is told what was wrong with the call
             cause = exc.__cause__
             if isinstance(cause, ToolFailure):
                 failure = cause
@@ -1282,7 +1282,7 @@ def build_server(
                     f"{base}/runs",
                     not_found=ToolFailure("api_rejected", _RUNS_NOT_FOUND),
                 )
-            except ToolFailure as failure:
+            except ToolFailure as failure:  # quiet: only "no saved runs"; any other is raised
                 if failure.message == _RUNS_NOT_FOUND:
                     runs = []
                 else:
@@ -1490,7 +1490,7 @@ def build_server(
                     entry["tape"], _ = await client.get(
                         f"/admin/splits/{path_seg(entry['version_id'])}/tape"
                     )
-                except ToolFailure as failure:
+                except ToolFailure as failure:  # quiet: the entry carries the reason as tape_error
                     entry["tape_error"] = failure.message
         req = ResearchRequest(section=section, cursor=cursor, t=t, reason=reason)
         try:
@@ -1679,7 +1679,7 @@ def build_server(
                 no_route = ToolFailure("api_error", "no share-count audit route")
                 try:
                     audit, _ = await client.get("/admin/share-audit", not_found=no_route)
-                except ToolFailure as failure:
+                except ToolFailure as failure:  # quiet: an API without this route has no header
                     if failure is not no_route:
                         raise
         req = ResearchRequest(section=section, cursor=cursor, t=t, fact=fact, pen=pen, flag=flag)
@@ -1911,7 +1911,7 @@ def main() -> None:
         parser.exit(2, "Timeout must be between 1 and 600 seconds.\n")
     try:
         base = loopback_base(args.backend_base)
-    except ValueError as error:
+    except ValueError as error:  # quiet: the parser exits with the reason
         parser.exit(2, f"{error}\n")
     # the login door (docs/AUTH.md): the bearer token comes from the environment, never an argument (an argv is
     # visible to every process on the machine)

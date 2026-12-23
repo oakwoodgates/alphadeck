@@ -274,9 +274,9 @@ def names_of(results: Iterable[Any]) -> tuple[list[Name], list[Name], dict[str, 
     for r in results:
         for s in getattr(r, "tape_stale", ()) or ():
             if feed_kind(getattr(s, "kind", None)).key != PRICE.key or s.closed_at is not None:
-                continue
+                continue  # quiet: another feed, or a closed company with no tape to resume
             if s.security_id in seen:
-                continue
+                continue  # quiet: the same stopped tape under another thesis
             seen.add(s.security_id)
             stale.append(Name(s.security_id, s.ticker, symbols.get(s.security_id), edge=s.edge))
     return judged, stale, dict(excluded)
@@ -302,10 +302,10 @@ def _shaped(ratio: float, splits: Sequence[ListedSplit]) -> ListedSplit | None:
     best: tuple[float, ListedSplit] | None = None
     for s in splits:
         if s.status not in _SHAPED_STATUSES:
-            continue
+            continue  # quiet: this split's status is not one a ratio is matched to
         lk = math.log(float(s.factor))
         if not tape_can_tell(s.factor):
-            continue
+            continue  # quiet: too small a factor to tell from an ordinary gap
         dist = min(abs(math.log(ratio) - lk), abs(math.log(ratio) + lk))
         if dist <= TAPE_TOLERANCE and (best is None or dist < best[0]):
             best = (dist, s)
@@ -378,13 +378,13 @@ def judge(
         ours = float(ours_d) if ours_d is not None else None
         if sym is None:
             unmapped.append(CrossRow(n.security_id, n.ticker, None, ours=ours))
-            continue
+            continue  # quiet: listed as unmapped
         bar = massive.get(sym)
         traded = bar is not None and bar.volume > 0
         if not traded:
             if ours is not None:
                 no_trade.append(CrossRow(n.security_id, n.ticker, sym, ours=ours))
-            continue
+            continue  # quiet: listed as no_trade, or neither side has a bar
         assert bar is not None
         theirs = float(_scaled(bar.close, scale_after(splits, session, through=asof)))
         row = CrossRow(
@@ -392,7 +392,7 @@ def judge(
         )
         if ours is None:
             gaps.append(row)
-            continue
+            continue  # quiet: listed as a vendor gap
         compared += 1
         off, ratio = _disagrees(ours, theirs, tolerance)
         if off:
@@ -415,7 +415,7 @@ def judge(
     for n in stale:
         bar = massive.get(n.massive)
         if bar is None or bar.volume <= 0:
-            continue
+            continue  # quiet: no trade seen tonight; the stale list still names the tape
         splits = list(listed.get(n.security_id, ()))
         why = _gap_split(splits, edge=n.edge, through=asof)
         traded_stale.append(
@@ -488,7 +488,7 @@ def open_findings(payloads: Iterable[Mapping]) -> list[OpenFinding]:
 
     for doc in payloads:
         if not isinstance(doc, Mapping) or doc.get("mode") != "live" or not is_finished(doc):
-            continue
+            continue  # quiet: only a finished live pass records findings to carry
         block = doc.get("tape_crosscheck")
         if not isinstance(block, Mapping):
             break
@@ -542,11 +542,11 @@ def recheck(
                     split=None,
                 )
             )
-            continue
+            continue  # quiet: still open, and kept in the list above
         ours = float(close)
         off, ratio = _disagrees(ours, theirs, tolerance)
         if not off:
-            continue
+            continue  # quiet: the stored close now agrees, which closes the finding
         hit = _shaped(ratio, splits) if ratio is not None else None
         out.append(
             replace(
@@ -586,7 +586,7 @@ def fetch_grouped(
     try:
         if enabled is None:
             enabled = get_settings().tape_crosscheck
-    except Exception as e:  # noqa: BLE001 — a settings fault never costs the pass
+    except Exception as e:  # noqa: BLE001  # quiet: the status is failed, with this error
         return GroupedFetch(asof, STATUS_FAILED, _fault(e))
     if not enabled:
         return GroupedFetch(asof, STATUS_OFF, "ALPHADECK_TAPE_CROSSCHECK=false")
@@ -595,13 +595,13 @@ def fetch_grouped(
         if src is None:
             return GroupedFetch(asof, STATUS_OFF, "no MASSIVE_API_KEY")
         day = src.day(asof, allow_live=allow_live)
-    except NotServedYet as e:
+    except NotServedYet as e:  # quiet: the status says not served yet
         status, note, day = STATUS_NOT_SERVED, str(e)[:_ERROR_CLIP], None
-    except CacheMiss:
+    except CacheMiss:  # quiet: the status says uncached
         status, note, day = STATUS_UNCACHED, "not cached (a --no-live pass)", None
-    except MassiveBarsError as e:
+    except MassiveBarsError as e:  # quiet: the status says failed, with the reader's words
         status, note, day = STATUS_FAILED, str(e)[:_ERROR_CLIP], None
-    except Exception as e:  # noqa: BLE001 — a source fault never costs the pass
+    except Exception as e:  # noqa: BLE001  # quiet: the status says failed, with the error
         status, note, day = STATUS_FAILED, _fault(e), None
     else:
         status, note = STATUS_ON, None
@@ -704,7 +704,7 @@ def _carry(
     session. A failed re-check keeps every finding as it was; nothing raises."""
     try:
         findings = open_findings(payloads())
-    except Exception as e:  # noqa: BLE001 — a monitor fault is reported, never a failed pass
+    except Exception as e:  # noqa: BLE001  # quiet: ``carried_error`` prints in the nightly report
         out.carried_error = _fault(e)
         return
     tonight = {r.security_id for r in (*out.disagree, *out.vendor_gap, *out.stale_traded)}
@@ -729,7 +729,7 @@ def _carry(
                 listed=listed,
                 tolerance=tolerance,
             )
-        except Exception as e:  # noqa: BLE001 — the findings stay listed as they were
+        except Exception as e:  # noqa: BLE001  # quiet: in ``carried_error``; all findings stay
             out.carried_error = _fault(e)
     first = {f.security_id: f.session for f in out.carried if f.kind == KIND_STOPPED}
     out.stale_traded = tuple(replace(s, found=first.get(s.security_id)) for s in out.stale_traded)
@@ -823,7 +823,7 @@ def _judge_tonight(
             tolerance=tolerance,
         )
         out.excluded = excluded
-    except Exception as e:  # noqa: BLE001 — a monitor fault is reported, never a failed pass
+    except Exception as e:  # noqa: BLE001  # quiet: the check's ``error`` prints as FAILED
         base.error = _fault(e)
         base.duration_s = round(grouped.duration_s + clock() - t0, 3)
         return base
@@ -841,7 +841,7 @@ def _block(cc: TapeCrossCheck | Mapping) -> Mapping:
 def _day(v: object) -> date | None:
     try:
         return date.fromisoformat(str(v))
-    except (TypeError, ValueError):
+    except (TypeError, ValueError):  # quiet: the line then says "the session"
         return None
 
 
@@ -849,7 +849,7 @@ def fmt_price(v: object) -> str:
     """A close as its plain decimal digits (73.61, 1.5542, 0.000001) — never rounded away, never ``1e-06``."""
     try:
         d = Decimal(repr(float(v)))  # type: ignore[arg-type]
-    except (TypeError, ValueError):
+    except (TypeError, ValueError):  # quiet: the line shows "?" for the price
         return "?"
     return format(d.normalize(), "f")
 

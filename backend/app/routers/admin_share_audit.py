@@ -210,7 +210,7 @@ def _strs(v: Any) -> list[str]:
 def _day(v: Any) -> date | None:
     try:
         return date.fromisoformat(v) if isinstance(v, str) else None
-    except ValueError:
+    except ValueError:  # quiet: the value is still listed, with its day blank
         return None
 
 

@@ -82,7 +82,7 @@ def _table_counts(tables: dict[str, Any]) -> dict[str, mf.TableCounts]:
     out: dict[str, mf.TableCounts] = {}
     for table, c in (tables or {}).items():
         if not isinstance(c, dict):
-            continue
+            continue  # quiet: the exporter writes every table's entry as a dict
         if "rows_in" in c:
             out[table] = mf.TableCounts.model_validate(c)
         elif isinstance(c.get("rows"), int):
@@ -510,7 +510,7 @@ def main(argv: list[str] | None = None) -> int:
     try:
         cfg = load_overlay(args.config) if args.config else DEFAULT_CONFIG
     except OverlayError as exc:
-        print(f"ERROR: {exc}", file=sys.stderr)
+        print(f"ERROR: {exc}", file=sys.stderr)  # quiet: printed to the operator, with exit code 2
         return 2
 
     pin = datetime.fromisoformat(args.pin) if args.pin else datetime.now(timezone.utc)

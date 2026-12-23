@@ -582,10 +582,10 @@ def plan_refresh(
     deduped: list[tuple[str, str, str | None, str | None]] = []
     for cik, ticker, name, exchange in rows:
         if not cik or not ticker:
-            continue  # exact mappings only (INVARIANT #11)
+            continue  # quiet: cannot happen: sec_tickers.rows_from_raw returns only rows with both
         key = (cik, str(ticker).upper())
         if key in seen:
-            continue
+            continue  # quiet: the same company and ticker, already kept
         seen.add(key)
         deduped.append((cik, str(ticker).upper(), name, exchange))
     file_rows = [FileRow(c, t, n, e, p) for c, t, n, e, p in sec_tickers.flag_primaries(deduped)]
@@ -644,7 +644,7 @@ def plan_refresh(
         mrows = by_cik_master.get(cik, [])
         if not mrows:
             _plan_new_company(plan, cik, frows, primary, holders)
-            continue
+            continue  # quiet: planned as a new company just above
         file_by_ticker = {f.ticker: f for f in frows}
         mine: dict[str, list[MasterRow]] = {}
         for r in mrows:
@@ -749,7 +749,7 @@ def plan_refresh(
         # the other tickers new to this CIK: inserted NON-primary (never taking primacy from the company's row)
         for f in frows:
             if f is primary or f.ticker in mine:
-                continue
+                continue  # quiet: the company's main row, or a ticker the master already holds
             held = holders(f.ticker, cik)
             if held:
                 plan.conflicts.append(
@@ -762,7 +762,7 @@ def plan_refresh(
                         in_basket=any(r.id in basket for r in mrows),
                     )
                 )
-                continue
+                continue  # quiet: listed in the plan's conflicts just above
             plan.inserts.append(
                 Insert(uuid4(), cik, f.ticker, f.name, f.exchange, False, KIND_NEW_CLASS)
             )
@@ -782,7 +782,7 @@ def plan_refresh(
         # identity + flags on the CIK's existing rows: exactly the target ends primary
         for r in mrows:
             if renamed is not None and r.id == renamed.id:
-                continue  # the Rename carries its own write
+                continue  # quiet: the Rename carries its own write
             want_primary = target is r
             f = file_by_ticker.get(r.ticker)
             if f is not None:
@@ -793,7 +793,7 @@ def plan_refresh(
                 # THE VANISHED-ROW FIX (the old "keeps its last flag" is how two primaries arose)
                 name, exchange = r.name, r.exchange
                 if not want_primary and r.is_primary is not True:
-                    continue
+                    continue  # quiet: SEC no longer lists it and it is not the main row, so it stays as it is
             if (name, exchange, want_primary) != (r.name, r.exchange, r.is_primary):
                 plan.updates.append(
                     Update(

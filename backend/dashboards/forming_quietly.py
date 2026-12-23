@@ -399,7 +399,7 @@ def quiet_of(
         r = readings.get(sid, Reading())
         if r.flag is not None:
             flagged.append(FlaggedCompany(sid, ticker, r.flag))
-            continue
+            continue  # quiet: a flagged company is listed with its reason
         read += 1
         if r.above_200d is None:  # no 200-day reading: counted apart, never as below the line
             no_200 += 1

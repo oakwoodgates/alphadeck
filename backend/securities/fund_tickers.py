@@ -58,7 +58,7 @@ def resolve(
     for r in raw["data"]:
         cik, series_id, symbol = r[idx["cik"]], r[idx["seriesId"]], r[idx["symbol"]]
         if cik is None or not series_id or not symbol:
-            continue  # exact mappings only — a row missing its keys can't resolve anything
+            continue  # quiet: cannot name a fund; discovery reports a ticker left unresolved
         if str(symbol).upper() == ticker:
             return FundIdentity(
                 trust_cik=f"{int(cik):010d}",

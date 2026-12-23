@@ -55,4 +55,4 @@ def note_failure(seam: str, exc: BaseException) -> None:
         try:
             _log.debug("model issue report skipped (fail-open)", exc_info=True)
         except Exception:  # noqa: BLE001
-            pass
+            pass  # quiet: the log line itself failed, so nothing is left to write to

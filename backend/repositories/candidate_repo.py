@@ -363,7 +363,7 @@ def upsert_candidates(
                     },
                 )
                 results.append(_row_to_candidate(cur.fetchone()))
-                continue
+                continue  # quiet: inserted just above; the rest updates an existing row
 
             existing = _row_to_candidate(existing_row)
             is_human = existing.state in HUMAN_STATES

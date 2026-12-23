@@ -132,10 +132,10 @@ def share_basis(
             _instants(current, tax, concept), key=lambda x: (str(x["end"]), str(x["accn"]))
         ):
             if str(r["accn"]) in theirs:
-                continue  # the predecessor's own filing listed under both CIKs: not a second source
+                continue  # quiet: the predecessor's own filing listed under both CIKs: not a second source
             same_day = pred.get(str(r["end"]))
             if not same_day:
-                continue
+                continue  # quiet: no date in both files; with no pair at all the link reads unproven
             value = float(r["val"])
             match = next((p for p in same_day if float(p["val"]) == value), None)
             if match is None:
@@ -189,7 +189,7 @@ def merge_companyfacts(
             for concept, node in (concepts or {}).items():
                 for unit, rows in ((node or {}).get("units") or {}).items():
                     if not shares and _share_unit(unit):
-                        continue
+                        continue  # quiet: held out, and the company's data flag says so
                     out_node = facts.setdefault(tax, {}).setdefault(
                         concept,
                         {k: v for k, v in (node or {}).items() if k != "units"} | {"units": {}},
@@ -199,7 +199,7 @@ def merge_companyfacts(
                     for r in rows or ():
                         k = _row_key(r)
                         if k in keys:
-                            continue
+                            continue  # quiet: the identical row is already in
                         keys.add(k)
                         out_rows.append(r)
 
@@ -207,7 +207,7 @@ def merge_companyfacts(
     bases: list[ShareBasis] = []
     for cik, doc in predecessors:
         if not doc:
-            continue
+            continue  # quiet: SEC has no companyfacts for this predecessor (404)
         basis = share_basis(current, doc, cik)
         bases.append(basis)
         add(doc, shares=basis.joins)

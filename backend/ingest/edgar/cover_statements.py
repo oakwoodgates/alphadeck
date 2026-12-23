@@ -264,15 +264,15 @@ def read_cover_classes(raw: str, asof: date) -> tuple[CoverClass, ...] | None:
     total: CoverClass | None = None
     for f in ix.read_facts(raw, frozenset({ix.COVER_CONCEPT}), ctx):
         if f.context.instant != asof or f.value is None:
-            continue
+            continue  # quiet: another date, or no number, in which case ``read_cover`` offers no count
         usable, member = _class_member(f.context)
         if not usable:
-            continue
+            continue  # quiet: a class ``read_cover`` sets aside and names
         if member is None:
             if total is not None and total.value != f.value:
                 return None
             total = CoverClass("", "common stock", f.value)
-            continue
+            continue  # quiet: kept in ``total``, the cover's single count
         key = class_key(member)
         seen = by_key.get(key)
         if seen is not None and seen.value != f.value:
@@ -350,9 +350,9 @@ def _evidence(
     for f in ix.read_facts(raw, None, ctx):
         c = f.context
         if c.instant != asof or f.value is None or f.value <= 0:
-            continue
+            continue  # quiet: another date, or not a positive figure
         if not _is_shares_unit(units.get(f.unit, f.unit)):
-            continue
+            continue  # quiet: an amount of money or a ratio, not shares
         column = _equity_column(c)
         counting = f.concept in OUTSTANDING_CONCEPTS or f.concept in ISSUED_CONCEPTS
         is_held = bool(_HELD_CONCEPT_RE.search(f.concept)) and not _HELD_NOT_RE.search(f.concept)
@@ -366,7 +366,7 @@ def _evidence(
                     issued[f.value] = StatementCount(
                         "", c.members[0][1], f.concept, f.value, f.shown, f.decimals, p
                     )
-            continue
+            continue  # quiet: kept in ``issued_values``; two values are never used
         elif is_held:
             usable, member = _class_member(c)
             # a held count on another axis (treasury shares for share plans, on a repurchase-program
@@ -374,10 +374,10 @@ def _evidence(
             # for a class
             key = class_key(member) if usable else _OTHER_AXIS
         else:
-            continue
+            continue  # quiet: neither a held count nor an equity-statement one
         slot = (key, f.concept, f.value)
         if slot in held or _in_spans(f.offset, hidden):
-            continue
+            continue  # quiet: already held, or tagged only in the hidden header
         p = _statement_passage(raw, f, source_ref)
         if p is not None:
             member = c.members[0][1] if c.members else None
@@ -395,13 +395,13 @@ def read_statement_counts(raw: str, asof: date, source_ref: str) -> StatementCou
     adr_line = False
     for f in ix.read_facts(raw, OUTSTANDING_CONCEPTS | ISSUED_CONCEPTS, ctx):
         if f.context.instant != asof or f.value is None:
-            continue
+            continue  # quiet: another date, or no number, which leaves the class unconfirmed
         usable, member = _class_member(f.context)
         if not usable:
             ms = f.context.members
             if len(ms) == 1 and ms[0][0] in _CLASS_AXES:
                 adr_line = adr_line or ix.set_aside_reason(ms[0][1]) == _ADR_LINE
-            continue
+            continue  # quiet: not an ordinary class; the ADR line is remembered
         kind = "outstanding" if f.concept in OUTSTANDING_CONCEPTS else "issued"
         k = (kind, class_key(member))
         values.setdefault(k, set()).add(f.value)
@@ -415,7 +415,7 @@ def read_statement_counts(raw: str, asof: date, source_ref: str) -> StatementCou
     for (kind, key), vals in values.items():
         if len(vals) > 1:
             conflicts.add(key)
-            continue
+            continue  # quiet: named in ``conflicts``, which the note states
         # the passage is where the filing prints the figure: a fact tagged only in the hidden header
         # has no printed place, so no passage and no figure
         printed = [g for g in sites[(kind, key)] if not _in_spans(g.offset, hidden)]
@@ -423,7 +423,7 @@ def read_statement_counts(raw: str, asof: date, source_ref: str) -> StatementCou
         f, passage = next(((g, p) for g, p in located if p is not None), (None, None))
         if f is None or passage is None:
             unlocated.add(key)
-            continue
+            continue  # quiet: named in ``unlocated``, and the class stays unconfirmed
         member = next((m for _, m in f.context.members), None)
         (out if kind == "outstanding" else iss)[key] = StatementCount(
             key, member, f.concept, float(f.value or 0.0), f.shown, f.decimals, passage
@@ -518,10 +518,10 @@ def _tie_out(p: Pair, counts: StatementCounts) -> TieOut | None:
     filing's own outstanding figure may not leave those out). Exact figures only."""
     for base in (p.outstanding, p.issued):
         if base is None or base.decimals is not None and base.decimals < 0:
-            continue
+            continue  # quiet: no figure here, or a rounded one: neither can tie out exactly
         for h in _held_for(counts, p):
             if _TRUST_RE.search(h.concept) or (h.decimals is not None and h.decimals < 0):
-                continue
+                continue  # quiet: an employee trust's shares, or a rounded figure: never an exact tie
             if base.value - h.value == p.cover.value:
                 return TieOut(p, base, h)
     return None
@@ -545,7 +545,7 @@ def _own_shares(check: CrossCheck, counts: StatementCounts) -> CrossCheck:
         keys = _held_keys(p)
         held = sorted((h for h in counts.held if h.key in keys), key=lambda h: (h.concept, h.value))
         if not held:
-            continue
+            continue  # quiet: the filing tags no own-held shares for this class
         issued = [s for s in (p.issued, counts.equity_issued) if s is not None]
         if p.issued is None and p.cover.key == "":
             sole = _sole(counts.issued, counts.adr_line)

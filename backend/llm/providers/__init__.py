@@ -69,7 +69,9 @@ def check_model(provider: str, model: str, *, timeout_s: float = CHECK_TIMEOUT_S
             provider, api_key=None, timeout_s=timeout_s, base_url=None, max_retries=None
         )
     except Exception:  # noqa: BLE001 - a check never raises
-        return ModelCheck("unverified", "This provider is not registered or cannot be built.")
+        return ModelCheck(
+            "unverified", "This provider is not registered or cannot be built."
+        )  # quiet: the answer is unverified, with this reason shown
     check = getattr(p, "check_model", None)
     if not callable(check):
         return ModelCheck("unverified", NO_CHECK)
@@ -78,7 +80,9 @@ def check_model(provider: str, model: str, *, timeout_s: float = CHECK_TIMEOUT_S
     except (
         Exception
     ):  # noqa: BLE001 - a provider's check should not raise; if it does, it is unverified
-        return ModelCheck("unverified", "The check failed before the provider answered.")
+        return ModelCheck(
+            "unverified", "The check failed before the provider answered."
+        )  # quiet: the answer is unverified, with this reason shown
     if not isinstance(result, ModelCheck):
         return ModelCheck("unverified", NO_CHECK)
     return result

@@ -51,7 +51,7 @@ def view_thesis(
     for label in _ordered_labels(detail):
         group = [m for m in basket if m.get("segment") == label]
         if label in silent and not group and label not in descriptors:
-            continue
+            continue  # quiet: an empty silent link this card never set up
         descriptor = descriptors.get(label)
         seg: dict[str, Any] = {"label": label, "silent": label in silent}
         if full:

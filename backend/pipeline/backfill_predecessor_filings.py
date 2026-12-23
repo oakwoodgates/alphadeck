@@ -102,7 +102,7 @@ def preview(
             subs = fetch_submissions(cache, cik)
         except Exception:  # noqa: BLE001 — not cached: the apply fetches it
             out.by_predecessor[cik] = None
-            continue
+            continue  # quiet: the preview shows this predecessor with no counts; --apply fetches it
         counts: Counter = Counter()
         for row in index_filings(subs):
             acc = row.get("accession")

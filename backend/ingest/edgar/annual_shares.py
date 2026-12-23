@@ -241,13 +241,13 @@ def _detect_ads_ratio(
         for h in arm.finditer(scope):
             # "changed FROM one ADS representing X … to a new ratio of …" — the from-arm is history
             if scope[max(0, h.start() - 8) : h.start()].lower().endswith("from "):
-                continue
+                continue  # quiet: the old side of a change; ``read_changes`` reads the sentence
             if arm is not _ADS_ARM_B and not re.search(
                 r"ADS|ADR|American [Dd]epositar", h.group(0)
             ):
-                continue  # the noun group is optional in arm A's grammar; outside the block, demand it
+                continue  # quiet: the phrase names no ADS or ADR, so it states no ADS ratio
             if changes.covers(base + h.start()):
-                continue  # inside a readable change sentence: the change reads it, with its date
+                continue  # quiet: in a readable change sentence; the change reads it, with its date
             p = ads_ratio.parse_ratio_phrase(h.group(1))
             v = None if p is None else p.value
             htext = re.sub(r"\s+", " ", h.group(0))[:120]
@@ -445,7 +445,7 @@ def _inline_classes(raw: str, report_date: date, printed: list[float]) -> _Inlin
         c, value = f.context, float(f.value or 0.0)
         if not c.members and not c.other_axis:
             totals.append(value)
-            continue
+            continue  # quiet: kept in ``totals`` and checked against the classes' sum
         if c.other_axis or len(c.members) != 1 or c.members[0][0] not in _CLASS_AXES:
             return None
         member = c.members[0][1]
@@ -529,13 +529,13 @@ def _printed_found(segment: str) -> list[ce.ShareClass]:
             # a count the cover says the one before includes is a part of it, never a class
             # ("including 1,046,957 unvested restricted shares", "includes 1,725,000 ... held in
             # escrow")
-            continue
+            continue  # quiet: part of the count before it
         m = _PRINTED_CLASS_RE.match(seg[n.end() : n.end() + 120])
         if m is None:
-            continue
+            continue  # quiet: no class words follow; the cover's own count is read by ``date_cover``
         phrase = f"{m.group(1)}{m.group(2)}"
         if _NOT_A_CLASS_RE.search(phrase):
-            continue
+            continue  # quiet: an ADS, preferred or warrant line, never a class of shares
         value = float(re.sub(r"[,\s ]", "", n.group(0)))
         c = ce.class_from_phrase(phrase, re.sub(r"\s+", " ", phrase).strip(" ,"), value)
         if c is not None:
@@ -1137,7 +1137,7 @@ def _latest_annual_filing(
     for form in ("20-F", "40-F"):
         hits = filings_of(subs, form)
         if not hits:
-            continue
+            continue  # quiet: the company filed none of this form; the next form is tried
         f = hits[0]
         d = date.fromisoformat(f.get("report_date") or f["filed"])
         if best is None or d > best[0]:
@@ -1159,7 +1159,7 @@ def _companyfacts_or_none(client: EdgarClient, cik: int) -> dict[str, Any] | Non
         return client.get_json(companyfacts_url(cik), f"companyfacts/CIK{cik:010d}.json")
     except Exception as exc:
         if getattr(getattr(exc, "response", None), "status_code", None) == 404:
-            return None
+            return None  # quiet: a 404 means no XBRL data, so the cover is read alone
         raise
 
 
@@ -1257,7 +1257,9 @@ def with_interim(
     except (
         Exception
     ) as exc:  # noqa: BLE001 — the 6-K is optional evidence; the 20-F candidate always stands
-        newer = i6.interim_unread(annual, filing, _interim_failure(exc), None)
+        newer = i6.interim_unread(
+            annual, filing, _interim_failure(exc), None
+        )  # quiet: the 20-F count stands, flagged ``interim-unread`` with the reason
     return [newer if f is annual else f for f in facts]
 
 

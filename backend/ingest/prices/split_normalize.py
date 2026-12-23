@@ -312,7 +312,7 @@ def normalize(
         if not (
             first and st == STORE_RAW and abs(_log(factors[j])) >= _log(FIRST_NIGHT_MIN_FACTOR)
         ):
-            continue
+            continue  # quiet: not a first night to rescale; a store that reads raw has its Guard above
         # the run the first night rescales: EVERY stored bar before the first session — the ones the pull
         # covers and the ones it does not (a null close, a date older than the vendor's window), so the whole
         # company moves or none of it does
@@ -353,14 +353,14 @@ def normalize(
         if not fc or not sc:
             if d < last:
                 neighbors.append(b)
-            continue
+            continue  # quiet: no stored close to compare; a pre-split one is read against a neighbor in part 5
         reads.append((d, _read(fc / sc, _candidates(ahead(d), factors))))
 
     # --- 2. runs, and which are PROVEN (the module docstring's conditions)
     runs: list[_Run] = []
     for d, hit in reads:
         if hit is None:
-            continue
+            continue  # quiet: matches no listed split, so it joins no run; part 3 still places the bar
         ratio, js, sign = hit
         if runs and (runs[-1].js, runs[-1].sign) == (js, sign):
             runs[-1].dates.append(d)
@@ -415,11 +415,11 @@ def normalize(
     )  # each proven run: first / last date, factor, reason
     for i, r in enumerate(runs):
         if r.sign == 0:
-            continue
+            continue  # quiet: already on the store's scale, nothing to prove
         if r.sign > 0 and any(state[j] != STORE_CONTINUOUS for j in r.js):
             continue  # "twice" needs the store positively carrying each split it names
         if r.sign < 0 and any(state[j] == STORE_RAW for j in r.js):
-            continue  # "lacking" a split the store itself lacks reads nothing
+            continue  # quiet: the store itself lacks the split, and its Guard judges the write
         edges = ([edge(runs[i - 1], r)] if i else []) + (
             [edge(r, runs[i + 1])] if i + 1 < len(runs) else []
         )
@@ -446,7 +446,7 @@ def normalize(
     reasons: dict[date, str] = {}
     for d, hit in reads:
         if d >= last:
-            continue
+            continue  # quiet: on or after the last split, where the vendor's bar is taken as served
         c, reason = proven.get(d, (1.0, None))
         if hit is None:
             # a correction too big to read (beyond the band) INSIDE a proven run: it was served on the run's
@@ -475,7 +475,7 @@ def normalize(
     resid: dict[int, list[tuple[date, float, float | None]]] = {}
     for d, hit in reads:
         if hit is None or hit[2] != 0:
-            continue
+            continue  # quiet: not on the store's scale, so it says nothing about a wrong factor
         fb, sb = by_d[d], stored[d]
         fv, sv = _num(fb.get("volume")), _num(sb.get("volume"))
         resid.setdefault(seg(d), []).append(
@@ -483,19 +483,19 @@ def normalize(
         )
     for g, rows in resid.items():
         if g >= len(splits) or len(rows) < MISFACTOR_MIN_BARS:
-            continue
+            continue  # quiet: after the last split, or too few bars to prove a wrong factor
         if splits[g].status != STATUS_CONFIRMED or state[g] == STORE_RAW:
-            continue
+            continue  # quiet: only a confirmed split the store carries can show a wrong factor
         m = median(r for _, r, _ in rows)
         agree = sum(1 for _, r, _ in rows if abs(_log(r / m)) <= _log(1 + MISFACTOR_AGREE))
         if agree < MISFACTOR_SHARE * len(rows) or abs(_log(m)) <= _log(1 + MISFACTOR_NOISE):
-            continue
+            continue  # quiet: the bars agree with the store, or share no single ratio
         vr = [v for _, _, v in rows if v]
         if vr and _log(median(vr)) * _log(m) >= 0:
-            continue
+            continue  # quiet: volume moved with price, so it is not a split factor
         nxt = resid.get(g + 1)
         if not nxt or abs(_log(median(r for _, r, _ in nxt))) > _log(1 + MISFACTOR_AGREE):
-            continue
+            continue  # quiet: the offset does not end at this split, so the split did not cause it
         for d, _, _ in rows:
             decided[d] = decided[d] / m
             reasons[d] = REASON_MIS_FACTORED
@@ -514,7 +514,7 @@ def normalize(
         d = b["d"]
         fc = _num(b.get("close"))
         if not fc:
-            continue
+            continue  # quiet: no close, so there is no scale to read
         i = pos[d]
         near_by = [
             x
@@ -564,7 +564,7 @@ def normalize(
     # on the same (raw, proven clean) run as the ones it did, so it takes the same factor — from the STORE
     for d in stored:
         if d in served or not _num(stored[d].get("close")):
-            continue
+            continue  # quiet: served tonight and scaled above, or no close to scale
         js = [j for j in apply_first if d < splits[j].effective_date]
         if js:
             out.from_store[d] = math.prod(factors[j] for j in js)

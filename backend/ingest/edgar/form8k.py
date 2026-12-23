@@ -111,7 +111,7 @@ def ingest_form8k(
         if prior is not None and (
             prior["form"] == f["form"] and prior["items"] == items and prior["filed"] == filed
         ):
-            continue  # the tape already says this — no duplicate append
+            continue  # quiet: the stored row already says this
         accepted = filing_acceptance(f, filed, prior, cache_dir)
         if accepted is None:
             dated_by_filing += 1

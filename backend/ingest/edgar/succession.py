@@ -66,7 +66,7 @@ def _filings(
     out: list[FilingRef] = []
     for i, form in enumerate(names):
         if form not in forms:
-            continue
+            continue  # quiet: not one of the forms asked for
         accession = str(accns[i]) if i < len(accns) else ""
         filed = filed_or_report(
             dates[i] if i < len(dates) else None, skips, accession=accession, form=form

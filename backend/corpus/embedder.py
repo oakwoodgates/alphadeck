@@ -17,7 +17,7 @@ from typing import Protocol, runtime_checkable
 
 try:  # Optional acceleration — never a mandatory dependency.
     import numpy as _np  # type: ignore[import-not-found]
-except ImportError:  # pragma: no cover - numpy is optional
+except ImportError:  # pragma: no cover  # quiet: plain Python gives the same scores
     _np = None
 
 _log = logging.getLogger("alphadeck.corpus.embedder")

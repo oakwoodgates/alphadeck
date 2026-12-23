@@ -281,7 +281,7 @@ def etf_inputs(
         if on_card:
             for m in rows:
                 if m.silent:
-                    continue
+                    continue  # quiet: a silent row is not one of the companies the fund is compared with
                 if m.security_id is None:
                     if m.ticker not in unresolved:
                         unresolved.append(m.ticker)
@@ -508,7 +508,7 @@ def _compare_rows(inputs: EtfInputs, start: int, window: Window) -> list[Compare
     for card in inputs.cards:
         usable = [funds[fid] for fid in card.fund_ids if funds[fid].flag is None]
         if not usable:
-            continue
+            continue  # quiet: no fund on the card has a usable price history; flagged ones are listed
         members = [inputs.company_aligned[sid][start:] for sid in card.company_ids]
         ch = chain(members, n)
         priced = sum(1 for c in ch.contributed if c)

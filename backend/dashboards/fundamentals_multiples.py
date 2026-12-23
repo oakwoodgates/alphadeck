@@ -73,7 +73,7 @@ def _num(v: Any) -> float | None:
         return None
     try:
         out = float(v)
-    except (TypeError, ValueError):
+    except (TypeError, ValueError):  # quiet: a value that is no number reads as blank
         return None
     return out if math.isfinite(out) else None
 
@@ -116,14 +116,14 @@ def revenue_rows(facts: Iterable[Mapping[str, Any]], asof: date) -> list[Mapping
     out = []
     for f in facts:
         if f.get("metric_key") != REVENUE_METRIC:
-            continue
+            continue  # quiet: another metric, not revenue
         end, filed, value = (
             _day(f.get("period_end")),
             _day(f.get("valid_from")),
             _num(f.get("value")),
         )
         if end is None or filed is None or value is None or end > asof or filed > asof:
-            continue
+            continue  # quiet: not public yet on this date; the other fields are required columns
         out.append(f)
     out.sort(
         key=lambda f: (_day(f.get("period_end")) or date.min, _day(f.get("valid_from")) or date.min)
@@ -429,7 +429,7 @@ def fundamentals_multiples(inputs: MultiplesInputs, *, asof: date) -> Multiples:
     for m in roster:  # roster order, so a row's names keep it
         ck = _company_key(m)
         if m.silent and not silent_of[ck]:
-            continue
+            continue  # quiet: the company is listed under its counting link instead
         key, kind, label = row_of(m.segment)
         names = members.setdefault(key, (kind, label, []))[2]
         if ck not in names:

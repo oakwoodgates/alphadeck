@@ -224,7 +224,7 @@ def _episode_slice(run_dir: Path, attr: str, value: str) -> set[PairKey]:
     out: set[PairKey] = set()
     for e in pq.read_table(src).to_pylist():
         if not e.get("arm_date"):
-            continue
+            continue  # quiet: every stored episode has an arm date, so this row is no episode
         if str(e.get(attr)) == value:
             out.add((str(e["thesis_id"]), str(e["security_id"]), str(e["arm_date"])))
     return out
@@ -267,7 +267,7 @@ def _read_scored(
         n_episodes += len(table)
         for r in table:
             if r.get("forward_return") is None or not r.get("arm_date"):
-                continue
+                continue  # quiet: the point shows n_scored beside n_episodes
             vals.append((date.fromisoformat(r["arm_date"]), r["forward_return"]))
             # The identity columns are what the PAIRING keys on. They are read defensively because the
             # pooled metric must not depend on them: an artifact written without them (an older engine, a
@@ -465,7 +465,7 @@ def _resume_state(pass_id: str, root: Path) -> _ResumeState:
     for r in rows:
         d = store.run_dir(r.run_id, root)
         if d is None or not (d / "outcomes.parquet").is_file():
-            continue
+            continue  # quiet: not finished, so the resumed pass runs it again
         done[(r.config_hash, r.window_start, r.window_end)] = r.run_id
     return _ResumeState(done=done, rows=rows)
 
@@ -627,7 +627,7 @@ def run_pass(
             done = already.get((h, lo.isoformat(), hi.isoformat()))
             if done is not None:
                 run_ids[(h, w)] = done
-                continue
+                continue  # quiet: already measured; its run joins the curve from the registry
             keys.append((h, w))
             jobs.append(
                 _Job(
@@ -919,7 +919,7 @@ def parse_values(raw: str) -> list[Any]:
         try:
             out.append(json.loads(piece))
         except json.JSONDecodeError:
-            out.append(piece)
+            out.append(piece)  # quiet: a bare word is taken as a string
     return out
 
 
@@ -1155,7 +1155,7 @@ def main(argv: list[str] | None = None) -> int:
     try:
         ladders = _ladders_from_args(args)
     except (OverlayError, MetricSliceError) as exc:
-        print(f"ERROR: {exc}", file=sys.stderr)
+        print(f"ERROR: {exc}", file=sys.stderr)  # quiet: printed to the operator, with exit code 2
         return 2
     if not ladders:
         print(

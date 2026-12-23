@@ -153,7 +153,7 @@ def draw_nulls(
     for ep in episodes:
         h = horizon_days(ep)
         if h is None or ep.arm_date is None:
-            continue  # an episode with no horizon has nothing for a null to match
+            continue  # quiet: no horizon for a null to match; the pooled report shows scoreable against all
         real = score_window(realized, ep.security_id, ep.arm_date, ep.exit_by)
         real_ret = real.forward_return if real else None
         real_exit = real.exit_date if real else ep.exit_by

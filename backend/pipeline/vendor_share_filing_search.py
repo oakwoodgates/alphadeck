@@ -115,7 +115,7 @@ def _decimal(v: Any) -> Decimal | None:
         return None
     try:
         d = Decimal(str(v))
-    except (InvalidOperation, ValueError):
+    except (InvalidOperation, ValueError):  # quiet: not a number, so nothing to search for
         return None
     return d if d.is_finite() and d > 0 else None
 
@@ -148,7 +148,7 @@ def differing(companies: Sequence[Compared]) -> list[Owed]:
         gap = _gap(c)
         count = _decimal(c.reading.get("weighted_shares")) if c.reading is not None else None
         if gap is None or count is None:
-            continue
+            continue  # quiet: the vendor's count does not differ, so no search is owed
         out.append(Owed(c.security_id, c.label, c.in_queue, count, gap))
     out.sort(key=lambda o: (not o.in_queue, -o.gap, o.label, str(o.security_id)))
     return out
@@ -273,7 +273,7 @@ def run_filing_search(
                 if client is None:
                     client = client_factory()
                 answer = search_company_phrase(client, text, cik)
-            except CacheMiss:
+            except CacheMiss:  # quiet: the company is in ``not_cached``, which the run reports
                 not_cached.append(o.label)
                 continue
             except (
@@ -307,10 +307,10 @@ def run_filing_search(
         run.found, run.not_found = tuple(found), tuple(not_found)
         run.not_searched, run.would_search = tuple(skipped), tuple(would)
         run.failures, run.not_cached = tuple(failures), tuple(not_cached)
-    except Exception as e:  # noqa: BLE001 — the unit's fault is reported, never its caller's
+    except Exception as e:  # noqa: BLE001  # quiet: the run's status is failed, with the error
         try:
             conn.rollback()
-        except Exception:  # noqa: BLE001, S110 — a dead connection is the caller's to close
+        except Exception:  # noqa: BLE001,  # quiet: the returned run carries the first error
             pass
         return FilingSearchRun(status=STATUS_FAILED, apply=apply, error=_fault(e))
     return run
