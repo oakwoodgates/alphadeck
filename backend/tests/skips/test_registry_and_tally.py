@@ -29,6 +29,7 @@ from skips.kinds import (
     LOSS,
     NIGHTLY_ISSUES,
     OPS_ISSUE,
+    RUN_FILE_UNREAD,
     RUN_REPORT,
     SCHEDULE13_IDENTITY,
     SCHEDULE13_OUTBOUND,
@@ -84,6 +85,7 @@ def test_each_kind_is_classed_a_loss_or_a_correct_skip():
         INDEX_DATE_UNREADABLE: LOSS,
         DISCOVERY_NO_ENTRY: LOSS,
         **{k.key: LOSS for k in FLAG_KINDS},
+        RUN_FILE_UNREAD: LOSS,
         FORM4_OTHER_ISSUER: CORRECT,
         SCHEDULE13_OUTBOUND: CORRECT,
     }

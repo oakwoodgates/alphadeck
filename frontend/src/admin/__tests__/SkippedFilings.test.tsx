@@ -396,6 +396,43 @@ describe("partialWords", () => {
       expect(search).toContain("source");
     });
 
+    it("a job's damaged run record is loud, listed by job and file, and absent when there is none", () => {
+      const RUNS = kind({ kind: "run_file_unread", source: "runs", label: "Job run records", total: 0, new: 0 });
+      h.skips = { data: readout([kind(), RUNS]), isError: false, error: null };
+      const { unmount } = renderCard();
+      expect(screen.queryByTestId("adm-skip-runs")).toBeNull();
+      expect(screen.queryByTestId("adm-skip-run-gap")).toBeNull();
+      unmount();
+
+      h.skips = {
+        data: { ...readout([kind(), { ...RUNS, total: 1 }]), newer_unreadable: 1 },
+        isError: false,
+        error: null,
+      };
+      const base = rows().rows[0]!;
+      h.rows = {
+        data: rows({
+          kind: RUNS.kind,
+          label: RUNS.label,
+          rows: [{ ...base, name: "Onboarding job", source: "onboard_runs/20990102T030000Z.json", last_found: "2099-01-02" }],
+        }),
+        isError: false,
+        error: null,
+      };
+      renderCard();
+      expect(screen.getByTestId("adm-skip-run-gap")).toHaveTextContent("showing the run before it");
+      const section = screen.getByTestId("adm-skip-runs");
+      const line = within(section).getByTestId("adm-skip-kind-run_file_unread");
+      expect(line.dataset.loud).toBe("true");
+      fireEvent.click(within(line).getByRole("button"));
+      expect(within(section).getByTestId("adm-skip-row")).toHaveTextContent(
+        "Onboarding job2099-01-02onboard_runs/20990102T030000Z.json",
+      );
+      expect(screen.queryByTestId("adm-skip-form")).toBeNull();
+      fireEvent.click(within(section).getByRole("button", { name: /Run started/ }));
+      expect(search).toContain("last_found");
+    });
+
     it("a failed newer check says so beside the older rows", () => {
       h.skips = {
         data: { ...readout([kind()]), flag_inputs_asof: "2099-01-02", flag_inputs_error: "RuntimeError: x" },

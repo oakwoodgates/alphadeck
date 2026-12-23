@@ -1,6 +1,7 @@
 import type { OnboardingNameOut } from "../api/hooks";
 import { useOnboarding, useRetryOnboarding } from "../api/hooks";
 import { errText } from "../workbench/format";
+import { RunGapLine } from "./RunGapLine";
 
 const LEG_WORD: Record<string, string> = {
   form4: "Form 4",
@@ -101,6 +102,12 @@ export function Onboarding() {
           {run.stopped ? `; stopped: ${STOP_WORD[run.stopped] ?? run.stopped}` : ""}
         </div>
       )}
+
+      <RunGapLine
+        gap={{ newer_unreadable: d.runs_unreadable, unsaved_at: d.unsaved_at }}
+        shown={run != null}
+        testId="adm-onboarding-run-gap"
+      />
 
       {failed.length > 0 && (
         <div className="adm-stale" data-testid="adm-onboarding-failed">

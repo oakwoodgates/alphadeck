@@ -21,6 +21,7 @@ import {
   renamedText,
   seenText,
 } from "./conflictWords";
+import { RunGapLine } from "./RunGapLine";
 import { Evidence, EvidenceScope, counted, evidenceSummary, useEvidenceAll } from "./fold";
 
 // S28 — the "Company list conflicts" card on Prices & splits (docs/DATA_SOURCES.md, "Company list and identity"): the changes
@@ -200,7 +201,8 @@ export function CompanyListConflicts({ refresh }: { refresh: AdminMasterRefreshO
   const renames = (refresh.renames ?? []).filter((r) => !onRow.has(r.id));
   const evidence = useEvidenceAll(rows.length > 0);
   const unreadable = refresh.conflicts_unreadable ?? 0;
-  if (rows.length === 0 && renames.length === 0 && unreadable === 0) return null;
+  const newer = refresh.conflicts_newer_unreadable ?? 0;
+  if (rows.length === 0 && renames.length === 0 && unreadable === 0 && newer === 0) return null;
   const loud = rows.filter((c) => c.owed);
   const quiet = rows.filter((c) => !c.owed);
   const act: Actions = {
@@ -238,6 +240,7 @@ export function CompanyListConflicts({ refresh }: { refresh: AdminMasterRefreshO
           </div>
         )}
 
+        <RunGapLine gap={{ newer_unreadable: newer }} testId="adm-conflicts-run-gap" />
         {unreadable > 0 && (
           <div className="adm-line adm-loud" data-testid="adm-conflicts-unreadable">
             {unreadable} of the refresh&apos;s conflicts could not be read, so one may be missing from this list.

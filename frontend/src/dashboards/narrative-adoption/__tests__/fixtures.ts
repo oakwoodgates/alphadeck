@@ -238,6 +238,7 @@ export const payload = (over: Partial<AdoptionOut> = {}): AdoptionOut => ({
   overlay: overlay(),
   counts: counts(),
   last_run: RUN,
+  newer_unreadable: 0,
   cache: "computed",
   compute_ms: 4200,
   ...over,

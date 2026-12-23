@@ -1,3 +1,4 @@
+import { runGapWords, type RunGap } from "../../runGap";
 import { GROUPS, lastOnOrBefore, monthEnd, type Group } from "./adoptionLayout";
 import type {
   AdoptionCardOut,
@@ -185,15 +186,16 @@ function cacheWords(d: AdoptionOut): string {
 }
 
 /** The job's newest run, as one phrase (this card's share of what it could not read beside the totals). */
-export function runWords(r: AdoptionRunOut | null | undefined): string {
-  if (!r) return "no run of the weekly count on record";
+export function runWords(r: AdoptionRunOut | null | undefined, gap: RunGap = {}): string {
+  const missing = runGapWords(gap, r != null);
+  if (!r) return missing ? `weekly count: ${missing}` : "no run of the weekly count on record";
   const span = r.months_from === r.months_to ? fmtMonth(r.months_to) : `${fmtMonth(r.months_from)} to ${fmtMonth(r.months_to)}`;
   const head = `last count run ${r.finished_on ? fmtDay(r.finished_on) : "(unfinished)"} (${r.schedule}, ${r.status}): ${span}, ${plural(r.requests, "request", "requests")}`;
   const card =
     r.card_failed_requests > 0 || r.card_deferred_months > 0
       ? `this card: ${plural(r.card_failed_requests, "failed request", "failed requests")}, ${plural(r.card_deferred_months, "deferred month", "deferred months")}, left blank`
       : "this card: nothing failed or deferred";
-  return `${head} · ${card}`;
+  return `${head} · ${card}${missing ? ` · ${missing}` : ""}`;
 }
 
 /** The quiet line that shows the work, every number off the payload. */
@@ -209,7 +211,7 @@ export function workLine(d: AdoptionOut): string {
     `months stored ${num(c.months_counted)} of ${num(c.months_total)}${c.months_counted > 0 ? `, ${num(c.months_complete)} with every term` : ""}`,
     c.months_sampled > 0 ? `filers read "at least" in ${plural(c.months_sampled, "month", "months")}` : null,
     c.months_read_early > 0 ? `${plural(c.months_read_early, "month", "months")} counted before they closed` : null,
-    runWords(d.last_run),
+    runWords(d.last_run, d),
     `the tape: ${num(o.priced)} of ${plural(o.names, "name", "names")} priced${o.flagged.length > 0 ? `, ${num(o.flagged.length)} left out for a flagged price history` : ""}${o.silent_left_out > 0 ? `, ${plural(o.silent_left_out, "Context or Bench row", "Context or Bench rows")} left out` : ""}, equal weight, rebalanced daily`,
     o.session_source === "companies" ? "sessions from the names' bars (no SPY tape)" : null,
     cacheWords(d),

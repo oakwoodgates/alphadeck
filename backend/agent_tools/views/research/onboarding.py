@@ -24,7 +24,11 @@ BODY_KEYS = (
     "stalled",
     "paused",
     "history_legs",
+    "runs_unreadable",
+    "unsaved_at",
 )
+# a newer run whose record could not be read or saved: copied only when there is one
+RUN_GAP = ("runs_unreadable", "unsaved_at")
 NAME_KEYS = (
     "security_id",
     "ticker",
@@ -96,6 +100,7 @@ def view(payload: dict[str, Any], req: ResearchRequest) -> dict[str, Any]:
                 "paused": payload.get("paused"),
                 "history_legs": payload.get("history_legs"),
                 "last_run": payload.get("last_run"),
+                **{k: payload[k] for k in RUN_GAP if payload.get(k)},
                 "pending_total": len(pending),
                 "pending": [_pending_brief(n) for n in pending[:PENDING_SHOWN]],
                 "recent_done_total": len(recent),

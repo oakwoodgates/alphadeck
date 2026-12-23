@@ -41,7 +41,8 @@ from dashboards.narrative_adoption import (
 from domain.market_time import serve_view
 from domain.scopes import DATA_TENANT_ID
 from domain.text_types import AsofDate
-from pipeline.term_mentions import latest_run
+from pipeline.run_files import UnreadFile, unsaved_at
+from pipeline.term_mentions import JOB, latest_run, tenant_tail
 from repositories import thesis_repo
 from signals.base import PointInTimeData
 from signals.horizons import display_bounds
@@ -202,8 +203,9 @@ class AdoptionOut(_Wire):
     first; ``terms`` = the table, sorted by last-month documents; ``overlay`` = the Narrative Index line.
     ``clock``: ``record`` (the live read) or ``public`` (a past as-of: what was public by the end of that
     date). ``roster_fallback`` = no roster snapshot by the as-of: today's roster stands in for the line (the
-    terms are today's too: a term set has no history). ``last_run`` = the job's newest run (``null`` = none on
-    record). ``cache`` / ``compute_ms`` = whether the page came from the shared dashboard cache and how long it
+    terms are today's too: a term set has no history). ``last_run`` = the job's newest readable run (``null`` =
+    none), ``newer_unreadable`` = newer run records that could not be read, ``unsaved_at`` = when a newer run could
+    not save its record. ``cache`` / ``compute_ms`` = whether the page came from the shared dashboard cache and how long it
     took when computed."""
 
     asof: date
@@ -217,6 +219,8 @@ class AdoptionOut(_Wire):
     overlay: AdoptionOverlayOut
     counts: AdoptionCountsOut
     last_run: AdoptionRunOut | None
+    newer_unreadable: int = 0
+    unsaved_at: datetime | None = None
     cache: Literal["hit", "computed"]
     compute_ms: int
 
@@ -228,10 +232,13 @@ class AdoptionOut(_Wire):
 read_cards = picker_cards
 
 
-def read_last_run(workspace: UUID | None = None) -> dict[str, Any] | None:
+def read_last_run(
+    workspace: UUID | None = None, *, unread: list[UnreadFile] | None = None
+) -> dict[str, Any] | None:
     """The newest applied run artifact of ``pipeline.term_mentions`` for ``workspace`` (``None`` = none on
-    record); a file read, no database. A module-level name so the tests can stub it."""
-    return latest_run(tenant_id=workspace)
+    record); ``unread`` collects the newer ones that could not be read. A file read, no database. A module-level
+    name so the tests can stub it."""
+    return latest_run(tenant_id=workspace, unread=unread)
 
 
 def _price_bounds() -> dict[str, int | None]:
@@ -377,7 +384,8 @@ def adoption_for_card(
         c.thesis_id == thesis_id for c in _cards(conn, asof, clock, workspace=workspace).value.cards
     ):
         raise HTTPException(status_code=404, detail="card not counted at this as-of")
-    run = read_last_run(workspace)
+    unread: list[UnreadFile] = []
+    run = read_last_run(workspace, unread=unread)
     # the clock is part of the key (the same date read live today and on the public clock tomorrow are two
     # reads), and so is the newest job run (the weekly job is a "new run" for this page: the cache's own token
     # follows the nightly pass and basket edits only)
@@ -407,6 +415,8 @@ def adoption_for_card(
                 if (summary := run_summary(run, page.thesis_id, page.thesis_name))
                 else None
             ),
+            "newer_unreadable": len(unread),
+            "unsaved_at": unsaved_at(conn, JOB, shown=run, scope=tenant_tail(workspace)),
             "cache": got.status,
             "compute_ms": got.compute_ms,
         }

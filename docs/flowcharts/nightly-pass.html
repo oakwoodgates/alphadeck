@@ -13,10 +13,10 @@
 window.FLOWCHART_DATA = {
   verified: {
     date: "2026-12-23",
-    fingerprint: "af5f70d6401cd297",
+    fingerprint: "8180002057aa7c6f",
     files: {
-      "backend/app/routers/admin.py": "9a6cbe156cec",
-      "backend/app/routers/admin_issues.py": "0195dec2299d",
+      "backend/app/routers/admin.py": "5d7990c01e6b",
+      "backend/app/routers/admin_issues.py": "7e119787b2e2",
       "backend/db/change_stamp.py": "d255a169cd92",
       "backend/db/housekeeping.py": "341323abf3ed",
       "backend/domain/scopes.py": "3e18c4f2d4ab",
@@ -30,8 +30,8 @@ window.FLOWCHART_DATA = {
       "backend/pipeline/backup.py": "5b706e94b410",
       "backend/pipeline/bounded_pass.py": "a0243eb211b9",
       "backend/pipeline/call_for_thesis.py": "51e2e51e173d",
-      "backend/pipeline/cron_run_log.py": "64904b4e8f1a",
-      "backend/pipeline/cron_steps.py": "8eed9b93d673",
+      "backend/pipeline/cron_run_log.py": "0a8d42034e5b",
+      "backend/pipeline/cron_steps.py": "591582756d54",
       "backend/pipeline/daily.py": "3405c64ba4b1",
       "backend/pipeline/daily_job.py": "d428a1e584e0",
       "backend/pipeline/detect_splits.py": "1021694a5ead",
@@ -47,10 +47,10 @@ window.FLOWCHART_DATA = {
       "backend/pipeline/massive_evidence.py": "0422bcde5288",
       "backend/pipeline/missing_closes.py": "d6397ec2b767",
       "backend/pipeline/nightly_extraction.py": "f381a0e2b8b9",
-      "backend/pipeline/nightly_issues.py": "8c73cd11650f",
+      "backend/pipeline/nightly_issues.py": "41cb09821844",
       "backend/pipeline/onboard_retry.py": "925727fb59a4",
-      "backend/pipeline/onboarding.py": "69c781780afb",
-      "backend/pipeline/populate_master.py": "1a448f3329aa",
+      "backend/pipeline/onboarding.py": "60a2297081c2",
+      "backend/pipeline/populate_master.py": "f718521ec28f",
       "backend/pipeline/price_feed.py": "f5464810e3da",
       "backend/pipeline/push_policy.py": "42fe12141753",
       "backend/pipeline/rename_probe.py": "8a1fef44a48f",
@@ -63,7 +63,7 @@ window.FLOWCHART_DATA = {
       "backend/pipeline/successor_cik.py": "1e3d818a175d",
       "backend/pipeline/tape_crosscheck.py": "c9f7149cd12b",
       "backend/pipeline/tape_health.py": "e99bd2035003",
-      "backend/pipeline/term_mentions.py": "0cb72835c441",
+      "backend/pipeline/term_mentions.py": "35fb65adf264",
       "backend/pipeline/vendor_share_check.py": "89406ad360a6",
       "backend/pipeline/vendor_share_evidence.py": "08a665f1b1fa",
       "backend/pipeline/walk_memo.py": "0b63df6b352d",
@@ -1431,7 +1431,7 @@ window.FLOWCHART_DATA = {
       sub: "GET /admin/issues · data/cron_steps",
       summary: "Every sidecar step writes a status file, `data/cron_steps/<step>.json`: exit, time, seconds, ran or off.",
       details: [
-        "The Issues tab lists failing, refused and stale steps beside the issue log (`ops_issue`), which also counts failed Slack posts.",
+        "The Issues tab lists failing, refused and stale steps, and any whose status file could not be read, beside the issue log (`ops_issue`), which also counts failed Slack posts.",
         "Files, not rows: a step that failed because Postgres was down can still report."
       ],
       invariants: ["#6 Explainability"],
@@ -1489,7 +1489,7 @@ window.FLOWCHART_DATA = {
       sub: "docker logs cron · GET /admin/runs",
       summary: "The pass prints one line per leg and per thesis to the `cron` service's log.",
       details: [
-        "Admin's run history and status read the artifacts in `data/cron_runs` and re-derive each night's health verdict, so a night that paged, or was short of closes, never shows green. A run-history row also names each late step that failed, whole or with item errors."
+        "Admin's run history and status read the artifacts in `data/cron_runs` and re-derive each night's health verdict, so a night that paged, or was short of closes, never shows green. A run-history row also names each late step that failed, whole or with item errors. An artifact that cannot be read is counted there and is a Cron health alarm: the run shown is then an earlier one."
       ],
       invariants: ["#6 Explainability"],
       code: ["backend/app/routers/admin.py::get_admin_runs", "backend/pipeline/cron_run_log.py::list_run_logs"]

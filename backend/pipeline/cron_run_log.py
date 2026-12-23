@@ -16,6 +16,7 @@ import os
 from collections.abc import Iterable, Sequence
 from dataclasses import dataclass
 from datetime import date, datetime, time, tzinfo
+from itertools import islice
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
@@ -28,6 +29,7 @@ from pipeline.insider_hold_scan import HoldScan
 from pipeline.missing_closes import MissingCloses
 from pipeline.name_errors import NameIngestError, name_errors_of
 from pipeline.rename_probe import RenameProbe
+from pipeline.run_files import UnreadFile, newest_first
 from pipeline.split_basis import SplitScan, defect_keys_of
 from pipeline.successor_cik import SuccessorScan
 from pipeline.tape_crosscheck import TapeCrossCheck
@@ -231,10 +233,16 @@ def amend_run_block(path: Path, *, started_at: datetime, key: str, block: dict) 
         return None
 
 
-def latest_run_block(key: str, *, base_dir: Path | None = None, limit: int = 20) -> dict | None:
+def latest_run_block(
+    key: str,
+    *,
+    base_dir: Path | None = None,
+    limit: int = 20,
+    unread: list[UnreadFile] | None = None,
+) -> dict | None:
     """The newest FINISHED artifact's ``key`` block (a dict), among the newest ``limit`` artifacts, or ``None``.
-    A pure file read (``list_run_logs``); fail-open per artifact."""
-    for doc in list_run_logs(base_dir=base_dir, limit=limit):
+    ``unread`` collects the newer files that could not be read. A pure file read."""
+    for doc in islice(newest_first(base_dir or _DEFAULT_CRON_RUNS, unread), limit):
         block = doc.get(key)
         if is_finished(doc) and isinstance(block, dict):
             return block
@@ -1187,7 +1195,7 @@ class RunLogs(Sequence[dict]):
     """One pass's lazy, newest-first view of the artifacts ``list_run_logs`` returns: the file list
     is taken once, each file parsed at most once, unreadable files skipped. Handed to baseline
     readers through ``runs``. The payloads are shared; readers must not mutate them. ``parsed``
-    counts files parsed."""
+    counts files parsed; ``unread`` holds the unreadable ones passed over so far."""
 
     def __init__(self, *, base_dir: Path | None = None) -> None:
         run_dir = base_dir or _DEFAULT_CRON_RUNS
@@ -1197,6 +1205,7 @@ class RunLogs(Sequence[dict]):
         self._next = 0  # the next path to parse
         self._docs: list[dict] = []
         self.parsed = 0
+        self.unread: list[UnreadFile] = []
 
     def _advance(self) -> bool:
         """Parse forward to the next readable object artifact and keep it; ``False`` when none is left."""
@@ -1206,11 +1215,13 @@ class RunLogs(Sequence[dict]):
             self.parsed += 1
             try:
                 doc = json.loads(path.read_text(encoding="utf-8"))
-            except Exception:  # noqa: BLE001 — skip-unreadable, never a failed read
-                continue  # quiet: the data flags list a damaged run record; the next older one is read
+            except Exception:  # noqa: BLE001 — the file is named, the next older one is read
+                self.unread.append(UnreadFile(path.name, len(self._docs)))
+                continue
             if isinstance(doc, dict):
                 self._docs.append(doc)
                 return True
+            self.unread.append(UnreadFile(path.name, len(self._docs)))
         return False
 
     def __iter__(self):
@@ -1239,27 +1250,11 @@ def list_run_logs(
     *,
     base_dir: Path | None = None,
     limit: int | None = None,
-    unread: list[tuple[str, int]] | None = None,
+    unread: list[UnreadFile] | None = None,
 ) -> list[dict]:
     """Parsed run artifacts, newest first (the file name is the started-at instant, so name order is
     time order). An unreadable or non-object file is skipped; a missing directory is an empty
     history. ``limit`` bounds how many are returned (``None`` = all). ``unread`` collects each skipped
-    file as ``(file name, how many newer artifacts were read)``. Pure file read."""
-    run_dir = base_dir or _DEFAULT_CRON_RUNS
-    if not run_dir.exists():
-        return []
-    out: list[dict] = []
-    for p in sorted(run_dir.glob("*.json"), reverse=True):
-        if limit is not None and len(out) >= limit:
-            break
-        try:
-            doc = json.loads(p.read_text(encoding="utf-8"))
-        except Exception:  # noqa: BLE001 — skip-unreadable, never a failed read
-            if unread is not None:
-                unread.append((p.name, len(out)))
-            continue
-        if isinstance(doc, dict):
-            out.append(doc)
-        elif unread is not None:
-            unread.append((p.name, len(out)))
+    file with how many newer artifacts were read. Pure file read."""
+    out = list(islice(newest_first(base_dir or _DEFAULT_CRON_RUNS, unread), limit))
     return out

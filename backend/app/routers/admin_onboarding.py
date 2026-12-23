@@ -42,7 +42,7 @@ def _name_out(r: onboarding.OnboardingRow) -> OnboardingNameOut:
 
 
 def _run_out(doc: dict | None) -> OnboardingRunOut | None:
-    """The latest run artifact, or None when there is none or it cannot be read (fail-open, never a 500)."""
+    """The latest run artifact, or None when there is none or it cannot be read (``readout_out`` tells which)."""
     if not doc:
         return None
     try:
@@ -58,22 +58,25 @@ def _run_out(doc: dict | None) -> OnboardingRunOut | None:
             detail=doc.get("detail"),
             counts={str(k): int(v) for k, v in counts.items()},
         )
-    except Exception:  # noqa: BLE001 — a damaged artifact reads as "no run", never a failed page
-        return None
+    except Exception:  # noqa: BLE001 — never a failed page
+        return None  # quiet: ``readout_out`` counts it as unreadable
 
 
 def readout_out(r: onboarding.Readout) -> OnboardingReadoutOut:
     """``pipeline.onboarding.Readout`` -> the wire shape (shared by this router and the Workbench's
     per-thesis read)."""
+    last_run = _run_out(r.last_run)
     return OnboardingReadoutOut(
         counts=dict(r.counts),
         pending=[_name_out(x) for x in r.pending],
         recent_done=[_name_out(x) for x in r.recent_done],
-        last_run=_run_out(r.last_run),
+        last_run=last_run,
         window=r.window,
         stalled=r.stalled,
         paused=r.paused,
         history_legs=list(onboarding.HISTORY_LEGS),
+        runs_unreadable=r.newer_unreadable + (1 if r.last_run and last_run is None else 0),
+        unsaved_at=r.unsaved_at,
     )
 
 
