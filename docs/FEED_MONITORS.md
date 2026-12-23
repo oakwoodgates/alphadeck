@@ -249,7 +249,9 @@ issues is the block on Overview, Cron health ([ADMIN](ADMIN.md), "Cron health");
 | The Cron health verdict or alarms are not quiet, or Nightly issues holds anything | Issues, one Open now line linking to the card |
 | A company's change stamp failed after the newest finished pass | Issues, Open now, until a pass finishes |
 | A user's newest Slack delivery to their own webhook failed | Issues, Open now, by email |
-| A model call failed or was cut short | Issues, Last 7 days (the issue log) |
+| A model call failed or was cut short, or its answer could not be read | Issues, Last 7 days (the issue log), by seam |
+| The steward's model choice could not be read or used, so the default stood in | Issues, Last 7 days (the issue log), by seam |
+| The backend could not record an issue | Issues, Facts: how many since the process started |
 | A Slack message that was due did not go, or went without part of itself (an Armed push, a digest or one of its lines, a health or crash page, a SPAC, edition or repeated-failure line, or every workspace's messages) | Issues, Last 7 days (the issue log), by message kind and reason |
 | The failure alert itself was not delivered | Issues, Last 7 days, for seven days, with why |
 | A step is off or refused; the newest dump on disk; step files with no scheduler | Issues, Facts (records, not issues) |

@@ -100,16 +100,19 @@ class ModelCheck:
 
 class LLMProvider(Protocol):
     """One model API. ``api_key`` and ``base_url`` are the resolved connection settings (``None`` when unset),
-    exposed so the client can report them."""
+    exposed so the client can report them. ``seam`` is set by the client: the seam an unreadable answer is counted
+    under in the issue log."""
 
     name: str
+    seam: str | None
     api_key: str | None
     base_url: str | None
 
     def draft_structured(
         self, *, system: str, user: str, tool: ToolSpec, model: str, max_tokens: int
     ) -> dict[str, Any] | None:
-        """Force one call of ``tool`` and return its arguments, or ``None`` when the model made no such call.
+        """Force one call of ``tool`` and return its arguments, or ``None`` when the model made no such call or its
+        arguments could not be read (then counted in the issue log).
         Raises ``LLMUnavailable`` when no live call is possible, ``LLMTruncated`` when the reply was cut off.
         """
         ...

@@ -521,6 +521,13 @@ def test_the_writer_losing_reports_is_a_fact_since_the_process_started(client, n
     assert got["open"] == []
     [fact] = [f for f in got["facts"] if f["kind"] == "issue_log_dropped"]
     assert fact["detail"].startswith("the issue log dropped 3 reports since this process started (")
+    # a report that never reached the sink counts too
+    ops_issue.report("no_such_kind")
+    [fact] = [
+        f for f in client.get("/admin/issues").json()["facts"] if f["kind"] == "issue_log_dropped"
+    ]
+    assert fact["detail"].startswith("the issue log dropped 1 report since this process started (")
+    ops_issue._lost = 0
     # the test suite's memory sink keeps no counters: nothing
     assert _get(client)["facts"] == []
 

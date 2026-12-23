@@ -342,8 +342,8 @@ def cron_line(
     )
 
 
-def _reporter_losses() -> tuple[int, int]:
-    """The mounted ``/mcp`` refusal reporter's dropped refusals and failed lookups (``access_issues``), read
+def _reporter_losses() -> tuple[int, int, int]:
+    """The mounted ``/mcp`` refusal reporter's dropped refusals, failed lookups and failed reports, read
     fail-open: a fault reads as none lost here, and is logged."""
     try:
         from app import access_issues
@@ -351,20 +351,20 @@ def _reporter_losses() -> tuple[int, int]:
         return access_issues.reporter_losses()
     except Exception:  # noqa: BLE001
         _log.exception("admin issues: the refusal reporter's counts could not be read")
-        return (0, 0)
+        return (0, 0, 0)
 
 
 def _writer_fact() -> AdminIssueFactOut | None:
-    """The reports this process lost since it started: the issue-log writer's (queue full, or not written) and the
-    ``/mcp`` refusal reporter's (refusals dropped, lookups failed). A fact, not an issue: the counters only grow,
+    """The reports this process lost since it started: the issue log's (not queued, queue full, or not
+    written) and the ``/mcp`` refusal reporter's (refusals dropped, lookups or reports failed). A fact, not an issue: the counters only grow,
     and neither records an age."""
     sink = ops_issue.get_sink()
-    n = 0
+    n = ops_issue.lost_reports()
     if isinstance(sink, ops_issue.DatabaseSink):  # the test suite's MemorySink keeps no counters
         stats = sink.stats()
-        n = int(stats.get("dropped", 0)) + int(stats.get("failed", 0))
-    dropped, failed = _reporter_losses()
-    if n <= 0 and dropped <= 0 and failed <= 0:
+        n += int(stats.get("dropped", 0)) + int(stats.get("failed", 0))
+    dropped, failed, unreported = _reporter_losses()
+    if n <= 0 and dropped <= 0 and failed <= 0 and unreported <= 0:
         return None
     started = admin_status._backend_started_at()
     parts = []
@@ -374,6 +374,8 @@ def _writer_fact() -> AdminIssueFactOut | None:
         parts.append(f"the /mcp refusal reporter dropped {_plural(dropped, 'refusal', 'refusals')}")
     if failed > 0:
         parts.append(f"{_plural(failed, 'refusal lookup', 'refusal lookups')} failed")
+    if unreported > 0:
+        parts.append(f"{_plural(unreported, 'refusal report', 'refusal reports')} failed")
     return AdminIssueFactOut(
         kind="issue_log_dropped",
         label="Issue log reports lost",

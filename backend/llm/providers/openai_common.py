@@ -73,6 +73,14 @@ def post_json(
     return data if isinstance(data, dict) else {}
 
 
+def note_unreadable_answer(tool: str, seam: str | None) -> None:
+    """Log and count a finished answer whose call to ``tool`` carried no JSON object. Never the answer itself."""
+    from llm.issues import note_unreadable  # lazy: llm.issues imports this package
+
+    _log.warning("LLM tool call '%s' returned arguments that are not a JSON object", tool)
+    note_unreadable(seam)
+
+
 def _error_code(resp: Any) -> str | None:
     """``error.code`` of an error body, or None when the body is not that JSON shape."""
     try:

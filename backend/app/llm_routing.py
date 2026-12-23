@@ -4,8 +4,8 @@ built.
 The steward's switches are append-only rows in ``llm_seam_route``; the seam's row in force wins over
 its env dial (docs/DATA_FLOW.md, "Switching a seam's provider or model"). This lives outside
 ``backend/llm`` because that package imports no database module. ``seam_client`` is the one
-resolver. Fail-open: a failed lookup or an unregistered provider logs a warning and builds the env
-default. Nothing here writes.
+resolver. Fail-open: a route that cannot be read or built is counted in the issue log and the env
+default is built.
 """
 
 from __future__ import annotations
@@ -16,6 +16,7 @@ from typing import Any
 
 import psycopg
 
+from db import ops_issue
 from db.session import connect_request
 from domain.settings import get_settings
 from llm.client import LLMClient
@@ -99,7 +100,9 @@ def normalize(seam: str, model_setting: str, max_tokens: int | None) -> str:
     return f"{provider}:{model}"
 
 
-def _in_force(conn: psycopg.Connection, seam: str) -> SeamRoute | None:
+def _in_force(conn: psycopg.Connection, seam: str, *, count: bool = False) -> SeamRoute | None:
+    """The seam's usable route, or None. ``count`` files a route naming an unregistered provider in the issue log:
+    set where a client is built, never for a readout."""
     row = llm_route_repo.latest(conn, seam)
     if row is None or row.model_setting is None:
         return None
@@ -109,6 +112,12 @@ def _in_force(conn: psycopg.Connection, seam: str) -> SeamRoute | None:
             seam,
             row.model_setting,
         )
+        if count:
+            ops_issue.report(
+                "model_choice_not_used",
+                subject=seam,
+                message="the chosen provider is not one this build has",
+            )
         return None
     return row
 
@@ -118,18 +127,23 @@ def route_in_force(seam: str, conn: psycopg.Connection | None = None) -> SeamRou
     failed lookup).
 
     With ``conn`` the read runs on it; without, on a short connection of its own, closed at once.
-    Any error is logged as a warning and answers None."""
+    A route that cannot be read or used is logged, counted in the issue log and answers None."""
     try:
         if conn is not None:
-            return _in_force(conn, seam)
+            return _in_force(conn, seam, count=True)
         own = connect_request()
         try:
-            return _in_force(own, seam)
+            return _in_force(own, seam, count=True)
         finally:
             own.close()
-    except Exception:  # noqa: BLE001 - fail-open by contract: the env default runs
+    except Exception as exc:  # noqa: BLE001 - fail-open by contract: the env default runs
         _log.warning(
             "LLM route lookup for seam %s failed; using the env default", seam, exc_info=True
+        )
+        ops_issue.report(
+            "model_choice_not_used",
+            subject=seam,
+            message=f"the choice could not be read ({type(exc).__name__})",
         )
         return None
 
@@ -141,11 +155,16 @@ def seam_client(seam: str, conn: psycopg.Connection | None = None) -> LLMClient:
         return client_for(seam)
     try:
         return client_for(seam, model_setting=route.model_setting, max_tokens=route.max_tokens)
-    except LLMConfigError:
+    except LLMConfigError as exc:
         _log.warning(
             "LLM route for seam %s could not build a client; using the env default",
             seam,
             exc_info=True,
+        )
+        ops_issue.report(
+            "model_choice_not_used",
+            subject=seam,
+            message=f"the chosen model could not be set up ({type(exc).__name__})",
         )
         return client_for(seam)
 

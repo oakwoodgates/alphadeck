@@ -21,6 +21,7 @@ from llm.providers.openai_common import (
     DEFAULT_BASE_URL,
     OpenAICompatError,
     check_model,
+    note_unreadable_answer,
     post_json,
 )
 
@@ -48,6 +49,7 @@ class OpenAICompatProvider:
     structured output)."""
 
     name = "openai"
+    seam: str | None = None
     # Whether ``research`` runs a web-search pass here; the Admin model routing reads it (app/llm_routing.py).
     supports_research = False
 
@@ -135,7 +137,7 @@ class OpenAICompatProvider:
             try:
                 parsed = json.loads(raw) if isinstance(raw, str) else raw
             except ValueError:
-                parsed = None
+                parsed = None  # quiet: reported below, as a cut-off or an unreadable answer
             args = parsed if isinstance(parsed, dict) else None
             break
         # TRUNCATION is a typed signal (#9), as on the other providers: warn ("hit max_tokens", which `qualify`
@@ -149,7 +151,7 @@ class OpenAICompatProvider:
             )
             raise LLMTruncated(f"tool call '{tool.name}' was cut off", partial=args or None)
         if found and args is None:
-            _log.warning("LLM tool call '%s' returned arguments that are not JSON", tool.name)
+            note_unreadable_answer(tool.name, self.seam)
         return args
 
     def research(

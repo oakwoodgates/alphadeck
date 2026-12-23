@@ -294,7 +294,12 @@ def test_the_model_kinds_subjects_are_the_real_llm_seams():
     from llm.seams import SEAMS
 
     assert ops_issue.MODEL_SEAMS == frozenset(SEAMS)
-    for kind in ("model_call_failed", "model_call_truncated"):
+    for kind in (
+        "model_call_failed",
+        "model_call_truncated",
+        "model_answer_unreadable",
+        "model_choice_not_used",
+    ):
         assert ops_issue.KINDS[kind].subjects == frozenset(SEAMS)
 
 
@@ -444,6 +449,16 @@ def test_a_sink_that_raises_never_propagates():
         )  # a bad argument is swallowed too
     finally:
         ops_issue.set_sink(previous)
+    assert ops_issue.lost_reports() == 3  # each one counted (a failed flush loses nothing yet)
+
+
+def test_a_report_lost_before_the_sink_is_counted(ops_issue_sink):
+    ops_issue.report("no_such_kind")
+    ops_issue.report_now("no_such_kind")
+    ops_issue.report_skips(None)  # not a list: nothing to count
+    assert ops_issue.lost_reports() == 3
+    ops_issue.report("scheduled_job_failed", subject="backup")
+    assert ops_issue.lost_reports() == 3 and len(ops_issue_sink.reports) == 1
 
 
 @real_sink
@@ -511,7 +526,11 @@ def test_the_fork_reset_gives_an_empty_queue_zeroed_counters_and_no_thread():
         old_queue = sink._q
         old_stripped = ops_issue._STRIPPED_ONCE
         old_stripped._lock.acquire()  # held by a "parent thread" at the fork
+        ops_issue.report("no_such_kind")
+        old_lost = ops_issue._lost_lock
+        old_lost.acquire()
         ops_issue._after_fork_in_child()
+        assert ops_issue._lost_lock is not old_lost and ops_issue.lost_reports() == 0
         assert ops_issue._STRIPPED_ONCE is not old_stripped
         assert ops_issue._STRIPPED_ONCE.ready() is True  # its lock is free in the child
         _built("model_call_failed", security_id=uuid.uuid4())  # a stripped report does not deadlock
