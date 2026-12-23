@@ -53,7 +53,7 @@ def resolve_code_sha() -> str | None:
             timeout=10,
         )
     except (OSError, subprocess.SubprocessError):
-        return None
+        return None  # quiet: the manifest records the code as unknown
     sha = out.stdout.strip()
     return sha if out.returncode == 0 and sha else None
 

@@ -29,7 +29,7 @@ def apply_migrations(conn: psycopg.Connection | None = None) -> list[str]:
 
         for path in sorted(MIGRATIONS_DIR.glob("*.sql")):
             if path.name in done:
-                continue
+                continue  # quiet: already applied
             with conn.cursor() as cur:
                 cur.execute(path.read_text(encoding="utf-8"))  # multi-statement (simple protocol)
                 cur.execute("INSERT INTO schema_migrations (filename) VALUES (%s)", (path.name,))

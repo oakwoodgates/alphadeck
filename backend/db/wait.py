@@ -44,7 +44,7 @@ def wait_for_db(
         probe()
         return True
     except psycopg.OperationalError as e:
-        err = _one_line(e)
+        err = _one_line(e)  # quiet: printed on the next line, then polled until the timeout
     out(f"db-wait: database not ready ({err}); waiting up to {timeout_s:g}s")
     while True:
         remaining = start + timeout_s - monotonic()
@@ -55,7 +55,7 @@ def wait_for_db(
         try:
             probe()
         except psycopg.OperationalError as e:
-            err = _one_line(e)
+            err = _one_line(e)  # quiet: polled again; the last error is printed at the timeout
             continue
         out(f"db-wait: database ready after {monotonic() - start:.0f}s")
         return True
@@ -66,7 +66,7 @@ def timeout_from_env(env: Mapping[str, str] | None = None) -> int:
     try:
         n = int(raw)
     except ValueError:
-        return DEFAULT_TIMEOUT_S
+        return DEFAULT_TIMEOUT_S  # quiet: unset or not a number: the default wait applies
     return n if n >= 1 else DEFAULT_TIMEOUT_S
 
 

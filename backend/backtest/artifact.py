@@ -182,10 +182,10 @@ def read_sweep(
         if not isinstance(blob, dict):
             continue
         if pass_id is not None and str(blob.get("pass_id") or "") != pass_id:
-            continue
+            continue  # quiet: another pass's curve
         if dial is not None and _curve_key(blob) != dial:
-            continue
+            continue  # quiet: another dial's curve
         if metric_slice is not None and str(blob.get("metric_slice") or "") != metric_slice:
-            continue
+            continue  # quiet: the same dial read on another slice
         return blob
     return None

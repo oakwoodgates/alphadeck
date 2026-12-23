@@ -56,7 +56,7 @@ def _parse_asof(raw: str | None) -> date | None:
     try:
         return date.fromisoformat(raw) if raw else None
     except ValueError:
-        return None
+        return None  # quiet: the page says the night is unknown
 
 
 def failure_event(asof: date | None, reason: str | None) -> RunFailurePage:
@@ -106,7 +106,9 @@ def send_page(asof: date | None, reason: str | None, *, notifier: Notifier | Non
         sink.notify_health(event)
         return True
     except Exception:  # noqa: BLE001 — the page must survive a broken seam
-        _log.exception("failure page: the notify seam failed; falling back to a raw webhook POST")
+        _log.exception(
+            "failure page: the notify seam failed; falling back to a raw webhook POST"
+        )  # quiet: the page goes out by the raw webhook fallback below
         # the record, in the same shape the LogNotifier writes
         _log.error("CRON HEALTH %s", event.label)
         _fallback_post(f"🚨 {event.label}")
@@ -145,15 +147,17 @@ def main(argv: list[str] | None = None) -> int:
         args = p.parse_args(argv)
         asof, reason = _parse_asof(args.asof), args.reason
     except SystemExit:  # --help / --version print and exit; nothing failed, so nothing to page
-        return 0
+        return 0  # quiet: only --help exits here; a usage error raises ValueError and pages
     except Exception:  # noqa: BLE001 — a malformed call must still page
-        reason = "the failure page was called with unparseable arguments"
+        reason = "the failure page was called with unparseable arguments"  # quiet: the page still goes out, saying the call was malformed
     try:
         send_page(asof, reason)
     except (
         Exception
     ):  # noqa: BLE001 — send_page never raises; belt-and-suspenders for an exit-0 contract
-        _log.exception("failure page: unexpected error")
+        _log.exception(
+            "failure page: unexpected error"
+        )  # quiet: send_page never raises; this only keeps the exit code at 0
     return 0
 
 

@@ -463,9 +463,9 @@ def confirm_options(v: SplitVersion) -> list[str]:
     for src in (SOURCE_SEC, SOURCE_POLYGON):
         vals = confirm_values(v, src)
         if vals is None:
-            continue
+            continue  # quiet: this source does not state a full split, so there is nothing to confirm from it
         if any(same_ratio(vals[0], vals[1], s[0], s[1]) and vals[2] == s[2] for s in seen):
-            continue
+            continue  # quiet: the same split as the source already offered
         seen.append(vals)
         out.append(src)
     return out

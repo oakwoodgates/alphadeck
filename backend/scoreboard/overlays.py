@@ -159,10 +159,10 @@ def episode_insider_buys(
     buys: list[dict[str, Any]] = []
     for r in txn_rows:
         if r.get("txn_code") != BUY:  # code 'P' — open-market OR private purchase
-            continue
+            continue  # quiet: not a purchase; the sells overlay takes code S
         vf: date = r["valid_from"]
         if vf < start or vf > end:  # position window (end bounds a matured, past-exit episode)
-            continue
+            continue  # quiet: outside the position's window
         # the filer's own words: a located private-purchase passage (display only — the buy still counts)
         note = private_purchase_note(r, txn_rows)
         buys.append(
@@ -243,10 +243,10 @@ def episode_insider_sells(
     sells: list[dict[str, Any]] = []
     for r in txn_rows:
         if r.get("txn_code") != SELL:  # code 'S' only — the buy overlay owns code P
-            continue
+            continue  # quiet: not a sale; the buys overlay takes code P
         vf: date = r["valid_from"]
         if vf < start or vf > end:  # position window (end bounds a matured, past-exit episode)
-            continue
+            continue  # quiet: outside the position's window
         sells.append(
             {
                 "d": vf,
@@ -383,7 +383,7 @@ def episode_corporate_events(
     for r in rows:
         vf: date = r["valid_from"]
         if vf < start or vf > end:
-            continue
+            continue  # quiet: outside the position's window
         items = r.get("items")
         events.append(
             {
@@ -443,7 +443,7 @@ def episode_activist_stakes(
     for r in rows:
         vf: date = r["valid_from"]
         if vf < start or vf > end:
-            continue
+            continue  # quiet: outside the position's window
         stakes.append(
             {
                 "d": vf,

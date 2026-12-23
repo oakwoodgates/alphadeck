@@ -350,7 +350,7 @@ def ratio_change_sentence(text: str) -> str | None:
             continue  # a run-on block (a table), not a sentence
         s = text[start:end]
         if not _DEPOSITARY_RE.search(s):
-            continue
+            continue  # quiet: no depositary word, so the sentence is not about an ADS ratio
         if (_RATIO_WORD_RE.search(s) and _ANY_NUMBER_RE.search(s)) or _REPRESENTS_NUMBER_RE.search(
             s
         ):
@@ -505,7 +505,7 @@ def statement_precision(value: float, decimals: Any = None) -> float:
         try:
             d = int(decimals)
         except (TypeError, ValueError):
-            return 1.0  # INF: exact
+            return 1.0  # quiet: INF, which means the figure is exact
         return float(10**-d) if d < 0 else 1.0
     return cs.companyfacts_precision(value)
 
@@ -781,7 +781,7 @@ def _count_text(v: Any) -> str:
     try:
         return f"{float(v):,.0f}"
     except (TypeError, ValueError):
-        return str(v)
+        return str(v)  # quiet: a value that is no number is printed as it is
 
 
 def _divisor_text(d: Any) -> str:
@@ -952,7 +952,7 @@ def current_priors(
     newest: dict[Any, Mapping[str, Any]] = {}
     for v in versions:
         if v.get("set_aside"):
-            continue
+            continue  # quiet: a set-aside version is never the current one
         day = v.get("valid_from")
         if day not in newest or _recorded(v) > _recorded(newest[day]):
             newest[day] = v
@@ -1205,9 +1205,14 @@ def _read_json(client: RecordingClient, key: str) -> tuple[dict | None, str | No
     try:
         return json.loads(client.get_text("", key)), None
     except CachedNotFound:
-        return None, None
+        return (
+            None,
+            None,
+        )  # quiet: SEC has no companyfacts for this company; known absent, not unread
     except (CacheMiss, InvalidBody, ValueError) as exc:
-        return None, f"{key} not cached" if isinstance(exc, CacheMiss) else f"{key} unreadable"
+        return None, (
+            f"{key} not cached" if isinstance(exc, CacheMiss) else f"{key} unreadable"
+        )  # quiet: the reason goes on the row's unaudited list
 
 
 # ``cited-folder`` (``info``): the value's ``source_ref`` names the filing's folder and no document, so the audit read
@@ -1241,17 +1246,21 @@ def _read_cited_document(
     if not folder:
         try:
             return client.get_text(source_ref or "", key), None, None
-        except CacheMiss:
+        except CacheMiss:  # quiet: the complete submission is tried next
             if key == sub_key:
                 return None, f"{key}: filing not in the cache", None
         except (InvalidBody, ValueError):  # a poisoned copy, or one that is not UTF-8
-            return None, f"{key} unreadable", None
+            return (
+                None,
+                f"{key} unreadable",
+                None,
+            )  # quiet: the reason goes on the row's unaudited list
     path = client.cache_dir / sub_key
     if path.is_file() and path.stat().st_size > sub_max:
         return None, f"{key}: {sub_key} is over {sub_max:,} bytes, not read", None
     try:
         sub = client.get_text("", sub_key)
-    except CacheMiss:
+    except CacheMiss:  # quiet: both returns carry the reason for the row's unaudited list
         if folder:
             return (
                 None,
@@ -1259,7 +1268,7 @@ def _read_cited_document(
                 None,
             )
         return None, f"{key}: filing not in the cache (nor its complete submission {sub_key})", None
-    except (InvalidBody, ValueError):
+    except (InvalidBody, ValueError):  # quiet: the reason goes on the row's unaudited list
         return None, f"{sub_key} unreadable", None
     # a cut-off or malformed submission is never used: it ends ``</SEC-DOCUMENT>`` and opens and closes as many
     # ``<DOCUMENT>`` blocks (the splitter itself stays lenient for the split reader)
@@ -1470,7 +1479,7 @@ def audit(
     started = time.monotonic()
     for row in rows:
         if ratifier_kind(row.ratified_by) != "steward":
-            continue
+            continue  # quiet: only a steward's count gets the steward check
         m = masters.get(row.security_id, {})
         cik = str(m.get("cik") or "").strip()
         why = None
@@ -1490,7 +1499,9 @@ def audit(
                     splits=splits.get(row.security_id, []),
                 )
             except Exception as exc:  # noqa: BLE001 — each company's fault is its own row, listed
-                reason = error_reason(exc)
+                reason = error_reason(
+                    exc
+                )  # quiet: the fault becomes the row's unaudited reason below
                 why = (
                     reason
                     if isinstance(exc, CacheMiss)

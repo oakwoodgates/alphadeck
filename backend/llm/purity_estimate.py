@@ -104,7 +104,7 @@ def propose_purity(client: Any, narrative: str, candidate: ExtractedFact) -> Pur
     try:
         pct = float(out["pct"])
     except (KeyError, TypeError, ValueError):
-        return None
+        return None  # quiet: no usable figure is no proposal; purity stays for a person to fill
     if not 0.0 <= pct <= 100.0:
         return None  # a % outside [0,100] isn't a grounded revenue share
     segment = str(out.get("segment", "")).strip()

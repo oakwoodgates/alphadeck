@@ -260,7 +260,7 @@ def set_playbook_cards(
         for raw in cards:
             item = raw if isinstance(raw, PlaybookCardInput) else PlaybookCardInput(**dict(raw))
             if item.thesis_id in seen:
-                continue
+                continue  # quiet: the same card listed twice
             seen.add(item.thesis_id)
             deduped.append(item)
 
@@ -505,7 +505,7 @@ def spin_out_link_to_card(
             for sid in moved_sids:
                 src_c = source_candidates_by_sid.get(sid)
                 if src_c is None:
-                    continue
+                    continue  # quiet: the source card has no candidate row to update
                 kept_segs = [s for s in src_c.proposed_segments if s != cleaned_label]
                 if sid in remaining_sids:
                     cur.execute(

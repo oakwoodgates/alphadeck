@@ -220,14 +220,14 @@ def awaiting(
         st = states[fact_type][row["security_id"]]
         shown = st.awaiting if st.state is ValueState.AWAITING_STEWARD else st.pending
         if shown is None or shown["id"] != row["id"]:
-            continue
+            continue  # quiet: an older candidate; the one shown has its own row
         if (
             st.value is None
             and row["security_id"] in stale_rows
             and NO_CURRENT_SEC_COUNT in (row.get("flags") or ())
             and stale.is_decided(stale.applying(stale_rows[row["security_id"]], None))
         ):
-            continue  # it waits on the Stale companies tab, not here
+            continue  # quiet: it waits on the Stale companies tab, not here
         cand = {k: v for k, v in row.items() if k not in ("ticker", "name")}
         out.append(
             AwaitingItem(row["security_id"], row["ticker"], row["name"], fact_type, cand, st)
@@ -316,10 +316,10 @@ def aged_share_counts(
     for sid, st in read_states(conn, ids, "shares_outstanding", asof=day).items():
         shown = st.meter_value
         if shown is None or not past_age_limit(shown["valid_from"], day, limit):
-            continue
+            continue  # quiet: no count shown, or one still inside the age limit
         row = stale.applying(stale_rows.get(sid), shown)
         if stale.is_decided(row):
-            continue
+            continue  # quiet: decided on the Stale companies tab
         reason = row["reason"] if row is not None else None
         out[sid] = AgedValue(sid, shown, (day - shown["valid_from"]).days, limit, reason)
     return out
@@ -356,7 +356,7 @@ def replaced_steward_values(
         }
         for sid, st in read_states(conn, list(pairs), ft, asof=day).items():
             if st.value is None or st.ratifier != "machine":
-                continue  # the steward's value, or another person's, is shown again
+                continue  # quiet: the steward's value, or another person's, is shown again
             old, new = pairs[sid]
             out.append(ReplacedValue(sid, old.get("ticker"), old.get("name"), ft, old, new))
     out.sort(key=lambda r: (r.machine["recorded_at"], str(r.machine["id"])), reverse=True)

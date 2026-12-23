@@ -126,7 +126,7 @@ def write(doc: Mapping[str, Any], dir: Path | str | None = None) -> Path:  # noq
         try:
             os.chmod(tmp, 0o644)
         except OSError:
-            pass
+            pass  # quiet: only the file mode; a reader that cannot open the run reports it unreadable
         os.replace(tmp, path)
     except BaseException:
         tmp.unlink(missing_ok=True)
@@ -150,7 +150,7 @@ class Stored:
         try:
             at = datetime.fromisoformat(raw.replace("Z", "+00:00"))
         except ValueError:
-            return None
+            return None  # quiet: an undated run reads as stale, and the page says so
         return at if at.tzinfo is not None else at.replace(tzinfo=timezone.utc)
 
     def stale(self, now: datetime) -> bool:
@@ -172,7 +172,7 @@ def read(dir: Path | str | None = None) -> Stored:  # noqa: A002
     try:
         st = path.stat()
     except OSError:
-        return Stored(MISSING)
+        return Stored(MISSING)  # quiet: the page says no run is stored
     sig = (st.st_mtime_ns, st.st_size)
     hit = _CACHE.get(path)
     if hit is not None and hit[0] == sig:
@@ -188,7 +188,7 @@ def _parse(path: Path, size: int) -> Stored:
     try:
         doc = json.loads(path.read_text(encoding="utf-8"))
     except Exception:  # noqa: BLE001 — any unreadable file is a state, never a failed request
-        return Stored(UNREADABLE)
+        return Stored(UNREADABLE)  # quiet: the page says the stored run is unreadable
     if not isinstance(doc, dict) or doc.get("kind") != KIND or doc.get("version") != VERSION:
         return Stored(UNREADABLE)
     if not isinstance(doc.get("counts"), dict):
@@ -280,7 +280,7 @@ def open_must_see(conn: psycopg.Connection, rows: Iterable[Mapping[str, Any]]) -
     for r, sid, fid in parsed:
         cur = (found.get(sid) or flags.AuditFindings()).current
         if cur is not None and cur.shares > 0:
-            continue  # a finding is open on the value shown: it waits in the Audit findings queue
+            continue  # quiet: an open finding on this value already waits in the Audit findings queue
         st = states.get(sid)
         shown = flags.seen_of(st)[0] if st is not None else None
         u = (users.get(sid) or flags.OpenByOrigin()).user
@@ -305,7 +305,7 @@ def targets(open_rows: Iterable[OpenRow]) -> list[au.RaiseTarget]:
     for o in open_rows:
         note = o.row.get("note")
         if not o.raisable or not isinstance(note, str) or not note.startswith(au.NOTE_PREFIX):
-            continue
+            continue  # quiet: the page lists this row as changed, kept or off card; a must-see row always has a note
         ticker = o.row.get("ticker")
         label = f"{ticker} ({o.security_id})" if ticker else str(o.security_id)
         out.append(
@@ -325,7 +325,7 @@ def as_of_day(stored: Stored) -> date | None:
     try:
         return date.fromisoformat(raw) if isinstance(raw, str) else None
     except ValueError:
-        return None
+        return None  # quiet: an unreadable day shows as no market day beside the run
 
 
 __all__ = [

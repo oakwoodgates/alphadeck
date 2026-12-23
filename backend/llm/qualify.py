@@ -171,7 +171,7 @@ def _decompose_call(data: dict[str, Any]) -> Callable[[Any], Any]:
 def _validator_name() -> str:
     try:
         import jsonschema  # noqa: F401
-    except ImportError:
+    except ImportError:  # quiet: the report header names this weaker check
         return "required keys and top-level types (jsonschema is not installed)"
     return "jsonschema"
 
@@ -191,7 +191,7 @@ def schema_errors(schema: dict[str, Any], args: Any) -> list[str]:
     required keys and the top-level property types."""
     try:
         import jsonschema
-    except ImportError:
+    except ImportError:  # quiet: the smaller check runs instead, and the report header says so
         return _minimal_errors(schema, args)
     validator = jsonschema.validators.validator_for(schema)(schema)
     return [
@@ -497,7 +497,7 @@ def _main(args: argparse.Namespace) -> int:
         if not isinstance(data, dict):
             raise UsageError("the input file must hold one JSON object")
         return run(args.seam, args.model, data, args.repeat)
-    except UsageError as exc:
+    except UsageError as exc:  # quiet: printed to the operator, with exit code 2
         print(f"qualify: {exc}", file=sys.stderr)
         return 2
 

@@ -44,7 +44,7 @@ def _worktree_root() -> str:
         if r.returncode == 0 and r.stdout.strip():
             return r.stdout.strip()
     except (OSError, subprocess.SubprocessError):
-        pass
+        pass  # quiet: no git here; the working directory names the database instead
     return str(Path.cwd())
 
 
@@ -158,4 +158,4 @@ def ensure_test_db(url: str) -> None:
         try:
             conn.execute(sql.SQL("CREATE DATABASE {}").format(sql.Identifier(target)))
         except psycopg.errors.DuplicateDatabase:
-            pass  # already present (or another worker won the race) — idempotent
+            pass  # quiet: already there, or another worker made it first

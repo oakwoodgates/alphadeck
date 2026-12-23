@@ -312,7 +312,7 @@ def _parse_terms(raw_list: Any) -> list[ProposedTerm]:
         term = str(item.get("term") or "").strip()
         key = term.casefold()
         if not key or key in seen:
-            continue
+            continue  # quiet: blank, or already in the list
         seen.add(key)
         reason = sanitize_no_numbers(str(item.get("reason") or ""))
         out.append(
@@ -389,7 +389,7 @@ def draft_blueprint(
             )
             web_status = "ran"
         except LLMUnavailable:
-            web_status = "skipped"
+            web_status = "skipped"  # quiet: the blueprint shows its web research as skipped
         except LLMTruncated as exc:  # keep the text that arrived as context, on the record (#9)
             note_failure("research", exc)
             _log.warning(
@@ -417,7 +417,7 @@ def draft_blueprint(
     try:
         raw = decompose_llm.draft_structured(system=system, user=user, tool=BLUEPRINT_TOOL)
     except LLMUnavailable:
-        return None
+        return None  # quiet: no model available, which the blueprint page shows as no draft
     except LLMTruncated as exc:
         note_failure("decompose", exc)
         # KEEP the partial blueprint and MARK it: the user sees it was cut off and may be missing links (#9)
@@ -452,12 +452,12 @@ def draft_blueprint(
                     + ", ".join(t.term for t in terms)
                     + "."
                 )
-            continue
+            continue  # quiet: its terms, if it had any, are named in cut_notes above
         first = by_label.get(label.casefold())
         if first is not None:  # duplicate label: merge its terms into the first link of that label
             have = {t.term.casefold() for t in first.suggested_terms}
             first.suggested_terms.extend(t for t in terms if t.term.casefold() not in have)
-            continue
+            continue  # quiet: a repeated label: its terms were merged into the first link
         link = ProposedLink(
             label=label,
             descriptor=sanitize_no_numbers(str(item.get("descriptor") or "")),
@@ -489,7 +489,7 @@ def draft_blueprint(
             continue
         desc = sanitize_no_numbers(str(item.get("description") or ""))
         if not desc:
-            continue
+            continue  # quiet: no description, so there is nothing to show
         hint = str(item.get("date_hint") or "").strip()
         draft_catalysts.append(DraftCatalyst(date_hint=hint, description=desc, counting=False))
 
@@ -680,7 +680,7 @@ def _ground_one_batch(
     try:
         out = llm.draft_structured(system=system, user=user, tool=FILING_GROUND_TOOL)
     except LLMUnavailable:
-        return {}
+        return {}  # quiet: the batch's names stay marked not grounded, and the run counts them
     except LLMTruncated as exc:
         note_failure("decompose", exc)
         # a cut-off batch is a FAILED batch: its rows stay unscreened (``grounded`` false), never half-screened
@@ -707,10 +707,10 @@ def _ground_one_batch(
     res: dict[str, GroundingOutput] = {}
     for row in out.get("candidates") if isinstance(out.get("candidates"), list) else []:
         if not isinstance(row, dict):
-            continue
+            continue  # quiet: the name it was for stays marked not grounded, and the run counts it
         ref = row.get("ref")
         if not isinstance(ref, int) or isinstance(ref, bool) or not (1 <= ref <= len(batch)):
-            continue
+            continue  # quiet: no such candidate; a name left without a row stays marked not grounded
         src_item = batch[ref - 1]
         raw_fit = str(row.get("fit_summary") or "")
         fit_summary = _truncate_words(sanitize_no_numbers(raw_fit), _FIT_SUMMARY_MAX_WORDS)
@@ -738,7 +738,7 @@ def _ground_one_batch(
                     else None
                 )
             except (TypeError, ValueError):
-                pct_val = None
+                pct_val = None  # quiet: not a number, so the row shows no purity estimate
             if pct_val is not None and 0.0 <= pct_val <= 100.0 and raw_seg:
                 est_pct = round(pct_val, 2)
                 est_seg = raw_seg
