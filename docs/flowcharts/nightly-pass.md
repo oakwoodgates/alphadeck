@@ -1,6 +1,6 @@
 # Nightly pass flowchart
 
-> **Code changed since last check** (verified 2026-12-23). Changed since then: `backend/app/routers/admin.py`, `backend/pipeline/cron_run_log.py`, `backend/pipeline/daily.py`, `backend/pipeline/flag_inputs.py`. Re-check this chart against the code before trusting it (`docs/flowcharts/README.md`, "Re-verify a chart").
+> **Verified against code, 2026-12-23.** The 59 backend files this chart cites are unchanged since that check (docstrings, comments and whitespace aside).
 
 What one night does, in order, traced from the code: what starts it (the cron sidecar, `backend/scripts/daily_cron.sh`, with its retry and catch-ups), the CLI's guards, the call-of-record lock and the run artifact, every step of `run_daily_pass` in the order it runs, what the sidecar runs after the pass and on its other schedules, and where the operator sees each failure. A step that has its own chart links there instead of repeating it.
 
@@ -78,7 +78,7 @@ The cron sidecar fires `python -m pipeline.daily` at `RUN_AT` on every market se
   - `SPAC` SPAC Radar: Scans the last 3 days of SEC daily indexes for SPAC events.
   - `FRADAR` Fund Launch Radar: The same shape over fund launches, the last 3 days.
   - `AUDSUB` The Audit's Missing Filings: Caches the complete submission of each filing a steward cited that the share-count audit cannot read from the ...
-  - `EXTRACT` Platform-value Extraction: Background extraction of platform values (share counts, cash and burn) within what is left of the pass's time ...
+  - `EXTRACT` Platform-value Extraction, Then the First-load Retry: Background extraction of platform values (share counts, cash and burn) within what is left of the pass's time ...
   - `PASS` Passenger Failures: Each late leg that raised or reported per-item errors goes on the artifact as `passenger_failures`.
   - `VSE` Vendor Share Evidence: The pass's last step reads Massive.com's share count for companies in the steward's share-count queue with no fresh ...
   - `EXIT` Report and Exit: Prints the per-thesis report, the monitors' lines and the skipped-filing lines, then picks the exit code the sidecar ...
@@ -147,7 +147,7 @@ The cron sidecar fires `python -m pipeline.daily` at `RUN_AT` on every market se
 | The lock | `backend/pipeline/run_lock.py` | `acquire_pass_lock, PassAlreadyRunning, EXIT_ALREADY_RUNNING` | `LOCK` |
 | The run artifact and its readers | `backend/pipeline/cron_run_log.py` | `write_run_start, write_cron_run_log, amend_run_block, mark_run_crashed, already_ran_live, night_fully_recorded, RunLogs, list_run_logs` | `ART` |
 | Admin's Run daily now | `backend/pipeline/bounded_pass.py, backend/pipeline/daily_job.py` | `run_admin_pass, start_daily_job` | `ADMIN` |
-| The late steps | `backend/radar/shell_sweep.py, backend/radar/spac.py, backend/radar/funds.py, backend/pipeline/audit_submissions.py, backend/pipeline/flag_inputs.py, backend/pipeline/nightly_extraction.py, backend/pipeline/vendor_share_evidence.py` | `run_shell_sweep, run_spac_radar, run_fund_radar, run, run_nightly_extraction, run_vendor_share_evidence` | `SHELL` |
+| The late steps | `backend/radar/shell_sweep.py, backend/radar/spac.py, backend/radar/funds.py, backend/pipeline/audit_submissions.py, backend/pipeline/flag_inputs.py, backend/pipeline/nightly_extraction.py, backend/pipeline/onboard_retry.py, backend/pipeline/vendor_share_evidence.py` | `run_shell_sweep, run_spac_radar, run_fund_radar, run, run_nightly_extraction, run_vendor_share_evidence` | `SHELL` |
 | Where it shows | `backend/pipeline/nightly_issues.py, backend/pipeline/cron_steps.py, backend/app/routers/admin_issues.py` | `passenger_issues, late_steps_done, read_steps, get_admin_issues` | `NIGHTLY` |
 | The shell's failure page | `backend/notify/page.py` | `main` | `PAGE` |
 

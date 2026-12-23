@@ -235,12 +235,14 @@ The staged cold-ingest queue ([INGEST](INGEST.md), "Cold names (onboarding)"), f
 job's newest artifact. Shown once the queue has held a name.
 
 - A quiet summary: counts by state, the nightly window the job yields to, and the latest run and why it stopped.
-- **Failed** (loud, with Retry): a name whose history legs failed every allowed attempt. Retry requeues it with its
-  checkpoint kept (409 not failed, 404 not queued).
+- **Failed** (loud, with Retry): a name whose history legs failed every allowed attempt, with the reason. The row
+  says whether the nightly tries it again (and the nights used) or has stopped; it stays listed until a load
+  succeeds. Retry requeues it with its checkpoint kept and its counts reset (409 not failed, 404 not queued).
 - **Stalled** (loud): names waiting and no run finished for `onboard_stalled_after_h`, so the sidecar's onboarding
   loop is not running. A day at its cap reads as quietly paused.
 - Waiting, loading and recently loaded names (quiet), each with its checkpoint; a name no live card holds is parked
-  (`parked: true` on its row in the API and in `get_admin_onboarding` / `get_onboarding`).
+  (`parked: true` on its row in the API and in `get_admin_onboarding` / `get_onboarding`): waiting on purpose, and
+  loaded by nothing until a card holds it ([INGEST](INGEST.md)).
 
 `python -m pipeline.onboarding --status` prints the same from the CLI.
 

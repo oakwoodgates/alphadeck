@@ -2899,8 +2899,8 @@ export interface paths {
         put?: never;
         /**
          * Retry Onboarding
-         * @description Re-queue a FAILED name (attempts reset, checkpoint kept); the job loads it on its next run outside the
-         *     nightly window. 409 when the name is not failed (already queued, in progress or done); 404 when it is not
+         * @description Re-queue a FAILED name (attempts and nightly retries reset, checkpoint kept); the job loads it on its
+         *     next run outside the nightly window. 409 when the name is not failed (already queued, in progress or done); 404 when it is not
          *     in the queue. Returns the refreshed queue.
          */
         post: operations["retry_onboarding_admin_onboarding__security_id__retry_post"];
@@ -20584,7 +20584,8 @@ export interface components {
          *     ``parked`` = waiting (queued or in progress) and ``in_live_basket`` false: no live basket holds it any more,
          *     so the job leaves it — re-adding the name resumes it (the readout's ``counts.parked`` counts these rows; a
          *     failed or done name is never parked). ``last_error`` is the latest leg failure (on a ``done`` row: a tail
-         *     leg's note).
+         *     leg's note). ``nightly_retries`` = the nights the nightly tried the load again; ``retry_note`` = what it
+         *     will do next, in words (null when there is nothing to say).
          */
         OnboardingNameOut: {
             /**
@@ -20605,6 +20606,13 @@ export interface components {
             legs_done: string[];
             /** Attempts */
             attempts: number;
+            /**
+             * Nightly Retries
+             * @default 0
+             */
+            nightly_retries: number;
+            /** Retry Note */
+            retry_note?: string | null;
             /** Last Error */
             last_error?: string | null;
             /** Source */

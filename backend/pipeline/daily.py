@@ -1261,6 +1261,9 @@ class DailyPassOutcome:
     # The audit's missing filings (``pipeline/audit_submissions.py``): a late step, its block added to the FINISHED
     # artifact the same way. None = the step did not report (a direct caller).
     audit_submissions: dict | None = None
+    # The bounded retry of first loads that failed or never finished (``pipeline/onboard_retry.py``): a late step,
+    # its block added to the FINISHED artifact the same way. None = the step did not report (a direct caller).
+    onboarding_retry: dict | None = None
     # The steward queue's Massive.com share reads (``pipeline/vendor_share_evidence.py``), after the extraction
     # step: the readings themselves are rows of ``vendor_share_reading``; this is the reads' count for the one
     # report line. Not an artifact field.
@@ -2061,6 +2064,11 @@ def _run_daily_pass_locked(
     extraction_failed = _platform_extraction_leg(outcome=outcome, allow_live=allow_live)
     if extraction_failed is not None:
         _note_passenger(passengers, "platform_extraction", raised=extraction_failed)
+    # FIRST LOADS THAT FAILED OR NEVER FINISHED (`pipeline/onboard_retry.py`): a few names a night, on the cron's
+    # live pass only, after extraction so it spends only the time that step left. Nothing it loads reaches tonight's
+    # calls (recorded above). A raise, a name that failed again or an early stop is a passenger failure.
+    retry_failed, retry_errors = _onboarding_retry_leg(outcome=outcome, allow_live=allow_live)
+    _note_passenger(passengers, "onboarding_retry", errors=retry_errors, raised=retry_failed)
     # the passengers' failures: on the finished artifact, and one plain line when a leg raised two passes running
     _record_passengers(outcome, passengers, runs=runs)
     # MASSIVE.COM'S SHARE COUNT FOR THE STEWARD'S QUEUE (`pipeline/vendor_share_evidence.py`), AFTER the extraction
@@ -2180,6 +2188,47 @@ def _audit_submissions_leg(
         )
     except Exception as e:  # noqa: BLE001 — the step is a passenger, never the driver
         print(f"WARNING: audit filings step failed: {e}")
+        return f"{type(e).__name__}: {e}", []
+
+
+def _onboarding_retry_leg(
+    *, outcome: DailyPassOutcome, allow_live: bool
+) -> tuple[str | None, list[str]]:
+    """Run the first-load retry (``pipeline/onboard_retry.py``) as a fail-open passenger.
+
+    Its block rides the outcome and is added to this pass's finished artifact. Returns the step's
+    failure text or None, and one text per name that failed again plus one for an early stop.
+    """
+    try:
+        from pipeline import onboard_retry as leg
+
+        block = timed("onboarding_retry")(leg.run)(
+            live=allow_live,
+            run_kind=outcome.run_kind or "manual",
+            asof=outcome.asof,
+            connect=_pass_connect,
+            pass_started_at=outcome.started_at,
+        )
+        outcome.onboarding_retry = block
+        if outcome.log_path is not None:
+            amend_run_block(
+                outcome.log_path, started_at=outcome.started_at, key=leg.BLOCK_KEY, block=block
+            )
+        failed = block.get("status") == leg.STATUS_ERROR
+        errors = [str(e) for e in block.get("errors") or []]
+        if block.get("stopped"):
+            errors.insert(
+                0,
+                f"stopped early ({block['stopped']}); {block.get('left', 0)} left for the next night",
+            )
+        line = str(block.get("admin_line", ""))
+        print(f"WARNING: {line}" if failed or errors else line)
+        return (
+            str(block.get("error") or "the step reported status error") if failed else None,
+            errors,
+        )
+    except Exception as e:  # noqa: BLE001 # quiet: returned, and recorded as a failed leg
+        print(f"WARNING: onboarding retry step failed: {e}")
         return f"{type(e).__name__}: {e}", []
 
 

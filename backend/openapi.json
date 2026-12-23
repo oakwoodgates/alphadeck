@@ -6165,7 +6165,7 @@
           "admin"
         ],
         "summary": "Retry Onboarding",
-        "description": "Re-queue a FAILED name (attempts reset, checkpoint kept); the job loads it on its next run outside the\nnightly window. 409 when the name is not failed (already queued, in progress or done); 404 when it is not\nin the queue. Returns the refreshed queue.",
+        "description": "Re-queue a FAILED name (attempts and nightly retries reset, checkpoint kept); the job loads it on its\nnext run outside the nightly window. 409 when the name is not failed (already queued, in progress or done); 404 when it is not\nin the queue. Returns the refreshed queue.",
         "operationId": "retry_onboarding_admin_onboarding__security_id__retry_post",
         "parameters": [
           {
@@ -47394,6 +47394,22 @@
             "type": "integer",
             "title": "Attempts"
           },
+          "nightly_retries": {
+            "type": "integer",
+            "title": "Nightly Retries",
+            "default": 0
+          },
+          "retry_note": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Retry Note"
+          },
           "last_error": {
             "anyOf": [
               {
@@ -47459,7 +47475,7 @@
           "enqueued_at"
         ],
         "title": "OnboardingNameOut",
-        "description": "X1 \u2014 one name in the staged onboarding queue (``security_onboarding``). ``legs_done`` is its checkpoint;\n``parked`` = waiting (queued or in progress) and ``in_live_basket`` false: no live basket holds it any more,\nso the job leaves it \u2014 re-adding the name resumes it (the readout's ``counts.parked`` counts these rows; a\nfailed or done name is never parked). ``last_error`` is the latest leg failure (on a ``done`` row: a tail\nleg's note)."
+        "description": "X1 \u2014 one name in the staged onboarding queue (``security_onboarding``). ``legs_done`` is its checkpoint;\n``parked`` = waiting (queued or in progress) and ``in_live_basket`` false: no live basket holds it any more,\nso the job leaves it \u2014 re-adding the name resumes it (the readout's ``counts.parked`` counts these rows; a\nfailed or done name is never parked). ``last_error`` is the latest leg failure (on a ``done`` row: a tail\nleg's note). ``nightly_retries`` = the nights the nightly tried the load again; ``retry_note`` = what it\nwill do next, in words (null when there is nothing to say)."
       },
       "OnboardingReadoutOut": {
         "properties": {

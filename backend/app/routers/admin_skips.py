@@ -2,8 +2,9 @@
 
 One line per skip kind from the newest finished live pass (``pipeline/skip_list.py``), one for the listed
 companies discovery found with no company-list entry (``workbench/discovery_skip_log.py``), one per kind of
-data-flag input the newest nightly check could not read (``pipeline/flag_inputs.py``), and the list under a kind, filtered, sorted and paged on the server. A pass that walked only some theses says so
-(``partial``). A company never shows as a card.
+data-flag input the newest nightly check could not read (``pipeline/flag_inputs.py``), and the list under a
+kind, filtered, sorted and paged on the server. A pass that walked only some theses says so (``partial``).
+A company never shows as a card.
 """
 
 from __future__ import annotations

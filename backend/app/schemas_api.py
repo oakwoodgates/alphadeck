@@ -689,7 +689,8 @@ class OnboardingNameOut(BaseModel):
     ``parked`` = waiting (queued or in progress) and ``in_live_basket`` false: no live basket holds it any more,
     so the job leaves it — re-adding the name resumes it (the readout's ``counts.parked`` counts these rows; a
     failed or done name is never parked). ``last_error`` is the latest leg failure (on a ``done`` row: a tail
-    leg's note).
+    leg's note). ``nightly_retries`` = the nights the nightly tried the load again; ``retry_note`` = what it
+    will do next, in words (null when there is nothing to say).
     """
 
     security_id: UUID
@@ -698,6 +699,8 @@ class OnboardingNameOut(BaseModel):
     status: Literal["queued", "in_progress", "done", "failed"]
     legs_done: list[str]
     attempts: int
+    nightly_retries: int = 0
+    retry_note: str | None = None
     last_error: str | None = None
     source: str
     in_live_basket: bool

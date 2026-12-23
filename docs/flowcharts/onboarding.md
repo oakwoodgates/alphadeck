@@ -1,6 +1,6 @@
 # Onboarding flowchart
 
-> **Code changed since last check** (verified 2026-12-23). Changed since then: `backend/pipeline/daily.py`, `backend/pipeline/data_flags.py`. Re-check this chart against the code before trusting it (`docs/flowcharts/README.md`, "Re-verify a chart").
+> **Verified against code, 2026-12-23.** The 30 backend files this chart cites are unchanged since that check (docstrings, comments and whitespace aside).
 
 What happens between a write that adds companies to a card and those companies having their history loaded, traced from the code. Every basket writer calls `start_member_load`. Cold names (no other live card holds them, or their load is still pending) are queued; a few, outside the nightly window, load at once in a background fast lane, and the rest wait for the staged onboarding job, which the cron sidecar fires 30 minutes after its previous run ends and which refuses inside the window. A name is ready when its row is `done`: its Form 4 and 4/A, 8-K and 13D/G legs all succeeded. Until then the nightly reads only its last 30 days of Form 4 and 13D/G filings (no 4/A), runs its 8-K tape, filing index and price leg as for any name, and marks its cards' call rows `ingest_fresh=false`.
 
@@ -17,7 +17,7 @@ What happens between a write that adds companies to a card and those companies h
 - Run records: the job's artifact under `data/onboard_runs/`, the fast-lane job's in-memory poll result, and `ingest_fresh=false` on the call rows of cards holding a name not yet `done`.
 - Fast lane: At most `onboard_fast_lane_max` (5) cold names, outside the nightly window, under `ingest_jobs_max_running` (4), one `price_pull` unit per new name for a plain user
 - Staged job: Every `ONBOARD_EVERY_S` (1800 s) after the last run ends; 50 names or 1500 s a run, 200 names attempted a day (counted from midnight market time); refuses 21:30 to 23:30 market time by default
-- Done when: Form 4 (and 4/A), 8-K and 13D/G legs all succeeded; a failure re-queues, three failed runs mark `failed`
+- Done when: Form 4 (and 4/A), 8-K and 13D/G legs all succeeded; a failure re-queues, three failed runs mark `failed`, which the nightly then tries again on 3 more nights
 - Meanwhile: The nightly windows Form 4 and 13D/G to 30 days, skips 4/A, caps the treatment at 300 names, and records `ingest_fresh=false`
 - Invariants: #1 No lookahead, #7 Inverse loudness, #9 Recall is sacred, #12 Two tenant scopes, WB#1 Reversibility, WB#3 Honest loudness
 
@@ -60,8 +60,9 @@ What happens between a write that adds companies to a card and those companies h
 - **5. Where it shows, and when it is ready** (The per-card read · Admin Onboarding · the next full walk)
   - `UNOTE` The Card's Onboarding Read: Returns the card's slice of the queue with its counts and each name's status, failed included.
   - `ADMIN` Admin Onboarding Panel: Counts by status, the nightly window, the latest run and why it stopped; each pending name with its ...
-  - `FAILED` Failed After Three Runs: The job stops trying.
+  - `FAILED` Failed After Three Runs: The job stops trying; the nightly's retry takes over for a name a live card holds.
   - `READY` History Loaded: From the next nightly the name is walked like any member (incremental, with 4/A), its cards can record ...
+  - `NRETRY` The Nightly Tries Again: Late in the cron's live pass, after the calls are recorded: names a live card holds whose row ...
   - `HAND` The Nightly Keeps It Current: From here the name is an ordinary member: the nightly pass's legs, split detection and gap fill keep ...
 
 ## Decisions and guards
@@ -75,6 +76,7 @@ What happens between a write that adds companies to a card and those companies h
 | May it run | Outside the window, no other batch, no pass holding the call-of-record lock | Run, else refused with one line | `GUARD` |
 | Batch bounds | Names this run, wall time, names attempted today | Stop between names or legs; the rest resume next run | `WORK` |
 | Done | Form 4, 8-K and 13D/G legs all succeeded | done; else re-queued, failed after the attempts | `FINISH` |
+| Try the load again | On a live card; `failed`, or waiting over 24 h; under 3 nights used; not tried this night; the cron's live pass | Up to 5 names in 900 s, least-tried first; `failed` after the third night | `NRETRY` |
 | Windowed walk | Row queued, in progress or failed; among the first names met | Form 4 and 13D/G since asof minus the window, no 4/A | `WIN` |
 | Fresh | No error, no busy company and no onboarding name on the card | `ingest_fresh` true, else false | `RGATE` |
 | Stalled | Names waiting, oldest past the limit, no finished run within it, daily cap not reached | Loud stalled line on Admin | `ADMIN` |
@@ -92,6 +94,7 @@ What happens between a write that adds companies to a card and those companies h
 
 | Piece | Modules | Symbols | Node |
 |---|---|---|---|
+| The nightly's retry | `backend/pipeline/onboard_retry.py` | `run, is_due, due, retry_note, MAX_NIGHTS, MAX_NAMES_PER_NIGHT, BUDGET_S` | `NRETRY` |
 | The one load lane for added companies | `backend/app/routers/workbench.py` | `start_member_load, _plan_lane, _kick_member_ingest, _run_member_ingest, get_thesis_onboarding, get_member_ingest_job` | `ADD` |
 | Fast-lane jobs and the global cap | `backend/workbench/ingest_jobs.py` | `start_ingest_job, has_room, IngestCapReached, IngestJobError` | `FJOB` |
 | Daily allowance | `backend/app/allowance.py` | `consume, take, exempt` | `LANE` |
@@ -131,7 +134,8 @@ What happens between a write that adds companies to a card and those companies h
 - The fast lane runs no split detection, no gap fill and no fundamentals; a fast-lane name gets those from the next onboarding batch (split history) and the next nightly.
 - A warm new name in a closed lane (window, cap or allowance) gets no load until the nightly. A write that adds only warm names takes the fast lane even inside the nightly window.
 - The cold test takes another live card's membership as proof the history is loaded; a name added to that card by a path that queued nothing is the exception. `--enqueue-thesis` queues one by hand.
-- A `failed` name keeps the windowed walk and `ingest_fresh=false` on every card holding it, and holds those cards' editions pages, until a steward's Retry.
+- A `failed` name keeps the windowed walk and `ingest_fresh=false` on every card holding it, and holds those cards' editions pages, until the nightly's retry or a steward's Retry loads it.
+- A parked name (no live card holds it) is loaded by nothing, however long it waits; adding it to a card starts it.
 - The fast-lane job's state is in the backend's memory: a restart loses the poll, though the queue rows resume in the staged job.
 - Nothing gates a call on readiness: a partly loaded name is assembled into the call each night, marked only by `ingest_fresh=false`.
 

@@ -16,7 +16,7 @@ from fastapi import APIRouter, Depends, HTTPException
 from app.deps import get_conn
 from app.schemas_api import OnboardingNameOut, OnboardingReadoutOut, OnboardingRunOut
 from domain.scopes import DATA_TENANT_ID
-from pipeline import onboarding
+from pipeline import onboard_retry, onboarding
 
 router = APIRouter(prefix="/admin/onboarding", tags=["admin"])
 
@@ -29,6 +29,8 @@ def _name_out(r: onboarding.OnboardingRow) -> OnboardingNameOut:
         status=r.status,  # type: ignore[arg-type] — the table's CHECK holds it to the four values
         legs_done=list(r.legs_done),
         attempts=r.attempts,
+        nightly_retries=r.nightly_retries,
+        retry_note=onboard_retry.retry_note(r),
         last_error=r.last_error,
         source=r.source,
         in_live_basket=r.in_live_basket,
@@ -90,8 +92,8 @@ def retry_onboarding(
     security_id: UUID,
     conn: psycopg.Connection = Depends(get_conn),
 ) -> OnboardingReadoutOut:
-    """Re-queue a FAILED name (attempts reset, checkpoint kept); the job loads it on its next run outside the
-    nightly window. 409 when the name is not failed (already queued, in progress or done); 404 when it is not
+    """Re-queue a FAILED name (attempts and nightly retries reset, checkpoint kept); the job loads it on its
+    next run outside the nightly window. 409 when the name is not failed (already queued, in progress or done); 404 when it is not
     in the queue. Returns the refreshed queue."""
     found = onboarding.rows(conn, tenant_id=DATA_TENANT_ID, security_ids=[security_id])
     if not found:
