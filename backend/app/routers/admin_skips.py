@@ -1,6 +1,6 @@
 """The Issues tab's Skipped filings card (docs/ADMIN.md, "Skipped filings"): read-only.
 
-One line per skip kind from the newest finished live pass (``pipeline/skip_list.py``), one for the
+One line per skip kind from the newest finished live pass (``pipeline/skip_list.py``), one for the listed
 companies discovery found with no company-list entry (``workbench/discovery_skip_log.py``), and the list
 under a kind, filtered, sorted and paged on the server. A pass that walked only some theses says so
 (``partial``). A company shows as ticker, name and CIK, never a card.
@@ -9,7 +9,7 @@ under a kind, filtered, sorted and paged on the server. A pass that walked only 
 from __future__ import annotations
 
 import logging
-from dataclasses import replace
+from dataclasses import dataclass, replace
 from datetime import date, datetime
 from typing import Literal
 from uuid import UUID
@@ -24,7 +24,7 @@ from domain.scopes import DATA_TENANT_ID
 from domain.text_types import SEARCH_Q_MAX, RequestDate
 from ingest.edgar.form8k import filing_index_url
 from pipeline import cron_run_log, skip_list
-from securities import master
+from securities import master, sec_tickers
 from skips.kinds import DISCOVERY_RUNS, KINDS, RUN_REPORT, kinds_showing
 from workbench import discovery_skip_log
 
@@ -54,8 +54,8 @@ _FORM_MAX = 40
 class AdminSkipKindOut(BaseModel):
     """One kind's line. ``tone`` is ``loss`` (a new one is loud) or ``correct`` (always quiet). ``source``
     ``nightly``: ``total`` stand on the pass, ``new`` were not skipped on the one before. ``discovery``:
-    ``total`` still have no company-list entry, ``new`` were first found by the newest run.
-    ``rows_recorded`` false = no list yet: it starts with the next run."""
+    ``total`` have a ticker at SEC and no company-list entry, ``new`` were first found by the newest run.
+    ``rows_recorded`` false = no list to show."""
 
     kind: str
     source: SkipSource = "nightly"
@@ -70,8 +70,7 @@ class AdminSkipKindOut(BaseModel):
 class AdminSkipsOut(BaseModel):
     """The Skipped filings card: the pass read (null when no live pass has diffed its skips), the discovery
     runs that kept a list, and one line per kind. ``partial`` = a catch-up pass that walked
-    ``theses_covered`` of ``theses_total`` theses, so the nightly counts hold only theirs.
-    ``discovery_unreadable`` counts stored lists and rows that could not be read."""
+    ``theses_covered`` of ``theses_total`` theses, so the nightly counts hold only theirs."""
 
     asof: date | None = None
     started_at: datetime | None = None
@@ -80,7 +79,10 @@ class AdminSkipsOut(BaseModel):
     theses_total: int | None = None
     discovery_runs: int = 0
     discovery_newest: datetime | None = None
-    discovery_unreadable: int = 0
+    discovery_unreadable: int = 0  # stored lists and rows that could not be read
+    discovery_no_ticker: int = 0  # found filers SEC's ticker file shows no ticker for
+    discovery_unchecked: int = 0  # every found filer, when that file could not be read
+    discovery_file_at: datetime | None = None  # when the cached copy of that file was written
     kinds: list[AdminSkipKindOut] = []
 
 
@@ -144,9 +146,24 @@ def _started(doc) -> datetime | None:
         return None
 
 
-def _missing(conn: psycopg.Connection, kind: str) -> discovery_skip_log.MissingList:
-    """The companies of a discovery kind that still have no company-list entry, matched exactly by CIK, or by
-    ticker for a row with no CIK."""
+@dataclass(frozen=True)
+class _Missing:
+    """A discovery kind's list: ``found`` holds the listed companies only, ``no_ticker`` counts the rest.
+    ``unchecked`` counts every company, with ``found`` empty, when SEC's ticker file could not be read.
+    """
+
+    found: discovery_skip_log.MissingList
+    no_ticker: int = 0
+    unchecked: int = 0
+
+    @property
+    def recorded(self) -> bool:
+        return self.found.runs > 0 and not self.unchecked
+
+
+def _missing(conn: psycopg.Connection, kind: str) -> _Missing:
+    """The companies of a discovery kind that still have no company-list entry (matched exactly by CIK, or by
+    ticker for a row with no CIK), split by the cached SEC ticker file. Never asks SEC."""
     got = discovery_skip_log.read_missing(kind)
     found = [c.latest for c in got.companies]
     with conn.transaction():
@@ -154,20 +171,22 @@ def _missing(conn: psycopg.Connection, kind: str) -> discovery_skip_log.MissingL
         tickers = master.ids_for_tickers(
             conn, [c.ticker for c in found if c.ticker and not c.cik], tenant_id=DATA_TENANT_ID
         )
-    return replace(
-        got,
-        companies=tuple(
-            c
-            for c in got.companies
-            if (c.latest.cik not in ciks if c.latest.cik else c.latest.ticker not in tickers)
-        ),
-    )
+    left = [
+        c
+        for c in got.companies
+        if (c.latest.cik not in ciks if c.latest.cik else c.latest.ticker not in tickers)
+    ]
+    by_cik = sec_tickers.cached_tickers_by_cik()
+    if not by_cik:  # missing, damaged or empty: never read as "none of them is listed"
+        return _Missing(replace(got, companies=()), unchecked=len(left))
+    listed = discovery_skip_log.with_ticker(left, by_cik)
+    return _Missing(replace(got, companies=listed), no_ticker=len(left) - len(listed))
 
 
 @router.get("/skips", response_model=AdminSkipsOut)
 def get_admin_skips(conn: psycopg.Connection = Depends(get_conn)) -> AdminSkipsOut:
-    """The Skipped filings card: one line per kind on the newest finished live pass, and one for the companies
-    discovery found that have no company-list entry. READ-ONLY."""
+    """The Skipped filings card: one line per kind on the newest finished live pass, and one for the listed
+    companies discovery found that have no company-list entry. READ-ONLY."""
     doc = _newest()
     cov = skip_list.coverage(doc)
     discovery = [(k, _missing(conn, k.key)) for k in kinds_showing(DISCOVERY_RUNS)]
@@ -177,9 +196,12 @@ def get_admin_skips(conn: psycopg.Connection = Depends(get_conn)) -> AdminSkipsO
         partial=bool(cov and cov.partial),
         theses_covered=cov.covered if cov else None,
         theses_total=cov.roster if cov else None,
-        discovery_runs=max((m.runs for _, m in discovery), default=0),
-        discovery_newest=next((m.newest for _, m in discovery), None),
-        discovery_unreadable=max((m.unreadable for _, m in discovery), default=0),
+        discovery_runs=max((m.found.runs for _, m in discovery), default=0),
+        discovery_newest=next((m.found.newest for _, m in discovery), None),
+        discovery_unreadable=max((m.found.unreadable for _, m in discovery), default=0),
+        discovery_no_ticker=sum(m.no_ticker for _, m in discovery),
+        discovery_unchecked=sum(m.unchecked for _, m in discovery),
+        discovery_file_at=sec_tickers.cached_at(),
         kinds=[
             AdminSkipKindOut(
                 kind=k.key,
@@ -187,9 +209,9 @@ def get_admin_skips(conn: psycopg.Connection = Depends(get_conn)) -> AdminSkipsO
                 label=k.label,
                 detail=k.detail,
                 tone=k.tone,
-                total=len(m.companies),
-                new=sum(1 for c in m.companies if c.new),
-                rows_recorded=m.runs > 0,
+                total=len(m.found.companies),
+                new=sum(1 for c in m.found.companies if c.new),
+                rows_recorded=m.recorded,
             )
             for k, m in discovery
         ]
@@ -252,9 +274,10 @@ def get_admin_skip_rows(
         raise HTTPException(status_code=404, detail="unknown skip kind")
     if DISCOVERY_RUNS in spec.shows:
         missing = _missing(conn, kind)
-        rows = skip_list.missing_rows(missing.companies)
-        asof, partial = missing.newest.date() if missing.newest else None, False
-        recorded, unreadable = missing.runs > 0, missing.unreadable
+        found = missing.found
+        rows = skip_list.missing_rows(found.companies)
+        asof, partial = found.newest.date() if found.newest else None, False
+        recorded, unreadable = missing.recorded, found.unreadable
     else:
         doc = _newest()
         cov = skip_list.coverage(doc)

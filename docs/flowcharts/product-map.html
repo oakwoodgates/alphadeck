@@ -140,7 +140,7 @@ window.FLOWCHART_DATA = {
     {
       id: "BIND", stage: "S2", kind: "decision", x: 568, y: 248, w: 220, h: 80, chart: "discovery-to-basket",
       kicker: "ENTITY RESOLUTION", title: "Exact bind to the master", sub: "by CIK or ticker, never fuzzy",
-      summary: "Every name binds by exact CIK or ticker to a `security_master` row, or it does not bind. An unbound holding or sweep line is kept as `unresolved`; an unbound full-text filer or radar match is dropped, counted on the run report and listed on Admin.",
+      summary: "Every name binds by exact CIK or ticker to a `security_master` row, or it does not bind. An unbound holding or sweep line is kept as `unresolved`; an unbound full-text filer or radar match is dropped, counted on the run report and shown on Admin.",
       invariants: ["#9 Recall is sacred", "#11 Exact allowlist"]
     },
     {

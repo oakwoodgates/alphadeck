@@ -13,7 +13,7 @@
 window.FLOWCHART_DATA = {
   verified: {
     date: "2026-12-22",
-    fingerprint: "24d93d3d7dc9789a",
+    fingerprint: "eec32e4a8c541f85",
     files: {
       "backend/app/routers/build_studio.py": "997acd9aced9",
       "backend/app/routers/fund_radar.py": "5c77c1eccdab",
@@ -35,7 +35,7 @@ window.FLOWCHART_DATA = {
       "backend/securities/master.py": "7d250c0bf9f3",
       "backend/workbench/blueprint.py": "4dfc7fcfa2bf",
       "backend/workbench/discovery_issues.py": "05b19e9d5544",
-      "backend/workbench/discovery_skip_log.py": "9cedb75bdd07",
+      "backend/workbench/discovery_skip_log.py": "d15bc936b97a",
       "backend/workbench/discovery_v2.py": "f07e7b5b0d60",
       "backend/workbench/draft_run_log.py": "58812e1c0af0",
       "backend/workbench/enrichment.py": "898caceeb2db",
@@ -289,7 +289,7 @@ window.FLOWCHART_DATA = {
     {
       id: "CIK_DROP", stage: "S3", kind: "skip", x: 84, y: 1200, w: 400, h: 84,
       kicker: "DROPPED · COUNTED", title: "EFTS Filer With No Master Row", sub: "cik_to_sid.get(cik) is None -> continue",
-      summary: "The filer is dropped at the bind, never guessed, and counted in the run report's `efts_unbound_count`, shown on the discovery strip's quiet line; the company is listed on Admin's Skipped filings card (`workbench/discovery_skip_log.py`) until the company list has it. The corpus and radar nets bind only through master ids, so neither can bring it back; only an attached ETF's holding or the tail-sweep can, as a counted `unresolved` row.",
+      summary: "The filer is dropped at the bind, never guessed, and counted in the run report's `efts_unbound_count`, shown on the discovery strip's quiet line; Admin's Skipped filings card (`workbench/discovery_skip_log.py`) lists the company until the company list has it when SEC's ticker file has its CIK, and only counts it otherwise. The corpus and radar nets bind only through master ids, so neither can bring it back; only an attached ETF's holding or the tail-sweep can, as a counted `unresolved` row.",
       details: [],
       invariants: ["#9 Recall is sacred", "#11 Exact allowlist"],
       code: ["backend/workbench/discovery_v2.py::_merge_efts_into_accum"]
@@ -297,7 +297,7 @@ window.FLOWCHART_DATA = {
     {
       id: "RADAR_DROP", stage: "S3", kind: "skip", x: 560, y: 1200, w: 380, h: 84,
       kicker: "DROPPED · COUNTED", title: "Radar Match Not in the Master", sub: "SPAC CIK or fund ticker unbound",
-      summary: "A SPAC match whose CIK has no master row, or a fund-launch ticker with no master row, is skipped and counted in `spac_unbound_count` or `fund_unbound_count`, and listed on Admin's Skipped filings card. `spac_hits` and `fund_hits` count only bound names.",
+      summary: "A SPAC match whose CIK has no master row, or a fund-launch ticker with no master row, is skipped and counted in `spac_unbound_count` or `fund_unbound_count`, and shown on Admin's Skipped filings card (listed when SEC's ticker file has its CIK, else in one count). `spac_hits` and `fund_hits` count only bound names.",
       details: [
         "A fund series that matches the terms but has no symbol on file is skipped with no count.",
         "A series flagged private-to-public is never matched at all, also with no count."
@@ -440,7 +440,7 @@ window.FLOWCHART_DATA = {
       kicker: "THE RUN'S RECORD", title: "Report, Run Log, Issue Log", sub: "complete_job · write_build_discovery_run_log · report_degraded",
       summary: "The job row stores `MultiNetRunReport` (tier counts, unresolved, EFTS pages, failed, capped and empty terms, per-net hits, names left out with no master row, ETFs not read, nameless holdings, id-less corpus hits, failed nets, sweep status and unread lines, failed ticker lookups, company details read of attempted and the names left out, grounded of attempted). A run log file is written with every row the run found, each with its CIK (what the recall re-score scores); a run with any gap is one steward issue-log event with counts only.",
       details: [
-        "The names left out with no master row ride the strip's quiet line and are not an issue-log gap: most runs have some. The job writes the companies once to `data/discovery_skips/`, with no card, user or term, for Admin's Skipped filings card. A failed net, an unread ETF, a failed ticker lookup, company details not read or not looked up, a nameless holding or an id-less hit makes the strip loud and is a gap.",
+        "The names left out with no master row ride the strip's quiet line and are not an issue-log gap: most runs have some. The job writes the companies once to `data/discovery_skips/`, with no card, user or term, for Admin's Skipped filings card, which lists those SEC's ticker file has by exact CIK and counts the rest. A failed net, an unread ETF, a failed ticker lookup, company details not read or not looked up, a nameless holding or an id-less hit makes the strip loud and is a gap.",
         "What the report does not count: filers past a capped term's hit cap (the term is named in `capped_terms`; the names it would have found are not counted), a fund series with no symbol or flagged private-to-public, and a tail-sweep line that is not a bullet. Anchors are resolved by the commit, not the run.",
         "A bound row carries its CIK in the file; an unresolved row's CIK is null. Each row's `state` is what the run proposed (`inbox` or `unresolved`), not the state stored after the upsert."
       ],
@@ -723,7 +723,7 @@ window.FLOWCHART_DATA = {
       name: "An EFTS filer with no master row",
       tone: "drop",
       dot: "red",
-      summary: "A small filer's 10-K matches a SIGNAL term, but its CIK has no `security_master` row. It is dropped at the bind and counted in the run report's `efts_unbound_count`, and listed on Admin's Skipped filings card. Only if the tail-sweep names it, or an attached ETF holds it, does it appear, and then as an `unresolved` row.",
+      summary: "A small filer's 10-K matches a SIGNAL term, but its CIK has no `security_master` row. It is dropped at the bind and counted in the run report's `efts_unbound_count`, and shown on Admin's Skipped filings card (listed when SEC's ticker file has its CIK, else in one count). Only if the tail-sweep names it, or an attached ETF holds it, does it appear, and then as an `unresolved` row.",
       steps: ["DISC_START","TERM_SRC","NET1","D_CIK","CIK_DROP"],
       edges: ["e_START_SRC","e_SRC_NET1","e_NET1_CIK","e_CIK_DROP"]
     },
@@ -793,7 +793,7 @@ window.FLOWCHART_DATA = {
     { stage: "Commit", name: "Anchor resolution", cond: "Exact ticker in the master", out: "Member and manual candidate; else skipped (named in the Blueprint's cut_notes)", dial: "Fixed", node: "D_ANCHOR" },
     { stage: "Job", name: "Start", cond: "Discovery already running on the card; running jobs at the cap", out: "409; 429; else 202 and one chain_draft unit", dial: "`draft_jobs_max_running`, `draft_job_running_ttl_s`, `allowance_chain_draft_per_day`", node: "DISC_START" },
     { stage: "Job", name: "Term source", cond: "Any thesis_term rows; a link scope", out: "thesis_term else term_set; scoped terms else card-wide", dial: "Fixed", node: "TERM_SRC" },
-    { stage: "Nets", name: "CIK bind", cond: "EFTS filer CIK has a master row", out: "Bound; else dropped, counted (`efts_unbound_count`) and listed on Admin", dial: "Fixed (invariant 11)", node: "D_CIK" },
+    { stage: "Nets", name: "CIK bind", cond: "EFTS filer CIK has a master row", out: "Bound; else dropped, counted (`efts_unbound_count`) and shown on Admin", dial: "Fixed (invariant 11)", node: "D_CIK" },
     { stage: "Nets", name: "Enrichment queue", cond: "Pre-tier 1 or 2 with a CIK, best first", out: "Enriched up to 200; the rest kept un-enriched and listed (`enrich_skipped`)", dial: "`_MAX_ENRICH_CIKS`", node: "PRE_TIER" },
     { stage: "Nets", name: "Tail-sweep bind", cond: "Bare or US-exchange ticker in the master", out: "Bound with source tail_sweep; else unresolved", dial: "`llm_research_cache_ttl_s`, force_fresh_sweep", node: "D_TAIL" },
     { stage: "Model", name: "Who is screened", cond: "Tier 1 or 2, status not inactive, top 250 by evidence", out: "Sent in batches of 10; else `evidence_json.grounded` false", dial: "`_MAX_GROUND_CANDIDATES`", node: "POOL" },

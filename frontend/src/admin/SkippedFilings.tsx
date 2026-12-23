@@ -17,8 +17,9 @@ import { openedSkipView, readSkipView, skipQuery, skipViewEntries, sortedSkipVie
 // filtered, sorted and paged on the server, with the view in the URL (skipView.ts). A company shows as ticker and
 // CIK, never a card. A catch-up pass that walked only some theses holds only their skips: the card says so above
 // every count and on the list, so a part never reads as the whole. A kind whose `source` is "discovery" comes from
-// the Build Studio runs instead of a pass: the companies they found that have no entry in the shared company list.
-// It has its own heading and columns, and needs no pass to show.
+// the Build Studio runs instead of a pass: the listed companies they found that have no entry in the shared company
+// list. It has its own heading and columns, and needs no pass to show. The other filers they found are one quiet
+// count; when SEC's ticker file could not be read the card says so and shows no count as if it were zero.
 
 const plural = (n: number, one: string, many: string) => (n === 1 ? one : many);
 
@@ -41,6 +42,28 @@ export function discoveryWords(d: Pick<AdminSkipsOut, "discovery_runs" | "discov
   return (
     `From ${n} discovery ${plural(n, "run", "runs")}; new means first found by the newest run.` +
     (bad > 0 ? ` ${bad} stored ${plural(bad, "list or row", "lists or rows")} could not be read.` : "")
+  );
+}
+
+/** The filers SEC's ticker file shows no ticker for: one count, nothing to do. Null when there are none. */
+export function noTickerWords(d: Pick<AdminSkipsOut, "discovery_no_ticker" | "discovery_file_at">): string | null {
+  const n = d.discovery_no_ticker ?? 0;
+  if (n === 0) return null;
+  const copy = d.discovery_file_at ? ` (copy of ${d.discovery_file_at.slice(0, 10)})` : "";
+  return (
+    `${n.toLocaleString("en-US")} other ${plural(n, "filer", "filers")} with no listed stock matched in SEC's ticker file${copy}: ` +
+    "subsidiaries, private issuers, funds and people. Not listed here; nothing to do."
+  );
+}
+
+/** SEC's ticker file could not be read, so nothing was sorted into listed or not. Null when it was read. */
+export function uncheckedWords(d: Pick<AdminSkipsOut, "discovery_unchecked">): string | null {
+  const n = d.discovery_unchecked ?? 0;
+  if (n === 0) return null;
+  return (
+    `Could not check: SEC's ticker file is missing or unreadable, so ${n.toLocaleString("en-US")} ` +
+    `${plural(n, "filer", "filers")} discovery found may include listed companies. ` +
+    "The company-list refresh writes that file."
   );
 }
 
@@ -357,6 +380,8 @@ export function SkippedFilings() {
       </ul>
     );
     const partial = partialWords(data);
+    const unchecked = uncheckedWords(data);
+    const noTicker = noTickerWords(data);
     const nightly = data.asof == null ? (
       <div className="adm-line adm-quiet">No live pass has recorded its skipped filings yet.</div>
     ) : (
@@ -384,8 +409,19 @@ export function SkippedFilings() {
           <div data-testid="adm-skip-discovery">
             <div className="adm-line">Companies the platform is missing</div>
             <div className="adm-sub">{discoveryWords(data)}</div>
-            {lines(discovery)}
+            {unchecked ? (
+              <div className="adm-line adm-loud" data-testid="adm-skip-unchecked">
+                {unchecked}
+              </div>
+            ) : (
+              lines(discovery)
+            )}
             {open?.source === "discovery" && <KindList k={open} view={view} onView={onView} />}
+            {noTicker && (
+              <div className="adm-line adm-quiet" data-testid="adm-skip-no-ticker">
+                {noTicker}
+              </div>
+            )}
           </div>
         )}
       </>

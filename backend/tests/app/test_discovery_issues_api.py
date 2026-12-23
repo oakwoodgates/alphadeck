@@ -178,7 +178,7 @@ def test_a_fault_reading_the_gaps_leaves_the_build_studio_job_done(world, monkey
 
 @pytest.mark.ops_issue_db
 def test_a_finished_run_puts_its_missing_companies_on_admin_without_the_card(
-    world, monkeypatch, discovery_skips_dir
+    world, monkeypatch, discovery_skips_dir, sec_ticker_file
 ):
     """The job writes the list once; the steward sees the company, never the card, the user or a term."""
     found = MissingCompany(
@@ -188,6 +188,7 @@ def test_a_finished_run_puts_its_missing_companies_on_admin_without_the_card(
     def fake(*args, **kwargs):
         return MultiNetDiscoveryResult(missing_companies=[found])
 
+    sec_ticker_file((3002, "SWGT"))
     monkeypatch.setattr(bs_router.discovery_v2, "run_multinet_discovery", fake)
     r = world["user"].post(f"/build/theses/{world['tid']}/discover", json={})
     assert r.status_code == 202, r.text

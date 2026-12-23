@@ -1,9 +1,9 @@
-"""The companies discovery runs found that have no company-list entry: one small file per run, and the
-merged list Admin's Skipped filings card shows.
+"""The companies discovery runs found that have no company-list entry: one file per run, and the merged
+list Admin's Skipped filings card reads. A file keeps every one, so a company that lists later shows
+without another run.
 
-The job that ran discovery writes its tally here once. A file never holds the card, the user, the run id
-or a term, because the steward reads it (invariant 12); the user's own record is ``draft_run_log``. A
-file is never a fact and never read on the call path.
+The job writes its tally here once. A file never holds the card, the user, the run id or a term: the
+steward reads it (invariant 12). Never a fact, never on the call path.
 """
 
 from __future__ import annotations
@@ -11,7 +11,7 @@ from __future__ import annotations
 import json
 import logging
 import os
-from collections.abc import Iterable
+from collections.abc import Iterable, Mapping
 from dataclasses import dataclass, replace
 from datetime import datetime, timezone
 from functools import lru_cache
@@ -159,3 +159,16 @@ def read_missing(kind: str, *, base_dir: Path | None = None) -> MissingList:
         unreadable=unreadable,
         companies=tuple(merged.values()),
     )
+
+
+def with_ticker(
+    companies: Iterable[FoundCompany], tickers_by_cik: Mapping[str, tuple[str, ...]]
+) -> tuple[FoundCompany, ...]:
+    """The companies SEC's ticker file lists, by exact CIK, each under the file's first ticker. One with no
+    CIK cannot be matched, so it is not among them."""
+    out: list[FoundCompany] = []
+    for c in companies:
+        tickers = tickers_by_cik.get(c.latest.cik.zfill(10)) if c.latest.cik else None
+        if tickers:
+            out.append(replace(c, latest=replace(c.latest, ticker=tickers[0])))
+    return tuple(out)

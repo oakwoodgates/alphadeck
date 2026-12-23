@@ -43,6 +43,9 @@ const readout = (kinds: AdminSkipKindOut[]): AdminSkipsOut => ({
   discovery_runs: 0,
   discovery_newest: null,
   discovery_unreadable: 0,
+  discovery_no_ticker: 0,
+  discovery_unchecked: 0,
+  discovery_file_at: null,
   kinds,
 });
 
@@ -222,7 +225,7 @@ describe("SkippedFilings", () => {
     const missing = kind({
       kind: "discovery_no_entry",
       source: "discovery",
-      label: "Companies discovery found that are not in the company list",
+      label: "Listed companies discovery found that are not in the company list",
       total: 2,
       new: 1,
     });
@@ -267,6 +270,49 @@ describe("SkippedFilings", () => {
       expect(search).toContain(`sk.sort=${col}`);
     }
     expect(screen.queryByTestId("adm-skip-sort-reason")).toBeNull();
+  });
+
+  it("filers with no listed stock are one quiet count with no list", () => {
+    const none = kind({ kind: "discovery_no_entry", source: "discovery", tone: "loss", total: 0, new: 0 });
+    h.skips = {
+      data: {
+        ...readout([none]),
+        discovery_runs: 1,
+        discovery_no_ticker: 1741,
+        discovery_file_at: "2026-05-03T01:00:00Z",
+      },
+      isError: false,
+      error: null,
+    };
+    renderCard();
+    const line = screen.getByTestId("adm-skip-no-ticker");
+    expect(line).toHaveTextContent("1,741 other filers with no listed stock matched in SEC's ticker file (copy of 2026-05-03)");
+    expect(line).toHaveClass("adm-quiet");
+    expect(within(line).queryByRole("button")).toBeNull();
+    expect(screen.getByTestId("adm-skip-kind-discovery_no_entry").dataset.loud).toBe("false");
+    expect(screen.queryByTestId("adm-skip-unchecked")).toBeNull();
+  });
+
+  it("an unreadable ticker file says it could not check, never zero or no listed stock", () => {
+    const none = kind({
+      kind: "discovery_no_entry",
+      source: "discovery",
+      tone: "loss",
+      total: 0,
+      new: 0,
+      rows_recorded: false,
+    });
+    h.skips = {
+      data: { ...readout([none]), discovery_runs: 1, discovery_unchecked: 12 },
+      isError: false,
+      error: null,
+    };
+    renderCard();
+    expect(screen.getByTestId("adm-skip-unchecked")).toHaveTextContent(
+      "Could not check: SEC's ticker file is missing or unreadable, so 12 filers",
+    );
+    expect(screen.queryByTestId("adm-skip-kind-discovery_no_entry")).toBeNull();
+    expect(screen.queryByTestId("adm-skip-no-ticker")).toBeNull();
   });
 
   it("has no control that changes data", () => {

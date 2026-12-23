@@ -75,8 +75,8 @@ KINDS: dict[str, SkipKind] = {
         ),
         _kind(
             DISCOVERY_NO_ENTRY,
-            "Companies discovery found that are not in the company list",
-            "A Build Studio search or radar found the company, but the shared company list has no entry for "
+            "Listed companies discovery found that are not in the company list",
+            "SEC's ticker file shows a ticker for the company, but the shared company list has no entry for "
             "it, so it never reached an Inbox. It leaves this list once it has an entry.",
             LOSS,
             DISCOVERY_RUNS,

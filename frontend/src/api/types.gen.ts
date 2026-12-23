@@ -3704,8 +3704,8 @@ export interface paths {
         };
         /**
          * Get Admin Skips
-         * @description The Skipped filings card: one line per kind on the newest finished live pass, and one for the companies
-         *     discovery found that have no company-list entry. READ-ONLY.
+         * @description The Skipped filings card: one line per kind on the newest finished live pass, and one for the listed
+         *     companies discovery found that have no company-list entry. READ-ONLY.
          */
         get: operations["get_admin_skips_admin_skips_get"];
         put?: never;
@@ -8210,8 +8210,8 @@ export interface components {
          * AdminSkipKindOut
          * @description One kind's line. ``tone`` is ``loss`` (a new one is loud) or ``correct`` (always quiet). ``source``
          *     ``nightly``: ``total`` stand on the pass, ``new`` were not skipped on the one before. ``discovery``:
-         *     ``total`` still have no company-list entry, ``new`` were first found by the newest run.
-         *     ``rows_recorded`` false = no list yet: it starts with the next run.
+         *     ``total`` have a ticker at SEC and no company-list entry, ``new`` were first found by the newest run.
+         *     ``rows_recorded`` false = no list to show.
          */
         AdminSkipKindOut: {
             /** Kind */
@@ -8340,7 +8340,6 @@ export interface components {
          * @description The Skipped filings card: the pass read (null when no live pass has diffed its skips), the discovery
          *     runs that kept a list, and one line per kind. ``partial`` = a catch-up pass that walked
          *     ``theses_covered`` of ``theses_total`` theses, so the nightly counts hold only theirs.
-         *     ``discovery_unreadable`` counts stored lists and rows that could not be read.
          */
         AdminSkipsOut: {
             /** Asof */
@@ -8368,6 +8367,18 @@ export interface components {
              * @default 0
              */
             discovery_unreadable: number;
+            /**
+             * Discovery No Ticker
+             * @default 0
+             */
+            discovery_no_ticker: number;
+            /**
+             * Discovery Unchecked
+             * @default 0
+             */
+            discovery_unchecked: number;
+            /** Discovery File At */
+            discovery_file_at?: string | null;
             /**
              * Kinds
              * @default []

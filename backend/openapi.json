@@ -8062,7 +8062,7 @@
           "admin"
         ],
         "summary": "Get Admin Skips",
-        "description": "The Skipped filings card: one line per kind on the newest finished live pass, and one for the companies\ndiscovery found that have no company-list entry. READ-ONLY.",
+        "description": "The Skipped filings card: one line per kind on the newest finished live pass, and one for the listed\ncompanies discovery found that have no company-list entry. READ-ONLY.",
         "operationId": "get_admin_skips_admin_skips_get",
         "responses": {
           "200": {
@@ -17864,7 +17864,7 @@
           "rows_recorded"
         ],
         "title": "AdminSkipKindOut",
-        "description": "One kind's line. ``tone`` is ``loss`` (a new one is loud) or ``correct`` (always quiet). ``source``\n``nightly``: ``total`` stand on the pass, ``new`` were not skipped on the one before. ``discovery``:\n``total`` still have no company-list entry, ``new`` were first found by the newest run.\n``rows_recorded`` false = no list yet: it starts with the next run."
+        "description": "One kind's line. ``tone`` is ``loss`` (a new one is loud) or ``correct`` (always quiet). ``source``\n``nightly``: ``total`` stand on the pass, ``new`` were not skipped on the one before. ``discovery``:\n``total`` have a ticker at SEC and no company-list entry, ``new`` were first found by the newest run.\n``rows_recorded`` false = no list to show."
       },
       "AdminSkipRowOut": {
         "properties": {
@@ -18176,6 +18176,28 @@
             "title": "Discovery Unreadable",
             "default": 0
           },
+          "discovery_no_ticker": {
+            "type": "integer",
+            "title": "Discovery No Ticker",
+            "default": 0
+          },
+          "discovery_unchecked": {
+            "type": "integer",
+            "title": "Discovery Unchecked",
+            "default": 0
+          },
+          "discovery_file_at": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Discovery File At"
+          },
           "kinds": {
             "items": {
               "$ref": "#/components/schemas/AdminSkipKindOut"
@@ -18187,7 +18209,7 @@
         },
         "type": "object",
         "title": "AdminSkipsOut",
-        "description": "The Skipped filings card: the pass read (null when no live pass has diffed its skips), the discovery\nruns that kept a list, and one line per kind. ``partial`` = a catch-up pass that walked\n``theses_covered`` of ``theses_total`` theses, so the nightly counts hold only theirs.\n``discovery_unreadable`` counts stored lists and rows that could not be read."
+        "description": "The Skipped filings card: the pass read (null when no live pass has diffed its skips), the discovery\nruns that kept a list, and one line per kind. ``partial`` = a catch-up pass that walked\n``theses_covered`` of ``theses_total`` theses, so the nightly counts hold only theirs."
       },
       "AdminSplitAddIn": {
         "properties": {

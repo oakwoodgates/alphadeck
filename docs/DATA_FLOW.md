@@ -182,7 +182,7 @@ ceiling and passed once with the ceiling at 4000, in 17.6 s against the seam's 2
 | Raw caches | `data/edgar_cache/`, `data/price_cache/`, `data/figi_cache/` | Refetchable only while the upstream still serves it, and a mutable response may differ. Deleting a cache is not a backup policy |
 | Retired triage state | `data/triage_sessions/` | Written by the retired Workbench editor; kept on disk, read by nothing |
 | Discovery provenance | `data/draft_runs/` (`workbench/draft_run_log.py`) | Best-effort record per completed Build Studio discovery run; the saved-runs list reads it back |
-| Discovery's missing companies | `data/discovery_skips/` (`workbench/discovery_skip_log.py`) | One file per finished discovery run: the companies found with no company-list entry, never the card; Admin's Skipped filings card reads them |
+| Discovery's missing companies | `data/discovery_skips/` (`workbench/discovery_skip_log.py`) | One file per finished discovery run: the companies found with no company-list entry, never the card; Admin's Skipped filings card lists those SEC's ticker file shows a ticker for and counts the rest |
 | Run artifacts | `data/cron_runs/`, `data/onboard_runs/`, `data/backfills/` and similar | The record of each job; monitors diff against them |
 | Database snapshots | `data/backups/` (`pipeline/backup.py`) | Plain-SQL dumps with retention ([CRON_SIDECAR](CRON_SIDECAR.md)). They do not hold saved runs or other files under `data/` |
 | Research artifacts | `data/backtest/` (`backtest/store.py`) | Immutable run directories; a re-run is a new run, not a restore |

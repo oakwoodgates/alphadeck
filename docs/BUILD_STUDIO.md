@@ -73,7 +73,7 @@ no links (the narrative and its first ten terms) and the tail-sweep (below).
 The run report counts every name a net found and left out, with its reason (Invariant #9): an EFTS filer, a SPAC
 radar match or a fund-radar ticker with no `security_master` row is dropped, never guessed, and counted
 (`efts_unbound_count`, `spac_unbound_count`, `fund_unbound_count`), and the companies themselves go to Admin's
-Skipped filings card ([ADMIN](ADMIN.md) "Skipped filings"; `workbench/discovery_skip_log.py`); a corpus hit with no security id
+Skipped filings card, which lists those with a ticker at SEC ([ADMIN](ADMIN.md) "Skipped filings"; `workbench/discovery_skip_log.py`); a corpus hit with no security id
 (`corpus_no_id_count`) and an unresolved fund holding with no name (`etf_nameless_count`) are counted; an attached
 ETF whose holdings were not read is named with its reason (`etf_unread`: no ticker, no fund series, no N-PORT
 filing, another series, a read fault, not in the master); an attached ETF whose CUSIP-to-ticker lookup failed is

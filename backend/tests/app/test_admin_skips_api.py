@@ -6,8 +6,11 @@ written by the REAL artifact writer into the conftest-redirected run home; DB-ba
 from __future__ import annotations
 
 import json
+import os
 import uuid
 from datetime import date, datetime, timezone
+
+import pytest
 
 from db.session import DEFAULT_TENANT_ID
 from pipeline.cron_run_log import write_cron_run_log
@@ -228,9 +231,11 @@ def test_a_catch_up_that_walked_some_theses_is_flagged_partial(client, db, cron_
     assert client.get(f"/admin/skips/{FORM4_UNPARSEABLE}").json()["partial"] is False
 
 
-def test_companies_discovery_found_with_no_entry_are_one_line_and_a_list(client, db):
-    """Listed until the shared company list has the company, matched by exact CIK, or by ticker when the search
-    gave no CIK; sorted and filtered like any other kind."""
+def test_only_listed_companies_with_no_entry_are_listed_the_rest_are_one_count(
+    client, db, sec_ticker_file
+):
+    """Listed: SEC's ticker file has the exact CIK and the shared company list does not. The rest is a count."""
+    sec_ticker_file((707, "OLDR"), (808, "SWGT"), (808, "SWGT-B"), (909, "HELD"), (9999, "WGLY"))
     _security(db, "HELD", "0000000909")
     write_missing(
         [_missing(cik="0000000707", name="Older Stray Inc", form="S-1", filed=date(2026, 1, 9))]
@@ -240,12 +245,12 @@ def test_companies_discovery_found_with_no_entry_are_one_line_and_a_list(client,
             _missing(
                 cik="0000000808",
                 name="Stray Widgets Inc",
-                ticker="SWGT",
                 form="10-K",
                 filed=date(2026, 3, 4),
                 accession="0000000808-26-000001",
             ),
-            _missing("fund radar", ticker="WGLY", name="Widget Lattice Fund"),
+            _missing(cik="0000000606", name="Stray Subsidiary LLC", ticker="SWGT"),
+            _missing("fund radar", ticker="WGLY", name="Widget Lattice Fund"),  # no CIK to match by
             _missing(cik="0000000909", name="Now Held Inc"),
             _missing("fund radar", ticker="HELD", name="Held By Ticker"),
         ]
@@ -253,7 +258,9 @@ def test_companies_discovery_found_with_no_entry_are_one_line_and_a_list(client,
     body = client.get("/admin/skips").json()
     line = next(k for k in body["kinds"] if k["kind"] == DISCOVERY_NO_ENTRY)
     assert (line["source"], line["tone"]) == ("discovery", "loss")
-    assert (line["total"], line["new"], line["rows_recorded"]) == (3, 2, True)
+    assert (line["total"], line["new"], line["rows_recorded"]) == (2, 1, True)
+    assert (body["discovery_no_ticker"], body["discovery_unchecked"]) == (2, 0)
+    assert body["discovery_file_at"] is not None
     assert body["discovery_runs"] == 2 and body["asof"] is None  # no nightly pass is needed
 
     def names(query: str) -> list[str]:
@@ -261,19 +268,46 @@ def test_companies_discovery_found_with_no_entry_are_one_line_and_a_list(client,
         assert r.status_code == 200, r.text
         return [x["name"].split()[0] for x in r.json()["rows"]]
 
-    assert names("sort=name&dir=asc") == ["Older", "Stray", "Widget"]
-    assert names("sort=found_by&dir=desc")[0] == "Widget"
+    assert names("sort=name&dir=asc") == ["Older", "Stray"]
+    assert names("sort=cik&dir=desc") == ["Stray", "Older"]
     assert names("q=stray+widgets") == ["Stray"]
     assert names("form=S-1") == ["Older"]
-    assert names("new_only=true&sort=name&dir=asc") == ["Stray", "Widget"]
+    assert names("new_only=true") == ["Stray"]
     row = client.get(f"/admin/skips/{DISCOVERY_NO_ENTRY}?q=0000000808").json()["rows"][0]
     assert row["security_id"] is None and row["found_by"] == "filing search"
+    assert row["ticker"] == "SWGT"  # the file's own first ticker
     assert row["filing_url"].endswith("/808/000000080826000001/0000000808-26-000001-index.htm")
     assert client.get("/admin/status").json()["nightly_issues"] is None  # not a nightly problem
 
 
-def test_a_company_leaves_the_list_once_the_company_list_has_it(client, db):
+@pytest.mark.parametrize("damage", ["missing", "not json", "empty"])
+def test_a_ticker_file_that_cannot_be_read_is_not_checked_never_no_ticker(
+    client, sec_ticker_file, damage
+):
+    write_missing([_missing(cik="0000000707", name="Stray Inc"), _missing(cik="0000000808")])
+    if damage == "empty":
+        sec_ticker_file()
+    elif damage == "not json":
+        sec_ticker_file((707, "STRY")).write_text("{", encoding="utf-8")
+    body = client.get("/admin/skips").json()
+    assert (body["discovery_unchecked"], body["discovery_no_ticker"]) == (2, 0)
+    line = next(k for k in body["kinds"] if k["kind"] == DISCOVERY_NO_ENTRY)
+    assert (line["total"], line["rows_recorded"]) == (0, False)
+    got = client.get(f"/admin/skips/{DISCOVERY_NO_ENTRY}").json()
+    assert (got["total"], got["rows_recorded"]) == (0, False)
+
+
+def test_a_company_that_lists_later_shows_and_leaves_once_the_company_list_has_it(
+    client, db, sec_ticker_file
+):
+    def total() -> int:
+        return client.get(f"/admin/skips/{DISCOVERY_NO_ENTRY}").json()["total"]
+
     write_missing([_missing(cik="0000000707", name="Stray Inc")])
-    assert client.get(f"/admin/skips/{DISCOVERY_NO_ENTRY}").json()["total"] == 1
+    sec_ticker_file((1, "OTHR"))
+    assert total() == 0
+    path = sec_ticker_file((1, "OTHR"), (707, "STRY"))
+    os.utime(path, ns=(1, 1))  # the reader keys on the file's time
+    assert total() == 1
     _security(db, "STRY", "0000000707")
-    assert client.get(f"/admin/skips/{DISCOVERY_NO_ENTRY}").json()["total"] == 0
+    assert total() == 0

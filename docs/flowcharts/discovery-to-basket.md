@@ -92,7 +92,7 @@ How a thesis becomes a placed basket in Build Studio. The Blueprint drafts links
 | Anchor resolution | Exact ticker in the master | Member and manual candidate; else skipped (named in the Blueprint's cut_notes) | `D_ANCHOR` |
 | Start | Discovery already running on the card; running jobs at the cap | 409; 429; else 202 and one chain_draft unit | `DISC_START` |
 | Term source | Any thesis_term rows; a link scope | thesis_term else term_set; scoped terms else card-wide | `TERM_SRC` |
-| CIK bind | EFTS filer CIK has a master row | Bound; else dropped, counted (`efts_unbound_count`) and listed on Admin | `D_CIK` |
+| CIK bind | EFTS filer CIK has a master row | Bound; else dropped, counted (`efts_unbound_count`) and shown on Admin | `D_CIK` |
 | Enrichment queue | Pre-tier 1 or 2 with a CIK, best first | Enriched up to 200; the rest kept un-enriched and listed (`enrich_skipped`) | `PRE_TIER` |
 | Tail-sweep bind | Bare or US-exchange ticker in the master | Bound with source tail_sweep; else unresolved | `D_TAIL` |
 | Who is screened | Tier 1 or 2, status not inactive, top 250 by evidence | Sent in batches of 10; else `evidence_json.grounded` false | `POOL` |

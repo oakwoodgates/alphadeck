@@ -6,6 +6,7 @@ from fastapi.testclient import TestClient
 from app.deps import get_conn
 from app.main import app
 from pipeline import backup, cron_run_log
+from securities import sec_tickers
 from tests.auth_fixtures import sign_in_as_steward, sign_out
 from workbench import discovery_skip_log, draft_run_log, ingest_jobs
 
@@ -67,6 +68,22 @@ def discovery_skips_dir(tmp_path, monkeypatch):
     d = tmp_path / "discovery_skips"
     monkeypatch.setattr(discovery_skip_log, "_DEFAULT_DIR", d)
     return d
+
+
+@pytest.fixture
+def sec_ticker_file(tmp_path, monkeypatch):
+    """Redirect the cached SEC ticker file to a per-test tmp dir. Call it with ``(cik, ticker)`` pairs to write
+    one; until then there is no copy."""
+    d = tmp_path / "sec_cache"
+    monkeypatch.setattr(sec_tickers, "_DEFAULT_CACHE", d)
+
+    def write(*rows: tuple[int, str]):
+        data = [[cik, "Made Up Inc", ticker, "Nasdaq"] for cik, ticker in rows]
+        return sec_tickers.store_raw(
+            {"fields": ["cik", "name", "ticker", "exchange"], "data": data}, d
+        )
+
+    return write
 
 
 @pytest.fixture(autouse=True)
