@@ -247,16 +247,16 @@ def find_islands(
                 ):
                     break  # a basis-sized step inside: not one scale
                 if abs(s_out + _log(f)) > band:
-                    continue
+                    continue  # quiet: the step back does not undo this one; try a longer island
                 flank = abs(_log(tape[j].close / tape[i - 1].close))  # type: ignore[operator]
                 if flank > _log(ISLAND_FLANK_TOL):
-                    continue
+                    continue  # quiet: the two sides are not on one level; try a longer island
                 v_in = _level([b.volume for b in inner])
                 v_out = _level([tape[i - 1].volume, tape[j].volume])
                 if v_in is not None and v_out is not None:
                     beta = -_log(v_in / v_out) / _log(f)
                     if beta < ISLAND_BETA_MIN:
-                        continue  # the volume did not move the other way: a genuine move, not a basis
+                        continue  # quiet: the volume did not move the other way: a genuine move
                 found = Island(tuple(b.d for b in inner), f)
                 break
         if found is not None:
@@ -346,7 +346,7 @@ def _attempt(
     for d, raw in sorted((spot or {}).items()):
         b = by_d.get(d)
         if b is None or d >= last or raw <= 0:
-            continue
+            continue  # quiet: no bar to constrain, or one already on the target scale
         k_target = math.prod(float(splits[j].factor) for j in ahead(d))
         o_spot = _log(b.close / (raw * k_target)) - (_log(rel[d]) if d in rel else 0.0)  # type: ignore[operator]
         tol = _spot_log_tol(raw)
@@ -356,7 +356,7 @@ def _attempt(
             states.extend(st for st in fits if st not in states)
         if fits:
             allowed[d] = fits
-            continue
+            continue  # quiet: the print fits a listed scale; its bar is constrained
         misfactor_by_seg.setdefault(_segment(d, sdates), []).append((d, o_spot))
         noise = {
             st
@@ -377,7 +377,7 @@ def _attempt(
             else:
                 rest.append((d, o))
         if not rest:
-            continue
+            continue  # quiet: every print here is within noise, listed in ``spot_near``
         offs = [o for _, o in rest]
         mid = sorted(offs)[len(offs) // 2]
         if len(rest) >= MIN_SPOT_FOR_MISFACTOR and all(
@@ -387,7 +387,7 @@ def _attempt(
             states.append(st)
             for d, _ in rest:
                 allowed[d] = {st}
-            continue
+            continue  # quiet: the prints agree on one vendor factor, now a labeled scale
         for d, o in rest:
             out.refusals.append(
                 f"raw print {d.isoformat()} (implied vendor offset x{math.exp(o):.6g}) matches no listed "
@@ -417,7 +417,7 @@ def _attempt(
             for st in allowed.get(b.d, states):
                 k = eff(st, b.d)
                 if k is None or k in keys:
-                    continue
+                    continue  # quiet: no scale for this segment, or the same one again
                 keys[k] = k[1][1] if k[0] == "mf" else _offset_key(k, logk)
         per_bar.append(list(keys))
         offsets.append(keys)
@@ -486,12 +486,12 @@ def _attempt(
     ambiguous = 0
     for i, b in enumerate(tape):
         if b.d >= last:
-            continue
+            continue  # quiet: on the target scale by definition, so it needs no label
         marg = {k: fwd[i][k] + bwd[i][k] for k in per_bar[i]}
         best = min(marg, key=lambda k: (marg[k], _key_order(k)))
         if not math.isfinite(marg[best]):
             out.refusals.append(f"{b.d.isoformat()}: no consistent scale path reaches this bar")
-            continue
+            continue  # quiet: a refusal names this bar
         o_best = offsets[i][best]
         alts = [k for k in marg if abs(offsets[i][k] - o_best) > 1e-9 and math.isfinite(marg[k])]
         alt = min(alts, key=lambda k: (marg[k], _key_order(k))) if alts else None
@@ -652,7 +652,7 @@ def apply_labels(tape: Sequence[Bar], labels: Sequence[BarLabel]) -> list[Bar]:
         lab = by.get(b.d)
         if lab is None:
             out.append(b)
-            continue
+            continue  # quiet: already on the scale, kept as it is
         r = repaired_bar(b.__dict__, correction(lab))
         out.append(Bar(b.d, *(None if r[f] is None else float(r[f]) for f in _OHLCV)))
     return out
@@ -721,7 +721,7 @@ def k_sized_steps(
         at_first = any(p.d < s <= q.d for s in firsts)
         edge = abs(_log(corr(q)) - _log(corr(p))) > 1e-9
         if not (at_first or edge):
-            continue
+            continue  # quiet: neither a first session nor an edge the repair drew
         if p.close < MIN_CLOSE or q.close < MIN_CLOSE or not (p.volume and q.volume):  # type: ignore[operator]
             continue
         step = _log(q.close / p.close)  # type: ignore[operator]
@@ -729,7 +729,7 @@ def k_sized_steps(
         for f in cands:
             target = _log(f)
             if abs(step - target) > _log(STEP_BAND):
-                continue
+                continue  # quiet: not a step of this factor; the others are tried
             if vstep * target < 0 and abs(vstep) >= STEP_MIN_VOLUME_SHARE * abs(target):
                 out.append(
                     f"{q.d.isoformat()} x{math.exp(step):.3f} on volume x{math.exp(vstep):.3f}"
@@ -760,7 +760,7 @@ def plan_gates(
         implied = b.close / k
         line = f"{d.isoformat()} repaired {b.close:.6g} / {k:.6g} = {implied:.6g} vs raw {raw:.6g}"
         if abs(implied - raw) <= max(SPOT_TOL * raw, _tick(raw)):
-            continue
+            continue  # quiet: the print agrees, and is in the checked count
         if abs(_log(implied / raw)) <= _log(1 + SPOT_NOISE_TOL):
             spot_near.append(f"{line} ({implied / raw - 1:+.1%})")
         else:

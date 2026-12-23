@@ -149,7 +149,7 @@ def classify_stop(
     near = [f for f in filings if f.filed <= asof and -before <= (f.filed - edge).days <= after]
     for f in sorted(near, key=lambda f: (abs((f.filed - edge).days), -f.filed.toordinal())):
         if removes_other_class is not None and f.form in FORM_25 and removes_other_class(f):
-            continue  # this Form 25 removed another class; not evidence THIS security closed
+            continue  # quiet: this Form 25 removed another class, not this security
         return StopClassification(closed_at=f.filed, edgar_tickers=listed)
     return StopClassification(edgar_tickers=listed)
 
@@ -198,7 +198,7 @@ def _stale(
     seen: set[UUID] = set()
     for security_id, ticker, edge, classify in rows:
         if security_id in seen:
-            continue
+            continue  # quiet: the same company under another link
         seen.add(security_id)
         if is_tape_stale(edge, asof=asof, stale_days=stale_days):
             c = classify() if classify is not None else UNCLASSIFIED

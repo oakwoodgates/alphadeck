@@ -32,12 +32,12 @@ def main(argv: list[str] | None = None) -> None:
             ids = [m.security_id for m in t.basket if m.security_id]
             canon = master.canonicalize_ids(conn, ids, tenant_id=t.tenant_id)
             if not canon:
-                continue
+                continue  # quiet: every member is already the canonical row
             held = set(ids)
             for m in t.basket:
                 hit = canon.get(m.security_id) if m.security_id else None
                 if hit is None:
-                    continue
+                    continue  # quiet: this member is already canonical, or has no company yet
                 primary_id, primary_ticker = hit
                 if primary_id in held:
                     # both siblings are in this basket (the pre-fix duplicate bug) — the operator prunes,

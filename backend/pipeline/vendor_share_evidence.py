@@ -193,7 +193,7 @@ def run_vendor_share_evidence(
         run.failures = tuple(c.label for c in report.failures)
         run.failed, run.stopped = report.failed, report.stopped
         run.deferred = len(todo) - len(done) - len(run.failures) + len(later)
-    except Exception as e:  # noqa: BLE001 — the unit's fault is reported, never a failed pass
+    except Exception as e:  # noqa: BLE001  # quiet: the run's status is failed, with the error
         return ShareEvidenceRun(status=STATUS_FAILED, error=_fault(e))
     return run
 

@@ -259,7 +259,7 @@ def read_unplaced(*, runs_dir: Path | None = None, records_dir: Path | None = No
     for source, home, rows_of in sides:
         found = _newest(home, rows_of, unreadable)
         if found is None:
-            continue
+            continue  # quiet: no usable run on this side, so the panel's runs line omits it
         doc, (raw_rows, raw_calloffs) = found
         seen_on = _asof(doc)
         runs.append(

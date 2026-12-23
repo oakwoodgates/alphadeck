@@ -80,7 +80,7 @@ def successor_ciks(
     for sym in (ticker, price_symbol):
         s = (sym or "").strip().upper()
         if not s:
-            continue
+            continue  # quiet: the company has no such symbol
         for c in sorted(ticker_map.get(s, ())):
             if c != stored and s not in out.setdefault(c, []):
                 out[c].append(s)
@@ -477,7 +477,7 @@ def _successor(client: EdgarClient, cik: str, matched_on: tuple[str, ...]) -> Su
     broken response can never become a false identity. Never raises."""
     try:
         subs = fetch_submissions(client, cik)
-    except Exception as e:  # noqa: BLE001 — one candidate's read, recorded
+    except Exception as e:  # noqa: BLE001  # quiet: the candidate shows with its error
         return SuccessorCandidate(cik=cik, matched_on=matched_on, error=_err(e))
     if not isinstance(subs, dict) or not subs.get("cik"):
         return SuccessorCandidate(
@@ -499,7 +499,7 @@ def _old_evidence(client: EdgarClient, cik: str) -> tuple[str | None, tuple, tup
     name, formerNames, deregistration filings, error)``. Never raises."""
     try:
         subs = fetch_submissions(client, cik)
-    except Exception as e:  # noqa: BLE001 — evidence only; the flag does not depend on it
+    except Exception as e:  # noqa: BLE001  # quiet: the row shows the error in ``old_error``
         return None, (), (), _err(e)
     return entity_name(subs), former_names(subs), deregistration_filings(subs), None
 
@@ -580,7 +580,7 @@ def run_successor_scan(
             for m in sorted(empty, key=lambda x: str(x.security_id)):
                 s = stored.get(m.security_id)
                 if s is None:
-                    continue
+                    continue  # quiet: no longer in the company list, so nothing to adopt
                 found = successor_ciks(
                     stored_cik=s["cik"],
                     ticker=s["ticker"],
@@ -589,7 +589,7 @@ def run_successor_scan(
                     ticker_map=net.ticker_map(),
                 )
                 if not found:
-                    continue
+                    continue  # quiet: SEC maps its symbols to no other company
                 old_name, old_formers, dereg, old_err = _old_evidence(cache, s["cik"])
                 rows.append(
                     SuccessorRow(
@@ -644,13 +644,11 @@ def run_successor_scan(
                 )
         rows.sort(key=lambda r: (r.ticker or "", str(r.security_id)))
         links.sort(key=lambda r: (r.ticker or "", str(r.security_id)))
-    except Exception as e:  # noqa: BLE001 — a monitor fault is reported, never a failed pass
+    except Exception as e:  # noqa: BLE001  # quiet: the scan's ``error`` reports it
         return SuccessorScan(error=_err(e), fetches=net.fetches(), duration_s=clock() - t0)
     try:
         prior = previous()
-    except (
-        Exception
-    ):  # noqa: BLE001 — an unreadable baseline errs LOUD (a repeat page, never a miss)
+    except Exception:  # noqa: BLE001  # quiet: every row then counts as new and pages again
         prior = None
     new = tuple(r for r in rows if prior is None or r.key not in prior)
     # only an OWED row pages (a quiet or acknowledged one is listed, never paged)
@@ -744,12 +742,10 @@ def _predecessor(
         return base
     try:
         subs = fetch_submissions(cache, cik)
-    except Exception:  # noqa: BLE001 — not cached: one network read below
+    except Exception:  # noqa: BLE001  # quiet: not cached; the network read below decides
         try:
             subs = fetch_submissions(net.client(), cik)
-        except (
-            Exception
-        ) as e:  # noqa: BLE001 — evidence only; the recommendation does not depend on it
+        except Exception as e:  # noqa: BLE001  # quiet: the candidate shows with its error
             return replace(base, error=_err(e))
     return replace(
         base,

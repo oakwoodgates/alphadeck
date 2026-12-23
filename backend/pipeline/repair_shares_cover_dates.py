@@ -140,7 +140,7 @@ def parse_source_ref(url: str) -> tuple[int, str, str] | None:
 def _load(path: Path) -> dict[str, Any] | None:
     try:
         return json.loads(path.read_text(encoding="utf-8"))
-    except (OSError, ValueError):
+    except (OSError, ValueError):  # quiet: a fact it would judge is listed with its reason
         return None
 
 
@@ -161,9 +161,7 @@ class Docs:
             return doc
         try:
             doc = fetch()
-        except (
-            Exception
-        ):  # noqa: BLE001 — fail-visible: the fact is reported not judged, never guessed
+        except Exception:  # noqa: BLE001  # quiet: the fact is listed as not judged, never guessed
             _log.warning("fetch of %s failed", key, exc_info=True)
             return None
         self.fetched += 1
@@ -228,7 +226,7 @@ class Docs:
         path = self.cache_dir / "forms" / accession / document
         try:
             text = clean_filing_text(path.read_text(encoding="utf-8", errors="replace"))
-        except OSError:
+        except OSError:  # quiet: the sentence is extra evidence; the report omits its line
             return None
         cut = text.lower().find("part i")
         cover = text[: cut if cut > 0 else 40000]
@@ -374,7 +372,7 @@ def scan(
                     why=guard.OUTSIDE_WHY.format(tenant=tenant),
                 )
             )
-            continue
+            continue  # quiet: listed as outside the data tenant
         stewards = guard.is_stewards(vs, named)
         parsed = parse_source_ref(ref)
         filing = docs.filing(parsed[0], parsed[1]) if parsed else None
@@ -391,7 +389,7 @@ def scan(
         if filing is None and stewards:
             fact.status, fact.why = STEWARD, guard.STEWARD_WHY
             result.facts.append(fact)
-            continue
+            continue  # quiet: listed as the steward's decision
         if filing is None:  # cannot be judged: listed, never skipped silently (#9)
             fact.why = (
                 "the source_ref names no EDGAR accession"
@@ -399,16 +397,16 @@ def scan(
                 else "the cited filing is not in the submissions index or companyfacts read"
             )
             result.facts.append(fact)
-            continue
+            continue  # quiet: listed as not judged, with the reason
         cik, accession, document = parsed
         fact.bad = [v for v in vs if cover_after_filing(v["valid_from"], filing.filed)]
         if not fact.bad:
-            continue
+            continue  # quiet: no version is dated after its filing, so nothing is wrong
         fact.cover_line = docs.cover_line(accession, document)
         if stewards:  # the steward's: never judged, never written (an undone value stays undone)
             fact.status, fact.why = STEWARD, guard.STEWARD_WHY
             result.facts.append(fact)
-            continue
+            continue  # quiet: listed as the steward's, with its bad versions
         if not cover_after_filing(latest["valid_from"], filing.filed):
             fact.status = CORRECTED
         else:
@@ -541,7 +539,7 @@ def write_payload(payload: dict[str, Any], base_dir: Path | None = None) -> Path
         path = base / f"{stamp}-repair-shares-cover-dates.json"
         path.write_text(json.dumps(payload, indent=2), encoding="utf-8")
         return path
-    except OSError:
+    except OSError:  # quiet: the run prints ``provenance: None``
         _log.exception("provenance write failed (fail-open — the rows are committed)")
         return None
 

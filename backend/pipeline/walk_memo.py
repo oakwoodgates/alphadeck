@@ -111,10 +111,10 @@ class WalkMemo:
         for m in thesis.basket:
             sid = m.security_id
             if sid is None:
-                continue
+                continue  # quiet: no company to walk; the Cockpit shows it as unresolved
             if sid in reusable:
                 out.append(reused_copy(self.walks[sid]))
-                continue
+                continue  # quiet: the copy of the first walk is in the results
             q = queues.get(sid)
             if q:
                 out.append(q.popleft())
@@ -133,7 +133,7 @@ class WalkMemo:
             by_sid.setdefault(r.security_id, []).append(r)
         for sid, rows in by_sid.items():
             if sid in self.walks or not all(is_clean(r, known_skips) for r in rows):
-                continue
+                continue  # quiet: the first clean walk is kept; an unclean one is walked again
             first = rows[0]
             self.walks[sid] = replace(
                 first, price_bars_split_normalized=dict(first.price_bars_split_normalized)

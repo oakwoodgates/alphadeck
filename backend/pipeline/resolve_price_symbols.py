@@ -176,7 +176,7 @@ def run_resolve(
                 adopt_map=adopt_map,
             )
             conn.commit()
-        except Exception as exc:  # noqa: BLE001 — one bad thesis never crashes the whole sweep
+        except Exception as exc:  # noqa: BLE001  # quiet: the receipt prints REFUSED with the error
             conn.rollback()
             r = ThesisReceipt(
                 thesis_id=thesis.id,
@@ -266,7 +266,7 @@ def main(argv: list[str] | None = None) -> None:
         head = f"thesis {r.name!r} ({r.thesis_id}) [tenant {r.tenant_id}]: {r.members} member(s)"
         if r.refused:
             print(f"{head} -> REFUSED ({r.skipped})")
-            continue
+            continue  # quiet: the line above printed the refusal
         print(
             f"{head} -> {r.adopted} {verb}, {r.operator_adopted} operator-adopted, {r.flagged} flagged, "
             f"{r.none_kept} none-kept, {r.healthy_skipped} healthy-skipped, {r.already_resolved} "

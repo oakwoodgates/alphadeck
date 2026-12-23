@@ -207,7 +207,7 @@ def fill(
         return out
     try:
         pull = polygon.splits_since(DEFAULT_SINCE, allow_live=allow_live)
-    except (PolygonSplitsError, CacheMiss) as e:
+    except (PolygonSplitsError, CacheMiss) as e:  # quiet: the outcome is ``polygon_failed``
         out.status, out.detail = "polygon_failed", f"{type(e).__name__}: {e}"[:300]
         return out
     out.polygon_rows, out.polygon_live_pages = len(pull.rows), pull.live_pages
@@ -282,7 +282,7 @@ def _fill_one(
         return
     try:
         lock = acquire_company_lock(conn, m.security_id, wait_s=0)
-    except CompanyLockBusy as busy:
+    except CompanyLockBusy as busy:  # quiet: the outcome counts it as busy; the next run retries
         c.outcome, c.note = "busy", f"another writer holds the company ({busy})"[:300]
         return
     with lock:
@@ -317,7 +317,7 @@ def _statuses(planned: list[Any], *, appended_only: bool) -> dict[str, int]:
     out: dict[str, int] = {}
     for p in planned:
         if appended_only and p.action != APPEND:
-            continue
+            continue  # quiet: already on the list, so not an append to count
         out[p.decision.status] = out.get(p.decision.status, 0) + 1
     return out
 

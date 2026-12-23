@@ -146,7 +146,7 @@ class SkipRow:
 def _date(v: object) -> date | None:
     try:
         return date.fromisoformat(str(v)[:10]) if v else None
-    except ValueError:
+    except ValueError:  # quiet: the row still shows, with a blank filed date
         return None
 
 

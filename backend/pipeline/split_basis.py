@@ -282,7 +282,7 @@ def tape_findings(bars: Sequence[TapeBar]) -> list[Finding]:
     out: list[Finding] = []
     for i in order:
         if i in used:
-            continue
+            continue  # quiet: already the far edge of an earlier island
         partner = next(
             (
                 j
@@ -304,10 +304,10 @@ def tape_findings(bars: Sequence[TapeBar]) -> list[Finding]:
             hit = _inverse_volume(inside, before + after, ranged=(inside, before, after))
             if hit is not None:
                 out.append(Finding(ISLAND, tuple(b.d for b in inside), hit[0]))
-            continue
+            continue  # quiet: the pair was judged as an island, never again as a cliff
         used.add(i)
         if steps[i] <= 0:
-            continue  # a lone DOWN boundary is indistinguishable from a genuine crash — never flagged
+            continue  # quiet: a lone DOWN boundary looks like a genuine crash, never flagged
         before = _segment(bars, cut, i - 1, -1, FLANK_BARS)
         after = _segment(bars, cut, i, +1, FLANK_BARS)
         if len(before) < MIN_LEVEL_BARS or len(after) < MIN_LEVEL_BARS:
@@ -349,10 +349,10 @@ def flap_findings(
         bar_ks: list[float] = []
         for a, b in zip(vs, vs[1:]):
             if not (_above_floor(a.close) and _above_floor(b.close)):  # type: ignore[arg-type]
-                continue  # the tick floor applies to versions too: a 0.0001 <-> 0.0002 re-print
+                continue  # quiet: under the tick floor, one tick looks like a basis change
             step = _log_step(a.close, b.close)  # type: ignore[arg-type]
             if abs(step) < math.log(K_MIN):
-                continue
+                continue  # quiet: a move smaller than a basis change
             ups += step > 0
             downs += step < 0
             last = b.recorded_at
@@ -374,7 +374,7 @@ def fold(security_id: UUID, ticker: str | None, findings: Iterable[Finding]) -> 
     for kind in KINDS:
         fs = by_kind.get(kind)
         if not fs:
-            continue
+            continue  # quiet: no finding of this kind
         all_dates = sorted({d for f in fs for d in f.dates})
         out.append(
             SplitDefect(
@@ -533,10 +533,10 @@ def settle_flap(
             for d in days[bisect_left(days, lo) : bisect_right(days, n)]:
                 idx = bisect_right(publics[d], k) - 1
                 if idx < 0:
-                    continue  # not public yet on that night
+                    continue  # quiet: not public yet on that night
                 c, ref = order[d][idx].close, newest[d].close
                 if c is None or ref is None or not (_above_floor(c) and _above_floor(ref)):
-                    continue
+                    continue  # quiet: no close, or under the tick floor: no scale to compare
                 ratios.append((d, c / ref, c))
             if ratios:
                 med = median_low(r for _, r, _ in ratios)
@@ -784,7 +784,7 @@ def settle_split_defects(
         tape = tapes.get(d.security_id) if d.kind == FLAP else None
         if tape is None:
             kept.append(d)
-            continue
+            continue  # quiet: kept as a defect, never settled unread
         # the flap's FULL date set (the row carries at most DATES_CAP): the same rule over the same bars
         history = {
             day: [BarVersion(v.recorded_at, v.close) for v in vs]
@@ -908,14 +908,14 @@ def run_split_scan(
             t1 = clock()
             try:
                 defects, settled = settle_split_defects(conn, defects, asof=asof, window=span)
-            except Exception as e:  # noqa: BLE001 — a settle fault keeps every row loud
+            except Exception as e:  # noqa: BLE001  # quiet: in ``settle_error``; all stay defects
                 conn.rollback()
                 settle_error = _fault(e)
             settle_s = clock() - t1
             conn.rollback()  # end the read-only transaction; nothing to keep
         finally:
             conn.close()
-    except Exception as e:  # noqa: BLE001 — a monitor fault is reported, never a failed pass
+    except Exception as e:  # noqa: BLE001  # quiet: the scan's ``error`` reports it
         return SplitScan(window_days=span, error=_fault(e), duration_s=clock() - t0)
     prior = previous()
     new = tuple(d for d in defects if prior is None or d.key not in prior)
