@@ -13,31 +13,31 @@
 window.FLOWCHART_DATA = {
   verified: {
     date: "2026-12-23",
-    fingerprint: "8be351cb519f1f21",
+    fingerprint: "ba50c64dcde4da67",
     files: {
       "backend/agent_tools/client.py": "a99213fd069d",
       "backend/agent_tools/hosted.py": "278e6300ff5f",
       "backend/agent_tools/principal.py": "1b6ae8c392ec",
       "backend/app/allowance.py": "735240807424",
-      "backend/app/auth.py": "48792ed50fcb",
+      "backend/app/auth.py": "50729bc1c216",
       "backend/app/call_cache.py": "e722dbd66a86",
       "backend/app/client_address.py": "ca6ae1ae1a85",
       "backend/app/deps.py": "32b0df9e01a8",
       "backend/app/errors.py": "618bf37ab3ea",
       "backend/app/oauth/provider.py": "25c6409baf20",
       "backend/app/oauth/server.py": "88d21608afe3",
-      "backend/app/oauth/store.py": "8901c016739b",
+      "backend/app/oauth/store.py": "b0880a46fb70",
       "backend/app/routers/admin.py": "473d50cb5f14",
       "backend/app/routers/admin_users.py": "a719152cc53b",
       "backend/app/routers/auth.py": "fc47b3e93e44",
-      "backend/app/routers/oauth_consent.py": "8eda5ffafb06",
+      "backend/app/routers/oauth_consent.py": "da0411d4f56e",
       "backend/app/routers/workbench.py": "f9b7fa9b559a",
       "backend/app/session_cookie.py": "79ea83b1d0da",
       "backend/app/throttle.py": "7d163b07be09",
       "backend/app/workspace_caps.py": "8bd2e4d76bd9",
       "backend/dashboards/cache.py": "17ef95e3e39c",
       "backend/domain/scopes.py": "3e18c4f2d4ab",
-      "backend/pipeline/users.py": "33bcdd486b62",
+      "backend/pipeline/users.py": "d7f8bc759856",
       "backend/repositories/thesis_repo.py": "3607d6258681",
     }
   },
@@ -131,11 +131,11 @@ window.FLOWCHART_DATA = {
       kicker: "A NEW SESSION", title: "user_session and the Cookie", sub: "create_session · session_cookie_header",
       summary: "A random 256-bit token; only its sha256 is stored, with an idle expiry (`ALPHADECK_SESSION_IDLE_DAYS`). The cookie is `alphadeck_session`: HttpOnly, SameSite=Lax, Path=/, Secure unless the stack turns it off. The browser keeps no other credential.",
       details: [
-        "Sign-out stamps `revoked_at`; a password change revokes every other session; disabling the user stops them all on the next request.",
+        "Sign-out stamps `revoked_at`; a password change revokes every other session and, in the same transaction, every API token and connected app of the user (`set_password`); disabling the user stops them all on the next request.",
         "There is no CSRF token: SameSite=Lax and JSON-only bodies stand in for one (`docs/AUTH.md`)."
       ],
       invariants: [],
-      code: ["backend/app/auth.py::create_session", "backend/app/auth.py::session_cookie_header", "backend/app/routers/auth.py::logout"]
+      code: ["backend/app/auth.py::create_session", "backend/app/auth.py::session_cookie_header", "backend/app/auth.py::set_password", "backend/app/routers/auth.py::logout"]
     },
 
     // STAGE 2
@@ -153,9 +153,11 @@ window.FLOWCHART_DATA = {
       id: "D_COOKIE", stage: "S2", kind: "decision", x: 560, y: 460, w: 380, h: 100,
       kicker: "DECISION · FIRST, THE COOKIE", title: "Live Session Cookie?", sub: "_session_user",
       summary: "The cookie's hash must name a session that is not revoked or expired, of a user who is not disabled. A cookie that names none falls through to the bearer.",
-      details: [],
+      details: [
+        "The two routes that give out a lasting credential (a new token, an app's consent) check the caller again under the user's row lock, so one that waited behind a password change answers 401 if its session or token ended."
+      ],
       invariants: [],
-      code: ["backend/app/auth.py::_session_user"]
+      code: ["backend/app/auth.py::_session_user", "backend/app/auth.py::confirm_caller"]
     },
     {
       id: "SLIDE", stage: "S2", kind: "process", x: 1020, y: 460, w: 440, h: 100,
@@ -286,10 +288,10 @@ window.FLOWCHART_DATA = {
     {
       id: "ROTATE", stage: "S3", kind: "process", x: 560, y: 1230, w: 380, h: 100,
       kicker: "REFRESH AND REVOKE", title: "Refresh Rotates; Replay Revokes", sub: "rotate_refresh · revoke_grant",
-      summary: "A refresh token works once and names its successor; one presented again revokes the whole grant. New scopes stay inside the grant and the user's current role. Disconnecting the app on the Settings page revokes the grant and every token under it.",
+      summary: "A refresh token works once and names its successor; one presented again revokes the whole grant. New scopes stay inside the grant and the user's current role. Disconnecting the app on the Settings page revokes the grant and every token under it; a password change does so for every app of the user.",
       details: [],
       invariants: ["WB#1 Reversibility"],
-      code: ["backend/app/oauth/store.py::rotate_refresh", "backend/app/oauth/store.py::revoke_grant"]
+      code: ["backend/app/oauth/store.py::rotate_refresh", "backend/app/oauth/store.py::revoke_grant", "backend/app/oauth/store.py::revoke_user_grants"]
     },
     {
       id: "MCP_EP", stage: "S3", kind: "external", x: 1020, y: 1230, w: 440, h: 100,
@@ -665,11 +667,11 @@ window.FLOWCHART_DATA = {
   ],
   codeRows: [
     { resp: "Sign-in, sign-out, who am I, change password", mod: "backend/app/routers/auth.py", sym: "login, logout, me, change_password", node: "LOGIN" },
-    { resp: "The gate, sessions, tokens, throttles, roles", mod: "backend/app/auth.py", sym: "require_user, require_super_admin, require_steward_session, restricted_may, system_may, capped_role, create_session, begin_attempt", node: "D_BEARER" },
+    { resp: "The gate, sessions, tokens, throttles, roles", mod: "backend/app/auth.py", sym: "require_user, require_super_admin, require_steward_session, restricted_may, system_may, capped_role, create_session, set_password, confirm_caller, begin_attempt", node: "D_BEARER" },
     { resp: "The sliding cookie", mod: "backend/app/session_cookie.py", sym: "SlidingSessionCookie", node: "SLIDE" },
     { resp: "The caller's address and the throttles", mod: "backend/app/client_address.py, backend/app/throttle.py", sym: "client_address, FailureLockout, SlidingWindow", node: "D_THROTTLE" },
     { resp: "Authorization server routes and provider", mod: "backend/app/oauth/server.py, backend/app/oauth/provider.py", sym: "build_oauth_routes, mount_oauth, AlphaDeckAuthProvider", node: "D_AUTHZ" },
-    { resp: "OAuth tables", mod: "backend/app/oauth/store.py", sym: "grantable, decide_consent, upsert_grant, use_code, issue_tokens, rotate_refresh, revoke_grant, gate_lookup", node: "GRANT" },
+    { resp: "OAuth tables", mod: "backend/app/oauth/store.py", sym: "grantable, decide_consent, upsert_grant, use_code, issue_tokens, rotate_refresh, revoke_grant, revoke_user_grants, gate_lookup", node: "GRANT" },
     { resp: "The consent page", mod: "backend/app/routers/oauth_consent.py", sym: "get_consent, decide_consent", node: "CONSENT" },
     { resp: "The hosted endpoint's verifier", mod: "backend/agent_tools/hosted.py", sym: "MeVerifier, build_hosted", node: "MCP_EP" },
     { resp: "Workspace and ownership", mod: "backend/app/deps.py", sym: "get_workspace, get_thesis_or_404", node: "WS" },

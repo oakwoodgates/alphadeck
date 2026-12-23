@@ -74,8 +74,9 @@ The script exits 0 only when all of these pass; by hand, run each.
 - `docker logs --tail 20 alphadeck-cron-1` shows the boot lines.
 - `curl -H "Authorization: Bearer $TOKEN" http://localhost:8000/admin/status`: no new `cron.alarms` line and no
   louder `cron.status`. `$TOKEN` is `ALPHADECK_OPS_TOKEN`, read without printing it:
-  `TOKEN=$(sed -n 's/^[[:space:]]*ALPHADECK_OPS_TOKEN=//p' .env | tail -n 1 | tr -d "\r\"'")`. None yet: the
-  operator mints one with `pipeline.users token create` in the backend and adds it.
+  `TOKEN=$(sed -n 's/^[[:space:]]*ALPHADECK_OPS_TOKEN=//p' .env | tail -n 1 | tr -d "\r\"'")`. None yet, or
+  the steward's password changed since (that ends the token, and the script refuses on the 401): the operator
+  mints one with `pipeline.users token create` in the backend and puts it in `.env`.
 - After a cron env change, `printenv TZ ALPHADECK_MARKET_TZ ALPHADECK_CRON_AT` prints the same values in
   `alphadeck-cron-1` and `alphadeck-backend-1`.
 

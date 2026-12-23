@@ -166,7 +166,8 @@ def change_password(
     conn: psycopg.Connection = Depends(get_conn),
 ) -> Response:
     """Change my password: the current one must match and the new one needs at least 12 characters. Every OTHER
-    session of mine is signed out; this one stays signed in. 400 on a wrong current password; 429 when wrong
+    session of mine is signed out; this one stays signed in. All my API tokens and connected apps stop working
+    and must be made again. 400 on a wrong current password; 429 when wrong
     current passwords and checks still running for my account from this network address reach the limit, and
     until the short pause after too many wrong ones ends; 503 "Sign-in is busy" when every password-check slot
     stays taken."""

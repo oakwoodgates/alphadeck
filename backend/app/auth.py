@@ -311,14 +311,32 @@ def update_profile(
     return row
 
 
-def set_password(conn: psycopg.Connection, user_id: UUID, password: str) -> None:
-    """Replace a user's password hash (the rule applies). The caller commits."""
+@dataclass(frozen=True)
+class EndedAccess:
+    """What a password change ended: live API tokens and live connected apps (OAuth grants)."""
+
+    api_tokens: int
+    connected_apps: int
+
+
+def set_password(conn: psycopg.Connection, user_id: UUID, password: str) -> EndedAccess:
+    """Replace a user's password hash (the rule applies) and end every live API token and connected
+    app of theirs. Sessions are the caller's to end. The caller commits. Holds the user's row lock,
+    as ``create_api_token`` and ``confirm_caller`` do: a token or consent in progress commits first
+    and is ended here, or waits and is checked again."""
+    from app.oauth import store as oauth_store  # no MCP SDK import: the store is plain SQL
+
     check_new_password(password)
+    hashed = hash_password(password)  # before the lock: argon2 is slow
     with conn.cursor() as cur:
+        cur.execute("UPDATE app_user SET password_hash = %s WHERE id = %s", (hashed, user_id))
+        # a new statement, so it sees every token committed while the update waited for the lock
         cur.execute(
-            "UPDATE app_user SET password_hash = %s WHERE id = %s",
-            (hash_password(password), user_id),
+            "UPDATE api_token SET revoked_at = now() WHERE user_id = %s AND revoked_at IS NULL",
+            (user_id,),
         )
+        api_tokens = cur.rowcount
+    return EndedAccess(api_tokens, oauth_store.revoke_user_grants(conn, user_id))
 
 
 # The refusal when a change would leave nobody able to steward the data (``set_role``, ``set_disabled``).
@@ -466,9 +484,11 @@ def create_api_token(
 ) -> tuple[UUID, str]:
     """Mint a named bearer token for ``user_id``; returns ``(id, token)``. ``scopes`` None mints a
     full token carrying the user's role; a set mints a read-only token holding exactly those scopes
-    (checked by ``_check_token_scopes``). Only the token's hash is stored. The caller commits."""
+    (checked by ``_check_token_scopes``). Only the token's hash is stored. Holds the user's row lock
+    (``set_password``) until the caller commits."""
     if not name.strip():
         raise ValueError("a token name is required")
+    find_user_by_id(conn, user_id, for_update=True)
     stored = None if scopes is None else _check_token_scopes(conn, user_id, scopes)
     token = new_token()
     tid = uuid.uuid4()
@@ -807,6 +827,23 @@ def require_user(request: Request, conn: psycopg.Connection = Depends(get_conn))
         raise _UNAUTHORIZED
     finally:
         conn.commit()
+
+
+def confirm_caller(conn: psycopg.Connection, request: Request, user: CurrentUser) -> None:
+    """Check again, under the user's row lock, that the session or personal token that passed the
+    gate is still live; 401 when it is not. A route that gives out a lasting credential calls this
+    first and commits in the same transaction: the gate commits before the route runs, so a password
+    change can land in between (``set_password``)."""
+    find_user_by_id(conn, user.id, for_update=True)
+    still: CurrentUser | None = None
+    if user.principal == "session":
+        found = _session_user(conn, request.cookies.get(SESSION_COOKIE) or "")
+        still = found[0] if found is not None else None
+    elif user.principal == "token":
+        still = _token_user(conn, _bearer(request) or "")
+    if still is None or still.id != user.id:
+        conn.rollback()
+        raise _UNAUTHORIZED
 
 
 def require_super_admin(user: CurrentUser = Depends(require_user)) -> CurrentUser:

@@ -138,6 +138,8 @@ new app connection for up to an hour; existing connections, web sign-in and pers
 
 - **The user:** Settings > Agents > Connected apps > Disconnect (`DELETE /account/connections/{grant_id}`): the
   grant and every token under it stop on their next request; the row stays, grayed.
+- **A password change** (the Settings page or the operator's reset): every grant of that user stops, with its
+  tokens and unused codes; the user connects each app again ([AUTH](AUTH.md) "Sign-in protections").
 - **The app:** `POST /revoke` (an access token, or a refresh token for the whole grant).
 - **The operator:** `pipeline.users oauth-client disable --client-id <id>` refuses a client everywhere (its
   `/authorize` and `/token` requests fail and its tokens get 401); `oauth-client list` shows each client's live
