@@ -32,6 +32,7 @@ NOT_FOUND_SUFFIX = ".404"
 # What an ``unread`` entry says of its file.
 MISSING = "missing"
 DAMAGED = "damaged"
+UNDATED = "undated"  # it lists a report, maybe the latest, with no readable filing date or period
 
 # "The latest report": an original quarterly or annual report. Amendments only ever count as CARRYING a period.
 PERIODIC = ("10-Q", "10-K")
@@ -84,10 +85,13 @@ def _day(v: Any) -> date | None:
         return None
 
 
-def periodic_filings(submissions: Mapping[str, Any] | None) -> list[PeriodicFiling]:
+def periodic_filings(
+    submissions: Mapping[str, Any] | None, unread: list[date | None] | None = None
+) -> list[PeriodicFiling]:
     """Every 10-Q / 10-K and amendment in the index's ``recent`` window (the newest >= 1,000 filings or a
     year — always holding a company's latest quarterly or annual report), with a readable filing date and
-    period. Pure."""
+    period. One without both adds its filing date (``None`` = that does not read either) to ``unread``.
+    Pure."""
     recent = ((submissions or {}).get("filings") or {}).get("recent") or {}
     forms = recent.get("form") or []
 
@@ -104,7 +108,11 @@ def periodic_filings(submissions: Mapping[str, Any] | None) -> list[PeriodicFili
             _day(col("reportDate", i)),
             col("accessionNumber", i),
         )
-        if filed is None or period is None or not accession:
+        if filed is None or period is None:
+            if unread is not None:
+                unread.append(filed)
+            continue
+        if not accession:
             continue
         out.append(
             PeriodicFiling(
@@ -171,8 +179,8 @@ def judge(
 # --- the disk read (memoized per file version) ------------------------------------------------------------
 
 _LOCK = threading.Lock()
-# path -> ((mtime_ns, size), parsed filings)
-_SUBS_MEMO: dict[str, tuple[tuple[int, int], list[PeriodicFiling]]] = {}
+# path -> ((mtime_ns, size), parsed filings, does a report that may be the latest have no readable date?)
+_SUBS_MEMO: dict[str, tuple[tuple[int, int], list[PeriodicFiling], bool]] = {}
 # path -> ((mtime_ns, size), {accession: carried?})
 _FACTS_MEMO: dict[str, tuple[tuple[int, int], dict[str, bool]]] = {}
 
@@ -185,8 +193,16 @@ def _sig(path: Path) -> tuple[int, int] | None:
     return st.st_mtime_ns, st.st_size
 
 
-def _cached_filings(path: Path) -> list[PeriodicFiling] | None:
-    """The company's periodic filings from its cached index; ``None`` = the file is missing or damaged."""
+def _hides_latest(filings: Sequence[PeriodicFiling], unread: Sequence[date | None]) -> bool:
+    """Could a report left out for its dates be the latest one? An old report often lists no period, so one
+    filed before the newest readable original says nothing."""
+    newest = max((f.filed for f in filings if f.form in PERIODIC), default=None)
+    return any(filed is None or newest is None or filed >= newest for filed in unread)
+
+
+def _cached_filings(path: Path) -> tuple[list[PeriodicFiling], bool] | None:
+    """The company's periodic filings from its cached index, and ``_hides_latest``; ``None`` = the file is
+    missing or damaged."""
     sig = _sig(path)
     if sig is None:
         return None
@@ -194,17 +210,19 @@ def _cached_filings(path: Path) -> list[PeriodicFiling] | None:
     with _LOCK:
         hit = _SUBS_MEMO.get(key)
     if hit is not None and hit[0] == sig:
-        return hit[1]
+        return hit[1], hit[2]
     try:
         doc = json.loads(path.read_text(encoding="utf-8"))
     except (OSError, ValueError):
         return None
     if not isinstance(doc, dict) or not isinstance(doc.get("filings"), dict):
         return None
-    filings = periodic_filings(doc)
+    unread: list[date | None] = []
+    filings = periodic_filings(doc, unread)
+    hides = _hides_latest(filings, unread)
     with _LOCK:
-        _SUBS_MEMO[key] = (sig, filings)
-    return filings
+        _SUBS_MEMO[key] = (sig, filings, hides)
+    return filings, hides
 
 
 def _carried(path: Path, sig: tuple[int, int]) -> Callable[[str], bool]:
@@ -253,7 +271,8 @@ def read_lag(
 ) -> FundamentalsLag | None:
     """One company's reading from the EDGAR cache on disk, never a network request. ``None`` = nothing to
     flag, or a file it needed could not be read: that one adds ``(cache key, MISSING | DAMAGED)`` to
-    ``unread``. A company SEC has no companyfacts for, or with no report old enough to judge, needs none.
+    ``unread``. ``UNDATED``: a listed report was left out. A company with no
+    companyfacts, or no report old enough to judge, needs none.
     """
     root = cache_dir or DEFAULT_EDGAR_CACHE
     cik10 = f"{int(cik):010d}"
@@ -263,11 +282,14 @@ def read_lag(
     if sig is None and no_companyfacts(facts_path):
         return None
     subs_path = root / "submissions" / name
-    filings = _cached_filings(subs_path)
-    if filings is None:
+    read = _cached_filings(subs_path)
+    if read is None:
         if unread is not None:
             unread.append((f"submissions/{name}", DAMAGED if subs_path.exists() else MISSING))
         return None
+    filings, hides_latest = read
+    if hides_latest and unread is not None:
+        unread.append((f"submissions/{name}", UNDATED))
     if _latest_due(filings, asof) is None:
         return None
     if sig is None:
@@ -297,6 +319,7 @@ __all__ = [
     "MISSING",
     "NOT_FOUND_SUFFIX",
     "PERIODIC",
+    "UNDATED",
     "PeriodicFiling",
     "judge",
     "no_companyfacts",

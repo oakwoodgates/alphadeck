@@ -17,6 +17,8 @@ from ingest.edgar.filing_index import (
 )
 from ingest.edgar.form8k import filing_index_url
 from ingest.edgar.submissions import index_filings
+from skips.kinds import FILING_DATE_UNREADABLE
+from skips.tally import Skip, SkipTally
 
 CIK = "0001234567"
 
@@ -346,3 +348,15 @@ def test_the_store_keeps_whether_a_6k_is_tagged_count_the_table(db, security_id)
         "0001234567-26-000002": True,
         "0001234567-26-000003": False,
     }
+
+
+def test_a_row_with_no_readable_date_is_reported_every_run_and_never_stored(db, security_id):
+    rows = index_filings(_subs([("25", "A-1", "a.htm", ""), ("8-K", "A-2", "b.htm", "2026-06-02")]))
+    for _ in range(2):  # the second run stores nothing and still reports it
+        tally: SkipTally[Skip] = SkipTally()
+        reporter = tally.reporter(security_id=security_id, ticker="ZZ")
+        ingest_filing_index(db, security_id, CIK, rows, skips=reporter)
+        assert [(s.kind, s.accession, s.form) for s in tally] == [
+            (FILING_DATE_UNREADABLE, "A-1", "25")
+        ]
+        assert _count(db, security_id) == 1

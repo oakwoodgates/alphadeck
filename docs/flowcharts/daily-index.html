@@ -150,7 +150,7 @@ window.FLOWCHART_DATA = {
       kicker: "STATELESS PARSER", title: "Stateless Pipe Parser", sub: "parse_master_idx -> IndexFiling(cik, form, acc)",
       summary: "Parses raw `master.YYYYMMDD.idx` lines without header-line state tracking, normalizing each valid row into an immutable `IndexFiling` and fanning out to the calling consumer.",
       details: [
-        "Splits each line on `|` expecting 5 fields (`CIK|Company Name|Form Type|Date Filed|Filename`), rejecting header banners, dashed dividers, non-digit CIKs, blank filenames, and invalid ISO dates naturally so preamble quirks never desync the parser.",
+        "Splits each line on `|` expecting 5 fields (`CIK|Company Name|Form Type|Date Filed|Filename`), rejecting header banners, dashed dividers, non-digit CIKs, and blank filenames naturally so preamble quirks never desync the parser. A filing row whose date does not read is left out and reported (`index_date_unreadable`) when the reader uses its form: the radars' go on the run artifact for Admin's Skipped filings card, the corpus run's into its errors.",
         "Normalizes `cik = str(int(cik))` (leading zeros stripped; downstream consumers pad with `.zfill(10)` for `security_master` and submissions keys).",
         "Extracts dashed `accession` from `filename` (`rsplit('/', 1)[-1].removesuffix('.txt')`).",
         "Each consumer walks its `days` window oldest-to-newest, ending at `until` (the radars: `range(days - 1, -1, -1)`, so `days=0` scans nothing; the corpus: `range(max(1, days) - 1, -1, -1)`). SPAC and Fund radars deduplicate accessions (`seen_accessions`), while `business_corpus._collect_daily_ciks` deduplicates zero-padded CIKs (`set[str]`)."

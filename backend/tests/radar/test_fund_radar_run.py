@@ -328,3 +328,16 @@ def test_first_stored_is_the_night_the_new_row_was_stored_not_an_earlier_existin
     assert one.stage.ticker == b and two.stage.ticker == c
     assert b not in fund_stage.activity_dates(one.stage, one.first_stored)
     assert c in fund_stage.activity_dates(two.stage, two.first_stored)
+
+
+def test_a_fund_row_with_no_readable_date_is_on_the_result_and_other_forms_are_not(db, cache):
+    """SYNTHETIC rows: the date column is blanked on one fund form and one form this radar never reads."""
+    bad = (
+        "1540305|ETF Series Solutions|485APOS||edgar/data/1540305/0000000001-26-000001.txt\n"
+        "4444|Noise Filer Inc|10-K||edgar/data/4444/0004444444-26-000005.txt\n"
+    )
+    (cache / "daily-index" / "master.20261104.idx").write_text(INDEX_D2 + bad, encoding="utf-8")
+    r = _run(db, cache)
+    assert [s.accession for s in r.skips] == ["0000000001-26-000001"]
+    assert r.filings_seen == 6  # unchanged by the row left out
+    assert "1 filings with no readable date" in r.summary

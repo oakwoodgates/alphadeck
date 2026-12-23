@@ -218,7 +218,7 @@ def detect_lifecycle_events(
             continue
         filed = parse_filing_date(row.get("filed"))
         if filed is None:
-            continue
+            continue  # quiet: the nightly's filing index reports a row with no readable date
         if since is not None and filed < since:
             continue
         accession = str(row.get("accession") or "")

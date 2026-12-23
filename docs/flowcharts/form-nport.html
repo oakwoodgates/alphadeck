@@ -149,7 +149,7 @@ window.FLOWCHART_DATA = {
     {
       id: "B_PARSE", stage: "S2", kind: "process", x: 540, y: 566, w: 360, h: 76,
       kicker: "ATOM PARSE + TRUST CIK", title: "Parse Entries & Extract Trust CIK", sub: "NPORT-P* prefix · _HREF_CIK from filing-href",
-      summary: "Walks `{*}entry/{*}content` defensively, keeping entries with `filing-type` starting with `NPORT-P` (matching both `NPORT-P` and `NPORT-P/A`) and valid ISO `filing-date`.",
+      summary: "Walks `{*}entry/{*}content` defensively, keeping entries with `filing-type` starting with `NPORT-P` (matching both `NPORT-P` and `NPORT-P/A`) and valid ISO `filing-date`. An N-PORT entry whose date does not read is no candidate; Net 3 names it in `etf_unread`, since an older filing may then be the one read.",
       details: [
         "Extracts `trust_cik` (zero-padded 10 digits) from `filing-href` via `/Archives/edgar/data/(\\d+)/` (`_HREF_CIK`).",
         "NEVER uses the accession prefix as the Archives CIK: N-PORT accessions carry the filing agent's CIK, which 404s on EDGAR Archives.",

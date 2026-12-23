@@ -1,6 +1,6 @@
 """The cross-pass diff of skipped filings: per kind, how many are standing and which are new.
 
-This pass's skips (the legs' tallies, via ``NameResult.ingest_skips``) against the previous pass's
+This pass's skips (the legs' tallies, via ``NameResult.ingest_skips``, and the radars') against the previous pass's
 inventory; every run-report kind (``skips.kinds``) gets a summary, zero or not, and no inventory
 makes everything new. The artifact carries ``ingest_skips`` (the counts) and ``ingest_skip_rows``
 (one compact row per filing, the Admin list). Pure.
@@ -19,7 +19,7 @@ SkipInventory = Mapping[str, set[str]]
 
 # The columns of one row in ``ingest_skip_rows`` (a list per row, not an object: the block holds
 # thousands of rows a night). ``reason`` is kept only for a loss kind; a correct kind's reason is its
-# label plus ``other_cik``.
+# label plus ``other_cik``. ``cik`` is set only on a row with no ``security_id``.
 ROW_COLUMNS: tuple[str, ...] = (
     "accession",
     "security_id",
@@ -29,8 +29,18 @@ ROW_COLUMNS: tuple[str, ...] = (
     "other_cik",
     "reason",
     "new",
+    "cik",
 )
 ROWS_KEY = "ingest_skip_rows"
+
+
+def stored_accessions(doc: Mapping, kind: str) -> set[str]:
+    """The accessions one artifact's ``ingest_skip_rows`` holds under ``kind``."""
+    block = doc.get(ROWS_KEY)
+    rows = block.get(kind) if isinstance(block, Mapping) else None
+    return (
+        {str(r[0]) for r in rows if isinstance(r, list) and r} if isinstance(rows, list) else set()
+    )
 
 
 def known_keys(previous: SkipInventory | None) -> set[str] | None:
@@ -71,13 +81,14 @@ class SkipKindSummary:
         return [
             [
                 s.accession,
-                str(s.security_id),
+                str(s.security_id) if s.security_id else None,
                 s.ticker,
                 s.form,
                 s.filed.isoformat() if s.filed else None,
                 s.other_cik,
                 s.reason if keep_reason else None,
                 s.accession in new,
+                s.cik,
             ]
             for s in self.rows
         ]

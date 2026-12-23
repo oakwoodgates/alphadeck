@@ -289,7 +289,7 @@ shows as an email, a company as ticker and CIK, never a card.
 
 ### Skipped filings
 
-The filings the nightly legs did not store, from the newest finished live pass, the listed companies Build
+The filings the nightly legs did not store or could not date, from the newest finished live pass, the listed companies Build
 Studio discovery found that the shared company list does not have, and the data-flag inputs that could not be read
 (`GET /admin/skips`, `admin_skips.py`, read by `pipeline/skip_list.py`). Read-only, nothing owed. One line per kind from the registry
 (`skips/kinds.py`): its plain label, how many stand on the pass and how many are new (not skipped on the pass
@@ -299,8 +299,10 @@ before). Two tones:
 |---|---|---|
 | `form4_unparseable` | Loss | A Form 4 or 4/A that failed to fetch or parse; its trades are missing; retried nightly |
 | `schedule13_identity` | Loss | A 13D/G stored with no filer or stake because the filer could not be read; retried nightly |
+| `filing_date_unreadable` | Loss | A filing SEC's own list for the company gives no readable date, so whatever needs the date went without it; read again nightly |
+| `index_date_unreadable` | Loss | A SPAC or fund filing SEC's daily index gives no readable date, so its radar left it out. Its company need not be on our list: the row then shows the CIK alone. It leaves once its day is out of the radars' three-day window, read or not |
 | `discovery_no_entry` | Loss | A company a Build Studio search or radar found that has a ticker at SEC and no company-list entry, so it never reached an Inbox |
-| `flag_fundamentals_unread` | Loss | A company's cached SEC filing list or fundamentals file, or its stored fundamentals, could not be read |
+| `flag_fundamentals_unread` | Loss | A company's cached SEC filing list or fundamentals file, or its stored fundamentals, could not be read, or the list gives a report that may be its latest no readable date |
 | `flag_predecessor_unread` | Loss | A company's or its predecessor's cached fundamentals file could not be read |
 | `flag_feed_stop_unread` | Loss | The nightly run's reason a price feed stopped could not be read |
 | `flag_split_fix_unread` | Loss | A record of re-scaled price history could not be read |
@@ -314,7 +316,7 @@ sorted and paged on the server (`GET /admin/skips/{kind}`): company, CIK, form, 
 its EDGAR index), why (a loss) or the company it belongs to (a correct skip), and new. Every column sorts; the
 filters are company (ticker, CIK or accession), form, a filed-date range and new only. The view lives in the URL
 (`?sk.*`, `admin/skipView.ts`). A row links to the company page; nothing on the card changes data, and a loss
-leaves the list once a later pass reads the filing. A pass written before the list existed shows its counts and
+leaves the list once a later pass reads the filing (`index_date_unreadable` aside). A pass written before the list existed shows its counts and
 says the list starts with the next run. A catch-up pass that walked only some theses holds only their skips: the
 card flags it above the counts ("Partial pass: this catch-up walked N of M theses") and on the list, and the next
 full pass lists them all.

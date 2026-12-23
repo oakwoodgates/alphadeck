@@ -352,7 +352,7 @@ window.FLOWCHART_DATA = {
     {
       id: "FI_SKIP", stage: "S4", kind: "skip", x: 84, y: 1612, w: 236, h: 74,
       kicker: "NO-OP / COUNTED SKIP", title: "Skip Seen or Invalid Row", sub: "First sighting wins · bad rows counted",
-      summary: "Already-stored accessions quietly no-op (idempotent count-the-table re-runs append 0 rows). Missing accession, missing form, bad date, or duplicate accession within the batch are skipped and counted in `filing_index_skips`.",
+      summary: "Already-stored accessions quietly no-op (idempotent count-the-table re-runs append 0 rows). Missing accession, missing form, bad date, or duplicate accession within the batch are skipped and counted in `filing_index_skips`; a bad date is also a `filing_date_unreadable` row on the name's skip tally.",
       details: [
         "Explicit skip reasons: `SKIP_NO_ACCESSION`, `SKIP_NO_FORM`, `SKIP_BAD_DATE`, `SKIP_LISTED_TWICE`.",
         "One malformed row never aborts the rest of the company's filing index (#9)."

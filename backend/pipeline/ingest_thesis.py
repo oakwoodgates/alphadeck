@@ -373,7 +373,7 @@ def _form4_filer(
     # pre-fetch with the very same call): every Form 4 + every 4/A, or for a name still onboarding
     # only the Form 4s filed since ``filed_since`` and no 4/A
     originals, amendments = form4_leg_filings(subs, filed_since=filed_since)
-    filed_by = filed_dates(originals)  # accession -> filing date (evidence on a held row)
+    filed_by = filed_dates(originals, skips)  # accession -> filing date (evidence on a held row)
     for f in originals:
         if f["accession"] in seen:
             continue  # already have this filing's txns — skip (no duplicate append)
@@ -529,7 +529,12 @@ def _schedule13_leg(
 
 @timed("filing_index")
 def _filing_index_leg(
-    conn: psycopg.Connection, client: EdgarClient, sec: Security, *, tenant_id: UUID
+    conn: psycopg.Connection,
+    client: EdgarClient,
+    sec: Security,
+    *,
+    tenant_id: UUID,
+    skips: SkipReporter | None = None,
 ) -> FilingIndexResult:
     """Store the security's EDGAR filing index (every form ``filings.recent`` lists), display data
     for the research dashboards; no detector reads it. Needs the issuer CIK. Reads the cached
@@ -541,7 +546,7 @@ def _filing_index_leg(
     # filing two filers list is stored once, under the first filer's link
     for filer in _filers(conn, sec):
         rows = index_filings(fetch_submissions(client, filer))
-        res = ingest_filing_index(conn, sec.id, filer, rows, tenant_id=tenant_id)
+        res = ingest_filing_index(conn, sec.id, filer, rows, tenant_id=tenant_id, skips=skips)
         out = FilingIndexResult(
             appended=out.appended + res.appended,
             skipped=out.skipped + res.skipped,
@@ -771,7 +776,8 @@ def _held_result(
             lock_waited_s=round(busy.waited_s, 1),
             lock_busy=note,
         )
-    stop = _stop_facts(client, sec)
+    skips = SkipTally()
+    stop = _stop_facts(client, sec, skips)
     fund_shares_edge, fund_shares_tracked = _fund_edge(conn, sec, tenant_id=tenant_id)
     return NameResult(
         sec.ticker,
@@ -792,6 +798,7 @@ def _held_result(
         deregistration=stop.deregistration,
         succession_filings=stop.succession,
         succession_context=stop.succession_context,
+        ingest_skips=skips.rows(),
         lock_waited_s=round(busy.waited_s, 1),
         lock_busy=note,
     )
@@ -823,11 +830,12 @@ def _tape_edge(conn: psycopg.Connection, sec: Security, *, tenant_id: UUID) -> d
         return None
 
 
-def _stop_facts(client: EdgarClient, sec: Security) -> _StopFacts:
+def _stop_facts(client: EdgarClient, sec: Security, tally: SkipTally) -> _StopFacts:
     """The stop-classification, rename, deregistration and succession evidence from the name's
     cached submissions, plus its tickers in SEC's cached ticker map. A fault degrades to empty
-    defaults: "no evidence" keeps a stopped tape loud, never quietly "closed". Reads the current CIK
-    only: a predecessor's Form 15 is the succession itself, not a stop of this tape.
+    defaults, which keep a stopped tape loud. Reads the current CIK
+    only: a predecessor's Form 15 is the succession itself, not a stop of this tape. A filing with
+    no readable date goes to ``tally``.
     """
     if not sec.cik:
         return _StopFacts()
@@ -835,18 +843,19 @@ def _stop_facts(client: EdgarClient, sec: Security) -> _StopFacts:
         mapped = sec_tickers.cached_tickers_for_cik(sec.cik)
     except Exception:  # noqa: BLE001 — a monitor input; "not read" is the safe default
         mapped = None
+    skips = tally.reporter(security_id=sec.id, ticker=sec.ticker)
     try:
         subs = fetch_submissions(client, sec.cik)
         return _StopFacts(
-            delisting=delisting_filings(subs),
+            delisting=delisting_filings(subs, skips),
             listed=edgar_tickers(subs),
             current_name=entity_name(subs),
             formers=former_names(subs),
-            renames=name_change_filings(subs),
+            renames=name_change_filings(subs, skips),
             mapped=mapped,
-            deregistration=deregistration(subs),
-            succession=succession_filings(subs),
-            succession_context=succession_context(subs),
+            deregistration=deregistration(subs, skips),
+            succession=succession_filings(subs, skips),
+            succession_context=succession_context(subs, skips=skips),
         )
     except Exception as e:  # noqa: BLE001 — a monitor read never costs a name its result
         print(f"  warn: {sec.ticker or sec.id} delisting read failed: {e}")
@@ -958,8 +967,16 @@ def _ingest_one(
     fi = FilingIndexResult()
     fi_error: str | None = None
     try:
-        fi = _filing_index_leg(conn, client, sec, tenant_id=tenant_id)
+        fi_skips = SkipTally()
+        fi = _filing_index_leg(
+            conn,
+            client,
+            sec,
+            tenant_id=tenant_id,
+            skips=fi_skips.reporter(security_id=sec.id, ticker=sec.ticker),
+        )
         conn.commit()
+        skips.extend(fi_skips)
     except Exception as e:  # noqa: BLE001 — a passenger: recorded, rolled back, never a name error
         conn.rollback()
         fi = FilingIndexResult()  # nothing it counted was stored
@@ -1026,7 +1043,7 @@ def _ingest_one(
     # failing name and a dead tape are different facts; the monitor must see both). See `_tape_edge`.
     tape_edge = _tape_edge(conn, sec, tenant_id=tenant_id)
     # the stop-classification facts and rename evidence, off the cached submissions (`_stop_facts`)
-    stop = _stop_facts(client, sec)
+    stop = _stop_facts(client, sec, skips)
     fs_appended, fs_reversioned = 0, 0
     try:
         shares = timed("fund_shares")(ingest_fund_shares_for_security)(  # wall time

@@ -11,6 +11,7 @@ from ingest.edgar.nport import (
     nport_doc_url,
     parse_nport_holdings,
 )
+from skips.tally import Skip, SkipTally
 
 # REAL SEC captures (2026-07-26), laid out as an EdgarClient cache dir so the same files serve the
 # unit tests here AND the end-to-end endpoint test: the browse-edgar ATOM for LIT's series
@@ -202,3 +203,18 @@ def test_parse_sparse_holding_and_malformed_numbers_are_none_never_a_crash():
     sparse, odd = r.holdings
     assert sparse.name == "SPARSE CO" and sparse.cusip is None and sparse.pct_val is None
     assert odd.cusip is None and odd.val_usd is None and odd.pct_val is None
+
+
+def test_a_filing_with_no_readable_date_is_no_candidate_and_is_reported():
+    """The newest entries' dates are blanked in the recorded feed: an older filing is still served."""
+    whole = latest_nport_accession(_FakeClient(), "S000029441")  # type: ignore[arg-type]
+    assert whole is not None
+    day = whole.filed.isoformat()
+    tally: SkipTally[Skip] = SkipTally()
+    ref = latest_nport_accession(
+        _FakeClient(_LIT_ATOM.replace(f"<filing-date>{day}<", "<filing-date>soon<")),  # type: ignore[arg-type]
+        "S000029441",
+        skips=tally.reporter(security_id=None, ticker="LIT"),
+    )
+    assert ref is not None and ref.filed < whole.filed
+    assert whole.accession in {s.accession for s in tally}

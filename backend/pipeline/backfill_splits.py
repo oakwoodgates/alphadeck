@@ -393,7 +393,7 @@ def _wide_filings(submissions: dict[str, Any], lo: date, hi: date) -> list[Filin
         try:
             filed = date.fromisoformat(dates[i])
         except (IndexError, ValueError):
-            continue
+            continue  # quiet: the nightly's filing index reports a row with no readable date
         if lo <= filed <= hi:
             primary = primaries[i] if i < len(primaries) and primaries[i] else None
             out.append(
@@ -440,7 +440,7 @@ def _submission_filings(submissions: dict[str, Any], lo: date, hi: date) -> list
         try:
             filed = date.fromisoformat(dates[i])
         except (IndexError, ValueError):
-            continue
+            continue  # quiet: the nightly's filing index reports a row with no readable date
         if not lo <= filed <= hi:
             continue
         codes = parse_item_codes(items[i] if i < len(items) else None)

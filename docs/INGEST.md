@@ -68,7 +68,8 @@ per pass ([FEED_LOOP](FEED_LOOP.md), "Walk each company once").
   tally by kind (`skips/tally.py`), with its form, filed date and, for a filing about another company, that
   company's CIK. The leg prints no line. The edge decides: the nightly pass prints a line only for a filing
   that did not skip the same way in its thesis's last covering pass, then one quiet line per kind; the CLI and
-  the new-member load print every one. A leg that fails keeps none of the skips it reported.
+  the new-member load print every one. A leg that fails keeps none of the skips it reported. A listed filing
+  date goes through `skips/dates.py` (`filed_or_report`), so a filing left out for its date is on the tally.
 - **A held insider row:** a Form 4 row with an impossible transaction date is written to `insider_txn_hold`
   in the leg's transaction instead of `fact_insider_txn`, and its line prints once. How the read counts it:
   [FILINGS](FILINGS.md).

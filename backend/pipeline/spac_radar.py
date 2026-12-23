@@ -46,6 +46,8 @@ def main(argv: list[str] | None = None) -> int:
         print(f"  shells admitted: {', '.join(result.shells_admitted)}")
     if result.dates_skipped:
         print(f"  no-index days skipped: {', '.join(result.dates_skipped)}")
+    for s in result.skips:
+        print(s.line())
     for e in result.errors:
         print(f"  ERROR: {e}")
     return 1 if result.errors else 0

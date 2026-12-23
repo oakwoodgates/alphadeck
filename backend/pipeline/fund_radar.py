@@ -103,6 +103,8 @@ def _print_result(result: FundRadarResult, prefix: str = "fund radar") -> None:
         print(f"  no-index days skipped: {', '.join(result.dates_skipped)}")
     for s in result.symbols_skipped:
         print(f"  symbol file skipped: {s}")
+    for s in result.skips:
+        print(s.line())
     for e in result.errors:
         print(f"  ERROR: {e}")
 

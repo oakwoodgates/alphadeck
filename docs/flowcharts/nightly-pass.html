@@ -731,7 +731,7 @@ window.FLOWCHART_DATA = {
       details: [
         "Of the stale feeds and failing pairs, only what is new pages; closed tapes and acknowledged rows never page as newly stale. Skipped filings never page.",
         "With no evaluated baseline yet, the current inventory pages once. A `--no-live` pass is recorded but never a baseline.",
-        "The skipped-filing diff is computed here, against the last evaluated live pass, and printed only by the CLI's report at the exit step: a line per filing that pass did not skip, then one quiet line per kind with its known and new counts. The artifact keeps the counts per kind and one compact row per filing for Admin's Skipped filings card (Issues tab); a new loss also adds a Nightly issues line."
+        "The skipped-filing diff is computed here, against the last evaluated live pass, and printed only by the CLI's report at the exit step: a line per filing that pass did not skip, then one quiet line per kind with its known and new counts. The artifact keeps the counts per kind and one compact row per filing for Admin's Skipped filings card (Issues tab); a new loss also adds a Nightly issues line. The SPAC and fund radars run later: the filings they left out for an unreadable date are added to the finished artifact then (`_record_radar_skips`)."
       ],
       invariants: ["#7 Inverse loudness", "#9 Recall is sacred"],
       code: [

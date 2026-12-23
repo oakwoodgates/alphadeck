@@ -8,11 +8,15 @@ is on disk (``ingest/edgar/client.py``). A weekend or holiday has no index.
 
 from __future__ import annotations
 
+from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import date
 
 from domain.settings import get_settings
 from ingest.edgar.client import EdgarClient
+from skips.dates import filed_or_report
+from skips.kinds import INDEX_DATE_UNREADABLE
+from skips.tally import Skip, SkipTally
 
 
 @dataclass(frozen=True)
@@ -28,7 +32,11 @@ class IndexFiling:
     @property
     def accession(self) -> str:
         """The dashed accession number, from the filename ("0001213900-26-041234")."""
-        return self.filename.rsplit("/", 1)[-1].removesuffix(".txt")
+        return accession_of(self.filename)
+
+
+def accession_of(filename: str) -> str:
+    return filename.rsplit("/", 1)[-1].removesuffix(".txt")
 
 
 def daily_index_url(d: date) -> str:
@@ -36,10 +44,17 @@ def daily_index_url(d: date) -> str:
     return f"{get_settings().sec_daily_index_base}/{d.year}/QTR{quarter}/master.{d:%Y%m%d}.idx"
 
 
-def parse_master_idx(text: str) -> list[IndexFiling]:
+# Does this reader use a row, from its CIK (no leading zeros), company name and form?
+Wanted = Callable[[str, str, str], bool]
+
+
+def parse_master_idx(
+    text: str, *, tally: SkipTally[Skip] | None = None, wanted: Wanted | None = None
+) -> list[IndexFiling]:
     """Parse a master.idx into rows. No header-state tracking: every line is tried against the
-    5-field pipe shape with a digit CIK and an ISO date — header/banner/dash lines fail those
-    guards naturally, so a format quirk (missing dashes, extra preamble) can't desync a parser."""
+    5-field pipe shape with a digit CIK, so a format quirk (missing dashes, extra preamble) can't
+    desync it. A filing row whose date does not read is left out and reported to ``tally`` when it
+    is ``wanted`` (``None`` = every row)."""
     rows: list[IndexFiling] = []
     for line in text.splitlines():
         parts = line.split("|")
@@ -48,21 +63,35 @@ def parse_master_idx(text: str) -> list[IndexFiling]:
         cik, company, form, filed, filename = (p.strip() for p in parts)
         if not cik.isdigit() or not filename:
             continue
-        try:
-            filed_d = date.fromisoformat(filed)
-        except ValueError:
-            continue
+        cik = str(int(cik))
+        reporter = None
+        if tally is not None and (wanted is None or wanted(cik, company, form)):
+            reporter = tally.reporter(security_id=None, ticker=None, cik=cik.zfill(10))
+        filed_d = filed_or_report(
+            filed,
+            reporter,
+            accession=accession_of(filename),
+            form=form,
+            kind=INDEX_DATE_UNREADABLE,
+            source=f"{company or 'A company'}: SEC's daily index",
+        )
+        if filed_d is None:
+            continue  # quiet: filed_or_report reported it, or this reader does not use the form
         rows.append(
-            IndexFiling(
-                cik=str(int(cik)), company=company, form=form, filed=filed_d, filename=filename
-            )
+            IndexFiling(cik=cik, company=company, form=form, filed=filed_d, filename=filename)
         )
     return rows
 
 
-def fetch_daily_index(client: EdgarClient, d: date) -> list[IndexFiling]:
+def fetch_daily_index(
+    client: EdgarClient,
+    d: date,
+    *,
+    tally: SkipTally[Skip] | None = None,
+    wanted: Wanted | None = None,
+) -> list[IndexFiling]:
     """Fetch + parse one day's master index. Raises on a fetch failure (EDGAR answers 403 — not
     404 — for a date with no index posted, i.e. weekends/holidays; the caller decides whether
-    that is a skip or an error)."""
+    that is a skip or an error). ``tally`` and ``wanted``: ``parse_master_idx``."""
     text = client.get_text(daily_index_url(d), f"daily-index/master.{d:%Y%m%d}.idx")
-    return parse_master_idx(text)
+    return parse_master_idx(text, tally=tally, wanted=wanted)

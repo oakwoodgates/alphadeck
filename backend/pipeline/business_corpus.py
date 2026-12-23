@@ -32,6 +32,7 @@ from ingest import CacheMiss
 from ingest.edgar.client import RECURRING_CACHE_TTL_S, EdgarClient
 from ingest.edgar.dailyindex import fetch_daily_index
 from securities import master
+from skips.tally import Skip, SkipTally
 
 _log = logging.getLogger("alphadeck.pipeline.business_corpus")
 
@@ -250,12 +251,16 @@ def _collect_daily_ciks(
     days: int,
     errors: list[str],
 ) -> list[str]:
-    """Scan EDGAR daily index for newly filed 10-K / 20-F / 40-F / S-1 / F-1 CIKs."""
+    """Scan EDGAR daily index for newly filed 10-K / 20-F / 40-F / S-1 / F-1 CIKs. A filing whose
+    date could not be read is an entry in ``errors``."""
     ciks: set[str] = set()
+    undated: SkipTally[Skip] = SkipTally()
     for offset in range(max(1, days) - 1, -1, -1):
         day = until - timedelta(days=offset)
         try:
-            rows = fetch_daily_index(client, day)
+            rows = fetch_daily_index(
+                client, day, tally=undated, wanted=lambda _cik, _company, form: form in CORPUS_FORMS
+            )
         except CacheMiss:
             continue
         except Exception as exc:  # noqa: BLE001 — per-day isolation
@@ -265,6 +270,7 @@ def _collect_daily_ciks(
         for row in rows:
             if row.form in CORPUS_FORMS:
                 ciks.add(row.cik.zfill(10))
+    errors.extend(s.line().strip() for s in undated)
     return sorted(ciks)
 
 

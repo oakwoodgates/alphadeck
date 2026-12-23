@@ -10,6 +10,7 @@ A company never shows as a card.
 from __future__ import annotations
 
 import logging
+import re
 from dataclasses import dataclass, replace
 from datetime import date, datetime
 from typing import Literal
@@ -279,7 +280,12 @@ def _ciks(conn: psycopg.Connection, ids: set[str]) -> dict[str, str | None]:
     return {str(k): v for k, v in got.items()}
 
 
+_ACCESSION = re.compile(r"\d{10}-\d{2}-\d{6}")
+
+
 def _url(cik: str | None, accession: str) -> str | None:
+    if not _ACCESSION.fullmatch(accession):
+        return None  # a filing SEC's list gave no accession for
     try:
         return filing_index_url(cik, accession) if cik else None
     except ValueError:
