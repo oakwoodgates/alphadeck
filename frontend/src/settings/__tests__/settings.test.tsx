@@ -202,9 +202,11 @@ describe("the Profile tab", () => {
     expect(document.querySelector(".user-name")).toHaveTextContent("Ana Test");
   });
 
-  it("carries the change-password form below", async () => {
+  it("carries the change-password form below, which says what ends before it is submitted", async () => {
     renderAt("/settings/profile");
-    expect(await screen.findByRole("form", { name: "Change password" })).toBeInTheDocument();
+    const form = await screen.findByRole("form", { name: "Change password" });
+    expect(form).toHaveTextContent("stops all your API tokens and disconnects all your connected apps");
+    expect(form).toHaveTextContent("make new tokens and connect the apps again");
   });
 });
 

@@ -12,10 +12,10 @@ from urllib.parse import urlsplit
 from uuid import UUID
 
 import psycopg
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, Depends, HTTPException, Request
 
 from app import access_issues
-from app.auth import CurrentUser, require_session, require_user
+from app.auth import CurrentUser, confirm_caller, require_session, require_user
 from app.db_conn import get_conn
 from app.oauth import store
 from app.schemas_api import ConsentDecisionIn, ConsentDecisionOut, ConsentOut, ConsentScopeOut
@@ -66,6 +66,7 @@ def get_consent(
 def decide_consent(
     consent_id: UUID,
     req: ConsentDecisionIn,
+    request: Request,
     user: CurrentUser = Depends(require_user),
     conn: psycopg.Connection = Depends(get_conn),
 ) -> ConsentDecisionOut:
@@ -77,6 +78,7 @@ def decide_consent(
     origin = get_settings().public_origin
     if not origin:  # no authorization server on this install: nothing could have asked
         raise HTTPException(status_code=404, detail="no such sign-in request")
+    confirm_caller(conn, request, user)
     try:
         redirect_to = store.decide_consent(
             conn,

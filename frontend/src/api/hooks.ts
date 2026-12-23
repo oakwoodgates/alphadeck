@@ -127,12 +127,18 @@ export function useLogout() {
   });
 }
 
-/** Change my password (the current one + a new one of at least 12 characters); every OTHER session is signed out. */
+/** Change my password (the current one + a new one of at least 12 characters); every OTHER session is signed out,
+ *  and my API tokens and connected apps end, so both lists are read again. */
 export function useChangePassword() {
+  const qc = useQueryClient();
   return useMutation({
     mutationFn: async (body: { current: string; new: string }) => {
       const { error } = await api.POST("/auth/change-password", { body });
       if (error) throw error;
+    },
+    onSuccess: () => {
+      void qc.invalidateQueries({ queryKey: TOKENS_KEY });
+      void qc.invalidateQueries({ queryKey: CONNECTIONS_KEY });
     },
   });
 }

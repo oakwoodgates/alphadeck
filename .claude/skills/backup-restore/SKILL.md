@@ -35,7 +35,8 @@ description: >-
    `TOKEN=$(sed -n 's/^[[:space:]]*ALPHADECK_OPS_TOKEN=//p' .env | tail -n 1 | tr -d "\r\"'")`, then
    `curl -fsS -H "Authorization: Bearer $TOKEN" http://localhost:8000/admin/backups` for the list, or the
    same request to `/admin/status` for the last snapshot's age. Or `ls data/backups` at the main-checkout
-   root. No token yet: the operator mints one once
+   root. No token yet, or a 401 because the steward's password changed since (that ends the token): the operator
+   mints one and puts it in `.env`
    (`docker exec -it alphadeck-backend-1 python -m pipeline.users token create --email <admin> --name ops`).
    For dev or a fork, use that stack's API port and mint in its own backend.
 2. Create one, labeled with the reason:

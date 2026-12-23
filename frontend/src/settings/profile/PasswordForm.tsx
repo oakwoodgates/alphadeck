@@ -6,9 +6,9 @@ import { LIMITS } from "../../api/limits";
 
 const MIN_LEN = 12;
 
-// Change my password (docs/AUTH.md), on the Settings page's Profile tab (moved from the old /account page,
-// unchanged in behavior and copy). The current password must match and the new one needs at least 12 characters;
-// every OTHER session of mine is signed out, this one stays.
+// Change my password (docs/AUTH.md), on the Settings page's Profile tab. The current password must match and the
+// new one needs at least 12 characters; every OTHER session of mine is signed out, this one stays. My API tokens and
+// connected apps end with the change, so the form says so before the button.
 export function PasswordForm() {
   const change = useChangePassword();
   const [current, setCurrent] = useState("");
@@ -69,6 +69,11 @@ export function PasswordForm() {
           required
         />
       </label>
+      <p className="muted">
+        Changing your password stops all your API tokens and disconnects all your connected apps. You will need to make
+        new tokens and connect the apps again in Settings &gt; Agents. Your other sessions are signed out; this one
+        stays signed in.
+      </p>
       <button type="submit" disabled={change.isPending}>
         Change password
       </button>
@@ -84,7 +89,7 @@ export function PasswordForm() {
       )}
       {!local && change.isSuccess && (
         <div className="muted" role="status">
-          Password changed. Your other sessions are signed out.
+          Password changed. Your other sessions are signed out, and your API tokens and connected apps no longer work.
         </div>
       )}
     </form>

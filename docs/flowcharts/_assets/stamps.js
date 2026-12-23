@@ -2,12 +2,10 @@
 // cites. Never edit by hand. CI runs `--check`.
 window.FLOWCHART_STAMPS = {
   "breakout-to-call": {
-    "state": "stale",
+    "state": "verified",
     "date": "2026-12-23",
     "count": 33,
-    "changed": [
-      "backend/pipeline/daily.py"
-    ]
+    "changed": []
   },
   "call-assembly": {
     "state": "verified",
@@ -16,38 +14,22 @@ window.FLOWCHART_STAMPS = {
     "changed": []
   },
   "companyfacts-xbrl": {
-    "state": "stale",
+    "state": "verified",
     "date": "2026-12-23",
     "count": 54,
-    "changed": [
-      "backend/pipeline/daily.py",
-      "backend/pipeline/data_flags.py",
-      "backend/pipeline/fundamentals_lag.py"
-    ]
+    "changed": []
   },
   "daily-index": {
-    "state": "stale",
+    "state": "verified",
     "date": "2026-12-23",
     "count": 32,
-    "changed": [
-      "backend/ingest/edgar/dailyindex.py",
-      "backend/pipeline/business_corpus.py",
-      "backend/pipeline/daily.py",
-      "backend/pipeline/fund_radar.py",
-      "backend/pipeline/spac_radar.py",
-      "backend/radar/funds.py",
-      "backend/radar/spac.py",
-      "backend/workbench/discovery_v2.py"
-    ]
+    "changed": []
   },
   "discovery-to-basket": {
-    "state": "stale",
-    "date": "2026-12-22",
+    "state": "verified",
+    "date": "2026-12-23",
     "count": 28,
-    "changed": [
-      "backend/workbench/discovery_issues.py",
-      "backend/workbench/discovery_v2.py"
-    ]
+    "changed": []
   },
   "editions": {
     "state": "verified",
@@ -56,150 +38,82 @@ window.FLOWCHART_STAMPS = {
     "changed": []
   },
   "form-25-and-15": {
-    "state": "stale",
+    "state": "verified",
     "date": "2026-12-23",
     "count": 24,
-    "changed": [
-      "backend/ingest/edgar/submissions.py",
-      "backend/ingest/edgar/succession.py",
-      "backend/pipeline/cron_run_log.py",
-      "backend/pipeline/daily.py",
-      "backend/pipeline/data_flags.py",
-      "backend/pipeline/ingest_thesis.py",
-      "backend/radar/spac.py"
-    ]
+    "changed": []
   },
   "form-4-and-4a": {
-    "state": "stale",
+    "state": "verified",
     "date": "2026-12-23",
     "count": 66,
-    "changed": [
-      "backend/ingest/edgar/form4a.py",
-      "backend/ingest/edgar/submissions.py",
-      "backend/pipeline/daily.py",
-      "backend/pipeline/data_flags.py",
-      "backend/pipeline/ingest_thesis.py",
-      "backend/skips/tally.py"
-    ]
+    "changed": []
   },
   "form-8k": {
-    "state": "stale",
+    "state": "verified",
     "date": "2026-12-23",
     "count": 59,
-    "changed": [
-      "backend/ingest/edgar/submissions.py",
-      "backend/ingest/edgar/succession.py",
-      "backend/pipeline/ingest_thesis.py",
-      "backend/radar/spac.py"
-    ]
+    "changed": []
   },
   "form-nport": {
-    "state": "stale",
-    "date": "2026-12-22",
+    "state": "verified",
+    "date": "2026-12-23",
     "count": 16,
-    "changed": [
-      "backend/ingest/edgar/nport.py",
-      "backend/radar/funds.py",
-      "backend/workbench/discovery_v2.py"
-    ]
+    "changed": []
   },
   "monitors-to-admin": {
-    "state": "stale",
+    "state": "verified",
     "date": "2026-12-23",
     "count": 29,
-    "changed": [
-      "backend/app/routers/admin_skips.py",
-      "backend/pipeline/cron_run_log.py",
-      "backend/pipeline/daily.py",
-      "backend/pipeline/data_flags.py",
-      "backend/pipeline/skip_list.py"
-    ]
+    "changed": []
   },
   "nightly-pass": {
-    "state": "stale",
+    "state": "verified",
     "date": "2026-12-23",
     "count": 59,
-    "changed": [
-      "backend/pipeline/cron_run_log.py",
-      "backend/pipeline/daily.py",
-      "backend/pipeline/ingest_skips.py",
-      "backend/pipeline/ingest_thesis.py",
-      "backend/radar/funds.py",
-      "backend/radar/spac.py"
-    ]
+    "changed": []
   },
   "onboarding": {
-    "state": "stale",
+    "state": "verified",
     "date": "2026-12-23",
     "count": 30,
-    "changed": [
-      "backend/ingest/edgar/form4a.py",
-      "backend/ingest/edgar/submissions.py",
-      "backend/pipeline/daily.py",
-      "backend/pipeline/data_flags.py",
-      "backend/pipeline/ingest_thesis.py"
-    ]
+    "changed": []
   },
   "periodic-filings": {
-    "state": "stale",
+    "state": "verified",
     "date": "2026-12-23",
     "count": 57,
-    "changed": [
-      "backend/pipeline/business_corpus.py",
-      "backend/workbench/discovery_v2.py"
-    ]
+    "changed": []
   },
   "platform-values": {
-    "state": "stale",
+    "state": "verified",
     "date": "2026-12-23",
     "count": 42,
-    "changed": [
-      "backend/pipeline/daily.py",
-      "backend/pipeline/data_flags.py"
-    ]
+    "changed": []
   },
   "price-data": {
-    "state": "stale",
+    "state": "verified",
     "date": "2026-12-23",
     "count": 51,
-    "changed": [
-      "backend/pipeline/daily.py",
-      "backend/pipeline/data_flags.py",
-      "backend/pipeline/ingest_thesis.py"
-    ]
+    "changed": []
   },
   "product-map": {
-    "state": "stale",
+    "state": "verified",
     "date": "2026-12-23",
     "count": 40,
-    "changed": [
-      "backend/ingest/edgar/submissions.py",
-      "backend/pipeline/daily.py",
-      "backend/pipeline/ingest_thesis.py",
-      "backend/radar/funds.py",
-      "backend/radar/spac.py",
-      "backend/workbench/discovery_v2.py"
-    ]
+    "changed": []
   },
   "record-and-push": {
-    "state": "stale",
+    "state": "verified",
     "date": "2026-12-23",
     "count": 13,
-    "changed": [
-      "backend/pipeline/cron_run_log.py",
-      "backend/pipeline/daily.py"
-    ]
+    "changed": []
   },
   "schedule-13d-13g": {
-    "state": "stale",
+    "state": "verified",
     "date": "2026-12-23",
     "count": 34,
-    "changed": [
-      "backend/ingest/edgar/submissions.py",
-      "backend/pipeline/daily.py",
-      "backend/pipeline/ingest_thesis.py",
-      "backend/skips/tally.py"
-    ]
+    "changed": []
   },
   "scoreboard": {
     "state": "verified",
@@ -208,37 +122,22 @@ window.FLOWCHART_STAMPS = {
     "changed": []
   },
   "sec-efts": {
-    "state": "stale",
+    "state": "verified",
     "date": "2026-12-23",
     "count": 35,
-    "changed": [
-      "backend/ingest/edgar/dailyindex.py",
-      "backend/workbench/discovery_issues.py",
-      "backend/workbench/discovery_v2.py"
-    ]
+    "changed": []
   },
   "sec-ticker-files": {
-    "state": "stale",
+    "state": "verified",
     "date": "2026-12-23",
     "count": 34,
-    "changed": [
-      "backend/ingest/edgar/succession.py",
-      "backend/pipeline/business_corpus.py",
-      "backend/pipeline/fund_radar.py",
-      "backend/radar/funds.py",
-      "backend/workbench/discovery_v2.py"
-    ]
+    "changed": []
   },
   "side-flows": {
-    "state": "stale",
+    "state": "verified",
     "date": "2026-12-23",
     "count": 44,
-    "changed": [
-      "backend/pipeline/business_corpus.py",
-      "backend/pipeline/daily.py",
-      "backend/radar/spac.py",
-      "backend/workbench/discovery_v2.py"
-    ]
+    "changed": []
   },
   "sign-in-and-workspaces": {
     "state": "verified",
@@ -247,18 +146,10 @@ window.FLOWCHART_STAMPS = {
     "changed": []
   },
   "submissions-json": {
-    "state": "stale",
+    "state": "verified",
     "date": "2026-12-23",
     "count": 40,
-    "changed": [
-      "backend/ingest/edgar/filing_index.py",
-      "backend/ingest/edgar/form4a.py",
-      "backend/ingest/edgar/submissions.py",
-      "backend/ingest/edgar/succession.py",
-      "backend/pipeline/daily.py",
-      "backend/pipeline/ingest_thesis.py",
-      "backend/radar/spac.py"
-    ]
+    "changed": []
   },
   "views-and-decisions": {
     "state": "verified",

@@ -404,6 +404,24 @@ def revoke_grant(conn: psycopg.Connection, grant_id: UUID) -> None:
         )
 
 
+def revoke_user_grants(conn: psycopg.Connection, user_id: UUID) -> int:
+    """Revoke every live grant of a user and the tokens under them; returns how many grants were live.
+    An unused code, or a token a running exchange adds, is refused through its grant. Tokens are
+    stamped before grants, the order a refresh and the gate lock them in."""
+    with conn.cursor() as cur:
+        for table in ("oauth_refresh_token", "oauth_access_token"):  # fixed names, never input
+            cur.execute(
+                f"UPDATE {table} SET revoked_at = now() WHERE revoked_at IS NULL "
+                "AND grant_id IN (SELECT id FROM oauth_grant WHERE user_id = %s)",
+                (user_id,),
+            )
+        cur.execute(
+            "UPDATE oauth_grant SET revoked_at = now() WHERE user_id = %s AND revoked_at IS NULL",
+            (user_id,),
+        )
+        return cur.rowcount
+
+
 def get_grant(conn: psycopg.Connection, grant_id: UUID) -> dict[str, Any] | None:
     with conn.cursor() as cur:
         cur.execute("SELECT * FROM oauth_grant WHERE id = %s", (grant_id,))
