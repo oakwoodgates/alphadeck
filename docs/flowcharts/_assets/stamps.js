@@ -14,12 +14,10 @@ window.FLOWCHART_STAMPS = {
     "changed": []
   },
   "companyfacts-xbrl": {
-    "state": "stale",
-    "date": "2026-12-22",
+    "state": "verified",
+    "date": "2026-12-23",
     "count": 54,
-    "changed": [
-      "backend/agent_tools/views/admin/status.py"
-    ]
+    "changed": []
   },
   "daily-index": {
     "state": "verified",
@@ -40,12 +38,10 @@ window.FLOWCHART_STAMPS = {
     "changed": []
   },
   "form-25-and-15": {
-    "state": "stale",
-    "date": "2026-12-22",
+    "state": "verified",
+    "date": "2026-12-23",
     "count": 24,
-    "changed": [
-      "backend/app/routers/admin.py"
-    ]
+    "changed": []
   },
   "form-4-and-4a": {
     "state": "verified",
@@ -66,33 +62,22 @@ window.FLOWCHART_STAMPS = {
     "changed": []
   },
   "monitors-to-admin": {
-    "state": "stale",
-    "date": "2026-12-22",
+    "state": "verified",
+    "date": "2026-12-23",
     "count": 29,
-    "changed": [
-      "backend/app/routers/admin.py",
-      "backend/app/routers/admin_issues.py",
-      "backend/domain/trading_days.py",
-      "backend/pipeline/missing_closes.py"
-    ]
+    "changed": []
   },
   "nightly-pass": {
-    "state": "stale",
-    "date": "2026-12-22",
+    "state": "verified",
+    "date": "2026-12-23",
     "count": 57,
-    "changed": [
-      "backend/app/routers/admin.py",
-      "backend/app/routers/admin_issues.py",
-      "backend/pipeline/missing_closes.py"
-    ]
+    "changed": []
   },
   "onboarding": {
-    "state": "stale",
-    "date": "2026-12-22",
+    "state": "verified",
+    "date": "2026-12-23",
     "count": 29,
-    "changed": [
-      "backend/pipeline/missing_closes.py"
-    ]
+    "changed": []
   },
   "periodic-filings": {
     "state": "verified",
@@ -107,13 +92,10 @@ window.FLOWCHART_STAMPS = {
     "changed": []
   },
   "price-data": {
-    "state": "stale",
-    "date": "2026-12-22",
+    "state": "verified",
+    "date": "2026-12-23",
     "count": 51,
-    "changed": [
-      "backend/app/routers/admin.py",
-      "backend/pipeline/missing_closes.py"
-    ]
+    "changed": []
   },
   "product-map": {
     "state": "verified",
@@ -140,20 +122,16 @@ window.FLOWCHART_STAMPS = {
     "changed": []
   },
   "sec-efts": {
-    "state": "stale",
-    "date": "2026-12-22",
+    "state": "verified",
+    "date": "2026-12-23",
     "count": 35,
-    "changed": [
-      "backend/app/routers/admin_issues.py"
-    ]
+    "changed": []
   },
   "sec-ticker-files": {
-    "state": "stale",
-    "date": "2026-12-22",
+    "state": "verified",
+    "date": "2026-12-23",
     "count": 34,
-    "changed": [
-      "backend/app/routers/admin.py"
-    ]
+    "changed": []
   },
   "side-flows": {
     "state": "verified",
@@ -162,12 +140,10 @@ window.FLOWCHART_STAMPS = {
     "changed": []
   },
   "sign-in-and-workspaces": {
-    "state": "stale",
-    "date": "2026-12-22",
+    "state": "verified",
+    "date": "2026-12-23",
     "count": 24,
-    "changed": [
-      "backend/app/routers/admin.py"
-    ]
+    "changed": []
   },
   "submissions-json": {
     "state": "verified",
