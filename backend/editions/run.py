@@ -490,7 +490,7 @@ def _main_nightly(args: argparse.Namespace) -> None:
                 raise SystemExit(nightly.EXIT_ALREADY_RUNNING) from None
             except (
                 Exception
-            ) as exc:  # noqa: BLE001 — isolate per workspace so remaining workspaces still run
+            ) as exc:  # noqa: BLE001  # quiet: the other workspaces still run; printed below, and the first is raised at the end
                 try:
                     if (
                         not getattr(conn, "closed", False)
@@ -499,7 +499,7 @@ def _main_nightly(args: argparse.Namespace) -> None:
                         conn.rollback()
                 except (
                     Exception
-                ):  # noqa: BLE001 — broken connection must not mask the crash artifact
+                ):  # noqa: BLE001  # quiet: a broken connection must not mask the failure reported just below
                     pass
                 if args.apply:
                     nightly.crashed_artifact(

@@ -84,14 +84,14 @@ def broadcast(
     for member in thesis.basket:
         sec = member.security_id
         if sec is None:
-            continue  # unresolved member — never emit a None-keyed event (would pollute conv_secs)
+            continue  # quiet: an unmatched row cannot carry a signal (a None-keyed event would pollute conv_secs)
         if _member_kinds(member_events, sec, cfg.own_conviction_kinds):
-            continue  # own conviction wins (rule 5); a lapsed own is absent -> the member falls back (7)
+            continue  # quiet: own conviction wins (rule 5); a lapsed own is absent -> the member falls back (7)
         volume_backed = any(
             e.grade is Grade.CORE for e in _member_kinds(member_events, sec, cfg.confirmation_kinds)
         )
         if not volume_backed:
-            continue  # rule 4: needs its OWN volume-backed (CORE) confirmation; momentum-only excluded
+            continue  # quiet: rule 4: needs its OWN volume-backed (CORE) confirmation; momentum-only excluded
         events.append(
             fired_signal(
                 detector="theme_conviction",

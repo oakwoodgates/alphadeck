@@ -46,7 +46,7 @@ def assemble_from_pit(
     unheld: list[SignalEvent] = []  # the stream WITHOUT the hold — only to name what was held
     for member in thesis.basket:
         if member.security_id is None:
-            continue
+            continue  # quiet: an unmatched row has no facts to read; the Cockpit name panel says it has no company link
         sid = member.security_id
         for detector in registered_detectors():
             event = detector(pit, sid, asof, cfg)

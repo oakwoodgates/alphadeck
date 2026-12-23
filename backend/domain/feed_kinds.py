@@ -84,6 +84,6 @@ def stale_feed_bits(labels: Sequence[StaleFeedLabel] | Iterable[StaleFeedLabel])
     for key, kind in FEED_KINDS.items():
         names = by_kind.get(key)
         if not names:
-            continue
+            continue  # quiet: no feed of this kind went stale tonight
         out.append(f"{len(names)} {kind.noun}(s) newly STALE — {', '.join(names)} ({kind.advice})")
     return out

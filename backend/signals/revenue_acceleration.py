@@ -65,10 +65,10 @@ def _quarters(rows: list[dict[str, Any]]) -> list[_Q]:
     out: list[_Q] = []
     for r in rows:
         if r.get("metric_key") != _REVENUE_METRIC:
-            continue
+            continue  # quiet: another fundamentals metric, not revenue
         val, pe = r.get("value"), r.get("period_end")
         if val is None or pe is None:
-            continue
+            continue  # quiet: cannot happen, the table requires both columns
         out.append(
             _Q(
                 period_end=pe,
@@ -178,14 +178,14 @@ def score(
     hits: list[tuple[_Q, _Inflection]] = []
     for q in quarters:
         if not _fresh_at_knowability(q, cfg):
-            continue  # a stale quarter can never be the one the trigger fires on
+            continue  # quiet: a stale quarter can never be the one the trigger fires on
         infl = _inflection(quarters, q, cfg)
         if infl is None:
             continue
         if not entry_signal_is_live(
             q.filed, lv, asof
         ):  # anchored at the inflection quarter's FILED date
-            continue
+            continue  # quiet: its window has closed (anchored at the quarter's FILED date)
         hits.append((q, infl))
     if not hits:
         return None

@@ -49,7 +49,7 @@ def cap_tier(usd: float | int | Decimal | None) -> CapTier | None:
         return None
     try:
         value = float(usd)
-    except (TypeError, ValueError):
+    except (TypeError, ValueError):  # quiet: no cap to band; the caller shows a blank tier
         return None
     if not math.isfinite(value) or value <= 0:
         return None

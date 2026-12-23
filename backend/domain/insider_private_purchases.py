@@ -68,7 +68,7 @@ def _sellers_that_day(row: Mapping[str, Any], tape: Iterable[Mapping[str, Any]])
     out: list[str] = []
     for r in tape:
         if r.get("txn_code") != SELL or r.get("valid_from") != row.get("valid_from"):
-            continue
+            continue  # quiet: not a sale on the buy's day, so not a possible seller
         for name in (r.get("insider_name"), *(r.get(JOINT_REPORTERS) or ())):
             if name and name not in out:
                 out.append(str(name))
@@ -89,10 +89,10 @@ def private_purchase_note(
     for passage in row.get("txn_footnotes") or ():
         text = str(passage)
         if NOT_PRIVATE.search(text):
-            continue
+            continue  # quiet: the footnote says the trade was not private
         phrase = next((label for label, pat in PRIVATE_PHRASES if pat.search(text)), None)
         if phrase is None:
-            continue
+            continue  # quiet: the footnote states no private purchase
         if sellers is None:
             sellers = _sellers_that_day(row, tape)
         named = next((s for s in sellers if names_owner(s, text)), None)

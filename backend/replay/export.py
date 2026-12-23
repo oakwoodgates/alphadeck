@@ -222,7 +222,7 @@ def _read_table_public(
             continue
         survivors.add(tuple(r[c] for c in part_cols))
         if r["_rn"] != 1:
-            continue
+            continue  # quiet: an older ingest of the same public version, counted in versions_collapsed
         row = {k: v for k, v in r.items() if not k.startswith("_")}
         # The mirror's transaction axis becomes the public one: readers still gate on
         # ``recorded_at``. The ingest instant rides as ``ingested_at`` (bookkeeping, never a gate).
@@ -462,7 +462,7 @@ def export_snapshot(
         manifest["known_by"] = known_by.isoformat()
     for table in FACT_TABLES:
         if table in excluded:
-            continue
+            continue  # quiet: named in the manifest's excluded_tables
         counts: dict[str, int] = {}
         tenants = tenants_for(table, data=data_tenant, workspace=workspace)
         if clock == "public":

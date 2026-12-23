@@ -277,9 +277,6 @@
  "backend/dashboards/what_changed.py": {
   "continue": 1
  },
- "backend/db/bitemporal.py": {
-  "continue": 1
- },
  "backend/db/drop_test_dbs.py": {
   "continue": 1,
   "except": 1
@@ -302,79 +299,14 @@
  "backend/db/write_lock.py": {
   "except": 3
  },
- "backend/domain/ads.py": {
-  "continue": 2
- },
- "backend/domain/data_flags.py": {
-  "continue": 1,
-  "except": 1
- },
- "backend/domain/feed_kinds.py": {
-  "continue": 1
- },
- "backend/domain/insider_amendment_cards.py": {
-  "continue": 1,
-  "except": 1
- },
  "backend/domain/insider_amendments.py": {
-  "continue": 14,
-  "except": 3
- },
- "backend/domain/insider_holds.py": {
-  "continue": 6,
-  "except": 6
- },
- "backend/domain/insider_internal_transfers.py": {
-  "continue": 5
- },
- "backend/domain/insider_joint_reports.py": {
-  "continue": 7,
-  "except": 1
- },
- "backend/domain/insider_private_purchases.py": {
-  "continue": 3
- },
- "backend/domain/links.py": {
-  "except": 1
- },
- "backend/domain/market_cap.py": {
+  "continue": 2,
   "except": 1
  },
  "backend/domain/settings.py": {
   "except": 1
  },
  "backend/domain/splits.py": {
-  "continue": 4
- },
- "backend/domain/text_types.py": {
-  "continue": 1
- },
- "backend/domain/thesis.py": {
-  "continue": 3
- },
- "backend/editions/cut.py": {
-  "except": 1
- },
- "backend/editions/engine.py": {
-  "continue": 2
- },
- "backend/editions/entry.py": {
-  "continue": 2
- },
- "backend/editions/fingerprint.py": {
-  "continue": 3
- },
- "backend/editions/nightly.py": {
-  "continue": 11,
-  "except": 4
- },
- "backend/editions/preview.py": {
-  "continue": 1
- },
- "backend/editions/run.py": {
-  "except": 2
- },
- "backend/editions/selfcheck.py": {
   "continue": 1
  },
  "backend/gardener/detectors.py": {
@@ -639,9 +571,6 @@
  "backend/pipeline/business_corpus.py": {
   "continue": 2,
   "except": 3
- },
- "backend/pipeline/core.py": {
-  "continue": 1
  },
  "backend/pipeline/cron_run_log.py": {
   "continue": 24,
@@ -972,14 +901,7 @@
   "except": 2
  },
  "backend/replay/export.py": {
-  "continue": 2,
   "except": 1
- },
- "backend/replay/metrics.py": {
-  "continue": 1
- },
- "backend/replay/pit.py": {
-  "continue": 2
  },
  "backend/repositories/candidate_repo.py": {
   "continue": 1
@@ -1051,56 +973,23 @@
   "continue": 1,
   "except": 2
  },
- "backend/signals/activist_stake.py": {
-  "continue": 6
- },
  "backend/signals/breakdown.py": {
-  "continue": 3
+  "continue": 1
  },
  "backend/signals/breakout_52w.py": {
   "continue": 2
  },
- "backend/signals/catalyst_conviction.py": {
-  "continue": 1
- },
- "backend/signals/corporate_events.py": {
-  "continue": 2
- },
- "backend/signals/dilution_clock.py": {
-  "continue": 3
- },
- "backend/signals/display/insider_flow.py": {
-  "continue": 1
- },
- "backend/signals/display/relative_strength.py": {
-  "continue": 3
- },
- "backend/signals/display/sma.py": {
-  "continue": 1
- },
- "backend/signals/display/theme_breadth.py": {
-  "continue": 1
- },
- "backend/signals/horizons.py": {
-  "continue": 3
- },
  "backend/signals/insider_sell.py": {
-  "continue": 3
+  "continue": 1
  },
  "backend/signals/laggard.py": {
-  "continue": 4
+  "continue": 1
  },
  "backend/signals/revenue_acceleration.py": {
-  "continue": 5
+  "continue": 1
  },
  "backend/signals/share_creep.py": {
-  "continue": 5
- },
- "backend/signals/split_hold.py": {
   "continue": 2
- },
- "backend/signals/theme_conviction.py": {
-  "continue": 3
  },
  "backend/signals/volume_breakout.py": {
   "continue": 1

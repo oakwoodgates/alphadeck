@@ -282,7 +282,7 @@ def json_depth(value: Any, *, stop_after: int | None = None) -> int:
         elif isinstance(node, list):
             children = node
         else:
-            continue
+            continue  # quiet: a scalar has no depth
         if depth > deepest:
             deepest = depth
             if stop_after is not None and deepest > stop_after:

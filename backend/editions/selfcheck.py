@@ -172,7 +172,7 @@ def live_edge(
         }
         if mine is None:
             out.append(EdgeResult(**base, outcome="no_page"))
-            continue
+            continue  # quiet: recorded as a no_page result
         recorded = row_to_call(row)
         same, within = cards_match(mine, recorded)
         out.append(

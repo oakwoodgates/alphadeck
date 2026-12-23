@@ -220,14 +220,14 @@ def score(
         c_distinct = {t.get("insider_name") for t in c if t.get("insider_name")}
         # "clustered" is the load-bearing word — one big sale is the many-reasons case
         if len(c_distinct) < cfg.insider_sell_min_distinct:
-            continue
+            continue  # quiet: one seller is not a cluster; an older sale date may still anchor one
         # every role a row speaks for — a joint-report survivor carries its co-reporters' too, so a sale a
         # senior officer co-reported stays senior when it is counted once (domain.insider_joint_reports)
         c_senior = any(
             _is_senior(role, cfg.insider_senior_role_keywords) for t in c for role in roles_of(t)
         )
         if cfg.insider_sell_require_senior and not c_senior:
-            continue
+            continue  # quiet: the dial asks for a senior seller and this cluster has none
         anchor, cluster, total_usd, distinct, senior = (
             candidate_anchor,
             c,

@@ -277,7 +277,7 @@ class ReviewLine:
             if self.pinned_days is not None:
                 if d >= self.asof - timedelta(days=self.pinned_days):
                     return True
-                continue
+                continue  # quiet: older than the pinned review window; the next row may be inside
             code = r.get("txn_code")
             if code not in self.edges:
                 return True
@@ -544,7 +544,7 @@ def with_held_rows(
     by_acc: dict[str, dict[int, Mapping[str, Any]]] = {}
     for h in holds:
         if str(h.get("form") or _HOLD_FORM_4) != _HOLD_FORM_4:
-            continue
+            continue  # quiet: a held 4/A row is not an original; the steward's queue lists it as amendment_row
         by_acc.setdefault(str(h["accession"]), {})[int(h["txn_seq"])] = held_linker_row(h)
     out: dict[str, list[Mapping[str, Any]]] = {acc: list(rows) for acc, rows in stored.items()}
     for acc, held in by_acc.items():
@@ -833,7 +833,7 @@ def match_rows(
     def pair(rule: Any) -> None:  # one-to-one, both sides in date order
         for i, o in enumerate(origs):
             if i in accounted:
-                continue
+                continue  # quiet: already paired by an earlier, stricter rule
             for j, a in enumerate(amends):
                 if j not in used and _same_owner(o, a) and rule(o, a):
                     accounted.add(i)
@@ -844,7 +844,7 @@ def match_rows(
         # an amendment row = the sum of several originals (a consolidation)
         for j, a in enumerate(amends):
             if j in used:
-                continue
+                continue  # quiet: this amendment row is already matched
             pool = [
                 i
                 for i, o in enumerate(origs)
@@ -857,7 +857,7 @@ def match_rows(
         # an original = the sum of several amendment rows (one trade split into lots)
         for i, o in enumerate(origs):
             if i in accounted:
-                continue
+                continue  # quiet: this original is already accounted for
             pool = [
                 j
                 for j, a in enumerate(amends)
@@ -888,7 +888,7 @@ def match_rows(
     groups: list[tuple[list[int], list[int]]] = []
     for i, o in enumerate(origs):
         if i in accounted or any(i in g[0] for g in groups):
-            continue
+            continue  # quiet: accounted for, or already in a leftover group
         g_orig = [
             k
             for k, x in enumerate(origs)
@@ -954,7 +954,7 @@ def changed_signal_rows(
         left = Counter(common)
         for r in side:
             if r.get("txn_code") not in signal_codes:
-                continue
+                continue  # quiet: a code no call signal reads, so the change has no signal effect
             s = signal_signature(r)
             if left[s] > 0:
                 left[s] -= 1
@@ -1181,8 +1181,8 @@ def made_public_after(
     if cand is not None and amendment.accepted is not None:
         try:
             return cand > amendment.accepted
-        except TypeError:  # a naive and an aware instant cannot be ordered — fall back to the dates
-            pass
+        except TypeError:
+            pass  # quiet: a naive and an aware instant cannot be ordered; the filing dates below decide
     filed = filed_by_accession.get(accession)
     return filed is not None and amendment.filed is not None and filed > amendment.filed
 
@@ -1216,7 +1216,7 @@ def _same_value(a: object, b: object, tol: float) -> bool:
     try:
         x, y = _num(a), _num(b)
     except (TypeError, ValueError):
-        return False
+        return False  # quiet: stored as numbers; an unreadable one never counts as equal
     if x is None or y is None:
         return x is None and y is None
     return abs(x - y) <= tol
@@ -1488,16 +1488,16 @@ def _cascade(
         overlap: dict[str, int] = {}
         for acc, rows in pool.items():
             if not _owned_by(rows, ciks, names):
-                continue
+                continue  # quiet: another owner's Form 4, which this amendment cannot amend
             n = sum(1 for r in rows if _row_date(r) in dates)
             if not n:
-                continue
+                continue  # quiet: shares no transaction date with the amendment
             if later(
                 acc
             ):  # made public after the amendment — it cannot be what the amendment amends
                 if acc not in excluded:
                     excluded.append(acc)
-                continue
+                continue  # quiet: refused as filed later; excluded_later and the link's why name it
             overlap[acc] = n
         if overlap:
             best = max(overlap.values())
@@ -1690,7 +1690,7 @@ def standing_decisions(
     out: dict[str, list[Mapping[str, Any] | None]] = {}
     for d in sorted(decisions, key=_ver):
         if d["action"] == ACTION_REVOKE or str(d["id"]) in revoked:
-            continue
+            continue  # quiet: a revoke, or a decision one took back; it stays in the decisions table
         slot = out.setdefault(str(d["amendment_accession"]), [None, None])
         if d["action"] == ACTION_LINK:
             slot[0] = d
@@ -1994,7 +1994,7 @@ def resolve_insider_rows(
     ):
         d = _row_date(x)
         if d is None or d > asof or (lower is not None and d < lower):
-            continue
+            continue  # quiet: dated outside this read's range (a 4/A record stores no undated row)
         out = emitted_row(am, x, original)
         if not is_other_issuer(out, own):
             emitted.append(out)

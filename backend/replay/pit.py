@@ -193,7 +193,7 @@ def connect_mirror(parquet_dir: str | Path) -> duckdb.DuckDBPyConnection:
     late: set[str] = set()  # the late tables this mirror predates (created empty)
     for table in FACT_TABLES:
         if table in excluded:
-            continue
+            continue  # quiet: the mirror's manifest already lists it as excluded
         file = base / f"{table}.parquet"
         if (
             table in _LATE_FACT_TABLES
@@ -205,7 +205,7 @@ def connect_mirror(parquet_dir: str | Path) -> duckdb.DuckDBPyConnection:
             extra = ", ingested_at TIMESTAMPTZ" if manifest.clock == "public" else ""
             con.execute(f"CREATE TABLE {table} ({_LATE_FACT_TABLES[table]}{extra})")
             late.add(table)
-            continue
+            continue  # quiet: created empty just above, since the mirror predates the table
         path = file.as_posix().replace("'", "''")
         con.execute(f"CREATE TABLE {table} AS SELECT * FROM read_parquet('{path}')")
     if "fact_thesis_catalyst" in late and "fact_theme_conviction" not in excluded:

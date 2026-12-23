@@ -79,7 +79,7 @@ def compare_to_record(
         conn.commit()
         ed = [CallSnapshot.from_card(c) for c in tcards if c.asof <= end]
         if not rec and not ed:
-            continue
+            continue  # quiet: neither side has a night, so there is nothing to compare
         rec_days = {s.asof: s for s in rec}
         ed_days = {s.asof: s for s in ed}
         span0 = min(rec_days) if rec_days else end

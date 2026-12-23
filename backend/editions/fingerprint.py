@@ -72,9 +72,9 @@ def _canon(node: Any) -> Any:
             if isinstance(value, list):
                 value = [v for v in value if not _is_bare_string(v)]
             if value is None or (isinstance(value, list) and not value):
-                continue
+                continue  # quiet: an empty field is left out so the hash holds across Python versions
             if name == "kind" and isinstance(node, ast.Constant):
-                continue  # the u"" prefix marker: not logic
+                continue  # quiet: the u"" prefix marker, not logic
             fields.append([name, _canon(value)])
         return [type(node).__name__, fields]
     if isinstance(node, list):
@@ -99,7 +99,7 @@ def engine_files(root: Path = _ROOT, sources: tuple[str, ...] = ENGINE_SOURCES) 
     for f in sorted(set(files), key=lambda x: x.relative_to(root).as_posix()):
         rel = f.relative_to(root).as_posix()
         if "__pycache__" in f.parts or rel in EXCLUDED_SOURCES:
-            continue
+            continue  # quiet: not engine logic; settings are hashed by value and the rule log is declared
         out.append(f)
     return out
 

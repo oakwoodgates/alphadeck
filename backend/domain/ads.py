@@ -315,11 +315,11 @@ def basis_before_split(
     own = _own_change(fact)
     for s in sorted(splits, key=lambda s: (s.effective_date, s.key_date)):
         if s.effective_date <= basis:
-            continue
+            continue  # quiet: effective on or before the basis date, so the count is already on its scale
         if session_distance(basis, s.effective_date) > BASIS_WINDOW_SESSIONS:
             break
         if own is not None and abs(session_distance(s.effective_date, own)) <= SESSION_TOLERANCE:
-            continue
+            continue  # quiet: the row's own ADS ratio change, not a split it missed
         return s
     return None
 

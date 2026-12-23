@@ -90,10 +90,10 @@ def insider_signal_codes(cfg: CallConfig) -> dict[str, int | None]:
     for det in registered_detectors():
         h = det.horizons(cfg)
         if INSIDER_TABLE not in h:
-            continue
+            continue  # quiet: this detector reads no insider rows
         if not det.txn_codes:
             if det.reads_insider_roles:
-                continue  # a role reader reads WHO filed, never a code's trade: it adds no signal code
+                continue  # quiet: a role reader reads WHO filed, never a code's trade: it adds no signal code
             raise ValueError(
                 f"detector {det.name!r} reads {INSIDER_TABLE} but declares no txn_codes — the amendment "
                 "classifier cannot know which rows it reads"
@@ -101,7 +101,7 @@ def insider_signal_codes(cfg: CallConfig) -> dict[str, int | None]:
         days = h[INSIDER_TABLE]
         for code in det.txn_codes:
             if code in out and out[code] is None:
-                continue
+                continue  # quiet: already unbounded, which no other window can widen
             prior = out.get(code)
             out[code] = None if days is None else max(days, prior or 0)
     return out

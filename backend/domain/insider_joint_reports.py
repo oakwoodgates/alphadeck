@@ -30,7 +30,7 @@ def _num(v: object) -> float | None:
     try:
         f = float(v)  # type: ignore[arg-type]
     except (TypeError, ValueError):
-        return None
+        return None  # quiet: reads as absent, so the row is never merged and stays on the read
     return round(f, 6) if math.isfinite(f) else None
 
 
@@ -88,13 +88,13 @@ def _eligible_groups(
     for i, r in enumerate(rows):
         di = r.get("direct_indirect")
         if di != DIRECT and di != INDIRECT:
-            continue
+            continue  # quiet: no direct or indirect mark to compare; the row stays, counted on its own
         after = _num(r.get("shares_owned_after"))
         if after is None:
-            continue
+            continue  # quiet: no holding after the trade to compare; the row stays, counted on its own
         sh = _num(r.get("shares"))
         if sh is None or sh <= 0:
-            continue
+            continue  # quiet: no positive share count to compare; the row stays, counted on its own
         key = (r.get("valid_from"), r.get("txn_code"), sh, _num(r.get("price")), after)
         groups.setdefault(key, []).append(i)
     if not groups:
@@ -106,16 +106,16 @@ def _eligible_groups(
     )  # order-independent: a component's root is its smallest accession whatever the order
     for key, idx in groups.items():
         if len(idx) < 2:
-            continue  # the common case — a trade only one row reports
+            continue  # quiet: the common case, a trade only one row reports
         owners = {owner_key(rows[i]) for i in idx}
         accessions = sorted({str(rows[i].get("accession")) for i in idx})
         if len(owners) < 2 or len(accessions) < 2:
-            continue
+            continue  # quiet: one owner or one filing, so not a report by several persons
         direct_owners = {
             owner_key(rows[i]) for i in idx if rows[i].get("direct_indirect") == DIRECT
         }
         if len(direct_owners) > 1:
-            continue  # rule 2 — two persons' own positions, never merged
+            continue  # quiet: rule 2, two persons' own positions are never merged
         eligible.append((key, idx))
         _date, _code, shares, _price, after = key
         if after != 0 and after != shares:  # rule 3 — a fingerprint links the filings
@@ -156,7 +156,7 @@ def collapse_joint_reports(rows: Sequence[dict[str, Any]]) -> list[dict[str, Any
     first: dict[frozenset[str], tuple[tuple[Any, ...], str]] = {}
     for _key, idx in collapsing:
         if any(rows[i].get("direct_indirect") == DIRECT for i in idx):
-            continue
+            continue  # quiet: a direct holder represents this group in the next loop
         owner_set = frozenset(owner_key(rows[i]) for i in idx)
         for i in idx:
             cand = (_order(rows[i]), owner_key(rows[i]))

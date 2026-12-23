@@ -48,7 +48,7 @@ def score(
     live: list[tuple[dict[str, Any], Grade, int]] = []
     for f in facts:
         if f["valid_from"] > asof:
-            continue
+            continue  # quiet: dated after the as-of, so not knowable yet
         lv = liveness(f, cfg)
         if entry_signal_is_live(f["valid_from"], lv, asof):
             live.append((f, Grade(f["grade"]), lv))

@@ -136,7 +136,7 @@ def silent_conflicts(basket: list[BasketMember]) -> list[str]:
     for group in _company_rows(basket):
         silent = list(dict.fromkeys(m.segment or "" for m in group if is_silent(m)))
         if not silent or len(group) < 2:
-            continue
+            continue  # quiet: no silent row, or one row only, so nothing can conflict
         ticker = group[0].ticker.strip()
         if len(silent) == 2:
             out.append(f"{ticker} is in both {silent[0]} and {silent[1]}")
@@ -165,7 +165,7 @@ def fund_conflicts(basket: list[BasketMember], fund_ids: set[UUID] | frozenset[U
                     f"{ticker} is in {ETFS_LABEL} but is not matched to a security, so it can't be "
                     "shown to be a fund"
                 )
-            continue
+            continue  # quiet: no id to check against the funds; an ETFs row without one was named just above
         if sid in fund_ids:
             elsewhere = list(
                 dict.fromkeys(
@@ -189,7 +189,7 @@ def context_role_conflicts(basket: list[BasketMember]) -> list[str]:
     ticker: dict[UUID, str] = {}
     for m in basket:
         if m.security_id is None or m.context_role is None:
-            continue
+            continue  # quiet: no role was sent, or no id to group it by, so it cannot disagree
         ticker.setdefault(m.security_id, m.ticker.strip())
         sent.setdefault(m.security_id, {})[m.context_role] = None
     return [

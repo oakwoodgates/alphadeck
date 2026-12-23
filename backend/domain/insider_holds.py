@@ -117,7 +117,7 @@ def _readable_date(text: object) -> date | None:
     try:
         return date.fromisoformat(s[:10])
     except ValueError:
-        return None
+        return None  # quiet: reads as unknown; the placement rule then tells the steward it cannot be read
 
 
 def _placement(hold: Mapping[str, Any], on_time_days: int) -> tuple[date | None, str | None]:
@@ -183,7 +183,7 @@ def standing_hold_decisions(
     out: dict[tuple[str, int], Mapping[str, Any]] = {}
     for d in sorted(decisions, key=_ver):
         if d["action"] == ACTION_REVOKE or str(d["id"]) in revoked:
-            continue
+            continue  # quiet: a revoke, or a decision one took back; the row returns to its own place in the queue
         if d["action"] in (ACTION_APPROVE, ACTION_DISMISS):
             out[(str(d["accession"]), int(d["txn_seq"]))] = d
     return out
@@ -206,10 +206,10 @@ def correcting_amendment(
     acc = str(hold["accession"])
     for st in states:
         if st.status != STATUS_APPLIED or acc not in st.emit_for:
-            continue
+            continue  # quiet: not applied, or it amends another filing
         am = amendments.get(st.accession)
         if am is None:
-            continue
+            continue  # quiet: a record this read cannot see yet is no evidence of a correction
         for r in am.get("rows") or ():
             if (
                 _same_owner(r, held)
@@ -513,7 +513,7 @@ def suggestion_period_of_report(hold: Mapping[str, Any]) -> date | None:
         try:
             por = por.replace(year=year)
         except ValueError:
-            return None
+            return None  # quiet: Feb 29 in a common year; the suggestion then says the period cannot be read
     return por if year_is_possible(por, acc) else None
 
 
@@ -533,7 +533,7 @@ def _footnote_dates(texts: object) -> list[date]:
             try:
                 out.append(date(*ymd))
             except ValueError:
-                continue
+                continue  # quiet: an impossible footnote date cannot be the trade's; it only feeds a suggestion
     return out
 
 
@@ -543,7 +543,7 @@ def _number(v: object) -> float | None:
         return None
     try:
         x = float(v)  # type: ignore[arg-type]
-    except (TypeError, ValueError):
+    except (TypeError, ValueError):  # quiet: an unreadable number proves nothing to the suggestion
         return None
     return x if math.isfinite(x) else None
 
@@ -589,7 +589,7 @@ def _balance_chain(hold: Mapping[str, Any], siblings: Sequence[Mapping[str, Any]
     for s in same:
         shares = _number(s.get("shares"))
         if s is first or shares is None:
-            continue
+            continue  # quiet: the row already placed before this one, or one with no share count to prove a step
         if _same_shares(abs(_number(s["shares_owned_after"]) - own_after), shares):
             after.append(s)
     return _Chain(first, after[0] if len(after) == 1 else None)
@@ -603,7 +603,7 @@ def _arithmetic_date(month_day: tuple[int, int], ceiling: date) -> date | None:
     for year in (ceiling.year, ceiling.year - 1):
         try:
             cand = date(year, month, day)
-        except ValueError:
+        except ValueError:  # quiet: Feb 29 in a common year; with no date the words say so
             continue
         if cand <= ceiling:
             return cand
@@ -675,7 +675,7 @@ def peer_matches(
             or d > high
             or (low is not None and d < low)
         ):
-            continue
+            continue  # quiet: not the same trade in another insider's filing, so not a peer
         out.append(c)
     return out
 
@@ -973,7 +973,7 @@ def resolve_holds(
         )
         day, basis = st.day, st.basis
         if day is None or basis is None or day > asof or (lower is not None and day < lower):
-            continue
+            continue  # quiet: not counted, or outside the read's dates; the steward's queue shows it
         out = held_fact_row(h, day, basis)
         if not is_other_issuer(out, own):
             emitted.append(out)
@@ -1016,7 +1016,7 @@ def _shares(shares: float | int | None) -> str:
         return "? sh"
     try:
         n = float(shares)
-    except (TypeError, ValueError):
+    except (TypeError, ValueError):  # quiet: the text as filed is shown instead
         return f"{shares} sh"
     return f"{n:,.0f} sh" if n == int(n) else f"{n:,.4f}".rstrip("0").rstrip(".") + " sh"
 

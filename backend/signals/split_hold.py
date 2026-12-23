@@ -51,7 +51,7 @@ def find_holds(pit: Any, thesis: Thesis, asof: date) -> dict[UUID, Hold]:
     for member in thesis.basket:
         sid = member.security_id
         if sid is None or sid in seen:
-            continue
+            continue  # quiet: no price to check for an unmatched row, and a repeat is already checked
         seen.add(sid)
         bars = pit.price_history(sid, lookback_days=HOLD_LOOKBACK_DAYS)
         hold = hold_for(bars, pit.split_events(sid), asof=asof)
@@ -119,7 +119,7 @@ def notes(
     readers: list[str] = []
     for sid, ticker in tickers.items():
         if sid not in held:
-            continue
+            continue  # quiet: nothing was withheld on this name
         if sid in holds:
             out.append(note(list(held[sid]) or [PRICE_TRIGGERS], ticker, holds[sid].reason))
         elif held[sid]:

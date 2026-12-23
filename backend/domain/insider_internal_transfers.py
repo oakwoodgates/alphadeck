@@ -232,7 +232,7 @@ def screen_internal_transfers(
                 if found:
                     kinds[(a, b)] = kinds[(b, a)] = tuple(found)
         if not kinds:
-            continue
+            continue  # quiet: no two legs are linked, so these are separate trades and stay as they are
         # pair each buy with ONE sale it is linked to — a maximum matching, direct legs first
         order = sorted(range(n), key=lambda x: (not legs[x].direct, x))
         buys = [x for x in order if legs[x].code == BUY]
@@ -242,7 +242,7 @@ def screen_internal_transfers(
         def assign(buy: int, seen: set[int]) -> bool:
             for s in sells:
                 if (buy, s) not in kinds or s in seen:
-                    continue
+                    continue  # quiet: no evidence links this sale to the buy, or it was tried on this path
                 seen.add(s)
                 if s not in sale_of or assign(sale_of[s], seen):
                     sale_of[s] = buy
@@ -252,7 +252,7 @@ def screen_internal_transfers(
         for b in buys:
             assign(b, set())
         if not sale_of:
-            continue
+            continue  # quiet: linked legs, but no buy pairs with a sale
         partner = {**sale_of, **{b: s for s, b in sale_of.items()}}
         for x, y in partner.items():
             tags[legs[x].i] = {
@@ -263,7 +263,7 @@ def screen_internal_transfers(
         # an INDIRECT leftover linked by a HOLDING to a paired leg: those shares reported again
         for x in range(n):
             if x in partner or legs[x].row.get("direct_indirect") != INDIRECT:
-                continue
+                continue  # quiet: already paired, or a direct trade that is never a co-report
             via = [
                 y
                 for y in partner
@@ -271,7 +271,7 @@ def screen_internal_transfers(
                 and (SHARED_HOLDING in kinds[(x, y)] or NAMED_HOLDING in kinds[(x, y)])
             ]
             if not via:
-                continue
+                continue  # quiet: no shared or named holding ties it to a paired leg, so it keeps counting
             others = [partner[y] if legs[y].code == legs[x].code else y for y in via]
             tags[legs[x].i] = {
                 "with": tuple(dict.fromkeys(nm for y in others for nm in legs[y].owners.values())),

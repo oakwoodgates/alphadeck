@@ -31,7 +31,7 @@ def safe_http_url(value: Any) -> str | None:
         parts = urlsplit(value)
         host = parts.hostname
     except ValueError:
-        return None
+        return None  # quiet: a malformed address is refused as a link, as documented
     if parts.scheme.lower() not in ("http", "https") or not host:
         return None
     if parts.username is not None or parts.password is not None or "@" in parts.netloc:

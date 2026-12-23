@@ -59,10 +59,10 @@ def _aligned_rs(
     for b in member_bars:
         c = b.get("close")
         if c is None:
-            continue
+            continue  # quiet: no close to compare; both callers drop these bars first
         bc = bench.get(b["d"])
         if bc is None:
-            continue
+            continue  # quiet: no benchmark close that day; the basis states the bars used and the dates
         out.append((b["d"], float(c) / bc))
     return out
 
@@ -116,7 +116,7 @@ def compute(
                     key=key, label=label, unit="ratio", note=f"n/a: no aligned {sym} bars as-of"
                 )
             )
-            continue
+            continue  # quiet: shown as an n/a metric with its reason
         any_value = True
         note = (
             f"{RS_HIGH_WEEKS}w-high n/a: {n}/{MIN_BARS} aligned bars" if at_high is None else None
