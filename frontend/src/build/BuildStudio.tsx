@@ -91,6 +91,19 @@ function formatProgress(progress: Record<string, unknown> | undefined): string {
   return parts.slice(0, 5).join(" · ");
 }
 
+/** The rows a saved-run load left out, by reason, in plain words; empty when every row loaded or was kept. */
+function leftOutText(leftOut: LoadSavedRunOut["left_out"]): string {
+  const { unresolved = 0, not_listed = 0, repeated = 0, damaged = 0 } = leftOut;
+  const parts = [
+    unresolved > 0 && `${unresolved} never matched to a company`,
+    not_listed > 0 && `${not_listed} not in the company list`,
+    repeated > 0 && `${repeated} repeating a company already in the run`,
+    damaged > 0 && `${damaged} that could not be read`,
+  ].filter(Boolean);
+  const total = unresolved + not_listed + repeated + damaged;
+  return total > 0 ? `${total} left out: ${parts.join(", ")}` : "";
+}
+
 function formatRunLabel(r: BuildSavedRunOut): string {
   let ts = r.run_id;
   if (r.written_at) {
@@ -1316,12 +1329,13 @@ export function BuildStudio({
         <div className="bs-job-strip" data-testid="load-run-result">
           <span className="bs-job-stage">Past run loaded</span>
           <span className="bs-job-detail">
-            Loaded {loadRunNote.loaded_count} candidates from past run ({loadRunNote.format} ·{" "}
+            Loaded {loadRunNote.loaded_count} of {loadRunNote.row_count} names from past run (
+            {loadRunNote.format} ·{" "}
             {loadRunNote.mode === "merge" ? "merged" : "replaced inbox"}
             {loadRunNote.skipped_decided_count > 0
               ? ` · ${loadRunNote.skipped_decided_count} decided kept`
               : ""}
-            )
+            ){leftOutText(loadRunNote.left_out) && ` · ${leftOutText(loadRunNote.left_out)}`}
           </span>
           <button
             type="button"

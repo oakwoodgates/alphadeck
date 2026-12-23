@@ -103,8 +103,8 @@
   "except": 1
  },
  "backend/app/routers/build_studio.py": {
-  "continue": 16,
-  "except": 4
+  "continue": 10,
+  "except": 3
  },
  "backend/app/routers/dashboards/daily_digest.py": {
   "except": 1

@@ -382,9 +382,11 @@ describe("BuildStudio — 3-tier Inbox, keyboard triage, purity, and basket", ()
       run_id: "run-1",
       format: "v1",
       mode: "replace_inbox",
+      row_count: 16,
       loaded_count: 14,
       cleared_inbox_count: 3,
       skipped_decided_count: 2,
+      left_out: { damaged: 0, unresolved: 0, not_listed: 0, repeated: 0 },
     });
     h.ratifyPurityMutateAsync.mockResolvedValue({});
     h.bulkTransitionMutateAsync.mockResolvedValue({ updated: [], skipped: [] });
@@ -729,7 +731,28 @@ describe("BuildStudio — 3-tier Inbox, keyboard triage, purity, and basket", ()
       }),
     );
     expect(await screen.findByTestId("load-run-result")).toHaveTextContent(
-      /Loaded 14 candidates from past run/i,
+      "Loaded 14 of 16 names from past run (v1 · replaced inbox · 2 decided kept)",
+    );
+    // nothing was left out, so nothing is said about it
+    expect(screen.getByTestId("load-run-result")).not.toHaveTextContent(/left out/i);
+
+    // rows left out are counted by reason; a reason with none is not named
+    h.loadRunMutateAsync.mockResolvedValue({
+      run_id: "run-1",
+      format: "v2",
+      mode: "replace_inbox",
+      row_count: 40,
+      loaded_count: 14,
+      cleared_inbox_count: 0,
+      skipped_decided_count: 2,
+      left_out: { damaged: 1, unresolved: 20, not_listed: 3, repeated: 0 },
+    });
+    await user.click(screen.getByRole("button", { name: /Load run/i }));
+    await waitFor(() =>
+      expect(screen.getByTestId("load-run-result")).toHaveTextContent(
+        "Loaded 14 of 40 names from past run (v2 · replaced inbox · 2 decided kept) · 24 left out: " +
+          "20 never matched to a company, 3 not in the company list, 1 that could not be read",
+      ),
     );
 
     // Now with inbox > 0 -> opens confirmation modal with Replace Inbox / Merge into Inbox / Cancel

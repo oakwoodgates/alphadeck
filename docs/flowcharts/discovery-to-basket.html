@@ -13,9 +13,9 @@
 window.FLOWCHART_DATA = {
   verified: {
     date: "2026-12-23",
-    fingerprint: "942be070571c8adf",
+    fingerprint: "de4af221c0da9c97",
     files: {
-      "backend/app/routers/build_studio.py": "997acd9aced9",
+      "backend/app/routers/build_studio.py": "1e6d29dd4297",
       "backend/app/routers/fund_radar.py": "5c77c1eccdab",
       "backend/app/routers/radar.py": "08781e8f02f1",
       "backend/app/routers/workbench.py": "f9b7fa9b559a",
@@ -475,9 +475,10 @@ window.FLOWCHART_DATA = {
     {
       id: "SAVED_RUN", stage: "S5", kind: "process", x: 1020, y: 2160, w: 440, h: 84,
       kicker: "REPLAY A PAST RUN", title: "Load a Saved Run", sub: "POST .../runs/{run_id}/load · replace_inbox or merge",
-      summary: "A saved run file is loaded back as `inbox` rows. `replace_inbox` first deletes the card's current `inbox` rows; `merge` keeps them. Human-state names are skipped and counted; unresolved rows of the run and ids no longer in the master are skipped without a count.",
+      summary: "A saved run file is loaded back as `inbox` rows. `replace_inbox` first deletes the card's current `inbox` rows; `merge` keeps them. Human-state names are kept as they are. The reply and the strip above the Inbox count every row of the file: loaded, kept as decided, or left out by reason.",
       details: [
         "Never touches `voting`, `silent`, `excluded`, `retired` or `unresolved` rows.",
+        "Left out, each with its count: a damaged row or company id, a name the run never matched to a company, a company not in the master, a repeat of a company.",
         "`GET .../runs/{run_id}` reads a `v2` run in full and writes nothing; the MCP tool `get_discovery` reads it."
       ],
       invariants: ["#9 Recall is sacred", "#10 The model recommends; a person decides"],
@@ -851,7 +852,7 @@ window.FLOWCHART_DATA = {
     },
     limits: [
       "A typed anchor not in the master is named in the Blueprint's `cut_notes`, but the commit's response gives only a count of anchors added, so an anchor typed into a request that skipped the Blueprint is skipped with no message.",
-      "Still uncounted: a fund launch whose series matches the terms but has no symbol on file, or whose series is flagged private-to-public, is skipped with no count; a tail-sweep line that is not a bullet is never read; a saved-run load's unresolved rows and ids no longer in the master.",
+      "Still uncounted: a fund launch whose series matches the terms but has no symbol on file, or whose series is flagged private-to-public, is skipped with no count; a tail-sweep line that is not a bullet is never read.",
       "Unresolved holdings with one name and no ticker share one Inbox row even when their CUSIPs differ (the Inbox keys an unbound row on ticker and name); every weight is kept on the row with its CUSIP and ISIN.",
       "A later run never re-binds an `unresolved` row: once the company binds, it gets a second row and the unresolved one stays. A manual add of it does the same.",
       "The corpus net builds one query per link, the three fixed silent links included, and never adds the card-wide terms to a query when the card has links.",
