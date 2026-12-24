@@ -60,7 +60,7 @@ The cron sidecar fires `python -m pipeline.daily` at `RUN_AT` on every market se
   - `SPLITSCAN` Split-basis Scan: One windowed read of the basket union's stored tapes for a mixed split basis.
   - `CALLOFF` Split Call-offs: Matches the filings tonight's split detection read with call-off wording against the split list.
   - `MISSING` Missing Closes: Every live basket company with no close for tonight's session, and the previous pass's missing closes re-checked.
-  - `XCHECK` Tape Cross-check: Tonight's stored closes against Massive.com's raw bars, and each stale price row whose symbol traded tonight.
+  - `XCHECK` Tape Cross-check: What Yahoo answered for tonight against Massive.com's raw bars, and each stale price row whose symbol traded tonight.
   - `MREF` Stale-row Reference Reads: Each open stale price row carries what Massive.com says of its symbol: listed, active, type, delisted date.
   - `JUMPS` Unlisted Split-shaped Jumps: A split-shaped jump the split-night hold released that no source listed.
   - `RENAME` Rename Probe: For each stopped tape marked renamed, and each never-priced name, one vendor fetch per EDGAR-listed candidate, spliced against ...

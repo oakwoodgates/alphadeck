@@ -1,4 +1,4 @@
-"""THE TAPE CROSS-CHECK (``pipeline/tape_crosscheck.py``, W6-3a) — tonight's stored closes against Massive.com's
+"""THE TAPE CROSS-CHECK (``pipeline/tape_crosscheck.py``, W6-3a) — what Yahoo answered tonight against Massive.com's
 raw grouped day, a MONITOR: no tape write, never paged, fail-open.
 
 The Massive.com side is REAL: ``tests/fixtures/massive/grouped/<session>.json`` are rows cut from the
@@ -13,7 +13,9 @@ stored version per company, the split list, one read-only connection, nothing wr
 
 from __future__ import annotations
 
+import json
 import uuid
+from dataclasses import replace
 from datetime import date, datetime, timedelta, timezone
 from decimal import Decimal
 from pathlib import Path
@@ -24,6 +26,8 @@ from db.session import DEFAULT_TENANT_ID, connect
 from domain.splits import STATUS_CONFIRMED, STATUS_NEEDS_REVIEW, ListedSplit
 from ingest import CacheMiss
 from ingest.massive_bars import GroupedDay, MassiveBarsError, NotServedYet, parse_grouped
+from ingest.prices.eod_loader import LastPrice
+from ingest.prices.source import VendorAnswer
 from pipeline import daily
 from pipeline import tape_crosscheck as tc
 from pipeline.cron_run_log import build_run_payload
@@ -72,7 +76,7 @@ SNDK_8_FOR_1 = _split(NOV20, 1, 8)  # 8-for-1 forward, first session 2026-11-20
 SCNI_1_FOR_4 = _split(NOV19, 4, 1)  # 1-for-4 reverse, first session 2026-11-19
 
 
-def _judge(session, judged=(), *, stored=None, listed=None, stale=(), asof=None, filled=()):
+def _judge(session, judged=(), *, stored=None, listed=None, stale=(), asof=None):
     return tc.judge(
         session=session,
         asof=asof or session,
@@ -82,7 +86,6 @@ def _judge(session, judged=(), *, stored=None, listed=None, stale=(), asof=None,
         massive=_day(session),
         listed={k.sid: v for k, v in (listed or {}).items()},
         tolerance=TOL,
-        filled={c.sid for c in filled},
     )
 
 
@@ -118,17 +121,119 @@ def test_MARA_official_close_vs_Massives_last_trade_AGREES():
     assert (out.compared, out.disagree, out.no_trade, out.vendor_gap) == (1, (), (), ())
 
 
-def test_a_FILLED_close_is_counted_apart_never_compared_never_a_disagreement():
-    mara, brk = Co("MARA"), Co("BRK-B")
-    stored = {mara: "6.10", brk: "570"}  # MARA is x1.2 off: a disagreement had Yahoo served it
-    out = _judge(NOV20, [mara, brk], stored=stored, filled=[mara])
-    assert (out.judged, out.compared, out.filled, out.disagree) == (2, 1, 1, ())
-    line = "1 compared, 0 disagree; 1 is Massive.com's own close, not compared"
-    assert tc.quiet_line(out) == f"Massive.com cross-check · Nov 20: {line}"
-    block = out.payload()["tape_crosscheck"]
-    assert block["filled"] == 1 and tc.quiet_line(block) == tc.quiet_line(out)
-    del block["filled"]  # an artifact written before the count
-    assert "own close" not in tc.quiet_line(block)
+MADE_UP = "ZQAA"
+
+
+def _at(d: date, hhmm: str) -> datetime:
+    """``d`` at market time (November: UTC-5)."""
+    return datetime.fromisoformat(f"{d.isoformat()}T{hhmm}:00-05:00")
+
+
+def _answered(*, close=None, last=None, at=None, unreadable=False, stored=None, filled=False):
+    """One made-up company Massive.com closed at 10 on ``NOV20``, judged on what Yahoo answered."""
+    co = Co(MADE_UP)
+    answer = VendorAnswer(
+        closes={} if close is None else {NOV20: close},
+        last_price=None if last is None else LastPrice(last, at or _at(NOV20, "16:00")),
+        last_price_unreadable=unreadable,
+    )
+    body = {"status": "OK", "results": [{"T": MADE_UP, "c": 10, "v": 500}]}
+    return tc.judge(
+        session=NOV20,
+        asof=NOV20,
+        judged=[replace(co.name(), answer=answer)],
+        stale=[],
+        stored={} if stored is None else {co.sid: Decimal(str(stored))},
+        massive=parse_grouped(json.dumps(body), session=NOV20),
+        listed={},
+        tolerance=TOL,
+        filled={co.sid} if filled else (),
+    )
+
+
+def _classes(out) -> dict[str, int]:
+    """Every company in exactly one class; only the classes with any."""
+    got = {
+        "agree": tc.agree_count(out),
+        "by_quote": out.by_quote,
+        "disagree": len(out.disagree),
+        "one_source": out.one_source,
+        "no_trade": len(out.no_trade),
+        "unmapped": len(out.unmapped),
+        "no_close": out.no_close,
+        "massive_unreadable": out.massive_unreadable,
+    }
+    assert sum(got.values()) == out.judged
+    return {k: n for k, n in got.items() if n}
+
+
+@pytest.mark.parametrize(
+    ("answer", "want"),
+    [
+        ({"close": 10.0}, "agree"),
+        ({"close": 10.0, "last": 99.0}, "agree"),  # its close is its word, whatever the last price
+        ({"close": 11.0, "last": 10.0}, "disagree"),
+        ({"last": 10.0}, "by_quote"),
+        ({"last": 10.0, "at": _at(NOV20, "10:05")}, "by_quote"),  # a thin name's last trade
+        ({"last": 11.0}, "disagree"),
+        ({"last": 10.0, "at": _at(NOV19, "16:00")}, "one_source"),  # yesterday's price
+        ({"last": 10.0, "at": _at(NOV20, "16:00") + timedelta(days=3)}, "one_source"),
+        ({}, "one_source"),
+        ({"unreadable": True}, "one_source"),
+    ],
+)
+def test_each_answer_from_Yahoo_falls_in_one_class(answer, want):
+    # the stored close is the price fill's, so it is never read as Yahoo's word
+    out = _answered(**answer, stored=10, filled=True)
+    assert _classes(out) == {want: 1} and out.vendor_gap == ()
+    assert out.quote_unreadable == int(bool(answer.get("unreadable")))
+
+
+def test_a_company_Yahoo_was_not_pulled_for_is_judged_on_the_close_stored_from_it():
+    assert _classes(_answered(stored=10)) == {"agree": 1}
+    assert _classes(_answered(stored=11)) == {"disagree": 1}
+
+
+def test_a_last_price_that_agrees_still_names_the_hole_when_nothing_is_stored():
+    out = _answered(last=10.0)
+    assert _classes(out) == {"by_quote": 1} and _tickers(out.vendor_gap) == [MADE_UP]
+
+
+def test_a_disagreeing_last_price_is_named_as_one():
+    out = _answered(last=11.0, stored=10, filled=True)
+    (row,) = out.disagree
+    assert (row.ours, row.massive, row.by_quote) == (11.0, 10.0, True)
+    assert tc.disagree_line(out) == (
+        "Massive.com cross-check · disagrees: ZQAA Yahoo's last price 11 vs Massive.com 10 (x1.1)"
+    )
+
+
+def test_what_could_not_be_read_or_has_no_close_anywhere_is_counted_on_the_line():
+    garbled, neither, quiet = Co("ZQBB"), Co("ZQCC"), Co("ZQDD")
+    body = {
+        "results": [{"T": "ZQBB", "c": "junk", "v": 5}, {"T": "ZQDD", "c": 10, "v": 5}],
+    }
+    out = tc.judge(
+        session=NOV20,
+        asof=NOV20,
+        judged=[
+            garbled.name(),
+            neither.name(),
+            replace(quiet.name(), answer=VendorAnswer(last_price_unreadable=True)),
+        ],
+        stale=[],
+        stored={garbled.sid: Decimal(10)},
+        massive=parse_grouped(json.dumps(body), session=NOV20),
+        listed={},
+        tolerance=TOL,
+    )
+    assert _classes(out) == {"massive_unreadable": 1, "no_close": 1, "one_source": 1}
+    assert tc.quiet_line(out) == (
+        "Massive.com cross-check · Nov 20: 0 agree with Yahoo's close, 0 disagree; 1 from Massive.com "
+        "alone (no Yahoo price for that day); Massive.com traded 1 we have no close for: ZQDD 10; 1 with "
+        "no close from either; 1 whose Massive.com row could not be read; 1 whose last price from Yahoo "
+        "could not be read"
+    )
 
 
 def test_HCMC_sub_penny_AGREES_under_the_one_cent_floor():
@@ -228,8 +333,8 @@ def test_the_report_on_the_fixture_night_is_one_quiet_line_plus_one_per_stale_ro
         listed={sndk: [SNDK_8_FOR_1], scni: [SCNI_1_FOR_4]},
     )
     assert tc.quiet_line(out) == (
-        "Massive.com cross-check · Nov 25: 4 compared, 0 disagree; Massive.com traded 1 we have no close "
-        "for: AITX 0.0002"
+        "Massive.com cross-check · Nov 25: 4 agree with Yahoo's close, 0 disagree; 1 from Massive.com alone "
+        "(no Yahoo price for that day); Massive.com traded 1 we have no close for: AITX 0.0002"
     )
     assert tc.report_lines(out) == [
         tc.quiet_line(out),
@@ -251,10 +356,10 @@ def test_a_disagreement_and_the_other_classes_are_named_on_the_report():
         listed={sndk: [SNDK_8_FOR_1]},
     )
     assert tc.report_lines(out) == [
-        "Massive.com cross-check · Nov 20: 2 compared, 1 disagree (1 split-shaped); 1 with no Massive.com "
-        "symbol",
-        "Massive.com cross-check · disagrees: SNDK 633.92 stored vs 79.24 (x8, split-shaped: 8-for-1 forward "
-        "split of 2026-11-20)",
+        "Massive.com cross-check · Nov 20: 1 agree with Yahoo's close, 1 disagree (1 split-shaped); 1 "
+        "with no Massive.com symbol",
+        "Massive.com cross-check · disagrees: SNDK Yahoo 633.92 vs Massive.com 79.24 (x8, split-shaped: "
+        "8-for-1 forward split of 2026-11-20)",
     ]
 
 
@@ -273,7 +378,7 @@ def test_an_EMPTY_Massive_day_judges_nothing():
     )
     assert out.evaluated and out.judged == 0 and out.no_trade == ()
     assert tc.quiet_line(out) == (
-        "Massive.com cross-check · Nov 21 not judged — Massive.com lists no bars for it"
+        "Massive.com cross-check · Nov 21 not checked — Massive.com lists no bars for it"
     )
 
 
@@ -323,8 +428,8 @@ def test_NOT_SERVED_YET_is_a_STATUS_only_and_judges_nothing():
     out = _run(got, [_thesis(Co("MARA").walk(NOV25))])
     assert (out.evaluated, out.error, out.judged, out.status) == (False, None, 0, "not_served")
     assert tc.report_lines(out) == [
-        "Massive.com cross-check · not run — Massive.com had not served Nov 26 yet (it answers after "
-        "the session's end of day)"
+        "Massive.com cross-check · Nov 26 not checked — Massive.com had not served it yet (it answers "
+        "after the session's end of day)"
     ]
 
 
@@ -456,7 +561,11 @@ ARTIFACT_KEYS = {
     "tolerance",
     "judged",
     "compared",
-    "filled",
+    "by_quote",
+    "one_source",
+    "no_close",
+    "massive_unreadable",
+    "quote_unreadable",
     "excluded",
     "disagree",
     "vendor_gap",

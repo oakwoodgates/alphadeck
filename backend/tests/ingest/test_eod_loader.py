@@ -1,9 +1,12 @@
 from __future__ import annotations
 
-from datetime import date
+from datetime import date, datetime, timezone
 from pathlib import Path
 
+import pytest
+
 from ingest.prices.eod_loader import (
+    LastPrice,
     ingest_prices,
     latest_bar_date,
     parse_stooq_csv,
@@ -143,3 +146,40 @@ def test_recent_distinct_bar_count_windows_and_dedups(db, security_id):
 
     assert recent_distinct_bar_count(db, uuid.uuid4(), asof=asof) == 0
     assert recent_distinct_bar_counts(db, [security_id], asof=asof) == {security_id: 2}
+
+
+def _with_meta(meta) -> dict:
+    quote = {k: [10.0, None] for k in ("open", "high", "low", "close", "volume")}
+    ts = [1748908800, 1748995200]
+    return {
+        "chart": {"result": [{"meta": meta, "timestamp": ts, "indicators": {"quote": [quote]}}]}
+    }
+
+
+def test_the_answers_last_price_rides_the_bars_and_is_never_one():
+    bars = parse_yahoo_chart(
+        _with_meta({"regularMarketPrice": 11.5, "regularMarketTime": 1748995200})
+    )
+    assert [r["d"] for r in bars] == [date(2025, 6, 3)]
+    assert bars.last_price == LastPrice(11.5, datetime(2025, 6, 4, tzinfo=timezone.utc))
+    assert bars.last_price_unreadable is False
+
+
+@pytest.mark.parametrize(
+    ("meta", "unreadable"),
+    [
+        (None, False),
+        ({}, False),
+        ({"regularMarketPrice": 11.5}, False),
+        ("junk", True),
+        ({"regularMarketPrice": "11.5", "regularMarketTime": 1748995200}, True),
+        ({"regularMarketPrice": True, "regularMarketTime": 1748995200}, True),
+        ({"regularMarketPrice": 0, "regularMarketTime": 1748995200}, True),
+        ({"regularMarketPrice": 10**400, "regularMarketTime": 1748995200}, True),
+        ({"regularMarketPrice": 11.5, "regularMarketTime": 10**30}, True),
+        ({"regularMarketPrice": 11.5, "regularMarketTime": float("nan")}, True),
+    ],
+)
+def test_a_last_price_that_cannot_be_read_is_flagged_and_costs_no_bar(meta, unreadable):
+    bars = parse_yahoo_chart(_with_meta(meta))
+    assert (len(bars), bars.last_price, bars.last_price_unreadable) == (1, None, unreadable)

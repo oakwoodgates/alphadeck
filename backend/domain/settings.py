@@ -563,10 +563,10 @@ class Settings(BaseSettings):
     # this default (pinned by test).
     vendor_share_filing_search_max_names: int = 150
     # THE TAPE CROSS-CHECK (``pipeline/tape_crosscheck.py``): one Massive.com grouped raw-bars read
-    # a night (``ingest/massive_bars.py``) compared with the stored closes — a monitor (no tape
+    # a night (``ingest/massive_bars.py``) compared with what Yahoo answered — a monitor (no tape
     # write, never paged). ``tape_crosscheck`` = False turns it off (so does no MASSIVE_API_KEY); the read is
     # still made while ``price_gap_fill`` is on, which fills from the same file;
-    # ``tape_crosscheck_tolerance`` is the log-ratio past which a stored close DISAGREES with
+    # ``tape_crosscheck_tolerance`` is the log-ratio past which Yahoo's price DISAGREES with
     # Massive.com's raw close (and by more than a cent). Agreeing closes differ by far less (an
     # official close vs the last trade), so 0.02 flags only a real difference.
     # ALPHADECK_TAPE_CROSSCHECK / ALPHADECK_TAPE_CROSSCHECK_TOLERANCE, injected into the backend AND

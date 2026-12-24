@@ -9656,14 +9656,17 @@ export interface components {
         /**
          * AdminTapeCrosscheckOut
          * @description The Massive.com TAPE CROSS-CHECK (W6-3a) on the same pass as the missing-close flag: one grouped raw-bars
-         *     read a night, compared with the stored closes — a monitor (no tape write, never paged, never the cron
+         *     read a night, compared with what Yahoo itself answered for the session — a monitor (no tape write, never paged, never the cron
          *     verdict). ``status`` is the read's (``on``, ``off`` = no key or switched off, ``not_served`` = Massive.com had
          *     not served the session yet, ``uncached``, ``failed``, ``not_run``) with its ``note``; ``error`` = the check
          *     itself failed. ``line`` is the backend-authored quiet line; ``disagree_line`` names the disagreements;
          *     ``stale_lines`` one line per open stale price row whose symbol traded on Massive.com that session ("a vendor
-         *     gap, not a rename"). The counts are per class, for this session; ``filled`` counts the companies whose stored
-         *     close is Massive.com's own (the price fill's), so it was not compared; ``rows`` carry every named company with its
-         *     ``kind``. ``earlier`` counts the findings of earlier nights still open (in ``rows`` too, each until the stored
+         *     gap, not a rename"). The counts are per class, for this session: ``agree`` (Yahoo's close agrees), ``by_quote``
+         *     (Yahoo sent no close and its last price that day agrees), ``disagree``, ``one_source`` (Massive.com traded it, Yahoo
+         *     has no price for that day), ``no_trade``, ``unmapped``, ``no_close`` (neither has a close), ``massive_unreadable``
+         *     (the company's row in the file could not be read); together they are ``judged``. ``compared`` is the first three.
+         *     ``vendor_gap`` and ``quote_unreadable`` (Yahoo's last price could not be read) count companies already in one of
+         *     them. ``rows`` carry every named company with its ``kind``. ``earlier`` counts the findings of earlier nights still open (in ``rows`` too, each until the stored
          *     close for its session agrees with the Massive.com close read that night), ``earlier_line`` names them, and
          *     ``earlier_error`` says they could not be re-checked on this pass. ``status`` ``unreadable`` (with an ``error``) =
          *     the pass's stored result could not be read. ``unreadable`` counts the named companies whose row could not be read
@@ -9693,15 +9696,25 @@ export interface components {
              */
             compared: number;
             /**
-             * Filled
+             * Agree
              * @default 0
              */
-            filled: number;
+            agree: number;
+            /**
+             * By Quote
+             * @default 0
+             */
+            by_quote: number;
             /**
              * Disagree
              * @default 0
              */
             disagree: number;
+            /**
+             * One Source
+             * @default 0
+             */
+            one_source: number;
             /**
              * Vendor Gap
              * @default 0
@@ -9717,6 +9730,21 @@ export interface components {
              * @default 0
              */
             unmapped: number;
+            /**
+             * No Close
+             * @default 0
+             */
+            no_close: number;
+            /**
+             * Massive Unreadable
+             * @default 0
+             */
+            massive_unreadable: number;
+            /**
+             * Quote Unreadable
+             * @default 0
+             */
+            quote_unreadable: number;
             /** Line */
             line: string;
             /** Disagree Line */
@@ -9754,13 +9782,13 @@ export interface components {
         /**
          * AdminTapeCrosscheckRowOut
          * @description One company the Massive.com tape cross-check names (``pipeline/tape_crosscheck.py``). ``kind``: ``disagree``
-         *     (both have a bar for the session and they differ past the tolerance and by more than a cent; ``split_shaped`` =
+         *     (Yahoo and Massive.com differ for the session past the tolerance and by more than a cent; ``split_shaped`` =
          *     the ratio sits near a listed split's factor, ``split`` names it), ``vendor_gap`` (Massive.com traded it, we have
-         *     no close), ``no_trade`` (we have a bar, Massive.com shows no trade: a placeholder on a halt, or a symbol it
+         *     no close), ``no_trade`` (Yahoo has a close, Massive.com shows no trade: a placeholder on a halt, or a symbol it
          *     writes differently), ``unmapped`` (no symbol to look up) or, on an earlier night's finding only, ``stopped_tape``
          *     (a stopped price tape that traded, still with no close for that session). ``session`` = the night it was found;
-         *     ``earlier`` = carried from an earlier pass and still true at this one. ``ours`` = our newest stored close, ``massive`` =
-         *     Massive.com's raw close on our tape's scale, ``ratio`` = ours / massive, ``symbol`` = the Massive.com symbol
+         *     ``earlier`` = carried from an earlier pass and still true at this one. ``ours`` = Yahoo's close for the session, or
+         *     with ``by_quote`` (it sent no close) its last price that day, ``massive`` = Massive.com's raw close on our tape's scale, ``ratio`` = ours / massive, ``symbol`` = the Massive.com symbol
          *     read, ``otc`` = Massive.com's venue flag.
          */
         AdminTapeCrosscheckRowOut: {
@@ -9795,6 +9823,11 @@ export interface components {
              * @default false
              */
             otc: boolean;
+            /**
+             * By Quote
+             * @default false
+             */
+            by_quote: boolean;
             /** Session */
             session?: string | null;
             /**

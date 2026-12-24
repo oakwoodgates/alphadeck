@@ -422,7 +422,7 @@ def build_run_payload(
         **(missing_closes or MissingCloses()).payload(),
         # W6-3a — THE TAPE CROSS-CHECK (``pipeline/tape_crosscheck.TapeCrossCheck.payload``) — one block:
         # ``evaluated``, ``status`` / ``note`` (the Massive.com grouped read: on / off / not_served / uncached /
-        # failed / not_run), ``error``, ``session``, ``massive_status``, ``judged``, ``compared``, the
+        # failed / not_run), ``error``, ``session``, ``massive_status``, ``judged``, a count per class, the
         # ``disagree`` / ``vendor_gap`` / ``no_trade`` / ``unmapped`` rows and ``stale_traded`` (open stale rows
         # Massive.com shows traded tonight), and ``carried``, the earlier passes' findings still open (the next
         # pass's baseline when ``carried_ok``; ``carried_error``). ``None`` writes the not-run block.

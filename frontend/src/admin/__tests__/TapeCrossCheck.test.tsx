@@ -9,14 +9,19 @@ afterEach(cleanup);
 const row = (ticker: string | null, kind: string, extra: Partial<AdminTapeCrosscheckRowOut> = {}) =>
   ({ security_id: `id-${ticker ?? "none"}`, ticker, kind, split_shaped: false, otc: false, ...extra }) as AdminTapeCrosscheckRowOut;
 
-const LINE = "Massive.com cross-check · Oct 23: 679 compared, 0 disagree";
+const LINE = "Massive.com cross-check · Oct 23: 679 agree with Yahoo's close, 0 disagree";
 const cc = (extra: Partial<AdminTapeCrosscheckOut> = {}) =>
   ({
     session: "2026-10-23",
     status: "on",
     judged: 680,
     compared: 679,
-    filled: 0,
+    agree: 679,
+    by_quote: 0,
+    one_source: 0,
+    no_close: 0,
+    massive_unreadable: 0,
+    quote_unreadable: 0,
     disagree: 0,
     vendor_gap: 0,
     no_trade: 0,
@@ -64,14 +69,19 @@ describe("TapeCrossCheck", () => {
     expect(companies()).toEqual(["HALT"]);
   });
 
-  it("says how many closes were Massive.com's own, only when there are any", () => {
-    render(<TapeCrossCheck cc={{ ...FOUND, compared: 340, filled: 339 }} />);
-    expect(screen.getByTestId("adm-crosscheck").textContent).toContain(
-      "340 stored closes compared with Massive.com's for 2026-10-23. 339 more are Massive.com's own close, not compared. ",
-    );
-    cleanup();
+  it("keeps the count per class in one quiet line above the findings", () => {
     render(<TapeCrossCheck cc={FOUND} />);
-    expect(screen.getByTestId("adm-crosscheck").textContent).not.toContain("own close");
+    const line = screen.getByTestId("adm-xc-line");
+    expect(line.textContent).toBe(LINE);
+    expect(line.className).toContain("adm-quiet");
+  });
+
+  it("says when a price is Yahoo's last of the day, not a close", () => {
+    const rows = [row("LAST", "disagree", { ours: 11, massive: 10, by_quote: true }), row("SENT", "disagree", { ours: 12, massive: 10 })];
+    render(<TapeCrossCheck cc={cc({ disagree: 2, rows })} />);
+    const [last, sent] = screen.getAllByTestId("adm-xc-row");
+    expect(last.textContent).toContain("Yahoo sent no close: its last price that day");
+    expect(sent.textContent).not.toContain("sent no close");
   });
 
   it("puts the counts first when it found something, never loud", () => {
@@ -79,7 +89,7 @@ describe("TapeCrossCheck", () => {
     const el = screen.getByTestId("adm-crosscheck");
     const summary = el.querySelector("summary");
     expect(summary?.textContent).toBe(
-      "Closing prices · 2 stored closes disagree with Massive.com · 1 company traded with no stored close · " +
+      "Closing prices · 2 Yahoo prices disagree with Massive.com · 1 company traded with no stored close · " +
         "1 stopped price tape still trading for 2026-10-23",
     );
     expect(summary?.className).not.toContain("adm-quiet");
@@ -117,9 +127,8 @@ describe("TapeCrossCheck", () => {
     ];
     render(<TapeCrossCheck cc={cc({ disagree: 1, earlier: 2, rows })} />);
     expect(screen.getByTestId("adm-crosscheck").querySelector("summary")?.textContent).toBe(
-      "Closing prices · 1 stored close disagrees with Massive.com for 2026-10-23 · 2 findings from earlier nights still open",
+      "Closing prices · 1 Yahoo price disagrees with Massive.com for 2026-10-23 · 2 findings from earlier nights still open",
     );
-    expect(screen.queryByTestId("adm-xc-line")).toBeNull();
     fireEvent.click(screen.getByTestId("adm-xc-sort-session"));
     const nights = () => screen.getAllByTestId("adm-xc-row").map((r) => r.querySelectorAll("td")[2]?.textContent);
     expect(nights()).toEqual(["2026-10-20", "2026-10-21", "2026-10-23"]);
@@ -159,7 +168,7 @@ describe("TapeCrossCheck", () => {
 describe("the words and the order", () => {
   it("has no finding for rows that could not be compared", () => {
     expect(findingWords(cc({ no_trade: 3, unmapped: 2 }))).toBeNull();
-    expect(findingWords(cc({ disagree: 1 }))).toBe("1 stored close disagrees with Massive.com");
+    expect(findingWords(cc({ disagree: 1 }))).toBe("1 Yahoo price disagrees with Massive.com");
   });
 
   it("ranks a ratio by its distance either way and puts a missing one last", () => {

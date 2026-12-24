@@ -261,11 +261,12 @@ def test_the_CROSSCHECK_rides_the_missing_close_flag_and_marks_the_stale_rows_th
     body = client.get("/admin/status").json()
     got = body["missing_closes"]["crosscheck"]
     assert got["line"] == (
-        "Massive.com cross-check · Nov 25: 1 compared, 0 disagree; 1 is Massive.com's own close, not "
-        "compared; Massive.com traded 1 we have no close for: AITX 0.0002"
+        "Massive.com cross-check · Nov 25: 1 agree with Yahoo's close, 0 disagree; 2 from Massive.com alone "
+        "(no Yahoo price for that day); Massive.com traded 1 we have no close for: AITX 0.0002"
     )
     assert (got["status"], got["session"]) == ("on", "2026-11-25")
-    assert (got["judged"], got["compared"], got["filled"]) == (3, 1, 1)
+    assert (got["judged"], got["compared"], got["agree"], got["one_source"]) == (3, 1, 1, 2)
+    assert (got["by_quote"], got["no_close"], got["quote_unreadable"]) == (0, 0, 0)
     assert (got["vendor_gap"], got["disagree"], got["no_trade"], got["unmapped"]) == (1, 0, 0, 0)
     assert [(r["ticker"], r["kind"], r["massive"], r["otc"]) for r in got["rows"]] == [
         ("AITX", "vendor_gap", 0.0002, True)

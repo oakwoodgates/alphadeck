@@ -4,6 +4,7 @@ import csv
 import json
 import math
 from collections.abc import Iterable
+from dataclasses import dataclass
 from datetime import date, datetime, timedelta, timezone
 from io import StringIO
 from pathlib import Path
@@ -76,11 +77,55 @@ def yahoo_chart_url(ticker: str, range_: str = "1y") -> str:
     )
 
 
-def parse_yahoo_chart(payload: dict) -> list[dict]:
-    """Parse a Yahoo Finance chart JSON payload into ascending EOD bar rows."""
+@dataclass(frozen=True)
+class LastPrice:
+    """Yahoo's last regular-session price and when it traded (aware UTC)."""
+
+    price: float
+    at: datetime
+
+
+class YahooBars(list[dict]):
+    """The bars of one chart answer, with the answer's last price: evidence for the tape cross-check,
+    never a bar. ``last_price_unreadable`` = the answer carried one that could not be read."""
+
+    def __init__(
+        self,
+        bars: Iterable[dict] = (),
+        *,
+        last_price: LastPrice | None = None,
+        last_price_unreadable: bool = False,
+    ) -> None:
+        super().__init__(bars)
+        self.last_price = last_price
+        self.last_price_unreadable = last_price_unreadable
+
+
+def _last_price(meta: object) -> tuple[LastPrice | None, bool]:
+    """``(last price, unreadable)`` off a chart answer's ``meta``; ``(None, False)`` when it carries none."""
+    if meta is None:
+        return None, False
+    if not isinstance(meta, dict):
+        return None, True
+    price, at = meta.get("regularMarketPrice"), meta.get("regularMarketTime")
+    if price is None or at is None:
+        return None, False
+    if any(isinstance(v, bool) or not isinstance(v, (int, float)) for v in (price, at)):
+        return None, True
+    try:
+        if not (math.isfinite(price) and price > 0):
+            return None, True
+        return LastPrice(float(price), datetime.fromtimestamp(at, tz=timezone.utc)), False
+    except (OverflowError, OSError, ValueError):  # quiet: returned as unreadable, which is counted
+        return None, True
+
+
+def parse_yahoo_chart(payload: dict) -> YahooBars:
+    """Parse a Yahoo Finance chart JSON payload into ascending EOD bar rows; a bar with no close is left
+    out. The answer's last price rides the result (``YahooBars``)."""
     results = payload.get("chart", {}).get("result") or []
     if not results:
-        return []
+        return YahooBars()
     result = results[0]
     ts = result.get("timestamp") or []
     quote = (result.get("indicators", {}).get("quote") or [{}])[0]
@@ -114,7 +159,10 @@ def parse_yahoo_chart(payload: dict) -> list[dict]:
             "close": close,
             "volume": vols[i] if i < len(vols) else None,
         }
-    return [by_date[d] for d in sorted(by_date)]
+    last, unreadable = _last_price(result.get("meta"))
+    return YahooBars(
+        (by_date[d] for d in sorted(by_date)), last_price=last, last_price_unreadable=unreadable
+    )
 
 
 def fetch_eod(

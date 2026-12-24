@@ -13,9 +13,9 @@
 window.FLOWCHART_DATA = {
   verified: {
     date: "2026-12-24",
-    fingerprint: "c22448e2a41f0550",
+    fingerprint: "a1fa843a52e80442",
     files: {
-      "backend/app/routers/admin.py": "3a1bce2aff0e",
+      "backend/app/routers/admin.py": "9d4a5c2a4766",
       "backend/app/routers/admin_issues.py": "ed5806d79c6b",
       "backend/db/change_stamp.py": "d255a169cd92",
       "backend/db/housekeeping.py": "341323abf3ed",
@@ -41,7 +41,7 @@ window.FLOWCHART_DATA = {
       "backend/pipeline/ingest_benchmarks.py": "5f204b34a1a7",
       "backend/pipeline/ingest_fundamentals.py": "cb647e90f6b4",
       "backend/pipeline/ingest_skips.py": "451daf68b855",
-      "backend/pipeline/ingest_thesis.py": "16df0fcb1ef0",
+      "backend/pipeline/ingest_thesis.py": "bcb5ab79eaac",
       "backend/pipeline/insider_amendment_scan.py": "5817926fc90d",
       "backend/pipeline/insider_hold_scan.py": "d8fdc53d907d",
       "backend/pipeline/massive_evidence.py": "0422bcde5288",
@@ -61,7 +61,7 @@ window.FLOWCHART_DATA = {
       "backend/pipeline/split_basis.py": "55b14068dd31",
       "backend/pipeline/split_jumps.py": "57ab8ed084f0",
       "backend/pipeline/successor_cik.py": "1e3d818a175d",
-      "backend/pipeline/tape_crosscheck.py": "f8a2e58f2b49",
+      "backend/pipeline/tape_crosscheck.py": "e0553657aaac",
       "backend/pipeline/tape_health.py": "e99bd2035003",
       "backend/pipeline/term_mentions.py": "5cc8064343ef",
       "backend/pipeline/vendor_share_check.py": "89406ad360a6",
@@ -802,9 +802,9 @@ window.FLOWCHART_DATA = {
       kicker: "MONITOR · MASSIVE.COM",
       title: "Tape Cross-check",
       sub: "run_tape_crosscheck",
-      summary: "Tonight's stored closes against Massive.com's raw bars, and each stale price row whose symbol traded tonight.",
+      summary: "What Yahoo answered for tonight against Massive.com's raw bars, and each stale price row whose symbol traded tonight.",
       details: [
-        "Disagree, the vendor traded what we lack, no trade. No tape write, never paged.",
+        "Agree, checked by Yahoo's last price, disagree, one source, no trade; and what Massive.com traded that we lack. No tape write, never paged.",
         "Then the earlier passes' findings, from the artifacts: each is re-checked against its own night's stored close, with no request, and carried until the two agree."
       ],
       invariants: [],

@@ -3181,13 +3181,13 @@ class AdminArrivedCloseOut(BaseModel):
 
 class AdminTapeCrosscheckRowOut(BaseModel):
     """One company the Massive.com tape cross-check names (``pipeline/tape_crosscheck.py``). ``kind``: ``disagree``
-    (both have a bar for the session and they differ past the tolerance and by more than a cent; ``split_shaped`` =
+    (Yahoo and Massive.com differ for the session past the tolerance and by more than a cent; ``split_shaped`` =
     the ratio sits near a listed split's factor, ``split`` names it), ``vendor_gap`` (Massive.com traded it, we have
-    no close), ``no_trade`` (we have a bar, Massive.com shows no trade: a placeholder on a halt, or a symbol it
+    no close), ``no_trade`` (Yahoo has a close, Massive.com shows no trade: a placeholder on a halt, or a symbol it
     writes differently), ``unmapped`` (no symbol to look up) or, on an earlier night's finding only, ``stopped_tape``
     (a stopped price tape that traded, still with no close for that session). ``session`` = the night it was found;
-    ``earlier`` = carried from an earlier pass and still true at this one. ``ours`` = our newest stored close, ``massive`` =
-    Massive.com's raw close on our tape's scale, ``ratio`` = ours / massive, ``symbol`` = the Massive.com symbol
+    ``earlier`` = carried from an earlier pass and still true at this one. ``ours`` = Yahoo's close for the session, or
+    with ``by_quote`` (it sent no close) its last price that day, ``massive`` = Massive.com's raw close on our tape's scale, ``ratio`` = ours / massive, ``symbol`` = the Massive.com symbol
     read, ``otc`` = Massive.com's venue flag."""
 
     security_id: UUID
@@ -3201,20 +3201,24 @@ class AdminTapeCrosscheckRowOut(BaseModel):
     split_shaped: bool = False
     split: str | None = None
     otc: bool = False
+    by_quote: bool = False
     session: date | None = None
     earlier: bool = False
 
 
 class AdminTapeCrosscheckOut(BaseModel):
     """The Massive.com TAPE CROSS-CHECK (W6-3a) on the same pass as the missing-close flag: one grouped raw-bars
-    read a night, compared with the stored closes — a monitor (no tape write, never paged, never the cron
+    read a night, compared with what Yahoo itself answered for the session — a monitor (no tape write, never paged, never the cron
     verdict). ``status`` is the read's (``on``, ``off`` = no key or switched off, ``not_served`` = Massive.com had
     not served the session yet, ``uncached``, ``failed``, ``not_run``) with its ``note``; ``error`` = the check
     itself failed. ``line`` is the backend-authored quiet line; ``disagree_line`` names the disagreements;
     ``stale_lines`` one line per open stale price row whose symbol traded on Massive.com that session ("a vendor
-    gap, not a rename"). The counts are per class, for this session; ``filled`` counts the companies whose stored
-    close is Massive.com's own (the price fill's), so it was not compared; ``rows`` carry every named company with its
-    ``kind``. ``earlier`` counts the findings of earlier nights still open (in ``rows`` too, each until the stored
+    gap, not a rename"). The counts are per class, for this session: ``agree`` (Yahoo's close agrees), ``by_quote``
+    (Yahoo sent no close and its last price that day agrees), ``disagree``, ``one_source`` (Massive.com traded it, Yahoo
+    has no price for that day), ``no_trade``, ``unmapped``, ``no_close`` (neither has a close), ``massive_unreadable``
+    (the company's row in the file could not be read); together they are ``judged``. ``compared`` is the first three.
+    ``vendor_gap`` and ``quote_unreadable`` (Yahoo's last price could not be read) count companies already in one of
+    them. ``rows`` carry every named company with its ``kind``. ``earlier`` counts the findings of earlier nights still open (in ``rows`` too, each until the stored
     close for its session agrees with the Massive.com close read that night), ``earlier_line`` names them, and
     ``earlier_error`` says they could not be re-checked on this pass. ``status`` ``unreadable`` (with an ``error``) =
     the pass's stored result could not be read. ``unreadable`` counts the named companies whose row could not be read
@@ -3229,11 +3233,16 @@ class AdminTapeCrosscheckOut(BaseModel):
     tolerance: float | None = None
     judged: int = 0
     compared: int = 0
-    filled: int = 0
+    agree: int = 0
+    by_quote: int = 0
     disagree: int = 0
+    one_source: int = 0
     vendor_gap: int = 0
     no_trade: int = 0
     unmapped: int = 0
+    no_close: int = 0
+    massive_unreadable: int = 0
+    quote_unreadable: int = 0
     line: str
     disagree_line: str | None = None
     stale_lines: list[str] = []

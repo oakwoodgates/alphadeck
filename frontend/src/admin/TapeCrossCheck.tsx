@@ -5,7 +5,7 @@ import { Pager } from "./Pager";
 import { DEFAULT_PAGE_SIZE } from "./queueView";
 
 // The tape cross-check on Record freshness (GET /admin/status `missing_closes.crosscheck`; docs/FEED_MONITORS.md "The
-// tape cross-check"): the last pass's stored closes against Massive.com's, and every earlier night's finding still
+// tape cross-check"): what Yahoo answered on the last pass against Massive.com's closes, and every earlier night's finding still
 // true at that pass. READ-ONLY. A finding shows as counts in the plain color over a list that sorts and filters; a
 // clean night is the backend's one quiet line (WB#3). Never paged, so never loud, except the check's own fault, like
 // the missing-close check beside it.
@@ -16,10 +16,10 @@ type Dir = "asc" | "desc";
 
 /** The kinds in the order they are listed: what may be wrong with the tape first. */
 const KINDS: ReadonlyArray<readonly [string, string]> = [
-  ["disagree", "closes disagree"],
+  ["disagree", "prices disagree"],
   ["vendor_gap", "traded, but no stored close"],
   ["stopped_tape", "stopped price tape that traded, no stored close"],
-  ["no_trade", "stored close, but no trade on Massive.com"],
+  ["no_trade", "Yahoo close, but no trade on Massive.com"],
   ["unmapped", "no Massive.com symbol to compare"],
 ];
 const kindWords = (kind: string) => KINDS.find(([k]) => k === kind)?.[1] ?? kind;
@@ -41,7 +41,7 @@ export function findingWords(cc: AdminTapeCrosscheckOut): string | null {
   const gaps = cc.vendor_gap ?? 0;
   const stale = (cc.stale_lines ?? []).length;
   const parts: string[] = [];
-  if (disagree > 0) parts.push(`${disagree} stored ${plural(disagree, "close disagrees", "closes disagree")} with Massive.com`);
+  if (disagree > 0) parts.push(`${disagree} Yahoo ${plural(disagree, "price disagrees", "prices disagree")} with Massive.com`);
   if (gaps > 0) parts.push(`${gaps} ${plural(gaps, "company", "companies")} traded with no stored close`);
   if (stale > 0) parts.push(`${stale} stopped price ${plural(stale, "tape", "tapes")} still trading`);
   return parts.length > 0 ? parts.join(" · ") : null;
@@ -59,7 +59,7 @@ function sortValue(r: Row, key: SortKey): string | number | null {
       return who(r).toUpperCase();
     case "kind":
       return kindRank(r.kind);
-    // how far apart, either way: a stored close at half and one at double rank the same
+    // how far apart, either way: a price at half and one at double rank the same
     case "ratio":
       return r.ratio != null && r.ratio > 0 ? Math.abs(Math.log(r.ratio)) : null;
     default:
@@ -86,9 +86,9 @@ const COLUMNS: ReadonlyArray<readonly [SortKey, string, Dir]> = [
   ["company", "Company", "asc"],
   ["kind", "Finding", "asc"],
   ["session", "Night found", "asc"],
-  ["ours", "Stored close", "desc"],
+  ["ours", "Yahoo", "desc"],
   ["massive", "Massive.com", "desc"],
-  ["ratio", "Stored / Massive.com", "desc"],
+  ["ratio", "Yahoo / Massive.com", "desc"],
 ];
 
 function CrossTable({ rows }: { rows: Row[] }) {
@@ -170,7 +170,11 @@ function CrossTable({ rows }: { rows: Row[] }) {
                 <td>{price(r.massive)}</td>
                 <td>{r.ratio != null ? `x${Number(r.ratio.toPrecision(4))}` : "—"}</td>
                 <td>
-                  {[r.split_shaped ? `near the size of a listed split: ${r.split ?? "unnamed"}` : null, r.otc ? "OTC" : null]
+                  {[
+                    r.by_quote ? "Yahoo sent no close: its last price that day" : null,
+                    r.split_shaped ? `near the size of a listed split: ${r.split ?? "unnamed"}` : null,
+                    r.otc ? "OTC" : null,
+                  ]
                     .filter(Boolean)
                     .join(" · ")}
                 </td>
@@ -240,8 +244,8 @@ export function TapeCrossCheck({ cc }: { cc: AdminTapeCrosscheckOut | null | und
   }
   return (
     <>
-      {/* no findings of its own: say what became of tonight's check above the earlier nights' list */}
-      {earlier && !tonight && (
+      {/* the summary holds the findings: the count per class stands above it */}
+      {found && (
         <div className={`adm-line${tone}`} data-testid="adm-xc-line">
           {cc.line}
         </div>
@@ -252,12 +256,7 @@ export function TapeCrossCheck({ cc }: { cc: AdminTapeCrosscheckOut | null | und
         <summary className={`adm-line${found ? "" : " adm-quiet"}`}>{found ? `Closing prices · ${found}` : cc.line}</summary>
         {found && (
           <div className="adm-sub">
-            {tonight &&
-              `${cc.compared ?? 0} stored closes compared with Massive.com's for ${cc.session ?? "the session"}. `}
-            {tonight &&
-              cc.filled > 0 &&
-              `${cc.filled} more ${cc.filled === 1 ? "is" : "are"} Massive.com's own close, not compared. `}
-            The check changes no price. A finding stays until the stored close for its night agrees with the
+            The check changes no price. A finding stays until Yahoo's stored close for its night agrees with the
             Massive.com close read that night; each pass re-checks it.
           </div>
         )}
