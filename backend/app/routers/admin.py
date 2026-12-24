@@ -696,6 +696,7 @@ def _crosscheck_out(doc: Mapping | None) -> AdminTapeCrosscheckOut | None:
             ),
             judged=int(block.get("judged") or 0),
             compared=int(block.get("compared") or 0),
+            filled=int(block.get("filled") or 0),
             **count,
             line=crosscheck_quiet_line(block),
             disagree_line=crosscheck_disagree_line(block),

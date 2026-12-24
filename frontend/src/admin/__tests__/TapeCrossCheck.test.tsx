@@ -16,6 +16,7 @@ const cc = (extra: Partial<AdminTapeCrosscheckOut> = {}) =>
     status: "on",
     judged: 680,
     compared: 679,
+    filled: 0,
     disagree: 0,
     vendor_gap: 0,
     no_trade: 0,
@@ -61,6 +62,16 @@ describe("TapeCrossCheck", () => {
     expect(summary?.className).toContain("adm-quiet");
     expect(summary?.textContent).toBe(LINE);
     expect(companies()).toEqual(["HALT"]);
+  });
+
+  it("says how many closes were Massive.com's own, only when there are any", () => {
+    render(<TapeCrossCheck cc={{ ...FOUND, compared: 340, filled: 339 }} />);
+    expect(screen.getByTestId("adm-crosscheck").textContent).toContain(
+      "340 stored closes compared with Massive.com's for 2026-10-23. 339 more are Massive.com's own close, not compared. ",
+    );
+    cleanup();
+    render(<TapeCrossCheck cc={FOUND} />);
+    expect(screen.getByTestId("adm-crosscheck").textContent).not.toContain("own close");
   });
 
   it("puts the counts first when it found something, never loud", () => {

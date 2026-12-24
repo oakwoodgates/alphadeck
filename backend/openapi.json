@@ -21051,6 +21051,11 @@
             "title": "Compared",
             "default": 0
           },
+          "filled": {
+            "type": "integer",
+            "title": "Filled",
+            "default": 0
+          },
           "disagree": {
             "type": "integer",
             "title": "Disagree",
@@ -21146,7 +21151,7 @@
           "line"
         ],
         "title": "AdminTapeCrosscheckOut",
-        "description": "The Massive.com TAPE CROSS-CHECK (W6-3a) on the same pass as the missing-close flag: one grouped raw-bars\nread a night, compared with the stored closes \u2014 a monitor (no tape write, never paged, never the cron\nverdict). ``status`` is the read's (``on``, ``off`` = no key or switched off, ``not_served`` = Massive.com had\nnot served the session yet, ``uncached``, ``failed``, ``not_run``) with its ``note``; ``error`` = the check\nitself failed. ``line`` is the backend-authored quiet line; ``disagree_line`` names the disagreements;\n``stale_lines`` one line per open stale price row whose symbol traded on Massive.com that session (\"a vendor\ngap, not a rename\"). The counts are per class, for this session; ``rows`` carry every named company with its\n``kind``. ``earlier`` counts the findings of earlier nights still open (in ``rows`` too, each until the stored\nclose for its session agrees with the Massive.com close read that night), ``earlier_line`` names them, and\n``earlier_error`` says they could not be re-checked on this pass. ``status`` ``unreadable`` (with an ``error``) =\nthe pass's stored result could not be read. ``unreadable`` counts the named companies whose row could not be read\n(missing from ``rows``); ``carried_unreadable`` the earlier findings this pass could not read and so lost."
+        "description": "The Massive.com TAPE CROSS-CHECK (W6-3a) on the same pass as the missing-close flag: one grouped raw-bars\nread a night, compared with the stored closes \u2014 a monitor (no tape write, never paged, never the cron\nverdict). ``status`` is the read's (``on``, ``off`` = no key or switched off, ``not_served`` = Massive.com had\nnot served the session yet, ``uncached``, ``failed``, ``not_run``) with its ``note``; ``error`` = the check\nitself failed. ``line`` is the backend-authored quiet line; ``disagree_line`` names the disagreements;\n``stale_lines`` one line per open stale price row whose symbol traded on Massive.com that session (\"a vendor\ngap, not a rename\"). The counts are per class, for this session; ``filled`` counts the companies whose stored\nclose is Massive.com's own (the price fill's), so it was not compared; ``rows`` carry every named company with its\n``kind``. ``earlier`` counts the findings of earlier nights still open (in ``rows`` too, each until the stored\nclose for its session agrees with the Massive.com close read that night), ``earlier_line`` names them, and\n``earlier_error`` says they could not be re-checked on this pass. ``status`` ``unreadable`` (with an ``error``) =\nthe pass's stored result could not be read. ``unreadable`` counts the named companies whose row could not be read\n(missing from ``rows``); ``carried_unreadable`` the earlier findings this pass could not read and so lost."
       },
       "AdminTapeCrosscheckRowOut": {
         "properties": {

@@ -13,9 +13,9 @@
 window.FLOWCHART_DATA = {
   verified: {
     date: "2026-12-24",
-    fingerprint: "3a92c852f6e44a2f",
+    fingerprint: "cc163b9169df437a",
     files: {
-      "backend/app/routers/admin.py": "870d3c0c8806",
+      "backend/app/routers/admin.py": "3a1bce2aff0e",
       "backend/app/routers/admin_price_feed.py": "1ce77740a7b2",
       "backend/app/routers/admin_splits.py": "4cac06e3cfdf",
       "backend/app/routers/workbench.py": "ddde2124ae34",
@@ -56,7 +56,7 @@ window.FLOWCHART_DATA = {
       "backend/pipeline/split_basis.py": "55b14068dd31",
       "backend/pipeline/split_history.py": "8f34a2041193",
       "backend/pipeline/split_jumps.py": "57ab8ed084f0",
-      "backend/pipeline/tape_crosscheck.py": "ad2a0d914cba",
+      "backend/pipeline/tape_crosscheck.py": "f8a2e58f2b49",
       "backend/pipeline/tape_health.py": "e99bd2035003",
       "backend/replay/pit.py": "a4c8a4e6ba33",
       "backend/repositories/price_feed_repo.py": "23fd0ca796f5",
@@ -447,7 +447,7 @@ window.FLOWCHART_DATA = {
       summary: "Four monitors read what tonight's legs stored; none writes a bar. Missing closes, the Massive.com cross-check, the split-basis scan and unlisted split-shaped jumps.",
       details: [
         "Missing closes (`run_missing_closes`): every live basket company with no close for tonight's session, judged on every scheduled session settled at the run. Quiet count nightly; loud on Admin once still missing after a later session's pass, and the same night when more than 10% of the judged companies have no close; never paged. Stale, onboarding and tape-less companies are left out. Only tonight's session is judged for a new entry: an entry is carried forward until the bar arrives, the tape reads stale or the name leaves the basket, and a hole not caught on its own night never enters the list. Beside it, the companies whose close for the session came from Massive.com are counted and the first few named, loud past the same 10% (never the cron verdict). A name whose leg failed (a 404 included) is listed with reason `fetch_error`.",
-        "Cross-check (`run_tape_crosscheck`): tonight's stored close against Massive.com's raw grouped day: `disagree` (log ratio past `tape_crosscheck_tolerance`), `vendor_gap` (Massive.com traded, nothing stored), `no_trade`, `unmapped`. A close the fill took from that file agrees by construction. A stale price row whose symbol traded tonight is a vendor gap, not a rename. An earlier night's finding is carried until that night's stored close agrees.",
+        "Cross-check (`run_tape_crosscheck`): tonight's stored close against Massive.com's raw grouped day: `disagree` (log ratio past `tape_crosscheck_tolerance`), `vendor_gap` (Massive.com traded, nothing stored), `no_trade`, `unmapped`. A close the fill took from that file is counted apart (`filled`), not compared. A stale price row whose symbol traded tonight is a vendor gap, not a rename. An earlier night's finding is carried until that night's stored close agrees.",
         "Split basis (`run_split_scan`): a stored tape mixing two split bases (an island, a cliff, a flap); flag only; a new defect is named on the run's health lines.",
         "Jumps (`run_jump_scan`): a split-shaped step the split-night hold released after 3 sessions with no split listed near it goes to Admin Splits and one quiet line, never a page."
       ],

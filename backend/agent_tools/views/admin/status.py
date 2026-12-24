@@ -145,6 +145,7 @@ CROSSCHECK_KEYS = (
     "tolerance",
     "judged",
     "compared",
+    "filled",
     "disagree",
     "vendor_gap",
     "no_trade",

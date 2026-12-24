@@ -1,6 +1,6 @@
 # Views and decisions flowchart
 
-> **Verified against code, 2026-12-23.** The 27 backend files this chart cites are unchanged since that check (docstrings, comments and whitespace aside).
+> **Verified against code, 2026-12-24.** The 27 backend files this chart cites are unchanged since that check (docstrings, comments and whitespace aside).
 
 What each screen a user reads is built from and when, traced from the code: the request and its workspace, the Board and a card's live call against the record, the call cache and what moves it, the member panel, display signals and data flags, how a dashboard registers, computes, caches and is warmed, the MCP tools' reads, and what a user writes back from these screens. Read this companion beside the interactive chart, [views-and-decisions.html](./views-and-decisions.html); the owning docs are `docs/BOARD.md`, `docs/DASHBOARDS.md` and `docs/AGENT_TOOLS.md`.
 

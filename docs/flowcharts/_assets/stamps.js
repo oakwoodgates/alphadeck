@@ -153,7 +153,7 @@ window.FLOWCHART_STAMPS = {
   },
   "views-and-decisions": {
     "state": "verified",
-    "date": "2026-12-23",
+    "date": "2026-12-24",
     "count": 27,
     "changed": []
   }

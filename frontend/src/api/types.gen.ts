@@ -9661,7 +9661,8 @@ export interface components {
          *     not served the session yet, ``uncached``, ``failed``, ``not_run``) with its ``note``; ``error`` = the check
          *     itself failed. ``line`` is the backend-authored quiet line; ``disagree_line`` names the disagreements;
          *     ``stale_lines`` one line per open stale price row whose symbol traded on Massive.com that session ("a vendor
-         *     gap, not a rename"). The counts are per class, for this session; ``rows`` carry every named company with its
+         *     gap, not a rename"). The counts are per class, for this session; ``filled`` counts the companies whose stored
+         *     close is Massive.com's own (the price fill's), so it was not compared; ``rows`` carry every named company with its
          *     ``kind``. ``earlier`` counts the findings of earlier nights still open (in ``rows`` too, each until the stored
          *     close for its session agrees with the Massive.com close read that night), ``earlier_line`` names them, and
          *     ``earlier_error`` says they could not be re-checked on this pass. ``status`` ``unreadable`` (with an ``error``) =
@@ -9691,6 +9692,11 @@ export interface components {
              * @default 0
              */
             compared: number;
+            /**
+             * Filled
+             * @default 0
+             */
+            filled: number;
             /**
              * Disagree
              * @default 0

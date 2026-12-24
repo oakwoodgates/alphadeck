@@ -254,6 +254,9 @@ export function TapeCrossCheck({ cc }: { cc: AdminTapeCrosscheckOut | null | und
           <div className="adm-sub">
             {tonight &&
               `${cc.compared ?? 0} stored closes compared with Massive.com's for ${cc.session ?? "the session"}. `}
+            {tonight &&
+              cc.filled > 0 &&
+              `${cc.filled} more ${cc.filled === 1 ? "is" : "are"} Massive.com's own close, not compared. `}
             The check changes no price. A finding stays until the stored close for its night agrees with the
             Massive.com close read that night; each pass re-checks it.
           </div>

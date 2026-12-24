@@ -133,8 +133,10 @@ the stale advice to look for a rename is wrong there. No key, `ALPHADECK_TAPE_CR
 Massive.com has not served yet (a 403) or a failed read is a status on the block; nothing is judged. The switch
 turns off the check, not the file, which is still read while the price fill is on. The check never
 writes the tape; the price leg's fill does, from the same grouped day ([INGEST](INGEST.md)), and
-the pass prints one quiet line counting the sessions it filled. A filled close is the file's own, so it agrees by
-construction: the check says nothing about it. Admin shows the newest judged pass's findings and the
+the pass prints one quiet line counting the sessions it filled. A close the fill wrote is the file's own, so
+comparing it proves nothing: it is counted apart (`filled` on the block, "N are Massive.com's own close, not
+compared" on the line), never in `compared` and never a `disagree`. Once Yahoo's close replaces it, a later judging
+of that session compares it. Admin shows the newest judged pass's findings and the
 earlier ones still open ([ADMIN](ADMIN.md), "Record freshness").
 
 A `disagree`, a `vendor_gap` or a stopped tape that traded stays open until our stored close for the night it was

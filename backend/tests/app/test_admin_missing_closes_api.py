@@ -210,19 +210,20 @@ def _crosscheck(session: date):
         / "grouped"
         / f"{session.isoformat()}.json"
     ).read_text("utf-8")
-    ids = {t: uuid.uuid4() for t in ("SNDK", "SCNI", "AITX", "MARA")}
+    ids = {t: uuid.uuid4() for t in ("SNDK", "SCNI", "AITX", "MARA", "BRK-B")}
     sndk_split = ListedSplit(
         date(2026, 11, 20), date(2026, 11, 20), Decimal(1), Decimal(8), "confirmed"
     )
     out = tc.judge(
         session=session,
         asof=session,
-        judged=[tc.Name(ids["AITX"], "AITX"), tc.Name(ids["MARA"], "MARA")],
+        judged=[tc.Name(ids[t], t) for t in ("AITX", "MARA", "BRK-B")],
         stale=[
             tc.Name(ids["SNDK"], "SNDK", edge=date(2026, 11, 19)),
             tc.Name(ids["SCNI"], "SCNI", edge=date(2026, 11, 18)),
         ],
-        stored={ids["MARA"]: Decimal("5.42")},
+        stored={ids["MARA"]: Decimal("5.42"), ids["BRK-B"]: Decimal("579.32")},
+        filled={ids["BRK-B"]},  # the price fill's own close
         massive=parse_grouped(text, session=session),
         listed={ids["SNDK"]: [sndk_split]},
         tolerance=0.02,
@@ -260,15 +261,11 @@ def test_the_CROSSCHECK_rides_the_missing_close_flag_and_marks_the_stale_rows_th
     body = client.get("/admin/status").json()
     got = body["missing_closes"]["crosscheck"]
     assert got["line"] == (
-        "Massive.com cross-check · Nov 25: 1 compared, 0 disagree; Massive.com traded 1 we have no close "
-        "for: AITX 0.0002"
+        "Massive.com cross-check · Nov 25: 1 compared, 0 disagree; 1 is Massive.com's own close, not "
+        "compared; Massive.com traded 1 we have no close for: AITX 0.0002"
     )
-    assert (got["status"], got["session"], got["judged"], got["compared"]) == (
-        "on",
-        "2026-11-25",
-        2,
-        1,
-    )
+    assert (got["status"], got["session"]) == ("on", "2026-11-25")
+    assert (got["judged"], got["compared"], got["filled"]) == (3, 1, 1)
     assert (got["vendor_gap"], got["disagree"], got["no_trade"], got["unmapped"]) == (1, 0, 0, 0)
     assert [(r["ticker"], r["kind"], r["massive"], r["otc"]) for r in got["rows"]] == [
         ("AITX", "vendor_gap", 0.0002, True)

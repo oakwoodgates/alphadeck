@@ -13,9 +13,9 @@
 window.FLOWCHART_DATA = {
   verified: {
     date: "2026-12-24",
-    fingerprint: "fcc8fdf45d5093fa",
+    fingerprint: "631d0eeb936dec06",
     files: {
-      "backend/app/routers/admin.py": "870d3c0c8806",
+      "backend/app/routers/admin.py": "3a1bce2aff0e",
       "backend/app/routers/admin_insider_amendments.py": "7d725291b68f",
       "backend/app/routers/admin_insider_holds.py": "f3a46b0e9b77",
       "backend/app/routers/admin_issues.py": "ed5806d79c6b",
@@ -41,7 +41,7 @@ window.FLOWCHART_DATA = {
       "backend/pipeline/split_jumps.py": "57ab8ed084f0",
       "backend/pipeline/split_unplaced.py": "4ede0304d95f",
       "backend/pipeline/successor_cik.py": "1e3d818a175d",
-      "backend/pipeline/tape_crosscheck.py": "ad2a0d914cba",
+      "backend/pipeline/tape_crosscheck.py": "f8a2e58f2b49",
       "backend/radar/shell_sweep.py": "ae1f64efd47e",
       "backend/repositories/price_feed_repo.py": "23fd0ca796f5",
     }
@@ -484,7 +484,7 @@ window.FLOWCHART_DATA = {
       summary: "Tonight's stored close for each company the missing-close check judged, against Massive.com's raw grouped day: disagree, vendor gap, no trade, unmapped.",
       details: [
         "Also each open stale price row whose symbol traded tonight: a vendor gap, not a rename.",
-        "`ALPHADECK_TAPE_CROSSCHECK=false` turns the check off, not the file: the price fill still reads it. A close the fill took from the file agrees by construction.",
+        "`ALPHADECK_TAPE_CROSSCHECK=false` turns the check off, not the file: the price fill still reads it. A close the fill took from the file is counted apart (`filled`), not compared.",
         "Writes no bar; never paged, never a call input. Rides the artifact as `tape_crosscheck`, plus a quiet cron-log line and one `disagrees:` line; off, not served yet, uncached or failed is a status.",
         "Then the earlier passes' findings in the artifacts (`open_findings`), re-checked (`recheck`) against the newest stored close for the night each was found: one that agrees with the Massive.com close read that night leaves, the rest ride `carried`. No Massive.com request; it runs even with no grouped day.",
         "A stopped tape is one finding under its first night. No trade and unmapped are not carried. A failed re-check keeps every finding and sets `carried_error`. An earlier finding that cannot be read is no longer carried; the pass counts it (`carried_unreadable`) and Admin says so.",
@@ -1317,7 +1317,7 @@ window.FLOWCHART_DATA = {
     { src: "Called-off check", raw: "the listed split, the filing, its label", col: "`split_detect.called_off`, `called_off_new`, `called_off_error`", note: "The Splits panel matches again on read; the error is a Nightly issues line.", node: "CO_SCAN" },
     { src: "Jump scan", raw: "the step, the bars after it", col: "No store: one cron-log line", note: "The Splits panel runs the same scan live.", node: "JU_SCAN" },
     { src: "Missing closes", raw: "per company: session, edge, reason, first seen, checks, loud, usually late, OTC", col: "`missing_closes` (missing, still missing, arrived, resolved, filled)", note: "Carried to the next pass, which re-checks each entry.", node: "MC_SCAN" },
-    { src: "Tape cross-check", raw: "per company: kind, stored and vendor close; stale rows that traded", col: "`tape_crosscheck`", note: "Record freshness draws the newest judged pass's, its `carried` earlier findings included.", node: "XC_SCAN" },
+    { src: "Tape cross-check", raw: "per company: kind, stored and vendor close; how many closes were the vendor's own; stale rows that traded", col: "`tape_crosscheck`", note: "Record freshness draws the newest judged pass's, its `carried` earlier findings included.", node: "XC_SCAN" },
     { src: "Massive.com reference", raw: "listed, active, type, delisted date, traded on", col: "`massive_ref` on each stale row", note: "Later passes carry the read.", node: "MR_SCAN" },
     { src: "Rename probe", raw: "candidates with overlap and ratio, the recommended symbol, class marks", col: "`rename_probe.rows`, `rename_probe.unpriced`", note: "A recommendation only.", node: "RP_SCAN" },
     { src: "Auto-adopt", raw: "from and to symbol, overlap, ratio", col: "`price_symbol_change`, `security_master.price_symbol`; `rename_probe.auto_adopted`", note: "One of the two database writes after the loop; the shell sweep is the other.", node: "AA_SCAN" },

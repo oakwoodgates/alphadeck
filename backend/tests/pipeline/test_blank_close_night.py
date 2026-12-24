@@ -22,6 +22,7 @@ from ingest.prices.gap_fill import SCOPE_SPLIT, SCOPE_TONIGHT, GapSource
 from pipeline import daily
 from pipeline import ingest_thesis as IT
 from pipeline import missing_closes as mc
+from pipeline import tape_crosscheck as tc
 from tests.pipeline.test_ingest_thesis import _FakeClient, _FakePriceSource, _subs
 
 TUE, WED, THU, FRI = (date(2026, 12, d) for d in (15, 16, 17, 18))
@@ -122,6 +123,22 @@ def _check(results, session, payloads=()) -> mc.MissingCloses:
     return out
 
 
+def _cross(results, session, file) -> tc.TapeCrossCheck:
+    out = tc.run_tape_crosscheck(
+        results=[daily.ThesisRunResult(thesis_id=uuid.uuid4(), name="T", ingested=results)],
+        asof=session,
+        allow_live=True,
+        grouped=tc.GroupedFetch(session, tc.STATUS_ON, None, file),
+        tenant_id=DATA_TENANT_ID,
+        connect=connect,
+        payloads=list,
+        clock=lambda: 0.0,
+        tolerance=0.02,
+    )
+    assert out.error is None and out.evaluated
+    return out
+
+
 def _doc(out: mc.MissingCloses, *, catch_up: bool = False) -> dict:
     return {"status": "finished", "mode": "live", "catch_up": catch_up, **out.payload()}
 
@@ -155,6 +172,15 @@ def test_a_night_of_blank_closes_is_filled_from_tonights_file(db, monkeypatch, b
     assert f"CLOSES FROM MASSIVE.COM — {line}" in mc.report_lines(out)
     assert mc.standing_filled_night([_doc(out)]) == line
 
+    # the cross-check compares only Yahoo's closes (10 against the file's 11.5), never the file's with itself
+    cross = _cross(walked, THU, _file(THU, tickers))
+    assert (cross.judged, cross.compared, cross.filled) == (N, N - n_blank, n_blank)
+    assert [r.ticker for r in cross.disagree] == tickers[n_blank:]
+    assert tc.quiet_line(cross) == (
+        f"Massive.com cross-check · Dec 17: {N - n_blank} compared, {N - n_blank} disagree; "
+        f"{n_blank} are Massive.com's own close, not compared"
+    )
+
     # the same night again: the tables do not grow, and the night still says what filled it
     again = _walk(db, monkeypatch, tid, THU, blank=blank, file=_file(THU, tickers))
     assert _count(db, "fact_price_eod") == bars + N and _count(db, "price_bar_fill") == n_blank
@@ -167,6 +193,8 @@ def test_a_night_of_blank_closes_is_filled_from_tonights_file(db, monkeypatch, b
     later = _walk(db, monkeypatch, tid, FRI, file=_file(FRI, tickers))
     assert _count(db, "fact_price_eod") == bars + 2 * N + n_blank
     assert _count(db, "price_bar_fill") == n_blank
+    replaced = _cross(later, THU, _file(THU, tickers))  # Yahoo's close is the newest version again
+    assert (replaced.compared, replaced.filled) == (N, 0)
     clean = _check(later, FRI, [_doc(out)])
     assert clean.filled == () and mc.filled_line(clean) is None
     assert mc.standing_filled_night([_doc(clean), _doc(out)]) is None

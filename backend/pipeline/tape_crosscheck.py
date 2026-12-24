@@ -10,7 +10,7 @@ stored close for its night agrees with the Massive.com close read that night.
 from __future__ import annotations
 
 import math
-from collections.abc import Callable, Iterable, Mapping, Sequence
+from collections.abc import Callable, Collection, Iterable, Mapping, Sequence
 from dataclasses import dataclass, field, replace
 from datetime import date
 from decimal import Decimal
@@ -214,6 +214,7 @@ class TapeCrossCheck:
     tolerance: float | None = None
     judged: int = 0
     compared: int = 0
+    filled: int = 0  # the stored close is Massive.com's own (the price fill's): not compared
     excluded: dict[str, int] = field(default_factory=dict)
     disagree: tuple[CrossRow, ...] = ()
     vendor_gap: tuple[CrossRow, ...] = ()
@@ -244,6 +245,7 @@ class TapeCrossCheck:
                 "tolerance": self.tolerance,
                 "judged": self.judged,
                 "compared": self.compared,
+                "filled": self.filled,
                 "excluded": dict(self.excluded),
                 "disagree": [r.to_json() for r in self.disagree],
                 "vendor_gap": [r.to_json() for r in self.vendor_gap],
@@ -354,10 +356,12 @@ def judge(
     massive: GroupedDay,
     listed: Mapping[UUID, Sequence[ListedSplit]],
     tolerance: float,
+    filled: Collection[UUID] = (),
 ) -> TapeCrossCheck:
     """The classes in the module docstring, pure over its inputs. ``stored`` = the session's newest
     stored close per judged company (absent = no bar); ``massive`` = the session's grouped day;
-    ``listed`` = each company's split list; ``asof`` = the pass's as-of (the store's scale)."""
+    ``listed`` = each company's split list; ``asof`` = the pass's as-of (the store's scale);
+    ``filled`` = the companies whose stored close the price fill took from Massive.com."""
     out = TapeCrossCheck(
         evaluated=True,
         status=STATUS_ON,
@@ -376,7 +380,7 @@ def judge(
     gaps: list[CrossRow] = []
     no_trade: list[CrossRow] = []
     unmapped: list[CrossRow] = []
-    compared = 0
+    compared = own = 0
     for n in judged:
         splits = list(listed.get(n.security_id, ()))
         sym = n.massive
@@ -399,6 +403,9 @@ def judge(
         if ours is None:
             gaps.append(row)
             continue  # quiet: listed as a vendor gap
+        if n.security_id in filled:
+            own += 1
+            continue  # quiet: counted as filled; Massive.com's close against itself proves nothing
         compared += 1
         off, ratio = _disagrees(ours, theirs, tolerance)
         if off:
@@ -439,6 +446,7 @@ def judge(
         )
     out.judged = len(judged)
     out.compared = compared
+    out.filled = own
     out.disagree = tuple(sorted(disagree, key=_order))
     out.vendor_gap = tuple(sorted(gaps, key=_order))
     out.no_trade = tuple(sorted(no_trade, key=_order))
@@ -630,12 +638,17 @@ def fetch_grouped(
     return GroupedFetch(asof, status, note, day, duration_s=round(clock() - t0, 3))
 
 
-# the session's NEWEST stored version per company (the ``stored_bars`` pick: newest ``recorded_at`` wins)
+# the session's NEWEST stored version per company (the ``stored_bars`` pick: newest ``recorded_at`` wins), and
+# whether the price fill wrote THAT version: a fill a later Yahoo close replaced is Yahoo's again
 _STORED_SQL = """
-    SELECT DISTINCT ON (security_id) security_id, close
-      FROM fact_price_eod
-     WHERE tenant_id = %(tenant_id)s AND security_id = ANY(%(ids)s) AND d = %(d)s
-     ORDER BY security_id, recorded_at DESC
+    SELECT s.security_id, s.close,
+           EXISTS (SELECT 1 FROM price_bar_fill f
+                    WHERE f.tenant_id = %(tenant_id)s AND f.security_id = s.security_id
+                      AND f.d = %(d)s AND f.bar_recorded_at = s.recorded_at) AS filled
+      FROM (SELECT DISTINCT ON (security_id) security_id, close, recorded_at
+              FROM fact_price_eod
+             WHERE tenant_id = %(tenant_id)s AND security_id = ANY(%(ids)s) AND d = %(d)s
+             ORDER BY security_id, recorded_at DESC) s
 """
 
 
@@ -646,18 +659,21 @@ def read_facts(
     tenant_id: UUID,
     judged: Sequence[UUID],
     listed_for: Sequence[UUID],
-) -> tuple[dict[UUID, Decimal], dict[UUID, list[ListedSplit]]]:
-    """``(stored, listed)`` — SELECTs only (transaction control is the caller's): the session's newest stored
-    close per judged company, and the split list (the newest version of each split) of every named company,
-    in one batched read."""
+) -> tuple[dict[UUID, Decimal], set[UUID], dict[UUID, list[ListedSplit]]]:
+    """``(stored, filled, listed)`` — SELECTs only (transaction control is the caller's): the session's newest
+    stored close per judged company, the companies whose close the price fill wrote, and the split list (the
+    newest version of each split) of every named company."""
     stored: dict[UUID, Decimal] = {}
+    filled: set[UUID] = set()
     if judged:
         with conn.cursor() as cur:
             cur.execute(_STORED_SQL, {"tenant_id": tenant_id, "ids": list(judged), "d": session})
             for r in cur.fetchall():
                 if r["close"] is not None:
                     stored[r["security_id"]] = Decimal(str(r["close"]))
-    return stored, _read_splits(conn, tenant_id=tenant_id, ids=listed_for)
+                if r["filled"]:
+                    filled.add(r["security_id"])
+    return stored, filled, _read_splits(conn, tenant_id=tenant_id, ids=listed_for)
 
 
 def _read_splits(
@@ -838,12 +854,13 @@ def _judge_tonight(
         ids = [n.security_id for n in judged]
         named = sorted({*ids, *(n.security_id for n in stale)})
         stored: dict[UUID, Decimal] = {}
+        filled: set[UUID] = set()
         listed: dict[UUID, list[ListedSplit]] = {}
         if named:
             conn = connect()
             try:
                 conn.read_only = True  # the monitor reads; structurally it cannot write a row
-                stored, listed = read_facts(
+                stored, filled, listed = read_facts(
                     conn, session=asof, tenant_id=tenant_id, judged=ids, listed_for=named
                 )
                 conn.rollback()  # end the read-only transaction; nothing to keep
@@ -858,6 +875,7 @@ def _judge_tonight(
             massive=grouped.day,
             listed=listed,
             tolerance=tolerance,
+            filled=filled,
         )
         out.excluded = excluded
     except Exception as e:  # noqa: BLE001  # quiet: the check's ``error`` prints as FAILED
@@ -934,6 +952,8 @@ def quiet_line(cc: TapeCrossCheck | Mapping) -> str:
         f"{day}: {int(b.get('compared') or 0):,} compared, {len(disagree)} disagree"
         + (f" ({shaped} split-shaped)" if shaped else "")
     ]
+    if own := int(b.get("filled") or 0):
+        parts.append(f"{own:,} {'is' if own == 1 else 'are'} Massive.com's own close, not compared")
     gaps = _rows(b, "vendor_gap")
     if gaps:
         parts.append(
