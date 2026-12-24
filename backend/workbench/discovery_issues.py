@@ -76,6 +76,9 @@ def build_studio_gaps(report: Any) -> list[str]:
     unread = _n(getattr(report, "tail_unparsed_count", 0))
     if unread:
         parts.append(f"{_plural(unread, 'sweep line', 'sweep lines')} not read")
+    left_out = _n(getattr(report, "tail_left_out_count", 0))
+    if left_out:
+        parts.append(f"{_plural(left_out, 'sweep line', 'sweep lines')} left out")
     # each entry is fixed words and counts (``discovery_v2``): never a term, a name or a ticker
     failed_nets = [n for n in (getattr(report, "failed_nets", None) or []) if isinstance(n, str)]
     if failed_nets:
@@ -111,6 +114,11 @@ def build_studio_gaps(report: Any) -> list[str]:
     )
     if attempted > grounded:
         parts.append(f"grounding {grounded} of {attempted} (a model batch failed or was cut off)")
+    no_text = _n(getattr(report, "business_text_unread", 0))
+    if no_text:
+        parts.append(f"business text not read for {_plural(no_text, 'name', 'names')}")
+    if getattr(report, "run_not_saved", False):
+        parts.append("the run was not saved")
     return parts
 
 

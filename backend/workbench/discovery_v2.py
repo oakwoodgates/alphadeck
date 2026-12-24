@@ -22,6 +22,7 @@ from uuid import UUID
 import psycopg
 from pydantic import Field
 
+from corpus.embedder import watch_failures
 from domain.base import DomainModel
 from domain.enums import InstrumentKind, TermTier
 from domain.market_time import market_today
@@ -124,6 +125,19 @@ _TAIL_TYPE_LABELS = frozenset({"ADR", "ADS", "ETF", "SPAC", "OTC"})
 _TAIL_RAW_CLIP = 200
 _TAIL_NAME_CLIP = 120
 _TAIL_UNPARSED_SAMPLE = 10
+# Words a heading or a sentence puts in parentheses that would read as a symbol: a line with only these is not a
+# company line that lost its bullet. A bullet line never consults this.
+_TAIL_HEADING_WORDS = _TAIL_TYPE_LABELS | {
+    "DBA",
+    "IPO",
+    "IPOS",
+    "ADRS",
+    "SPACS",
+    "US",
+    "USA",
+    "SEC",
+}
+_TAIL_LOOSE_NAME_WORDS = 8  # a longer run of words before the parenthesis is a sentence, not a name
 
 SubTier = Literal["1a", "1b", "2a", "2b", "3a", "3b", "3c"]
 
@@ -495,6 +509,9 @@ class MultiNetRunReport(DomainModel):
     # bullet lines of the tail-sweep that did not parse: each still surfaced as an unresolved name (#9)
     tail_unparsed_count: int = 0
     tail_unparsed_lines: list[str] = Field(default_factory=list)  # up to ten, clipped
+    # lines of the tail-sweep that name a company but are not bullets, so the name is in no row of the run
+    tail_left_out_count: int = 0
+    tail_left_out_lines: list[str] = Field(default_factory=list)  # up to ten, clipped
     enriched_count: int = 0  # names whose SEC company details were stored (a steward's run) or read
     # Tier 1 and 2 names whose SEC company details the run asked for (at most ``_MAX_ENRICH_CIKS``) and read
     enrich_attempted: int = 0
@@ -508,6 +525,12 @@ class MultiNetRunReport(DomainModel):
     # names sent to the grounding model (at most ``_MAX_GROUND_CANDIDATES``): fewer grounded than attempted means a
     # batch failed or a row was skipped, and those names carry ``grounded: false`` (never shown as screened, #9)
     grounding_attempted: int = 0
+    # names screened without their stored business text, because the read of it failed: the model saw only what
+    # the search quoted, and no purity could be estimated
+    business_text_unread: int = 0
+    # the run's own file could not be written, so it is in no past-runs list. Set after the write: always
+    # ``False`` in a saved file
+    run_not_saved: bool = False
 
 
 class MultiNetDiscoveryResult(DomainModel):
@@ -660,8 +683,9 @@ def _run_corpus_net(
     accums: dict[UUID, _CandidateAccum],
     report: MultiNetRunReport | None = None,
 ) -> int:
-    """Net 2: Local SEC business corpus hybrid search. Fail-open: a failed or missing search is named in
-    ``report.failed_nets`` and a hit with no company id is counted, never dropped silently (#9)."""
+    """Net 2: Local SEC business corpus hybrid search. Fail-open: a failed or missing search, or one whose
+    by-meaning half got no vector, is named in ``report.failed_nets``, and a hit with no company id is
+    counted (#9)."""
     try:
         search_mod = importlib.import_module("corpus.search")
         hybrid_search = getattr(search_mod, "hybrid_search", None)
@@ -698,14 +722,23 @@ def _run_corpus_net(
     run_queries = [(seg, q) for seg, q in queries if q.strip()]
     failed_queries = 0
     no_id = 0
+    words_only: set[str] = set()  # the queries the embedding provider gave no vector for
+
+    def _search(query: str, **kw: Any) -> Any:
+        with watch_failures() as failed:
+            found = hybrid_search(conn, query, **kw)
+        if failed:
+            words_only.add(query)
+        return found
+
     for seg_label, query_text in run_queries:
         try:
             with _savepoint(conn):
-                hits = hybrid_search(conn, query_text, tenant_id=data_tenant_id)
+                hits = _search(query_text, tenant_id=data_tenant_id)
         except TypeError:  # quiet: tried again without the tenant; a second failure is counted
             try:
                 with _savepoint(conn):
-                    hits = hybrid_search(conn, query_text)
+                    hits = _search(query_text)
             except Exception as exc:  # noqa: BLE001
                 _log.warning("discovery_v2: corpus search failed (fail-open): %s", exc)
                 failed_queries += 1
@@ -774,6 +807,10 @@ def _run_corpus_net(
         if failed_queries:
             report.failed_nets.append(
                 f"business-text search ({failed_queries} of {len(run_queries)} queries)"
+            )
+        if words_only:
+            report.failed_nets.append(
+                f"business-text search by meaning ({len(words_only)} of {len(run_queries)} queries)"
             )
     return hits_count
 
@@ -1191,7 +1228,7 @@ def _parse_tail_sweep_lines(synthesis: str | None) -> tuple[list[_TailEntry], li
     for line in synthesis.splitlines():
         b = _TAIL_BULLET_RE.match(line)
         if not b:
-            continue
+            continue  # quiet: a company line with no bullet is named by _tail_lines_left_out
         body = b.group(1).replace("**", "").replace("__", "")
         if not re.search(r"[A-Za-z0-9]", body):
             continue  # quiet: a bare rule or a stray marker: nothing to show
@@ -1204,6 +1241,48 @@ def _parse_tail_sweep_lines(synthesis: str | None) -> tuple[list[_TailEntry], li
     return out, [e.raw for e in out if e.raw]
 
 
+def _loose_company(line: str) -> str | None:
+    """The company a line outside the bullet format names: its ticker, else its name, casefolded. ``None`` for
+    a heading or a sentence. Two shapes count: a short ``Name (TICKER)`` that ends there or goes on after a
+    separator or comma, and a table row with a symbol in a cell after the first."""
+    text = line.replace("**", "").replace("__", "").strip()
+    found: list[tuple[str, tuple[str | None, str | None] | None]] = []  # (name, ticker spec)
+    if text.startswith("|"):
+        cells = [c.strip() for c in text.strip("|").split("|")]
+        if not {c.casefold() for c in cells} & {"ticker", "symbol"}:  # else the header row
+            found = [
+                (cells[0], _parse_ticker_spec(c)) for c in cells[1:] if c not in _TAIL_HEADING_WORDS
+            ]
+    else:
+        for m in _TAIL_PAREN_RE.finditer(text):
+            rest = _TAIL_PAREN_RE.sub("", text[m.end() :])
+            ends = not rest.strip(" .:") or rest.lstrip().startswith(",")
+            spec = _parse_ticker_spec(m.group(1))
+            if not (ends or _TAIL_SEP_RE.match(rest)) or m.group(1).upper() in _TAIL_HEADING_WORDS:
+                continue  # quiet: the parenthesis sits in a sentence, or holds a heading's word
+            if spec is not None and spec[0] is None and not rest.strip(" .:"):
+                continue  # quiet: a heading such as "Mentioned for completeness (private):"
+            found.append((text[: m.start()], spec))
+    for raw_name, spec in found:
+        name = _clean_tail_name(raw_name)
+        if spec is not None and name and len(name.split()) <= _TAIL_LOOSE_NAME_WORDS:
+            return (spec[0] or name).casefold()
+    return None
+
+
+def _tail_lines_left_out(synthesis: str | None, known: Iterable[str]) -> list[str]:
+    """The lines (clipped) that name a company outside the bullet format, once per company, unless ``known``
+    (tickers and names already in the run) has it. They are reported, never made a row."""
+    seen = {k.casefold() for k in known}
+    out: list[str] = []
+    for line in (synthesis or "").splitlines():
+        company = None if _TAIL_BULLET_RE.match(line) else _loose_company(line)
+        if company is not None and company not in seen:
+            seen.add(company)
+            out.append(line.strip()[:_TAIL_RAW_CLIP])
+    return out
+
+
 def _parse_tail_sweep_entries(synthesis: str | None) -> list[tuple[str, str | None, str | None]]:
     """``(name, ticker_or_none, role_note_or_none)`` for every company line (``_parse_tail_sweep_lines``)."""
     return [(e.name, e.ticker, e.role) for e in _parse_tail_sweep_lines(synthesis)[0]]
@@ -1214,8 +1293,9 @@ def _load_corpus_profiles(
     security_ids: Iterable[UUID],
     *,
     tenant_id: UUID,
-) -> dict[UUID, dict[str, Any]]:
-    """Load latest stored ``item1_text``, ``segment_text``, and ``source_url`` from Postgres (fail-open)."""
+) -> dict[UUID, dict[str, Any]] | None:
+    """Load latest stored ``item1_text``, ``segment_text``, and ``source_url`` from Postgres (fail-open).
+    ``None`` when the read failed, which is not the same as no text stored."""
     ids = list(dict.fromkeys(security_ids))
     if not ids:
         return {}
@@ -1271,11 +1351,11 @@ def _load_corpus_profiles(
             }
             for r in rows
         }
-    except Exception as exc:  # noqa: BLE001 — fail-open
+    except Exception as exc:  # noqa: BLE001  # quiet: counted in ``business_text_unread``
         _log.warning(
             "discovery_v2: corpus profile lookup skipped (%s: %s)", type(exc).__name__, exc
         )
-        return {}
+        return None
 
 
 def run_multinet_discovery(
@@ -1561,6 +1641,11 @@ def run_multinet_discovery(
     # bind).
     if tail_sweep.synthesis:
         tail_entries, _ = _parse_tail_sweep_lines(tail_sweep.synthesis)
+        in_run = [e.ticker or e.name for e in tail_entries]
+        in_run += [acc.ticker for acc in accums.values() if acc.ticker]
+        left_out = _tail_lines_left_out(tail_sweep.synthesis, in_run)
+        report.tail_left_out_count = len(left_out)
+        report.tail_left_out_lines = left_out[:_TAIL_UNPARSED_SAMPLE]
         carried: list[str] = []  # the unread lines, one per unresolved row that carries it
         tail_tickers = [e.ticker for e in tail_entries if e.ticker]
         tail_ticker_ids = (
@@ -1692,6 +1777,9 @@ def run_multinet_discovery(
         },
     )
     profiles = _load_corpus_profiles(conn, to_ground_sids, tenant_id=data_tenant_id)
+    if profiles is None:
+        report.business_text_unread = len(to_ground_sids)
+        profiles = {}
     available_segments = [
         s.label
         for s in thesis.segments

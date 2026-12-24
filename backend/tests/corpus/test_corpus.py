@@ -28,6 +28,7 @@ from corpus.embedder import (
     get_embedder,
     pack_f16,
     unpack_f16,
+    watch_failures,
 )
 from corpus.extract_sections import (
     MAX_SECTION_CHARS,
@@ -287,6 +288,25 @@ def test_get_embedder_selection_and_noop_fallback(monkeypatch: pytest.MonkeyPatc
     v_no_key = VoyageEmbedder(api_key="")
     assert v_no_key.embed_documents(["abc"]) == [b""]
     assert v_no_key.embed_query("abc") == b""
+
+
+def test_a_call_that_gives_no_vectors_is_told_to_an_open_watch(monkeypatch) -> None:
+    import httpx
+
+    def down(*args, **kwargs):
+        raise httpx.ConnectError("down")
+
+    monkeypatch.setattr(httpx, "Client", down)
+    voyage = VoyageEmbedder(api_key="k", model_name="v")
+    with watch_failures() as failed:
+        assert voyage.embed_query("abc") == b""
+        assert OpenAIEmbedder(api_key="k", model_name="o").embed_documents(["a", "b"]) == [b"", b""]
+        assert VoyageEmbedder(api_key="", model_name="no-key").embed_query("abc") == b""
+        assert NoOpEmbedder().embed_query("abc") == b""  # no provider set up: nothing failed
+        assert voyage.embed_query("  ") == b""
+    assert failed == ["v", "o", "no-key"]
+    voyage.embed_query("abc")  # outside the watch
+    assert len(failed) == 3
 
 
 # ---------------------------------------------------------------------------

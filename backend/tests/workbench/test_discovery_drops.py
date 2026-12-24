@@ -11,6 +11,7 @@ from types import SimpleNamespace
 from typing import Any
 from uuid import uuid4
 
+from corpus.embedder import VoyageEmbedder
 from domain.enums import TermTier
 from domain.market_time import market_today
 from domain.scopes import DATA_TENANT_ID
@@ -257,6 +258,43 @@ def test_business_text_hits_with_no_id_and_a_failed_query_are_on_the_report(monk
     assert hits == 1 and set(accums) == {sid}
     assert report.corpus_no_id_count == 1
     assert report.failed_nets == [f"business-text search (1 of {len(thesis.segments)} queries)"]
+
+
+def test_a_query_with_no_vector_is_named_as_a_search_by_words_only(monkeypatch):
+    """The embedding provider failed for one of two queries: the hits stay, and the report says which half of
+    the search did not run."""
+    sid = uuid4()
+
+    def fake_hybrid(conn, query_text, tenant_id=None):
+        if "Link B" in query_text:
+            assert VoyageEmbedder(api_key="").embed_query(query_text) == b""
+        return [{"security_id": sid, "source": "corpus_fts"}]
+
+    monkeypatch.setattr(
+        discovery_v2.importlib,
+        "import_module",
+        lambda name: SimpleNamespace(hybrid_search=fake_hybrid),
+    )
+    thesis = Thesis(
+        id=uuid4(),
+        name="Widgets",
+        narrative="n",
+        tenant_id=DATA_TENANT_ID,
+        segments=[Segment(label="Link A"), Segment(label="Link B")],
+    )
+    queries = len(thesis.segments)
+    report = MultiNetRunReport()
+    hits = discovery_v2._run_corpus_net(
+        object(),  # type: ignore[arg-type]
+        thesis,
+        [],
+        scope_segment=None,
+        data_tenant_id=DATA_TENANT_ID,
+        accums={},
+        report=report,
+    )
+    assert hits == queries
+    assert report.failed_nets == [f"business-text search by meaning (1 of {queries} queries)"]
 
 
 def _radar_fakes(monkeypatch, *, fund_fails: bool = False) -> uuid4:
@@ -538,13 +576,20 @@ def test_the_new_counts_reach_the_issue_log_as_counts_only():
         ],
         corpus_no_id_count=2,
         etf_nameless_count=1,
+        tail_left_out_count=1,
+        tail_left_out_lines=["Secret Gadgets (SECRV) — a widget maker"],
+        business_text_unread=3,
+        run_not_saved=True,
     )
     gaps = discovery_issues.build_studio_gaps(report)
     assert gaps == [
+        "1 sweep line left out",
         "failed: SPAC radar",
         "2 attached ETFs not read, or read from what may be an older filing",
         "2 business-text hits with no id",
         "1 fund holding with no name",
+        "business text not read for 3 names",
+        "the run was not saved",
     ]
     assert not any(
         "SECR" in g or "acc-newer" in g for g in gaps

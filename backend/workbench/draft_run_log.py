@@ -67,16 +67,15 @@ def _llm_dials(
     research_prompts: Sequence[str],
     decompose_prompts: Sequence[str],
 ) -> dict[str, Any]:
-    """The additive ``llm`` provenance block for ``dials``: resolved provider, model and system-prompt hashes
-    per seam the run uses (a seam with no prompts listed is not recorded). Empty (so no key) on a fault, which
-    ``run_provenance`` already warned about."""
+    """The ``llm`` provenance block for ``dials``: resolved provider, model and system-prompt hashes per seam
+    the run uses (a seam with no prompts listed is not recorded); ``{"llm": None}`` when not known.
+    """
     seams: dict[str, tuple[Any, Sequence[str]]] = {}
     if decompose_prompts:
         seams["decompose"] = (decompose_llm, decompose_prompts)
     if research_prompts:
         seams["research"] = (research_llm, research_prompts)
-    block = run_provenance(seams)
-    return {"llm": block} if block is not None else {}
+    return {"llm": run_provenance(seams)}
 
 
 def write_build_discovery_run_log(
@@ -96,7 +95,7 @@ def write_build_discovery_run_log(
     ``<base>/<thesis_id>/<utc-timestamp>-<job_id>.json``. ``dials["llm"]`` records the provider,
     model and prompt hashes of the seams used (research only when the sweep was requested). The
     candidates are every row the run found, each with its ``cik``: the recall re-score reads them.
-    Fail-open: any fault is logged and ``None``."""
+    Fail-open: any fault is logged and ``None``, which the caller puts on the run report."""
     try:
         s = get_settings()
         now = datetime.now(timezone.utc)
@@ -136,7 +135,7 @@ def write_build_discovery_run_log(
         path = run_dir / f"{now.strftime('%Y%m%dT%H%M%SZ')}-{job_id}.json"
         path.write_text(json.dumps(payload, indent=2), encoding="utf-8")
         return path
-    except Exception:  # noqa: BLE001 — fail-open by contract: log, never fail the discovery job
+    except Exception:  # noqa: BLE001  # quiet: the caller sets ``run_not_saved`` on the report
         _log.exception(
             "build discovery run log write failed for thesis %s job %s (fail-open — the run is unaffected)",
             thesis.id,

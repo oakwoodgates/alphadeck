@@ -213,3 +213,19 @@ def test_a_missing_company_list_that_cannot_be_saved_is_an_issue(world, monkeypa
     assert ops_issue.flush(10)
     [row] = _rows(world["db"])
     assert row["last_message"] == "the list of companies with no entry was not saved"
+
+
+@pytest.mark.ops_issue_db
+def test_a_run_whose_file_was_not_written_says_so_to_the_user_and_the_steward(world, monkeypatch):
+    monkeypatch.setattr(
+        bs_router.discovery_v2, "run_multinet_discovery", _multinet(MultiNetRunReport())
+    )
+    monkeypatch.setattr(
+        bs_router.draft_run_log, "write_build_discovery_run_log", lambda *a, **kw: None
+    )
+    r = world["user"].post(f"/build/theses/{world['tid']}/discover", json={})
+    assert r.status_code == 202, r.text
+    assert r.json()["status"] == "done" and r.json()["result_json"]["run_not_saved"] is True
+    assert ops_issue.flush(10)
+    [row] = _rows(world["db"])
+    assert row["kind"] == "discovery_degraded" and row["last_message"] == "the run was not saved"
