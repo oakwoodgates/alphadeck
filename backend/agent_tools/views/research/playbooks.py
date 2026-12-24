@@ -50,7 +50,9 @@ DETAIL_KEYS = (
     "universe",
     "etf_sleeves",
     "catalysts",
+    "left_out",
 )
+LEFT_OUT_KEYS = ("thesis_id", "thesis_name", "ticker")
 CARD_KEYS = (
     "thesis_id",
     "name",
@@ -68,7 +70,11 @@ CARD_KEYS = (
     "return_1m",
     "armed_count",
     "archived",
+    "unmatched_count",
+    "unpriced_1w_count",
+    "unpriced_1m_count",
 )
+GAP_COUNT_KEYS = ("unmatched_count", "unpriced_1w_count", "unpriced_1m_count")
 BADGE_KEYS = ("thesis_id", "thesis_name", "segment", "silent")
 UNIVERSE_KEYS = (
     "security_id",
@@ -109,6 +115,10 @@ NARRATIVE_DETAIL_CUT = 300
 ROLE_NOTE_CUT = 100
 NAME_CUT = 40
 LABEL_CUT = 120
+LEFT_OUT_MAX = 10
+LEFT_OUT_WHY = (
+    "matched to no company in the company list, so in neither the universe nor the ETF sleeves"
+)
 
 
 def _card_row(c: dict[str, Any]) -> dict[str, Any]:
@@ -132,6 +142,10 @@ def _card_row(c: dict[str, Any]) -> dict[str, Any]:
             "archived",
         ),
     )
+    # present only when the card leaves a member out of its counts or of a median return
+    for key in GAP_COUNT_KEYS:
+        if c.get(key):
+            out[key] = c[key]
     if c.get("role_note") is not None:
         put_cut(out, "role_note", c.get("role_note"), ROLE_NOTE_CUT)
     else:
@@ -245,6 +259,10 @@ def view_detail(payload: dict[str, Any], req: ResearchRequest) -> dict[str, Any]
             reply["universe_count"] = len(universe)
             reply["etf_sleeves_count"] = len(etf_sleeves)
             reply["catalysts_count"] = len(catalysts)
+            if left_out := payload.get("left_out"):
+                reply["left_out_count"] = len(left_out)
+                reply["left_out"] = [pick(m, LEFT_OUT_KEYS) for m in left_out[:LEFT_OUT_MAX]]
+                reply["left_out_why"] = LEFT_OUT_WHY
         reply["universe_total"] = len(universe)
         reply["universe"] = [_universe_row(u) for u in universe[req.cursor :]]
         return fit(

@@ -226,6 +226,28 @@ describe("PlaybooksPage — rotation strip, combined universe, and CRUD", () => 
     expect(screen.getByTestId("playbook-catalysts")).toHaveTextContent("DOE HALEU contract award");
   });
 
+  it("says what it leaves out, and nothing when nothing is left out", () => {
+    const { unmount } = render(<PlaybooksPage playbookId="pb-1" />);
+    expect(screen.queryByTestId("playbook-left-out")).not.toBeInTheDocument();
+    expect(screen.getByTestId("pb-card-t-2")).not.toHaveTextContent(/not matched|leaves out/);
+    unmount();
+
+    h.detailData = {
+      ...sampleDetail,
+      cards: (sampleDetail.cards ?? []).map((c) =>
+        c.thesis_id === "t-2" ? { ...c, unmatched_count: 1, unpriced_1m_count: 2 } : c,
+      ),
+      left_out: [{ thesis_id: "t-2", thesis_name: "Uranium Fuel", ticker: "NOID" }],
+    };
+    render(<PlaybooksPage playbookId="pb-1" />);
+    expect(screen.getByTestId("playbook-left-out")).toHaveTextContent(
+      "1 left out of this list and the ETF sleeves, not matched to a company in the company list: NOID (Uranium Fuel)",
+    );
+    expect(screen.getByTestId("pb-card-t-2")).toHaveTextContent(
+      "1 not matched to a company · 1M leaves out 2 of 9 with no price that far back",
+    );
+  });
+
   it("creates a new Playbook with ordered cards and role notes from the index", async () => {
     const user = userEvent.setup();
     const onOpenPlaybook = vi.fn();

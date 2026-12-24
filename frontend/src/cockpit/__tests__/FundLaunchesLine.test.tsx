@@ -161,6 +161,22 @@ describe("FundLaunchesLine", () => {
     expect(screen.queryByText(/loading now/)).not.toBeInTheDocument();
   });
 
+  it("an add whose load could not start says so", async () => {
+    const user = userEvent.setup();
+    render(<FundLaunchesLine thesisId="t-1" asof="2026-11-04" />);
+    await user.click(screen.getByRole("button", { name: /fund launches/ }));
+    h.attach.mutate.mockImplementation((_v, opts) =>
+      opts?.onSuccess?.({
+        added: true,
+        security_id: "sid-9",
+        ingest: null,
+        onboarding: { queued: 0, new_members: 1, reason: "x", not_started: true },
+      }),
+    );
+    await user.click(screen.getByRole("button", { name: "+ add to ETFs" }));
+    expect(screen.getByText(/its prices and filings could not be started/)).toBeInTheDocument();
+  });
+
   it("an already-added fund shows the reversible remove, which detaches (and says nothing about loading)", async () => {
     const user = userEvent.setup();
     h.q = { data: data([fund({ in_etfs: true })]) };

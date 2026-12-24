@@ -13,17 +13,17 @@
 window.FLOWCHART_DATA = {
   verified: {
     date: "2026-12-23",
-    fingerprint: "6d760abe717fcd96",
+    fingerprint: "9ae48ed5f63519eb",
     files: {
       "backend/app/main.py": "79d9cfc5a12d",
       "backend/app/routers/admin_company_list.py": "ef69c7c92c5f",
       "backend/app/routers/backtest.py": "ed20018f181a",
-      "backend/app/routers/build_studio.py": "1e6d29dd4297",
+      "backend/app/routers/build_studio.py": "f177dbe05755",
       "backend/app/routers/dashboards/ticker_lookup.py": "719fa7ba6df9",
       "backend/app/routers/fund_radar.py": "5c77c1eccdab",
-      "backend/app/routers/playbooks.py": "1a2a18e2e606",
+      "backend/app/routers/playbooks.py": "f75a342c62d0",
       "backend/app/routers/radar.py": "08781e8f02f1",
-      "backend/app/routers/workbench.py": "f9b7fa9b559a",
+      "backend/app/routers/workbench.py": "71f1ccce15d1",
       "backend/app/workspace_caps.py": "8bd2e4d76bd9",
       "backend/backtest/artifact.py": "39db95e99c85",
       "backend/backtest/run.py": "e755113b36ae",
@@ -35,10 +35,10 @@ window.FLOWCHART_DATA = {
       "backend/dashboards/narrative_adoption.py": "ddbe6f268e15",
       "backend/db/bitemporal.py": "db8d7726283c",
       "backend/editions/cut.py": "13b2f0d80437",
-      "backend/gardener/detectors.py": "5815aec8c911",
-      "backend/pipeline/business_corpus.py": "aaf7b291e2f2",
+      "backend/gardener/detectors.py": "f356263a9a26",
+      "backend/pipeline/business_corpus.py": "22d7fd60adc6",
       "backend/pipeline/daily.py": "3ef45a7d3611",
-      "backend/pipeline/gardener.py": "d342faf2dabd",
+      "backend/pipeline/gardener.py": "aeef761b42f4",
       "backend/pipeline/populate_master.py": "c7fc9300125a",
       "backend/pipeline/run_lock.py": "25b6511cf925",
       "backend/pipeline/term_mentions.py": "35fb65adf264",
@@ -346,7 +346,7 @@ window.FLOWCHART_DATA = {
       title: "Lifecycle Events",
       sub: "detect_lifecycle_events",
       summary: "From each member's submissions: an 8-K item 1.03 bankruptcy, a merger close (item 5.01, or 2.01 with no active ticker), a Form 25 delisting of the common, a Form 15 with no active ticker.",
-      details: ["A Form 25 for another class (warrants, notes) is dropped; cache-only, an uncached Form 25 on a still-listed company is dropped too."],
+      details: ["A Form 25 for another class (warrants, notes) is dropped; cache-only, an uncached Form 25 on a still-listed company is left out too, and the check says so. So is a filing with no readable date, an 8-K with no item codes and a member with no CIK or no stored filing list."],
       invariants: ["#1 No lookahead", "#3 Deterministic triggers"],
       code: ["backend/gardener/detectors.py::detect_lifecycle_events", "backend/gardener/detectors.py::make_form25_checker"]
     },
@@ -389,7 +389,7 @@ window.FLOWCHART_DATA = {
       details: [
         "A user's click may cause shared facts to be derived from public filings by fixed code; only a steward sets or corrects a shared value.",
         "An alert lands only on a member that already has a candidate row; an Inbox write never changes a decided row.",
-        "Each check commits per name; a failure is listed and the run goes on. A count of written rows rises only for a row that changed."
+        "Each check commits per name; a failure is listed and the run goes on; the button's answer says the check did not finish and what was left out. A count of written rows rises only for a row that changed."
       ],
       invariants: ["#12 Two tenant scopes"],
       code: [
@@ -598,7 +598,7 @@ window.FLOWCHART_DATA = {
       kicker: "READS",
       title: "Cards, Calls, Returns, Inbox",
       sub: "_build_playbook_detail",
-      summary: "The list reads each card's recorded call in effect; the detail recomputes each card's live call, and adds split-adjusted 1W and 1M returns, Inbox counts and the cards' catalysts.",
+      summary: "The list reads each card's recorded call in effect; the detail recomputes each card's live call, and adds split-adjusted 1W and 1M returns, Inbox counts and the cards' catalysts. Each card counts its members matched to no company and those missing from each median return; the detail names the unmatched ones.",
       details: [],
       invariants: ["#1 No lookahead"],
       code: ["backend/app/routers/playbooks.py::list_playbooks", "backend/app/routers/playbooks.py::_build_playbook_detail"]

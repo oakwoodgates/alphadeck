@@ -185,12 +185,21 @@ suppression), detects 10-K Item 1 mention drops, and routes new corpus entrants 
 into Inbox. Retiring a member (`state = 'retired'`) removes it from live `basket_member` while preserving every
 historical `basket_snapshot` row.
 
+A check that skipped something says so, on the strip above the Inbox and in the CLI's output: `finished` is false when
+a read or a save failed, a member's filing list is not stored, or a listed filing has no readable date or item codes,
+and `not_checked` names in plain sentences everything left out (also members with no CIK, members matched to no
+company, an uncached Form 25, and a card with no signal terms). The kinds and their words are `backend/gardener/gaps.py`.
+A failed read or save is also counted in the steward's issue log (`gardener_unfinished`).
+
 ### Umbrella Playbooks
 
 `thesis_playbook` and `thesis_playbook_card` link focused sibling cards many-to-many in capital-rotation order.
 `PlaybooksPage.tsx` presents a Cross-Card Rotation Strip with split-adjusted 1W/1M returns and rolled-up Inbox
 badges, a deduplicated combined universe, combined ETF sleeves, and a combined catalyst calendar. Any value-chain
 link on a card can be spun out into a sibling card and linked into a Playbook via `POST /build/theses/{id}/spin-out`.
+A member matched to no company in the company list is in no count, return or list: the page names it (`left_out`) and its
+card's tile counts it (`unmatched_count`). A tile also says how many voting members each median return leaves out for
+want of a price that far back (`unpriced_1w_count`, `unpriced_1m_count`).
 
 ## Guards and tests
 

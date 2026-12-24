@@ -17235,6 +17235,10 @@ export interface components {
              * @default 0
              */
             skipped_cache_miss: number;
+            /** Finished */
+            finished: boolean;
+            /** Not Checked */
+            not_checked: string[];
             /**
              * Summary
              * @default
@@ -22745,6 +22749,11 @@ export interface components {
              */
             etf_count: number;
             /**
+             * Unmatched Count
+             * @default 0
+             */
+            unmatched_count: number;
+            /**
              * Inbox Count
              * @default 0
              */
@@ -22758,6 +22767,16 @@ export interface components {
             return_1w?: number | null;
             /** Return 1M */
             return_1m?: number | null;
+            /**
+             * Unpriced 1W Count
+             * @default 0
+             */
+            unpriced_1w_count: number;
+            /**
+             * Unpriced 1M Count
+             * @default 0
+             */
+            unpriced_1m_count: number;
             /**
              * Armed Count
              * @default 0
@@ -22880,6 +22899,8 @@ export interface components {
             etf_sleeves?: components["schemas"]["PlaybookEtfSleeveOut"][];
             /** Catalysts */
             catalysts?: components["schemas"]["PlaybookCatalystOut"][];
+            /** Left Out */
+            left_out?: components["schemas"]["PlaybookLeftOutOut"][];
         };
         /** PlaybookEtfSleeveOut */
         PlaybookEtfSleeveOut: {
@@ -22903,6 +22924,22 @@ export interface components {
             return_1m?: number | null;
             /** Cards */
             cards?: components["schemas"]["PlaybookCompanyCardBadgeOut"][];
+        };
+        /**
+         * PlaybookLeftOutOut
+         * @description A card's member that is in neither the universe nor the ETF sleeves: it is matched to no company in
+         *     the company list, so nothing can be read for it.
+         */
+        PlaybookLeftOutOut: {
+            /**
+             * Thesis Id
+             * Format: uuid
+             */
+            thesis_id: string;
+            /** Thesis Name */
+            thesis_name: string;
+            /** Ticker */
+            ticker: string;
         };
         /** PlaybookListItemOut */
         PlaybookListItemOut: {
@@ -23180,7 +23217,8 @@ export interface components {
          *     onboarding job instead of ingested at once: more of them than the fast lane takes
          *     (``Settings.onboard_fast_lane_max``), or the write landed inside the nightly window. ``queued`` = this
          *     write's cold names now waiting (including any already queued), ``new_members`` = its newly-added count,
-         *     ``reason`` = why they were queued. ``GET /workbench/theses/{id}/onboarding`` reads their progress.
+         *     ``reason`` = why they were queued, or with ``not_started`` why nothing loads now: the load was due at once
+         *     and could not be started. ``GET /workbench/theses/{id}/onboarding`` reads their progress.
          */
         PromoteOnboardingRef: {
             /** Queued */
@@ -23189,6 +23227,11 @@ export interface components {
             new_members: number;
             /** Reason */
             reason: string;
+            /**
+             * Not Started
+             * @default false
+             */
+            not_started: boolean;
         };
         /** ProvenanceOut */
         ProvenanceOut: {

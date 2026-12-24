@@ -725,6 +725,7 @@ def test_a_spent_allowance_sends_an_attach_to_the_queue(people, db, limits, kick
         "queued": 1,
         "new_members": 1,
         "reason": FAST_LANE_ALLOWANCE_SPENT,
+        "not_started": False,
     }
     assert allowance.used(db, people["p_id"], "price_pull") == 1
 

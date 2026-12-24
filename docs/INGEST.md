@@ -187,7 +187,8 @@ it leads to stay append-only.
   at any hour, the nightly window included. Otherwise
   the cold names are queued and the response carries `onboarding` instead of the ingest job. A plain user's fast
   lane spends their daily allowance of new names ([AUTH](AUTH.md), "User-triggered fetches"); without enough
-  left, the cold names queue and a warm new name waits for the nightly. A queue fault falls back to loading every
+  left, the cold names queue and a warm new name waits for the nightly. A fast lane that cannot start answers the same
+  way with `onboarding.not_started`, and the steward's issue log counts it (`member_load_not_started`). A queue fault falls back to loading every
   new name at once. Why the limit: its worst case must finish inside the ingest job's reaper TTL and before the
   window opens (the setting's comment).
 - **The job** (`python -m pipeline.onboarding`, fired by the sidecar every `ONBOARD_EVERY_S`). It walks queued
