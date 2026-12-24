@@ -123,11 +123,12 @@ The first card, from `GET /admin/status`.
   ([FEED_MONITORS](FEED_MONITORS.md), "Missing closes"). Under it, one line for the closes that came from Massive.com
   because Yahoo had none (`filled_line`), loud here and in Nightly issues past 10% of the companies.
 - **The Massive.com cross-check** (`missing_closes.crosscheck`, `TapeCrossCheck.tsx`), under the missing closes: how
-  many stored closes disagree with Massive.com's, how many companies traded with no stored close and how many stopped
-  tapes still trade, opening to a table that sorts, filters by finding and pages. Plain, never loud; one quiet line
-  when it found nothing, is off or was not served yet; loud when the check, or its re-check of earlier findings,
-  failed. A finding from an earlier night stays in the table, with the night it was found, until that night's stored
-  close agrees ([FEED_MONITORS](FEED_MONITORS.md), "The tape cross-check"). A stored result that is damaged reads
+  many Yahoo prices disagree with Massive.com's, how many companies traded with no stored close and how many stopped
+  tapes still trade, opening to a table that sorts, filters by finding and pages. One quiet line gives the count per
+  class: agree with Yahoo's close, with its last price that day, disagree, from Massive.com alone, no trade. Plain, never
+  loud; that line alone when it found nothing, is off or the night was not checked; loud when the check, or its re-check of earlier findings,
+  failed. A finding from an earlier night stays in the table, with the night it was found, until Yahoo's stored
+  close for it agrees ([FEED_MONITORS](FEED_MONITORS.md), "The tape cross-check"). A stored result that is damaged reads
   `status: unreadable`, loud.
 - **Split-basis defects:** loud rows per name and kind, marking those that paged; flaps no reader sees are one
   quiet settled line. They never change the verdict.

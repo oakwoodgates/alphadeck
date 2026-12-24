@@ -1,10 +1,11 @@
-"""Tape cross-check: tonight's stored closes against Massive.com's raw grouped day.
+"""Tape cross-check: what Yahoo answered for tonight's session against Massive.com's raw grouped day.
 
-A monitor, never a writer. ``vendor_gap`` = Massive.com traded, no stored bar; ``no_trade`` = a stored
-bar, no trade; ``unmapped`` = no symbol. A read that is off, not served or failed is a status.
+A monitor, never a writer. Where Massive.com traded, Yahoo's close, else its last price that day, agrees or
+disagrees, or it has neither (one source). ``no_trade`` = only Yahoo has a close; ``vendor_gap``, beside the
+class = no stored bar. No file: not checked.
 
-A disagreement, a vendor gap or a stopped tape that traded is carried in the run artifacts until the
-stored close for its night agrees with the Massive.com close read that night.
+A disagreement, vendor gap or stopped tape that traded is carried in the run artifacts until the stored
+close agrees.
 """
 
 from __future__ import annotations
@@ -22,6 +23,7 @@ from uuid import UUID
 import psycopg
 
 from domain.feed_kinds import PRICE, feed_kind
+from domain.market_time import market_tz
 from domain.settings import get_settings
 from domain.splits import (
     LIVE_STATUSES,
@@ -41,6 +43,7 @@ from ingest.massive_bars import (
     massive_symbol,
 )
 from ingest.prices.gap_fill import SCOPE_OFF
+from ingest.prices.source import VendorAnswer
 from pipeline.missing_closes import candidates_of, fmt_day
 
 STATUS_ON = "on"
@@ -69,13 +72,15 @@ _SWITCHED_OFF = "ALPHADECK_TAPE_CROSSCHECK=false"
 
 @dataclass(frozen=True)
 class Name:
-    """One company as this check sees it: the master ticker, the vendor price symbol (``None`` = the ticker) and,
-    for a stale row, its tape edge."""
+    """One company as this check sees it: the master ticker, the vendor price symbol (``None`` = the ticker),
+    for a stale row its tape edge, and for a judged one what Yahoo answered this pass (``None`` = not pulled).
+    """
 
     security_id: UUID
     ticker: str | None
     symbol: str | None = None
     edge: date | None = None
+    answer: VendorAnswer | None = None
 
     @property
     def massive(self) -> str | None:
@@ -103,8 +108,9 @@ class GroupedFetch:
 
 @dataclass(frozen=True)
 class CrossRow:
-    """One judged company the check names: ``ours`` = the session's newest stored close, ``massive`` =
-    Massive.com's raw close on the store's scale, ``ratio`` = ours / massive, ``volume`` = Massive.com's.
+    """One judged company the check names: ``ours`` = Yahoo's close for the session, or its last price that day
+    (``by_quote``), ``massive`` = Massive.com's raw close on the store's scale, ``ratio`` = ours / massive,
+    ``volume`` = Massive.com's.
     """
 
     security_id: UUID
@@ -117,6 +123,7 @@ class CrossRow:
     split_shaped: bool = False
     split: str | None = None
     otc: bool = False
+    by_quote: bool = False
 
     @property
     def label(self) -> str:
@@ -134,6 +141,7 @@ class CrossRow:
             "split_shaped": self.split_shaped,
             "split": self.split,
             "otc": self.otc,
+            "by_quote": self.by_quote,
         }
 
 
@@ -195,10 +203,11 @@ class StaleTraded:
 
 @dataclass
 class TapeCrossCheck:
-    """One pass's cross-check: the run result's block and the artifact's ``tape_crosscheck``.
+    """One pass's cross-check: the artifact's ``tape_crosscheck``.
 
     ``evaluated`` = the judge ran; ``status`` / ``note`` = the grouped read; ``error`` = the check's
-    own fault. ``judged`` = the companies judged, ``compared`` = those with a bar on both sides.
+    own fault. ``compared`` = both sources priced it: ``by_quote`` agree by Yahoo's last price,
+    ``disagree`` do not, the rest agree by its close.
     ``carried`` = the earlier findings still open; ``carried_ok`` = the list is complete.
     """
 
@@ -214,7 +223,11 @@ class TapeCrossCheck:
     tolerance: float | None = None
     judged: int = 0
     compared: int = 0
-    filled: int = 0  # the stored close is Massive.com's own (the price fill's): not compared
+    by_quote: int = 0
+    one_source: int = 0  # Massive.com traded, Yahoo priced nothing for that day
+    no_close: int = 0  # no Massive.com trade and no Yahoo close
+    massive_unreadable: int = 0  # judged companies whose row in the file could not be read
+    quote_unreadable: int = 0  # judged companies whose last price from Yahoo could not be read
     excluded: dict[str, int] = field(default_factory=dict)
     disagree: tuple[CrossRow, ...] = ()
     vendor_gap: tuple[CrossRow, ...] = ()
@@ -245,7 +258,11 @@ class TapeCrossCheck:
                 "tolerance": self.tolerance,
                 "judged": self.judged,
                 "compared": self.compared,
-                "filled": self.filled,
+                "by_quote": self.by_quote,
+                "one_source": self.one_source,
+                "no_close": self.no_close,
+                "massive_unreadable": self.massive_unreadable,
+                "quote_unreadable": self.quote_unreadable,
                 "excluded": dict(self.excluded),
                 "disagree": [r.to_json() for r in self.disagree],
                 "vendor_gap": [r.to_json() for r in self.vendor_gap],
@@ -271,12 +288,18 @@ def names_of(results: Iterable[Any]) -> tuple[list[Name], list[Name], dict[str, 
     results = list(results)
     candidates, excluded, _ = candidates_of(results)
     symbols: dict[UUID, str | None] = {}
+    answers: dict[UUID, VendorAnswer] = {}
     for r in results:
         for x in getattr(r, "ingested", ()) or ():
             sid = getattr(x, "security_id", None)
             if sid is not None and getattr(x, "price_symbol", None):
                 symbols[sid] = x.price_symbol
-    judged = [Name(sid, c.ticker, symbols.get(sid)) for sid, c in candidates.items()]
+            if sid is not None and getattr(x, "price_answer", None) is not None:
+                answers[sid] = x.price_answer
+    judged = [
+        Name(sid, c.ticker, symbols.get(sid), answer=answers.get(sid))
+        for sid, c in candidates.items()
+    ]
     stale: list[Name] = []
     seen: set[UUID] = set()
     for r in results:
@@ -346,6 +369,23 @@ def _disagrees(ours: float, theirs: float, tolerance: float) -> tuple[bool, floa
     return off and abs(ours - theirs) > PRICE_FLOOR, ratio
 
 
+def _yahoo_price(
+    answer: VendorAnswer | None, session: date, own: float | None
+) -> tuple[float | None, bool]:
+    """``(Yahoo's price for the session, is it its last price)``: the close it served this pass, else the one
+    stored from it (``own``), else its last price when that traded on the session's market date. A thin
+    name's last trade is well before the close and still counts; one from another day never does."""
+    close = answer.closes.get(session) if answer is not None else None
+    if close is None:
+        close = own
+    if close is not None:
+        return close, False
+    last = answer.last_price if answer is not None else None
+    if last is None or last.at.astimezone(market_tz()).date() != session:
+        return None, False
+    return last.price, True
+
+
 def judge(
     *,
     session: date,
@@ -361,7 +401,7 @@ def judge(
     """The classes in the module docstring, pure over its inputs. ``stored`` = the session's newest
     stored close per judged company (absent = no bar); ``massive`` = the session's grouped day;
     ``listed`` = each company's split list; ``asof`` = the pass's as-of (the store's scale);
-    ``filled`` = the companies whose stored close the price fill took from Massive.com."""
+    ``filled`` = the companies whose stored close is Massive.com's own, so never Yahoo's word."""
     out = TapeCrossCheck(
         evaluated=True,
         status=STATUS_ON,
@@ -380,48 +420,53 @@ def judge(
     gaps: list[CrossRow] = []
     no_trade: list[CrossRow] = []
     unmapped: list[CrossRow] = []
-    compared = own = 0
     for n in judged:
+        if n.answer is not None and n.answer.last_price_unreadable:
+            out.quote_unreadable += 1
         splits = list(listed.get(n.security_id, ()))
         sym = n.massive
-        ours_d = stored.get(n.security_id)
-        ours = float(ours_d) if ours_d is not None else None
+        have = stored.get(n.security_id)
+        own = float(have) if have is not None and n.security_id not in filled else None
+        ours, by_quote = _yahoo_price(n.answer, session, own)
+        close = None if by_quote else ours
         if sym is None:
-            unmapped.append(CrossRow(n.security_id, n.ticker, None, ours=ours))
+            unmapped.append(CrossRow(n.security_id, n.ticker, None, ours=close))
             continue  # quiet: listed as unmapped
         bar = massive.get(sym)
+        if bar is None and sym in massive.unread:
+            out.massive_unreadable += 1
+            continue
         traded = bar is not None and bar.volume > 0
         if not traded:
-            if ours is not None:
-                no_trade.append(CrossRow(n.security_id, n.ticker, sym, ours=ours))
-            continue  # quiet: listed as no_trade, or neither side has a bar
+            if close is not None:
+                no_trade.append(CrossRow(n.security_id, n.ticker, sym, ours=close))
+                continue  # quiet: listed as no_trade
+            out.no_close += 1
+            continue
         assert bar is not None
         theirs = float(_scaled(bar.close, scale_after(splits, session, through=asof)))
         row = CrossRow(
             n.security_id, n.ticker, sym, massive=theirs, volume=float(bar.volume), otc=bar.otc
         )
-        if ours is None:
+        if have is None:
             gaps.append(row)
-            continue  # quiet: listed as a vendor gap
-        if n.security_id in filled:
-            own += 1
-            continue  # quiet: counted as filled; Massive.com's close against itself proves nothing
-        compared += 1
+        if ours is None:
+            out.one_source += 1
+            continue
+        out.compared += 1
         off, ratio = _disagrees(ours, theirs, tolerance)
+        if by_quote and not off:
+            out.by_quote += 1
         if off:
             hit = _shaped(ratio, splits) if ratio is not None else None
             disagree.append(
-                CrossRow(
-                    n.security_id,
-                    n.ticker,
-                    sym,
+                replace(
+                    row,
                     ours=ours,
-                    massive=theirs,
-                    volume=float(bar.volume),
                     ratio=ratio,
                     split_shaped=hit is not None,
                     split=_split_words(hit) if hit else None,
-                    otc=bar.otc,
+                    by_quote=by_quote,
                 )
             )
     traded_stale: list[StaleTraded] = []
@@ -445,8 +490,6 @@ def judge(
             )
         )
     out.judged = len(judged)
-    out.compared = compared
-    out.filled = own
     out.disagree = tuple(sorted(disagree, key=_order))
     out.vendor_gap = tuple(sorted(gaps, key=_order))
     out.no_trade = tuple(sorted(no_trade, key=_order))
@@ -475,6 +518,7 @@ def _open_finding(r: Mapping, *, kind: str, session: object, raw: object) -> Ope
             split_shaped=bool(r.get("split_shaped")),
             split=r.get("split"),
             otc=bool(r.get("otc")),
+            by_quote=bool(r.get("by_quote")),
             kind=kind,
             session=date.fromisoformat(str(session)),
             raw=close,
@@ -545,10 +589,12 @@ def recheck(
     edges: Mapping[UUID, date],
     listed: Mapping[UUID, Sequence[ListedSplit]],
     tolerance: float,
+    filled: Collection[tuple[UUID, date]] = (),
 ) -> tuple[OpenFinding, ...]:
-    """The findings still true: one leaves only when the stored close for its session agrees with Massive.com's.
-    ``stored`` = the newest close per (company, session); ``edges`` = each company's newest stored session.
-    A close that arrived wrong becomes a disagreement; a tape that resumed past the hole, a vendor gap.
+    """Those still true: one leaves only when its session's stored close agrees with Massive.com's.
+    ``stored`` = the newest close per (company, session); ``edges`` = each company's newest session; ``filled``
+    = the pairs Massive.com's own close fills, which never settles a ``by_quote`` row. A close that arrived
+    wrong becomes a disagreement; a tape that resumed past the hole, a vendor gap.
     """
     out: list[OpenFinding] = []
     for f in findings:
@@ -556,6 +602,12 @@ def recheck(
         k = scale_after(splits, f.session, through=max(asof, f.session))
         theirs = float(_scaled(Decimal(repr(f.raw)), k))
         close = stored.get((f.security_id, f.session))
+        if f.by_quote and (close is None or (f.security_id, f.session) in filled):
+            # Yahoo has still sent no close of its own; its last price follows the scale by the ratio
+            out.append(
+                replace(f, massive=theirs, ours=theirs * f.ratio if f.ratio is not None else f.ours)
+            )
+            continue  # quiet: still open, and kept in the list above
         if close is None:
             edge = edges.get(f.security_id)
             still = f.kind == KIND_STOPPED and (edge is None or edge <= f.session)
@@ -585,6 +637,7 @@ def recheck(
                 ratio=ratio,
                 split_shaped=hit is not None,
                 split=_split_words(hit) if hit else None,
+                by_quote=False,
             )
         )
     return tuple(sorted(out, key=lambda f: (f.session, *_order(f))))
@@ -688,9 +741,12 @@ def _read_splits(
     return listed
 
 
-# the exact (company, session) closes, newest version of each
+# the exact (company, session) closes, newest version of each, and whether the price fill wrote that version
 _CARRIED_SQL = """
-    SELECT DISTINCT ON (p.security_id, p.d) p.security_id, p.d, p.close
+    SELECT DISTINCT ON (p.security_id, p.d) p.security_id, p.d, p.close,
+           EXISTS (SELECT 1 FROM price_bar_fill f
+                    WHERE f.tenant_id = p.tenant_id AND f.security_id = p.security_id
+                      AND f.d = p.d AND f.bar_recorded_at = p.recorded_at) AS filled
       FROM fact_price_eod p
       JOIN unnest(%(ids)s::uuid[], %(ds)s::date[]) AS q(sid, d)
         ON q.sid = p.security_id AND q.d = p.d
@@ -707,8 +763,13 @@ _EDGES_SQL = """
 
 def read_carried_facts(
     conn: psycopg.Connection, *, tenant_id: UUID, findings: Sequence[OpenFinding]
-) -> tuple[dict[tuple[UUID, date], Decimal], dict[UUID, date], dict[UUID, list[ListedSplit]]]:
-    """``(stored, edges, listed)`` for ``recheck``: SELECTs only, transaction control the caller's."""
+) -> tuple[
+    dict[tuple[UUID, date], Decimal],
+    set[tuple[UUID, date]],
+    dict[UUID, date],
+    dict[UUID, list[ListedSplit]],
+]:
+    """``(stored, filled, edges, listed)`` for ``recheck``: SELECTs only, transaction control the caller's."""
     ids = sorted({f.security_id for f in findings})
     with conn.cursor() as cur:
         cur.execute(
@@ -719,14 +780,12 @@ def read_carried_facts(
                 "ds": [f.session for f in findings],
             },
         )
-        stored = {
-            (r["security_id"], r["d"]): Decimal(str(r["close"]))
-            for r in cur.fetchall()
-            if r["close"] is not None
-        }
+        rows = [r for r in cur.fetchall() if r["close"] is not None]
+        stored = {(r["security_id"], r["d"]): Decimal(str(r["close"])) for r in rows}
+        filled = {(r["security_id"], r["d"]) for r in rows if r["filled"]}
         cur.execute(_EDGES_SQL, {"tenant_id": tenant_id, "ids": ids})
         edges = {r["security_id"]: r["d"] for r in cur.fetchall()}
-    return stored, edges, _read_splits(conn, tenant_id=tenant_id, ids=ids)
+    return stored, filled, edges, _read_splits(conn, tenant_id=tenant_id, ids=ids)
 
 
 def _carry(
@@ -755,7 +814,7 @@ def _carry(
             conn = connect()
             try:
                 conn.read_only = True
-                stored, edges, listed = read_carried_facts(
+                stored, filled, edges, listed = read_carried_facts(
                     conn, tenant_id=tenant_id, findings=findings
                 )
                 conn.rollback()
@@ -768,6 +827,7 @@ def _carry(
                 edges=edges,
                 listed=listed,
                 tolerance=tolerance,
+                filled=filled,
             )
         except Exception as e:  # noqa: BLE001  # quiet: in ``carried_error``; all findings stay
             out.carried_error = _fault(e)
@@ -924,8 +984,19 @@ def _names(rows: list[Mapping], value: Callable[[Mapping], str]) -> str:
     return shown + more
 
 
+def _n(b: Mapping, key: str) -> int:
+    return int(b.get(key) or 0)
+
+
+def agree_count(cc: TapeCrossCheck | Mapping) -> int:
+    """The companies whose Yahoo close agrees: the compared, less the other two answers."""
+    b = _block(cc)
+    return max(0, _n(b, "compared") - _n(b, "by_quote") - len(_rows(b, "disagree")))
+
+
 def quiet_line(cc: TapeCrossCheck | Mapping) -> str:
-    """The one nightly line, from the outcome or its artifact block."""
+    """The one nightly line, from the outcome or its artifact block: how many companies fell in each class, a
+    class with none left out (but for agree and disagree)."""
     b = _block(cc)
     session = _day(b.get("session"))
     day = fmt_day(session) if session else "the session"
@@ -938,22 +1009,25 @@ def quiet_line(cc: TapeCrossCheck | Mapping) -> str:
             return f"{head} off ({b.get('note') or 'no MASSIVE_API_KEY'})"
         if status == STATUS_NOT_SERVED:
             return (
-                f"{head} not run — Massive.com had not served {day} yet (it answers after the session's "
-                "end of day)"
+                f"{head} {day} not checked — Massive.com had not served it yet (it answers after the "
+                "session's end of day)"
             )
         if status == STATUS_FAILED:
-            return f"{head} not run — the Massive.com read failed: {b.get('note') or 'unknown'}"
-        return f"{head} not run — {b.get('note') or status or 'not run'}"
-    if not int(b.get("massive_rows") or 0):
-        return f"{head} {day} not judged — Massive.com lists no bars for it"
+            return f"{head} {day} not checked — the Massive.com read failed: {b.get('note') or 'unknown'}"
+        return f"{head} {day} not checked — {b.get('note') or status or 'not run'}"
+    if not _n(b, "massive_rows"):
+        return f"{head} {day} not checked — Massive.com lists no bars for it"
     disagree = _rows(b, "disagree")
     shaped = sum(1 for r in disagree if r.get("split_shaped"))
+    by_quote = _n(b, "by_quote")
     parts = [
-        f"{day}: {int(b.get('compared') or 0):,} compared, {len(disagree)} disagree"
+        f"{day}: {agree_count(b):,} agree with Yahoo's close, "
+        + (f"{by_quote:,} with its last price that day (it sent no close), " if by_quote else "")
+        + f"{len(disagree):,} disagree"
         + (f" ({shaped} split-shaped)" if shaped else "")
     ]
-    if own := int(b.get("filled") or 0):
-        parts.append(f"{own:,} {'is' if own == 1 else 'are'} Massive.com's own close, not compared")
+    if alone := _n(b, "one_source"):
+        parts.append(f"{alone:,} from Massive.com alone (no Yahoo price for that day)")
     gaps = _rows(b, "vendor_gap")
     if gaps:
         parts.append(
@@ -964,11 +1038,17 @@ def quiet_line(cc: TapeCrossCheck | Mapping) -> str:
         parts.append(f"{len(no_trade)} with no Massive.com trade")
     if unmapped := _rows(b, "unmapped"):
         parts.append(f"{len(unmapped)} with no Massive.com symbol")
+    if neither := _n(b, "no_close"):
+        parts.append(f"{neither} with no close from either")
+    if garbled := _n(b, "massive_unreadable"):
+        parts.append(f"{garbled} whose Massive.com row could not be read")
+    if garbled := _n(b, "quote_unreadable"):
+        parts.append(f"{garbled} whose last price from Yahoo could not be read")
     return f"{head} " + "; ".join(parts)
 
 
 def disagree_line(cc: TapeCrossCheck | Mapping) -> str | None:
-    """The disagreements named, each with both closes and the ratio, or ``None``."""
+    """The disagreements named, each with both prices and the ratio, or ``None``."""
     rows = _rows(_block(cc), "disagree")
     if not rows:
         return None
@@ -977,7 +1057,11 @@ def disagree_line(cc: TapeCrossCheck | Mapping) -> str | None:
         ratio = r.get("ratio")
         x = f"x{float(ratio):.4g}" if isinstance(ratio, (int, float)) else "x?"
         shaped = f", split-shaped: {r.get('split')}" if r.get("split_shaped") else ""
-        return f"{fmt_price(r.get('ours'))} stored vs {fmt_price(r.get('massive'))} ({x}{shaped})"
+        yahoo = "Yahoo's last price" if r.get("by_quote") else "Yahoo"
+        return (
+            f"{yahoo} {fmt_price(r.get('ours'))} vs Massive.com {fmt_price(r.get('massive'))} "
+            f"({x}{shaped})"
+        )
 
     return "Massive.com cross-check · disagrees: " + _names(rows, what)
 

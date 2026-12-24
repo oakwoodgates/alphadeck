@@ -3892,8 +3892,8 @@ def test_main_PRINTS_the_crosscheck_lines_beside_the_missing_closes(monkeypatch,
     daily.main(["--asof", _ASOF.isoformat()])
     out = capsys.readouterr().out.splitlines()
     assert (
-        "Massive.com cross-check · Nov 25: 0 compared, 0 disagree; Massive.com traded 1 we have no close "
-        "for: AITX 0.0002"
+        "Massive.com cross-check · Nov 25: 0 agree with Yahoo's close, 0 disagree; 1 from Massive.com alone "
+        "(no Yahoo price for that day); Massive.com traded 1 we have no close for: AITX 0.0002"
     ) in out
     assert (
         "SNDK: no close stored since 2026-11-19, but Massive.com shows it traded tonight (73.61) — a vendor "

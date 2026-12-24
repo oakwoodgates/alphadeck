@@ -43,7 +43,7 @@ from ingest.prices.restatement import (
     trailing_window_start,
 )
 from ingest.prices.settle import withhold_closed_days, withhold_unsettled
-from ingest.prices.source import PriceSource, YahooPriceSource
+from ingest.prices.source import PriceSource, VendorAnswer, YahooPriceSource, vendor_answer
 from ingest.prices.split_guard import NO_RAW_PRINTS, judge, must_judge
 from ingest.prices.split_normalize import (
     REASON_FIRST_NIGHT,
@@ -104,6 +104,7 @@ class BarsResult:
     # (``split_normalize.ScaleUnread``), and the sessions whose Massive.com row could not be read
     scale_unread: tuple[ScaleUnread, ...] = ()
     fill_unreadable: tuple[date, ...] = ()
+    answer: VendorAnswer | None = None
 
     @property
     def total(self) -> int:
@@ -259,12 +260,12 @@ def ingest_bars_for_security(
     price_symbol = sec.price_symbol or sec.ticker
     # settled bars only, BEFORE the tail/overlap split: an in-progress bar must neither append nor
     # re-version a stored one
-    fresh, withheld = withhold_unsettled(
-        src.get_bars(price_symbol, allow_live=allow_live, force_refresh=force_refresh), now=now
-    )
+    pulled = src.get_bars(price_symbol, allow_live=allow_live, force_refresh=force_refresh)
+    fresh, withheld = withhold_unsettled(pulled, now=now)
     # a bar dated a day with no session (a weekend, an NYSE closure) is never a close: dropped
     # before every write path, counted, never stored (``settle.withhold_closed_days``)
     fresh, closed_day = withhold_closed_days(fresh)
+    answer = vendor_answer(pulled, fresh)
     last = latest_bar_date(conn, sec.id, tenant_id=tenant_id)
     stored = stored_bars(conn, sec.id, tenant_id=tenant_id) if last is not None else {}
 
@@ -403,6 +404,7 @@ def ingest_bars_for_security(
         split_provenance=guarded.provenance if guarded and stamp is not None else None,
         scale_unread=scale_unread,
         fill_unreadable=fill.unreadable,
+        answer=answer,
     )
 
 

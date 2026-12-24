@@ -7,10 +7,13 @@ scale itself (``split_normalize``), so the seam carries no corporate-action feed
 
 from __future__ import annotations
 
+from collections.abc import Mapping
+from dataclasses import dataclass, field
+from datetime import date
 from pathlib import Path
 from typing import Protocol
 
-from ingest.prices.eod_loader import fetch_csv, fetch_eod, parse_stooq_csv
+from ingest.prices.eod_loader import LastPrice, fetch_csv, fetch_eod, parse_stooq_csv
 
 
 class PriceSource(Protocol):
@@ -65,3 +68,29 @@ class StooqPriceSource:
                 force_refresh=force_refresh,
             )
         )
+
+
+# settled sessions of the vendor's answer kept for the cross-check (a pass may judge an older as-of)
+ANSWER_SESSIONS = 5
+
+
+@dataclass(frozen=True)
+class VendorAnswer:
+    """What the price vendor itself answered on this pull, before any fill: its newest settled closes by
+    session (a session absent = no close served) and its last price. Evidence for the tape cross-check;
+    nothing is stored from it."""
+
+    closes: Mapping[date, float] = field(default_factory=dict)
+    last_price: LastPrice | None = None
+    last_price_unreadable: bool = False
+
+
+def vendor_answer(pulled: list[dict], settled: list[dict]) -> VendorAnswer:
+    """The pull as evidence: ``settled`` = its bars that may be stored. Only Yahoo's pull carries a last
+    price. Never raises on a bad value: evidence must not cost a company its price leg."""
+    newest = ((r["d"], r.get("close")) for r in settled[-ANSWER_SESSIONS:])
+    return VendorAnswer(
+        closes={d: float(c) for d, c in newest if isinstance(c, (int, float))},
+        last_price=getattr(pulled, "last_price", None),
+        last_price_unreadable=getattr(pulled, "last_price_unreadable", False),
+    )

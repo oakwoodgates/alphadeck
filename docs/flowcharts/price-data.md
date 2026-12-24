@@ -81,7 +81,7 @@ How an end-of-day price bar gets into `fact_price_eod` and becomes readable by a
 | First night | No stored bar on or after the split, store RAW across it, factor x3 or more | Whole pre-split history rescaled, guarded | `FIRSTN` |
 | Restatement compare | Newest 3 sessions exact; older past 0.5% close or 5% volume | New version; a revert set is held whole | `DOVER` |
 | All or nothing | Pre-split writes leave one scale, no split-sized step, the split-basis rules clean, provenance written | One stamp, or none of tonight's pre-split writes | `DGUARD` |
-| Cross-check disagreement | Log ratio of stored close to Massive.com's raw close past the tolerance | `disagree` row, display only | `MON` |
+| Cross-check disagreement | Log ratio of Yahoo's close (or its last price that day) to Massive.com's raw close past the tolerance | `disagree` row, display only | `MON` |
 | Benchmark restatement window | Exact compare over the newest settled sessions | Revised bars re-versioned; older ones never | `T_BENCH` |
 
 ## Scenarios

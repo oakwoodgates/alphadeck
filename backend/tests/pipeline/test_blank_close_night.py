@@ -33,19 +33,25 @@ def _night(d: date) -> datetime:
     return datetime.combine(d, time(22, 30), tzinfo=timezone(timedelta(hours=-5)))
 
 
-def _chart(days: list[date], blank: date | None) -> list[dict]:
-    """Yahoo's chart body for ``days``; ``blank`` is served as a bar with every value null."""
+def _chart(days: list[date], blank: date | None, last: tuple[float, datetime] | None = None):
+    """Yahoo's chart body for ``days``; ``blank`` is served as a bar with no close; ``last`` = the last price
+    in the answer's ``meta`` and when it traded."""
     vals = [None if d == blank else 10.0 for d in days]
-    quote = {k: vals for k in ("open", "high", "low", "close")}
-    quote["volume"] = [None if v is None else 1000 for v in vals]
+    quote = {k: [10.0] * len(days) for k in ("open", "high", "low")}
+    quote |= {"close": vals, "volume": [1000] * len(days)}
+    meta = (
+        {}
+        if last is None
+        else dict(regularMarketPrice=last[0], regularMarketTime=int(last[1].timestamp()))
+    )
     ts = [int(datetime.combine(d, time(14, 30), tzinfo=timezone.utc).timestamp()) for d in days]
     return parse_yahoo_chart(
-        {"chart": {"result": [{"timestamp": ts, "indicators": {"quote": [quote]}}]}}
+        {"chart": {"result": [{"meta": meta, "timestamp": ts, "indicators": {"quote": [quote]}}]}}
     )
 
 
-def _file(session: date, tickers: list[str]):
-    rows = [{"T": t, "o": 11, "h": 12, "l": 10, "c": 11.5, "v": 5000} for t in tickers]
+def _file(session: date, tickers: list[str], close: float = 11.5):
+    rows = [{"T": t, "o": 11, "h": 12, "l": 10, "c": close, "v": 5000} for t in tickers]
     return parse_grouped(json.dumps({"status": "DELAYED", "results": rows}), session=session)
 
 
@@ -87,10 +93,20 @@ def _count(db, table: str) -> int:
 
 
 def _walk(
-    db, monkeypatch, tid, session, *, blank=(), blank_day=None, file=None, scope=SCOPE_TONIGHT
+    db,
+    monkeypatch,
+    tid,
+    session,
+    *,
+    blank=(),
+    blank_day=None,
+    file=None,
+    scope=SCOPE_TONIGHT,
+    last=None,
 ):
     """One night's walk of the basket: ``blank`` = the tickers Yahoo serves no close for on ``blank_day``
-    (the session by default). Returns the per-company results."""
+    (the session by default); ``last`` = the last price per ticker. Returns the per-company results.
+    """
     days = [d for d in (TUE, WED, THU, FRI) if d <= session]
     day = blank_day or session
     monkeypatch.setattr(IT, "fetch_submissions", lambda client, cik: _subs([]))
@@ -100,7 +116,9 @@ def _walk(
         allow_live=True,
         force_refresh=True,
         edgar_client=_FakeClient(),
-        price_source=_FakePriceSource(lambda tk: _chart(days, day if tk in blank else None)),
+        price_source=_FakePriceSource(
+            lambda tk: _chart(days, day if tk in blank else None, (last or {}).get(tk))
+        ),
         now=_night(session),
         gap_source=GapSource(_NoRanges(), tonight=file, scope=scope),
     )
@@ -123,7 +141,7 @@ def _check(results, session, payloads=()) -> mc.MissingCloses:
     return out
 
 
-def _cross(results, session, file) -> tc.TapeCrossCheck:
+def _cross(results, session, file, payloads=()) -> tc.TapeCrossCheck:
     out = tc.run_tape_crosscheck(
         results=[daily.ThesisRunResult(thesis_id=uuid.uuid4(), name="T", ingested=results)],
         asof=session,
@@ -131,7 +149,7 @@ def _cross(results, session, file) -> tc.TapeCrossCheck:
         grouped=tc.GroupedFetch(session, tc.STATUS_ON, None, file),
         tenant_id=DATA_TENANT_ID,
         connect=connect,
-        payloads=list,
+        payloads=lambda: list(payloads),
         clock=lambda: 0.0,
         tolerance=0.02,
     )
@@ -172,13 +190,13 @@ def test_a_night_of_blank_closes_is_filled_from_tonights_file(db, monkeypatch, b
     assert f"CLOSES FROM MASSIVE.COM — {line}" in mc.report_lines(out)
     assert mc.standing_filled_night([_doc(out)]) == line
 
-    # the cross-check compares only Yahoo's closes (10 against the file's 11.5), never the file's with itself
+    # the cross-check judges Yahoo's own answers (10 against the file's 11.5), never the file with itself
     cross = _cross(walked, THU, _file(THU, tickers))
-    assert (cross.judged, cross.compared, cross.filled) == (N, N - n_blank, n_blank)
+    assert (cross.judged, cross.compared, cross.one_source) == (N, N - n_blank, n_blank)
     assert [r.ticker for r in cross.disagree] == tickers[n_blank:]
     assert tc.quiet_line(cross) == (
-        f"Massive.com cross-check · Dec 17: {N - n_blank} compared, {N - n_blank} disagree; "
-        f"{n_blank} are Massive.com's own close, not compared"
+        f"Massive.com cross-check · Dec 17: 0 agree with Yahoo's close, {N - n_blank} disagree; "
+        f"{n_blank} from Massive.com alone (no Yahoo price for that day)"
     )
 
     # the same night again: the tables do not grow, and the night still says what filled it
@@ -194,7 +212,7 @@ def test_a_night_of_blank_closes_is_filled_from_tonights_file(db, monkeypatch, b
     assert _count(db, "fact_price_eod") == bars + 2 * N + n_blank
     assert _count(db, "price_bar_fill") == n_blank
     replaced = _cross(later, THU, _file(THU, tickers))  # Yahoo's close is the newest version again
-    assert (replaced.compared, replaced.filled) == (N, 0)
+    assert (replaced.compared, replaced.one_source) == (N, 0)
     clean = _check(later, FRI, [_doc(out)])
     assert clean.filled == () and mc.filled_line(clean) is None
     assert mc.standing_filled_night([_doc(clean), _doc(out)]) is None
@@ -219,3 +237,46 @@ def test_a_company_the_file_shows_no_trade_for_stays_missing(db, monkeypatch, ba
     walked = _walk(db, monkeypatch, tid, THU, blank=tickers, file=_file(THU, tickers[1:]))
     out = _check(walked, THU)
     assert [m.ticker for m in out.missing] == tickers[:1] and len(out.filled) == N - 1
+
+
+def _artifact(out: tc.TapeCrossCheck) -> dict:
+    return {"status": "finished", "mode": "live", **out.payload()}
+
+
+def test_a_half_blank_night_is_checked_by_Yahoos_last_price(db, monkeypatch, basket):
+    """Half the closes blank: most last prices agree, one of them from a morning trade; one is yesterday's and
+    one disagrees, which stays open past the fill until Yahoo's own close arrives."""
+    tid, cos = basket
+    tickers = [t for t, _ in cos]
+    blank, (stale, wrong, early) = tickers[: N // 2], tickers[:3]
+    four = datetime.combine(THU, time(16, 0, 2), tzinfo=timezone(timedelta(hours=-5)))
+    last = {t: (10.0, four) for t in tickers}
+    last |= {
+        stale: (10.0, four - timedelta(days=1)),
+        wrong: (12.0, four),
+        early: (10.0, four.replace(hour=10)),
+    }
+    _walk(db, monkeypatch, tid, WED)
+    file = _file(THU, tickers, close=10.0)
+    walked = _walk(db, monkeypatch, tid, THU, blank=blank, file=file, last=last)
+    bars, fills = _count(db, "fact_price_eod"), _count(db, "price_bar_fill")
+    assert fills == N // 2
+    cross = _cross(walked, THU, file)
+    assert (_count(db, "fact_price_eod"), _count(db, "price_bar_fill")) == (bars, fills)
+    assert (tc.agree_count(cross), cross.by_quote, cross.one_source) == (6, 4, 1)
+    assert [(r.ticker, r.ours, r.by_quote) for r in cross.disagree] == [(wrong, 12.0, True)]
+    assert cross.vendor_gap == () and cross.judged == N
+    assert tc.quiet_line(cross) == (
+        "Massive.com cross-check · Dec 17: 6 agree with Yahoo's close, 4 with its last price that day (it "
+        "sent no close), 1 disagree; 1 from Massive.com alone (no Yahoo price for that day)"
+    )
+
+    # the stored close is Massive.com's own, so it does not settle the disagreement
+    off = _file(FRI, [])
+    docs = [_artifact(cross)]
+    later = _cross([], FRI, off, docs)
+    assert [(f.ticker, f.ours, f.session) for f in later.carried] == [(wrong, 12.0, THU)]
+    docs.insert(0, _artifact(later))
+    # Yahoo sends the close the next night, and it agrees
+    _walk(db, monkeypatch, tid, FRI)
+    assert _cross([], FRI, off, docs).carried == ()

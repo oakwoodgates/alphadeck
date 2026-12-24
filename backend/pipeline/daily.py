@@ -1313,8 +1313,8 @@ class DailyPassOutcome:
     # session after their price leg, the older sessions' closes still missing (loud), and the late ones that
     # arrived — computed ONCE in the pass, so the artifact, the printed report and the Admin poll agree
     missing_closes: MissingCloses = field(default_factory=MissingCloses)
-    # W6-3a — THE TAPE CROSS-CHECK (``pipeline/tape_crosscheck.py``): tonight's stored closes against Massive.com's
-    # raw grouped day (disagreements, closes Massive.com traded that we lack, stale rows that traded tonight) —
+    # W6-3a — THE TAPE CROSS-CHECK (``pipeline/tape_crosscheck.py``): what Yahoo answered for tonight against Massive.com's
+    # raw grouped day (a count per class, the disagreements, closes we lack, stale rows that traded tonight) —
     # computed ONCE in the pass, so the artifact, the printed report and the Admin poll agree. Never paged.
     tape_crosscheck: TapeCrossCheck = field(default_factory=TapeCrossCheck)
     # the pass's own steps that failed while it carried on (``pipeline/failed_steps.py``): step -> what failed
@@ -1796,8 +1796,9 @@ def _run_daily_pass_locked(
         clock=perf_counter,
     )
     # W6-3a — THE TAPE CROSS-CHECK (`pipeline/tape_crosscheck.py`): the companies the missing-close check judged,
-    # their newest stored close for tonight against Massive.com's raw bar (disagree / Massive.com traded what we
-    # lack / no Massive.com trade), and each open stale price row whose symbol traded tonight (a vendor gap, not a
+    # what Yahoo itself answered for tonight (its close, else its last price that day) against Massive.com's raw bar
+    # (agree / disagree / one source / no Massive.com trade; traded with nothing stored), and each open stale
+    # price row whose symbol traded tonight (a vendor gap, not a
     # rename). Then the earlier passes' findings in the artifacts, re-checked against the stored closes (no request):
     # each stays until its close agrees. A MONITOR: no tape write, never a call input, never paged. AFTER `run_daily`
     # (it reads tonight's stored closes) and BEFORE the artifact; its own read-only connections; fail-open (a fault

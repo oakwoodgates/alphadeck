@@ -1807,7 +1807,7 @@ describe("Admin — missing closing prices (2026-10-23)", () => {
     };
     h.status = { ...h.status, data: { ...STATUS_CURRENT, missing_closes: { ...QUIET, crosscheck } } };
     renderAdmin();
-    expect(screen.getByTestId("adm-crosscheck").textContent).toContain("1 stored close disagrees with Massive.com");
+    expect(screen.getByTestId("adm-crosscheck").textContent).toContain("1 Yahoo price disagrees with Massive.com");
     expect(screen.getByTestId("adm-xc-row").textContent).toContain("OFF");
   });
 

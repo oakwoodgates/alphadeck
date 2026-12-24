@@ -55,7 +55,7 @@ Every monitor here follows one discipline, and a new one must too:
 | Split-basis defects | `pipeline/split_basis.py` | A stored tape that mixes two split bases (island, cliff, flap); a flap no reader sees is settled and named, never a defect | New ones page once |
 | Split-shaped jumps | `pipeline/split_jumps.py` | A jump the split-night hold released with no split listed | Admin Splits panel and one quiet line; never a page |
 | Missing closes | `pipeline/missing_closes.py` | A company with no close for the night's session; a night short of closes (more than `SHORT_NIGHT_SHARE`, 10%, of the judged companies have none) | Quiet on a normal night. One company: loud on Admin once still missing after the next session's pass. A short night: loud the same night in the cron log, Nightly issues and the Cron health verdict. Never a page |
-| Tape cross-check | `pipeline/tape_crosscheck.py`, `ingest/massive_bars.py` | Tonight's stored closes against Massive.com's raw bars; a stale price row whose symbol traded tonight; the earlier findings, re-checked | One quiet line, one line per stale row that traded, one naming the earlier findings still open; never a page. Admin, Record freshness: counts over a list, one quiet line when it found nothing |
+| Tape cross-check | `pipeline/tape_crosscheck.py`, `ingest/massive_bars.py` | What Yahoo answered for tonight against Massive.com's raw bars; a stale price row whose symbol traded tonight; the earlier findings, re-checked | One quiet line, one line per stale row that traded, one naming the earlier findings still open; never a page. Admin, Record freshness: counts over a list, one quiet line when it found nothing |
 | Stale-row reference | `pipeline/massive_evidence.py`, `ingest/massive_reference.py` | What Massive.com says of an open stale price row's symbol | Evidence on the row, drawn on Admin for renamed and never-priced rows only; one quiet line; never a page |
 | Form 4/A inventory | `pipeline/insider_amendment_scan.py` | Amendments owed a steward decision; amendments the system applied | New owed items page, named; system applications are one quiet count |
 | Held insider rows | `pipeline/insider_hold_scan.py` | Rows held for an impossible transaction date, by bucket | New rows the read does not count page; the rest are quiet |
@@ -123,21 +123,39 @@ stale-feed page.
 
 One Massive.com request a night: the grouped raw bars of the as-of session (`ingest/massive_bars.py`, cached
 compact per session, paced on the shared Massive.com limiter), fetched before the per-thesis loop and judged
-after it. The judged set is the missing-close check's. Per company: `disagree` (both have a bar, more than
-`tape_crosscheck_tolerance` apart in log terms and more than a cent; `split_shaped` when the ratio sits near a
-listed split's factor), `vendor_gap` (Massive.com traded it, we have no close), `no_trade` (we have a bar,
-Massive.com shows no trade: a halt placeholder, or a symbol it writes differently, as it writes preferreds) and
-`unmapped` (no symbol). A stale price row whose symbol traded tonight gets its own line, "a vendor gap, not a
-rename", naming the split on the list after its edge: Yahoo nulls sessions around some splits (SNDK, SCNI), so
-the stale advice to look for a rename is wrong there. No key, `ALPHADECK_TAPE_CROSSCHECK=false`, a session
-Massive.com has not served yet (a 403) or a failed read is a status on the block; nothing is judged. The switch
-turns off the check, not the file, which is still read while the price fill is on. The check never
-writes the tape; the price leg's fill does, from the same grouped day ([INGEST](INGEST.md)), and
-the pass prints one quiet line counting the sessions it filled. A close the fill wrote is the file's own, so
-comparing it proves nothing: it is counted apart (`filled` on the block, "N are Massive.com's own close, not
-compared" on the line), never in `compared` and never a `disagree`. Once Yahoo's close replaces it, a later judging
-of that session compares it. Admin shows the newest judged pass's findings and the
-earlier ones still open ([ADMIN](ADMIN.md), "Record freshness").
+after it. The judged set is the missing-close check's. Each company's session is judged on what Yahoo itself
+answered that night, never on a close the price fill took from the same file:
+
+| Class | Massive.com | Yahoo |
+|---|---|---|
+| agree (`agree`) | traded | its close agrees |
+| checked by its last price (`by_quote`) | traded | no close; the last price in the same answer traded that day and agrees |
+| `disagree` | traded | its close, or that last price, disagrees |
+| one source (`one_source`) | traded | no close, and no last price from that day |
+| `no_trade` | no trade or no row | a close (a halt placeholder, or a symbol Massive.com writes differently, as it writes preferreds) |
+| neither (`no_close`) | no trade or no row | no close |
+| `unmapped` | no symbol to look up | not judged |
+
+- Yahoo's word is the close it served this pass, else the stored close when Yahoo wrote it, else the last price
+  (`regularMarketPrice`, `regularMarketTime`). The price leg carries them to the check (`VendorAnswer`) and stores
+  nothing from them. The last price counts at any hour of the session's market date, because a thin name's last trade
+  can be hours before the close; one from another day never counts.
+- Two prices disagree when they are more than `tape_crosscheck_tolerance` apart in log terms and more than a cent.
+  `split_shaped`: the ratio sits near a listed split's factor.
+- Beside its class, a company Massive.com traded with nothing stored is a `vendor_gap`.
+- A company whose row in the file could not be read is counted (`massive_unreadable`), and so is a last price from
+  Yahoo that could not be (`quote_unreadable`).
+
+A stale price row whose symbol traded tonight gets its own line, "a vendor gap, not a rename", naming the split on the
+list after its edge: Yahoo nulls sessions around some splits (SNDK, SCNI), so the stale advice to look for a rename is
+wrong there.
+
+With no key, `ALPHADECK_TAPE_CROSSCHECK=false`, a session Massive.com has not served yet (a 403) or a failed read, the
+block carries the status, the line says the check is off or the night was not checked, and nothing is judged. The switch
+turns off the check, not the file, which is still read while the price fill is on. The check never writes the tape; the
+price leg's fill does, from the same grouped day ([INGEST](INGEST.md)). One quiet line gives the count per class,
+leaving out a class with none. Admin shows it with the newest judged pass's findings and the earlier ones still open
+([ADMIN](ADMIN.md), "Record freshness").
 
 A `disagree`, a `vendor_gap` or a stopped tape that traded stays open until our stored close for the night it was
 found agrees with the Massive.com close read that night. Every live pass, one with no grouped day included, re-checks
@@ -146,6 +164,8 @@ the open findings and writes the ones still true to the artifact's `tape_crossch
 
 - It compares with the as-traded close kept from that night, put on the split list's current scale. If Massive.com
   later revises that close, the finding does not see it; reading it again would cost one request per session.
+- A disagreement found by Yahoo's last price stays until Yahoo's own close is stored and agrees; the fill's close, which
+  is Massive.com's, never settles it.
 - A close that arrives wrong turns a `vendor_gap` into a `disagree`. A stopped tape is one finding, under its first
   night; if the tape resumes without filling that night it becomes a `vendor_gap`.
 - A finding stays when its company leaves every basket, and no click closes it. A failed re-check keeps every finding

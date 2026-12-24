@@ -946,13 +946,15 @@ def _with_crosscheck() -> dict:
         "tolerance": 0.02,
         "judged": 300,
         "compared": 298,
-        "filled": 2,
+        "agree": 200,
+        "by_quote": 98,
+        "one_source": 1,
         "disagree": 0,
         "vendor_gap": 1,
         "no_trade": 1,
         "unmapped": 0,
-        "line": "Massive.com cross-check · Nov 6: 298 compared, 0 disagree; Massive.com traded 1 we have no "
-        "close for: TK09 0.0002; 1 with no Massive.com trade",
+        "line": "Massive.com cross-check · Nov 6: 200 agree with Yahoo's close, 98 with its last price that day "
+        "(it sent no close), 0 disagree; 1 from Massive.com alone (no Yahoo price for that day)",
         "disagree_line": None,
         "stale_lines": [
             "TK01: no close stored since 2026-10-30, but Massive.com shows it traded tonight (73.61) — a "
@@ -977,7 +979,7 @@ def _with_crosscheck() -> dict:
 def test_the_crosscheck_rides_the_default_lines_and_the_tape_counts_the_rows_that_traded():
     reply = ok(FakeApi(status=_with_crosscheck()), "get_admin_status")
     cc = reply["lines"]["tape_crosscheck"]
-    assert cc["line"].startswith("Massive.com cross-check · Nov 6: 298 compared")
+    assert cc["line"].startswith("Massive.com cross-check · Nov 6: 200 agree")
     assert cc["earlier_line"].endswith("TK11 (2026-11-04)") and cc["earlier_error"] is None
     assert cc["disagree_line"] is None and cc["stale_lines_total"] == 1
     assert cc["stale_lines"][0].startswith("TK01: no close stored since 2026-10-30")
@@ -989,7 +991,7 @@ def test_the_missing_closes_section_carries_the_crosscheck_and_pages_its_rows():
     api = FakeApi(status=_with_crosscheck())
     closes = ok(api, "get_admin_status", section="missing_closes")
     cc = closes["crosscheck"]
-    assert (cc["status"], cc["compared"], cc["filled"], cc["vendor_gap"]) == ("on", 298, 2, 1)
+    assert (cc["status"], cc["compared"], cc["by_quote"], cc["one_source"]) == ("on", 298, 98, 1)
     assert "rows" not in cc  # the rows page as their own list
     assert [(r["ticker"], r["kind"]) for r in closes["crosscheck_rows"]] == [
         ("TK09", "vendor_gap"),

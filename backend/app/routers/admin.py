@@ -146,6 +146,7 @@ from pipeline.schedule import (
 )
 from pipeline.split_basis import new_labels_of as split_new_labels
 from pipeline.successor_cik import new_labels_of as successor_new_labels
+from pipeline.tape_crosscheck import agree_count as crosscheck_agree_count
 from pipeline.tape_crosscheck import disagree_line as crosscheck_disagree_line
 from pipeline.tape_crosscheck import earlier_line as crosscheck_earlier_line
 from pipeline.tape_crosscheck import earlier_rows as crosscheck_earlier_rows
@@ -647,6 +648,7 @@ def _crosscheck_row(
         split_shaped=bool(r.get("split_shaped")),
         split=r.get("split") if isinstance(r.get("split"), str) else None,
         otc=bool(r.get("otc")),
+        by_quote=bool(r.get("by_quote")),
         session=session,
         earlier=earlier,
     )
@@ -696,7 +698,17 @@ def _crosscheck_out(doc: Mapping | None) -> AdminTapeCrosscheckOut | None:
             ),
             judged=int(block.get("judged") or 0),
             compared=int(block.get("compared") or 0),
-            filled=int(block.get("filled") or 0),
+            agree=crosscheck_agree_count(block),
+            **{
+                k: int(block.get(k) or 0)
+                for k in (
+                    "by_quote",
+                    "one_source",
+                    "no_close",
+                    "massive_unreadable",
+                    "quote_unreadable",
+                )
+            },
             **count,
             line=crosscheck_quiet_line(block),
             disagree_line=crosscheck_disagree_line(block),

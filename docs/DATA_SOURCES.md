@@ -157,6 +157,8 @@ close for ([INGEST](INGEST.md)).
 - The stored close is Yahoo's `quote.close`: split-adjusted, not dividend-adjusted. Yahoo re-bases a history on
   a split, but not always stably, so the price leg puts every bar on the scale of Alpha Deck's own split list
   (`ingest/prices/split_normalize.py`) and never adds an adjustment of its own.
+- Some nights the newest bar comes with no close (`null`). The bar is dropped; the answer's last price
+  (`regularMarketPrice`, `regularMarketTime`) is kept as evidence for the cross-check and never stored.
 - The day's bar is not final during the session, and its volume keeps settling upward into the evening. No bar
   is stored before its session settles (`Settings.price_settle_time`, `ingest/prices/settle.py`); later
   revisions are re-versioned by the restatement compare (`ingest/prices/restatement.py`).

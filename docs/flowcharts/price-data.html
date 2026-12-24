@@ -13,9 +13,9 @@
 window.FLOWCHART_DATA = {
   verified: {
     date: "2026-12-24",
-    fingerprint: "cc163b9169df437a",
+    fingerprint: "770a8e8fba44e6fe",
     files: {
-      "backend/app/routers/admin.py": "3a1bce2aff0e",
+      "backend/app/routers/admin.py": "9d4a5c2a4766",
       "backend/app/routers/admin_price_feed.py": "1ce77740a7b2",
       "backend/app/routers/admin_splits.py": "4cac06e3cfdf",
       "backend/app/routers/workbench.py": "ddde2124ae34",
@@ -29,13 +29,13 @@ window.FLOWCHART_DATA = {
       "backend/ingest/http.py": "ff2b8ff9f963",
       "backend/ingest/massive_bars.py": "e4d2dbabf4e9",
       "backend/ingest/polygon_splits.py": "8fa3891e7f38",
-      "backend/ingest/prices/eod_loader.py": "bf5f90b143f2",
+      "backend/ingest/prices/eod_loader.py": "c0751150a2c8",
       "backend/ingest/prices/gap_fill.py": "88c1d840c548",
-      "backend/ingest/prices/ingest_security.py": "56c687c6a9f5",
+      "backend/ingest/prices/ingest_security.py": "71727c7bc98e",
       "backend/ingest/prices/resolve_symbol.py": "6c3174ff571d",
       "backend/ingest/prices/restatement.py": "222c5b4a21de",
       "backend/ingest/prices/settle.py": "6ae80e4b86ef",
-      "backend/ingest/prices/source.py": "1a2c11acbd73",
+      "backend/ingest/prices/source.py": "562eb4fc3f8e",
       "backend/ingest/prices/split_guard.py": "1a26b295574d",
       "backend/ingest/prices/split_normalize.py": "5ab1d76ac190",
       "backend/ingest/prices/symbol_search.py": "9bb621c2afc6",
@@ -45,7 +45,7 @@ window.FLOWCHART_DATA = {
       "backend/pipeline/detect_splits.py": "cbd107346f65",
       "backend/pipeline/fill_price_gaps.py": "947a8e070e74",
       "backend/pipeline/ingest_benchmarks.py": "5f204b34a1a7",
-      "backend/pipeline/ingest_thesis.py": "16df0fcb1ef0",
+      "backend/pipeline/ingest_thesis.py": "bcb5ab79eaac",
       "backend/pipeline/missing_closes.py": "803a1c459426",
       "backend/pipeline/onboarding.py": "620e0736cbb7",
       "backend/pipeline/price_feed.py": "f5464810e3da",
@@ -56,7 +56,7 @@ window.FLOWCHART_DATA = {
       "backend/pipeline/split_basis.py": "55b14068dd31",
       "backend/pipeline/split_history.py": "8f34a2041193",
       "backend/pipeline/split_jumps.py": "57ab8ed084f0",
-      "backend/pipeline/tape_crosscheck.py": "f8a2e58f2b49",
+      "backend/pipeline/tape_crosscheck.py": "e0553657aaac",
       "backend/pipeline/tape_health.py": "e99bd2035003",
       "backend/replay/pit.py": "a4c8a4e6ba33",
       "backend/repositories/price_feed_repo.py": "23fd0ca796f5",
@@ -264,7 +264,7 @@ window.FLOWCHART_DATA = {
       details: [
         "`YahooPriceSource` reads `DEFAULT_RANGE` = 2y. The cache file is `<SYMBOL>.yahoo.json`, written atomically; its name does not carry the range.",
         "Every request passes the process-wide Yahoo gate (`yahoo_limiter`, `yahoo_rate_per_sec`); a 429 or 5xx backs off with jitter, and a 429 pauses every puller.",
-        "Parse: one bar per UTC date of each timestamp; a null or non-finite close is skipped. The stored values are Yahoo's quote fields; the leg adds no adjustment of its own.",
+        "Parse: one bar per UTC date of each timestamp; a null or non-finite close is skipped. The last price in the answer (`regularMarketPrice`, `regularMarketTime`) rides beside the bars as evidence for the cross-check (`VendorAnswer`), never stored. The stored values are Yahoo's quote fields; the leg adds no adjustment of its own.",
         "`StooqPriceSource` is a second adapter behind the same `PriceSource` seam; no production path selects it."
       ],
       invariants: ["#3 Deterministic triggers"],
@@ -447,7 +447,7 @@ window.FLOWCHART_DATA = {
       summary: "Four monitors read what tonight's legs stored; none writes a bar. Missing closes, the Massive.com cross-check, the split-basis scan and unlisted split-shaped jumps.",
       details: [
         "Missing closes (`run_missing_closes`): every live basket company with no close for tonight's session, judged on every scheduled session settled at the run. Quiet count nightly; loud on Admin once still missing after a later session's pass, and the same night when more than 10% of the judged companies have no close; never paged. Stale, onboarding and tape-less companies are left out. Only tonight's session is judged for a new entry: an entry is carried forward until the bar arrives, the tape reads stale or the name leaves the basket, and a hole not caught on its own night never enters the list. Beside it, the companies whose close for the session came from Massive.com are counted and the first few named, loud past the same 10% (never the cron verdict). A name whose leg failed (a 404 included) is listed with reason `fetch_error`.",
-        "Cross-check (`run_tape_crosscheck`): tonight's stored close against Massive.com's raw grouped day: `disagree` (log ratio past `tape_crosscheck_tolerance`), `vendor_gap` (Massive.com traded, nothing stored), `no_trade`, `unmapped`. A close the fill took from that file is counted apart (`filled`), not compared. A stale price row whose symbol traded tonight is a vendor gap, not a rename. An earlier night's finding is carried until that night's stored close agrees.",
+        "Cross-check (`run_tape_crosscheck`): what Yahoo itself answered for tonight against Massive.com's raw grouped day. Its close agrees, or `disagree` (log ratio past `tape_crosscheck_tolerance`); with no close, its last price that day is compared instead (`by_quote`); with neither, `one_source`. Also `no_trade`, `unmapped`, and `vendor_gap` (Massive.com traded, nothing stored). A close the fill took from that file is never read as Yahoo's word. A stale price row whose symbol traded tonight is a vendor gap, not a rename. An earlier night's finding is carried until Yahoo's stored close for that night agrees.",
         "Split basis (`run_split_scan`): a stored tape mixing two split bases (an island, a cliff, a flap); flag only; a new defect is named on the run's health lines.",
         "Jumps (`run_jump_scan`): a split-shaped step the split-night hold released after 3 sessions with no split listed near it goes to Admin Splits and one quiet line, never a page."
       ],
@@ -460,7 +460,7 @@ window.FLOWCHART_DATA = {
       summary: "Feed freshness and Price feed repairs (stopped tapes), missing closes, the Massive.com cross-check, the split-basis panel, and the Splits panel with its needs-review count, jumps and unplaced filings.",
       details: [
         "Held reverts, first-night stamps, refused pre-split writes and fills of older sessions ride the run artifact and the pass's printed summary; no Admin panel reads them. Tonight's fills are one line under the missing closes (`filled_line`).",
-        "The Massive.com cross-check (`missing_closes.crosscheck` on `GET /admin/status`) shows on Record freshness as counts over a list that sorts and filters, the stopped tapes that still trade and the earlier findings still open included; a clean night is one quiet line.",
+        "The Massive.com cross-check (`missing_closes.crosscheck` on `GET /admin/status`) shows on Record freshness as one line with the count per class and a list that sorts and filters, the stopped tapes that still trade and the earlier findings still open included; a clean night is one quiet line.",
         "A name whose leg newly fails (a 404 included) is named on that night's run row in `GET /admin/status`; a name already failing is a quiet count."
       ],
       invariants: ["#6 Explainability", "WB#3 Honest loudness"],
@@ -684,7 +684,7 @@ window.FLOWCHART_DATA = {
     { stage: "Scale", name: "First night", cond: "No stored bar on or after the split, store RAW across it, factor x3 or more", out: "Whole pre-split history rescaled, guarded", dial: "Fixed (FIRST_NIGHT_MIN_FACTOR)", node: "FIRSTN" },
     { stage: "Restate", name: "Restatement compare", cond: "Newest 3 sessions exact; older past 0.5% close or 5% volume", out: "New version; a revert set is held whole", dial: "Fixed (RECENT_SESSIONS, CLOSE_TOL, VOLUME_TOL)", node: "DOVER" },
     { stage: "Guard", name: "All or nothing", cond: "Pre-split writes leave one scale, no split-sized step, the split-basis rules clean, provenance written", out: "One stamp, or none of tonight's pre-split writes", dial: "Fixed", node: "DGUARD" },
-    { stage: "Monitor", name: "Cross-check disagreement", cond: "Log ratio of stored close to Massive.com's raw close past the tolerance", out: "`disagree` row, display only", dial: "Settings.tape_crosscheck, tape_crosscheck_tolerance", node: "MON" },
+    { stage: "Monitor", name: "Cross-check disagreement", cond: "Log ratio of Yahoo's close (or its last price that day) to Massive.com's raw close past the tolerance", out: "`disagree` row, display only", dial: "Settings.tape_crosscheck, tape_crosscheck_tolerance", node: "MON" },
     { stage: "Benchmark", name: "Benchmark restatement window", cond: "Exact compare over the newest settled sessions", out: "Revised bars re-versioned; older ones never", dial: "Settings.benchmark_restate_window", node: "T_BENCH" }
   ],
   codeRows: [
