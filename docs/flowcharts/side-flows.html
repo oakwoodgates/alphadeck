@@ -13,11 +13,11 @@
 window.FLOWCHART_DATA = {
   verified: {
     date: "2026-12-23",
-    fingerprint: "9ae48ed5f63519eb",
+    fingerprint: "bd37cb38219b8fe1",
     files: {
       "backend/app/main.py": "79d9cfc5a12d",
       "backend/app/routers/admin_company_list.py": "ef69c7c92c5f",
-      "backend/app/routers/backtest.py": "ed20018f181a",
+      "backend/app/routers/backtest.py": "a482f4358ca6",
       "backend/app/routers/build_studio.py": "f177dbe05755",
       "backend/app/routers/dashboards/ticker_lookup.py": "719fa7ba6df9",
       "backend/app/routers/fund_radar.py": "5c77c1eccdab",
@@ -25,10 +25,10 @@ window.FLOWCHART_DATA = {
       "backend/app/routers/radar.py": "08781e8f02f1",
       "backend/app/routers/workbench.py": "71f1ccce15d1",
       "backend/app/workspace_caps.py": "8bd2e4d76bd9",
-      "backend/backtest/artifact.py": "39db95e99c85",
-      "backend/backtest/run.py": "e755113b36ae",
-      "backend/backtest/store.py": "5dcf2b4a35ea",
-      "backend/backtest/sweep.py": "e4b55b454791",
+      "backend/backtest/artifact.py": "24ca2ae9cbb5",
+      "backend/backtest/run.py": "85ef3b619e47",
+      "backend/backtest/store.py": "d16771a8832a",
+      "backend/backtest/sweep.py": "4af292f5ad72",
       "backend/corpus/embedder.py": "1fb00978ea6b",
       "backend/corpus/extract_sections.py": "e1bfc567b3d0",
       "backend/corpus/search.py": "19f568e84344",
@@ -689,7 +689,7 @@ window.FLOWCHART_DATA = {
       kicker: "WRITES · FILES ONLY",
       title: "The Backtest Store",
       sub: "data/backtest",
-      summary: "A new directory per run (manifest, episodes, outcomes, metrics, the mirror) and a summary row in the registry file, `index.json`. Nothing reaches `calls`, an edition or any database table.",
+      summary: "A new directory per run (manifest, episodes, outcomes, metrics, the mirror) and a summary row in the registry file, `index.json`. If that file cannot be read when a run registers, the run replaces it with a list of itself alone and prints a warning. Nothing reaches `calls`, an edition or any database table.",
       details: [],
       invariants: ["#5 Advisory only"],
       code: ["backend/backtest/store.py::DEFAULT_ROOT"]
@@ -699,7 +699,7 @@ window.FLOWCHART_DATA = {
       kicker: "SEEN · /backtest, STEWARD",
       title: "Runs and Sweep Curves",
       sub: "GET /backtest/runs · /sweep",
-      summary: "The steward's `/backtest` page reads the store's JSON only and writes nothing. Prod mounts a frozen archive read-only; a store that is absent reads `available: false`.",
+      summary: "The steward's `/backtest` page reads the store's JSON only and writes nothing. Prod mounts a frozen archive read-only; a store that is absent reads `available: false`. A file that is there and could not be read is named or counted on the page.",
       details: ["Board, Cockpit and Scoreboard do not link to it, and it never notifies."],
       invariants: ["#6 Explainability"],
       code: ["backend/app/routers/backtest.py::list_runs", "backend/app/routers/backtest.py::read_sweep", "backend/backtest/artifact.py::store_exists"]

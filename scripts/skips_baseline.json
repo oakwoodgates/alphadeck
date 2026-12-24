@@ -14,25 +14,6 @@
  "backend/app/routers/build_studio.py": {
   "continue": 4
  },
- "backend/backtest/artifact.py": {
-  "continue": 2,
-  "except": 2
- },
- "backend/backtest/manifest.py": {
-  "except": 1
- },
- "backend/backtest/pair.py": {
-  "continue": 1
- },
- "backend/backtest/rebench.py": {
-  "continue": 2
- },
- "backend/backtest/run.py": {
-  "continue": 1
- },
- "backend/backtest/store.py": {
-  "except": 1
- },
  "backend/corpus/embedder.py": {
   "continue": 1,
   "except": 2

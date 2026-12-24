@@ -56,6 +56,11 @@ export function Backtest({ header, runId, onSelectRun, onSelect }: Props) {
   const runQ = useBacktestRun(selected);
   const run = runQ.data;
   const storeMissing = runsQ.data != null && runsQ.data.available === false;
+  // A file that is there and could not be read is said in words: never an empty list, "not here" or "predates".
+  const listUnread = runsQ.data?.unreadable ?? false;
+  const unread = run?.unread ?? [];
+  const curvesUnread = sweepsQ.data?.unreadable ?? 0;
+  const curveUnread = sweepQ.data?.available === false ? (sweepQ.data.unreadable ?? 0) : 0;
   // The labels ride every numeric response; whichever is loaded serves them, and they render once.
   const labels = run?.labels?.length ? run.labels : (sweepQ.data?.labels ?? []);
 
@@ -87,7 +92,13 @@ export function Backtest({ header, runId, onSelectRun, onSelect }: Props) {
           </p>
         )}
 
-        {!storeMissing && runsQ.data?.available && runs.length === 0 && (
+        {listUnread && (
+          <div className="note err" data-testid="bt-runs-unread">
+            The run list could not be read, so no run is listed and how many there are is not known.
+          </div>
+        )}
+
+        {!storeMissing && runsQ.data?.available && !listUnread && runs.length === 0 && (
           <p className="bt-quiet">The run store exists but holds no completed run yet.</p>
         )}
 
@@ -98,7 +109,13 @@ export function Backtest({ header, runId, onSelectRun, onSelect }: Props) {
         {runQ.error != null && (
           <div className="note err">run unreachable: {errText(runQ.error)}</div>
         )}
-        {run != null && run.available === false && (
+        {run?.available === false && unread.includes("manifest") && (
+          <div className="note err" data-testid="bt-run-unread">
+            This run&apos;s record could not be read, so nothing about it can be shown. The run may not have
+            finished, or its file is damaged.
+          </div>
+        )}
+        {run?.available === false && !unread.includes("manifest") && (
           <p className="bt-quiet">
             That run is not on this stack — it may have been written somewhere else, or the link may be
             stale.
@@ -106,7 +123,10 @@ export function Backtest({ header, runId, onSelectRun, onSelect }: Props) {
         )}
 
         {run?.available && run.manifest && (
-          <ManifestCard manifest={run.manifest} dialTrials={runsQ.data?.dial_trials ?? {}} />
+          <ManifestCard
+            manifest={run.manifest}
+            dialTrials={listUnread ? null : (runsQ.data?.dial_trials ?? {})}
+          />
         )}
 
         {/* POOLED FIRST. A run with no pooled view was written before the nulls existed; saying so is
@@ -115,6 +135,11 @@ export function Backtest({ header, runId, onSelectRun, onSelect }: Props) {
         {run?.available &&
           (run.pooled ? (
             <PooledPanel pooled={run.pooled} />
+          ) : unread.includes("pooled") ? (
+            <div className="note err" data-testid="bt-pooled-unread">
+              This run&apos;s pooled view could not be read, so there is nothing on this page to read its
+              returns against.
+            </div>
           ) : (
             <p className="bt-quiet">
               This run has no pooled view — it predates the null models. Its episodes are below, but
@@ -122,6 +147,12 @@ export function Backtest({ header, runId, onSelectRun, onSelect }: Props) {
             </p>
           ))}
 
+        {run?.available && unread.includes("episodes") && (
+          <div className="note err" data-testid="bt-episodes-unread">
+            This run&apos;s episode details could not be read, so an opened episode does not say how many
+            names armed with it or which signal opened it.
+          </div>
+        )}
         {run?.available && run.ledger && (
           <RunLedger
             key={selected ?? ""}
@@ -130,10 +161,21 @@ export function Backtest({ header, runId, onSelectRun, onSelect }: Props) {
             onSelect={onSelect}
           />
         )}
-        {run?.available && !run.ledger && (
+        {run?.available && !run.ledger && unread.includes("ledger") && (
+          <div className="note err" data-testid="bt-ledger-unread">
+            This run&apos;s episode ledger could not be read, so its episodes are not listed.
+          </div>
+        )}
+        {run?.available && !run.ledger && !unread.includes("ledger") && (
           <p className="bt-quiet">This run carries no episode ledger — it predates the drill-down.</p>
         )}
 
+        {curvesUnread > 0 && (
+          <div className="note err" data-testid="bt-sweeps-unread">
+            {curvesUnread} sweep curve file{curvesUnread === 1 ? "" : "s"} could not be read and{" "}
+            {curvesUnread === 1 ? "is" : "are"} not listed.
+          </div>
+        )}
         {(sweepsQ.data?.sweeps ?? []).length > 0 && (
           <SweepPicker
             sweeps={sweepsQ.data?.sweeps ?? []}
@@ -149,7 +191,14 @@ export function Backtest({ header, runId, onSelectRun, onSelect }: Props) {
             isHistorical={curve !== null}
           />
         )}
-        {curve != null && sweepQ.data?.available === false && (
+        {curveUnread > 0 && (
+          <div className="note err" data-testid="bt-sweep-unread">
+            {curve === null
+              ? "The latest sweep curve could not be read."
+              : `That curve was not found, and ${curveUnread} curve file${curveUnread === 1 ? "" : "s"} could not be read, so it may be there and damaged.`}
+          </div>
+        )}
+        {curve != null && sweepQ.data?.available === false && curveUnread === 0 && (
           <p className="bt-quiet">
             That curve is not on this stack — it may have been written somewhere else, or the pass may
             have been pruned. The runs behind it, if they are here, are in the picker above.

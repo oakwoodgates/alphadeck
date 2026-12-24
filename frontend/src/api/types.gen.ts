@@ -5329,7 +5329,8 @@ export interface paths {
          * List Runs
          * @description The run registry, newest first, plus how many runs have touched each dial.
          *
-         *     `available: false` when this stack has no backtest store — the normal state on prod.
+         *     `available: false` when this stack has no backtest store — the normal state on prod. `unreadable`
+         *     means the registry is there and could not be read, so an empty list says nothing about the runs.
          */
         get: operations["list_runs_backtest_runs_get"];
         put?: never;
@@ -5354,7 +5355,8 @@ export interface paths {
          *     An unknown run id returns `available: false` rather than a 404, so the page degrades exactly as it
          *     does when the whole store is absent — one code path on the front end, and a stale bookmark reads as
          *     "not here" rather than as an error. A run written before the ledger existed simply has none, and the
-         *     drill-down says so rather than rendering an empty table.
+         *     drill-down says so rather than rendering an empty table. `unread` names each part that is there and could
+         *     not be read.
          */
         get: operations["read_run_backtest_runs__run_id__get"];
         put?: never;
@@ -5379,7 +5381,8 @@ export interface paths {
          *     A pass writes one curve per dial and `sweep.json` holds only the last of them, so before this the
          *     other five were unreachable from the surface the moment the sixth was written. Headers only: the
          *     points stay behind `/backtest/sweep`, because a listing that parsed every point of every curve would
-         *     make the page's cost grow with the store's history.
+         *     make the page's cost grow with the store's history. `unreadable` counts the curve files left out because
+         *     they could not be read.
          */
         get: operations["list_sweeps_backtest_sweeps_get"];
         put?: never;
@@ -5409,7 +5412,8 @@ export interface paths {
          *     A selection that matches nothing returns `available: false` rather than a 404, the same way an unknown
          *     run does: one code path on the front end, and a stale link reads as "not here" rather than as an
          *     error. Each point cites its own run_id either way, so the runs behind any curve stay addressable
-         *     through `/backtest/runs/{id}`.
+         *     through `/backtest/runs/{id}`. When nothing is served, `unreadable` counts the files that could not be
+         *     read and may hold the curve.
          */
         get: operations["read_sweep_backtest_sweep_get"];
         put?: never;
@@ -10786,6 +10790,8 @@ export interface components {
                 [key: string]: unknown;
             }[];
             ledger?: components["schemas"]["BacktestLedgerOut"] | null;
+            /** Unread */
+            unread?: ("manifest" | "pooled" | "episodes" | "ledger")[];
             /** Labels */
             labels?: string[];
         };
@@ -10843,6 +10849,11 @@ export interface components {
             dial_trials?: {
                 [key: string]: number;
             };
+            /**
+             * Unreadable
+             * @default false
+             */
+            unreadable: boolean;
         };
         /**
          * BacktestSweepRefOut
@@ -10950,6 +10961,11 @@ export interface components {
             dial?: string | null;
             /** Metric Slice */
             metric_slice?: string | null;
+            /**
+             * Unreadable
+             * @default 0
+             */
+            unreadable: number;
             /** Labels */
             labels?: string[];
         };
@@ -10962,6 +10978,11 @@ export interface components {
             available: boolean;
             /** Sweeps */
             sweeps?: components["schemas"]["BacktestSweepRefOut"][];
+            /**
+             * Unreadable
+             * @default 0
+             */
+            unreadable: number;
             /** Labels */
             labels?: string[];
         };

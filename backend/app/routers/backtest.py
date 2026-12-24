@@ -1,9 +1,9 @@
 """``/backtest``: the research surface, served from artifacts and never from a computation.
 
 These routes only read the JSON a backtest CLI run left behind; nothing here writes or touches a
-database. Where the store directory does not exist, ``available`` is false: absence is a legitimate
-state, never a 500. The caveat labels are authored here and ride every response, rendered verbatim
-by the front end, so the page and the artifact cannot drift apart.
+database. With no store directory, ``available`` is false, never a 500. A file that is there and could
+not be read is counted or named in the response. The caveat labels are authored here and rendered
+verbatim by the front end, so the page and the artifact cannot drift apart.
 """
 
 from __future__ import annotations
@@ -72,15 +72,18 @@ def _ledger_out(ledger: BacktestLedger) -> BacktestLedgerOut:
 def list_runs() -> BacktestRunsResponse:
     """The run registry, newest first, plus how many runs have touched each dial.
 
-    `available: false` when this stack has no backtest store — the normal state on prod.
+    `available: false` when this stack has no backtest store — the normal state on prod. `unreadable`
+    means the registry is there and could not be read, so an empty list says nothing about the runs.
     """
     if not artifact.store_exists():
         return BacktestRunsResponse(available=False)
-    runs = artifact.list_runs()
+    unread: list[str] = []
+    runs = artifact.list_runs(unread=unread)
     return BacktestRunsResponse(
         available=True,
         runs=[BacktestRunSummaryOut(**r.model_dump()) for r in runs],
         dial_trials=artifact.dial_trial_counts(runs),
+        unreadable=bool(unread),
     )
 
 
@@ -91,11 +94,14 @@ def read_run(run_id: str) -> BacktestRunResponse:
     An unknown run id returns `available: false` rather than a 404, so the page degrades exactly as it
     does when the whole store is absent — one code path on the front end, and a stale bookmark reads as
     "not here" rather than as an error. A run written before the ledger existed simply has none, and the
-    drill-down says so rather than rendering an empty table.
+    drill-down says so rather than rendering an empty table. `unread` names each part that is there and could
+    not be read.
     """
-    payload = artifact.read_run(run_id)
+    files: list[str] = []
+    payload = artifact.read_run(run_id, unread=files)
+    unread = [name.removesuffix(".json") for name in files]
     if payload is None:
-        return BacktestRunResponse(available=False, run_id=run_id)
+        return BacktestRunResponse(available=False, run_id=run_id, unread=unread)
     ledger = payload["ledger"]
     return BacktestRunResponse(
         available=True,
@@ -104,6 +110,7 @@ def read_run(run_id: str) -> BacktestRunResponse:
         pooled=payload["pooled"],
         episodes=payload["episodes"],
         ledger=_ledger_out(ledger) if ledger is not None else None,
+        unread=unread,
         labels=list(LABELS),
     )
 
@@ -115,13 +122,17 @@ def list_sweeps() -> BacktestSweepsResponse:
     A pass writes one curve per dial and `sweep.json` holds only the last of them, so before this the
     other five were unreachable from the surface the moment the sixth was written. Headers only: the
     points stay behind `/backtest/sweep`, because a listing that parsed every point of every curve would
-    make the page's cost grow with the store's history.
+    make the page's cost grow with the store's history. `unreadable` counts the curve files left out because
+    they could not be read.
     """
     if not artifact.store_exists():
         return BacktestSweepsResponse(available=False)
+    unread: list[str] = []
+    sweeps = artifact.list_sweeps(unread=unread)
     return BacktestSweepsResponse(
         available=True,
-        sweeps=[BacktestSweepRefOut(**r) for r in artifact.list_sweeps()],
+        sweeps=[BacktestSweepRefOut(**r) for r in sweeps],
+        unreadable=len(unread),
         labels=list(LABELS),
     )
 
@@ -148,12 +159,20 @@ def read_sweep(
     A selection that matches nothing returns `available: false` rather than a 404, the same way an unknown
     run does: one code path on the front end, and a stale link reads as "not here" rather than as an
     error. Each point cites its own run_id either way, so the runs behind any curve stay addressable
-    through `/backtest/runs/{id}`.
+    through `/backtest/runs/{id}`. When nothing is served, `unreadable` counts the files that could not be
+    read and may hold the curve.
     """
-    sweep = artifact.read_sweep(pass_id=pass_id, dial=dial, metric_slice=metric_slice)
+    unread: list[str] = []
+    sweep = artifact.read_sweep(
+        pass_id=pass_id, dial=dial, metric_slice=metric_slice, unread=unread
+    )
     if sweep is None:
         return BacktestSweepResponse(
-            available=False, pass_id=pass_id, dial=dial, metric_slice=metric_slice
+            available=False,
+            pass_id=pass_id,
+            dial=dial,
+            metric_slice=metric_slice,
+            unreadable=len(unread),
         )
     return BacktestSweepResponse(
         available=True,

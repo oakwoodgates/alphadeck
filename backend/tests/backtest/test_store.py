@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import importlib
 import json
 
 import pytest
@@ -67,10 +68,44 @@ def test_an_absent_registry_reads_as_empty_not_an_error(tmp_path):
     assert store.list_runs(tmp_path) == []
 
 
-def test_a_corrupt_registry_reads_as_empty_not_an_error(tmp_path):
-    store.index_path(tmp_path).parent.mkdir(parents=True, exist_ok=True)
+def test_a_corrupt_registry_is_told_apart_from_an_absent_one(tmp_path):
+    unread: list[str] = []
+    assert store.list_runs(tmp_path, unread) == [] and unread == []
     store.index_path(tmp_path).write_text("{ not json", encoding="utf-8")
-    assert store.list_runs(tmp_path) == []
+    assert store.list_runs(tmp_path, unread) == [] and unread == [store.INDEX_NAME]
+
+
+def test_registering_over_an_unreadable_registry_replaces_it_and_says_so(tmp_path):
+    """The earlier rows are gone from the list; the caller is told, because nothing on disk says it."""
+    store.register_run(_summary("run-a"), tmp_path)
+    store.index_path(tmp_path).write_text("{ not json", encoding="utf-8")
+    unread: list[str] = []
+    store.register_run(_summary("run-b"), tmp_path, unread)
+    assert unread == [store.INDEX_NAME]
+    assert [r.run_id for r in store.list_runs(tmp_path)] == ["run-b"]
+
+
+def test_a_reread_says_how_many_runs_it_was_asked_for_and_does_not_have(tmp_path):
+    rows, one = [_summary("run-a"), _summary("run-b")], [tmp_path]
+    assert store.left_out_note([], rows, [tmp_path, tmp_path]) is None
+    assert "1 of 2 runs" in (
+        store.left_out_note([], rows, one) or ""
+    )  # a listed run with no folder
+    assert "1 of 2 runs" in (store.left_out_note(["run-a", "x"], rows[:1], one) or "")  # not listed
+
+
+@pytest.mark.parametrize("tool", ["rebench", "slice_nulls"])
+def test_a_reread_blames_the_unreadable_list_not_the_pass(tmp_path, capsys, tool):
+    pytest.importorskip("duckdb")
+    main = importlib.import_module(f"backtest.{tool}").main
+    argv = ["--pass-id", "p", "--root", str(tmp_path)]
+    argv += ["--slice", "key1_source=insider"] if tool == "slice_nulls" else []
+    assert main(argv) == 2
+    assert "no runs matched" in capsys.readouterr().err
+    store.index_path(tmp_path).write_text("{ not json", encoding="utf-8")
+    assert main(argv) == 2
+    err = capsys.readouterr().err
+    assert "run list (index.json) could not be read" in err and "no runs matched" not in err
 
 
 def test_registering_lists_newest_first(tmp_path):

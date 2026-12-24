@@ -280,6 +280,41 @@ def test_a_mirror_that_is_not_the_runs_own_mirror_is_refused(tmp_path):
     assert "not this run's mirror" in out.refused
 
 
+def test_a_recompute_counts_the_episodes_it_left_out(tmp_path, monkeypatch):
+    import backtest.rebench as rb
+    from replay.schema import Episode
+
+    sid = uuid.uuid4()
+    entry = _entry("T", [sid])
+    _write_manifest(tmp_path, [entry])
+    (tmp_path / "pooled.json").write_text("{}", encoding="utf-8")
+
+    def ep(day: int, exit_by: date | None) -> Episode:
+        arm = _T0 + timedelta(days=day)
+        return Episode(
+            thesis_id=entry.thesis_id,
+            security_id=sid,
+            is_headline=True,
+            arm_date=arm,
+            last_armed_date=arm,
+            close_reason="window_end",
+            exit_by=exit_by,
+        )
+
+    class _Con:
+        def close(self) -> None: ...
+
+    monkeypatch.setattr(rb, "connect_mirror", lambda _m: _Con())
+    monkeypatch.setattr(rb, "RealizedPrices", lambda _con, tenant_id: object())
+    monkeypatch.setattr(rb, "_outcomes", lambda _d: {})
+    monkeypatch.setattr(rb, "_episodes", lambda _d: [ep(0, None), ep(1, _T1), ep(2, _T1)])
+    monkeypatch.setattr(rb, "score_window", lambda *_a: None)  # the mirror holds no price
+    result = rb.rebench([tmp_path], tmp_path, None)
+    assert result.refused == {} and result.n_scored == 0
+    assert (result.n_no_exit_date, result.n_unpriced) == (1, 2)
+    assert "left out: 1 with no exit date, 2 the mirror has no price for" in result.render()
+
+
 def _write_manifest(
     d: Path, theses: list[mf.ThesisEntry], *, mirror_hash: str | None = None
 ) -> None:

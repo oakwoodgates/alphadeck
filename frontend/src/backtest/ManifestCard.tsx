@@ -10,8 +10,9 @@ import type { BacktestManifest } from "../api/hooks";
 
 type Props = {
   manifest: BacktestManifest;
-  /** How many runs in the registry have moved each dial — "count your trials", per dial. */
-  dialTrials: Record<string, number>;
+  /** How many runs in the registry have moved each dial — "count your trials", per dial. `null` when the
+   *  registry could not be read. */
+  dialTrials: Record<string, number> | null;
 };
 
 function fmt(v: unknown): string {
@@ -98,7 +99,7 @@ export function ManifestCard({ manifest: m, dialTrials }: Props) {
                 <td>{d}</td>
                 <td>{fmt(diff[d]?.default)}</td>
                 <td>{fmt(diff[d]?.run)}</td>
-                <td>{dialTrials[d] ?? 1}</td>
+                <td>{dialTrials ? (dialTrials[d] ?? 1) : "not known"}</td>
               </tr>
             ))}
           </tbody>

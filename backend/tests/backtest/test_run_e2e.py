@@ -207,6 +207,28 @@ def test_two_runs_are_two_addressable_trials_not_an_overwrite(db, tmp_path):
     assert len(store.list_runs(tmp_path)) == 2
 
 
+def test_a_run_says_when_it_replaced_an_unreadable_list_and_left_a_thesis_out(
+    db, tmp_path, monkeypatch, capsys
+):
+    from repositories import thesis_repo
+
+    seed_unh(db)
+    db.commit()
+    real, calls = thesis_repo.list_all, []
+
+    def joins_after_the_first_listing(*a, **kw):
+        calls.append(1)
+        return [] if len(calls) == 1 else real(*a, **kw)
+
+    monkeypatch.setattr(thesis_repo, "list_all", joins_after_the_first_listing)
+    store.index_path(tmp_path).write_text("{ not json", encoding="utf-8")
+    outcome = execute(db, start=date(2026, 5, 25), end=date(2026, 6, 1), pin=_PIN, root=tmp_path)
+    err = capsys.readouterr().err
+    assert "it was REPLACED by a list" in err
+    assert outcome.manifest.n_theses == 0 and "WARNING: 1 replayed thesis/theses" in err
+    assert [r.run_id for r in store.list_runs(tmp_path)] == [outcome.run_id]
+
+
 # --- the CLI's own guards (no DB, no replay) -------------------------------------------------------
 
 

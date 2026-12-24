@@ -255,6 +255,45 @@ describe("Backtest — absence", () => {
   });
 });
 
+describe("Backtest — a file that could not be read", () => {
+  it("never reads an unreadable run list as an empty store, and does not count its trials", () => {
+    renderPage({ runs: { available: true, runs: [], dial_trials: {}, unreadable: true } });
+    expect(screen.getByTestId("bt-runs-unread")).toHaveTextContent(/run list could not be read/);
+    expect(screen.queryByText(/holds no completed run yet/)).not.toBeInTheDocument();
+    expect(screen.getByRole("cell", { name: "not known" })).toBeInTheDocument();
+  });
+
+  it("tells an unreadable run from one that is not here", () => {
+    renderPage({ run: { available: false, run_id: "r", unread: ["manifest"] } });
+    expect(screen.getByTestId("bt-run-unread")).toBeInTheDocument();
+    expect(screen.queryByText(/That run is not on this stack/)).not.toBeInTheDocument();
+  });
+
+  it("names each unreadable part instead of saying the run predates it", () => {
+    renderPage({
+      run: { ...RUN, pooled: null, ledger: null, episodes: [], unread: ["pooled", "episodes", "ledger"] },
+    });
+    for (const id of ["bt-pooled-unread", "bt-episodes-unread", "bt-ledger-unread"]) {
+      expect(screen.getByTestId(id)).toHaveTextContent(/could not be read/);
+    }
+    expect(screen.queryByText(/predates/)).not.toBeInTheDocument();
+  });
+
+  it("counts the curves left out, and says when the latest one is damaged", () => {
+    renderPage({
+      sweeps: { available: true, sweeps: [], unreadable: 2 },
+      sweep: { available: false, unreadable: 1 },
+    });
+    expect(screen.getByTestId("bt-sweeps-unread")).toHaveTextContent("2 sweep curve files could not be read");
+    expect(screen.getByTestId("bt-sweep-unread")).toHaveTextContent(/latest sweep curve could not be read/);
+  });
+
+  it("says none of it when everything read", () => {
+    renderPage();
+    expect(screen.queryByText(/could not be read/)).not.toBeInTheDocument();
+  });
+});
+
 describe("Backtest — the five labels", () => {
   it("renders the BACKEND's label strings verbatim, composing nothing", () => {
     renderPage();
