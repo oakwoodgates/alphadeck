@@ -25,7 +25,7 @@ from domain.feed_kinds import StaleFeedLabel, feed_kind
 from pipeline.edgar_coverage import EdgarCoverage, pass_fresh
 from pipeline.failed_steps import FAILED_STEPS_KEY
 from pipeline.fundamentals_failures import FundamentalsPage, assess, flat_error
-from pipeline.ingest_skips import SkipDiff, stored_accessions
+from pipeline.ingest_skips import SkipDiff, stored_accessions, thesis_skips
 from pipeline.insider_amendment_scan import AmendmentScan
 from pipeline.insider_hold_scan import HoldScan
 from pipeline.missing_closes import MissingCloses
@@ -524,9 +524,7 @@ def build_run_payload(
                 # thesis a catch-up skipped (nothing was walked) — the carry-forward reads past it.
                 "ingest_skips": [
                     {"kind": s.kind, "accession": s.accession}
-                    for s in dedup_skips(
-                        sk for x in r.ingested for sk in getattr(x, "ingest_skips", ())
-                    ).values()
+                    for s in dedup_skips(thesis_skips(r)).values()
                 ],
                 "form4_appended": sum(x.form4_appended for x in r.ingested),
                 "price_bars_appended": sum(x.price_bars_appended for x in r.ingested),

@@ -34,6 +34,10 @@ INDEX_DATE_UNREADABLE = "index_date_unreadable"
 FILING_LIST_UNREAD = "filing_list_unread"
 SPAC_ITEMS_UNREAD = "spac_items_unread"
 FUND_SHARES_BACKUP = "fund_shares_backup"
+PRICE_FILL_UNREAD = "price_fill_unread"
+PRICE_SCALE_UNREAD = "price_scale_unread"
+REVENUE_Q4_REJECTED = "revenue_q4_rejected"
+SHARE_ROW_UNREAD = "share_row_unread"
 DISCOVERY_NO_ENTRY = "discovery_no_entry"
 FORM4_OTHER_ISSUER = "form4_other_issuer"
 SCHEDULE13_OUTBOUND = "schedule13_outbound"
@@ -163,6 +167,46 @@ KINDS: dict[str, SkipKind] = {
             "The first source failed or its answer could not be read, so the fund's share count came from the "
             "next one, which may be rounded. The first source is asked again every night, and the fund leaves "
             "this list once it answers.",
+            LOSS,
+            RUN_REPORT,
+            NIGHTLY_ISSUES,
+        ),
+        _kind(
+            PRICE_FILL_UNREAD,
+            "Missing closes whose backup price could not be read",
+            "The price feed gave no close for a session, and Massive.com's row for it could not be read, so "
+            "the session still has no price. It is asked again on later nights while the session is recent; "
+            "after that the company leaves this list whether or not the close was found.",
+            LOSS,
+            RUN_REPORT,
+            NIGHTLY_ISSUES,
+        ),
+        _kind(
+            PRICE_SCALE_UNREAD,
+            "Prices before a split whose scale could not be checked",
+            "Nothing showed whether the price feed had already adjusted these days for the split, so they were "
+            "taken as served. Compare the company's chart across the split. The row can leave this list "
+            "the next night without the prices having been checked.",
+            LOSS,
+            RUN_REPORT,
+            NIGHTLY_ISSUES,
+        ),
+        _kind(
+            REVENUE_Q4_REJECTED,
+            "Fourth-quarter revenue that could not be worked out",
+            "The fourth quarter is the year less its first nine months. SEC's figures make it zero or less, so "
+            "the quarter is not stored and the company's revenue has a gap there. A year with no revenue at all "
+            "is not listed. It is worked out again every night and leaves this list once a filing gives a "
+            "usable figure.",
+            LOSS,
+            RUN_REPORT,
+            NIGHTLY_ISSUES,
+        ),
+        _kind(
+            SHARE_ROW_UNREAD,
+            "Share counts SEC's data gives without a date, a number or a filing",
+            "SEC's data file lists the count but lacks something needed to store it, so it was left out. It is "
+            "read again every night and leaves this list once SEC's file is complete.",
             LOSS,
             RUN_REPORT,
             NIGHTLY_ISSUES,

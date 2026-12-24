@@ -3,7 +3,7 @@
 window.FLOWCHART_STAMPS = {
   "breakout-to-call": {
     "state": "verified",
-    "date": "2026-12-23",
+    "date": "2026-12-24",
     "count": 33,
     "changed": []
   },
@@ -105,7 +105,7 @@ window.FLOWCHART_STAMPS = {
   },
   "record-and-push": {
     "state": "verified",
-    "date": "2026-12-23",
+    "date": "2026-12-24",
     "count": 13,
     "changed": []
   },

@@ -87,7 +87,14 @@ from pipeline.failed_steps import CATCH_UP_READ, failure_text
 from pipeline.fundamentals_failures import FundamentalsPage
 from pipeline.ingest_fundamentals import NameResult as FundamentalsResult
 from pipeline.ingest_fundamentals import PassMemo
-from pipeline.ingest_skips import ROWS_KEY, SkipDiff, SkipInventory, diff_skips, known_keys
+from pipeline.ingest_skips import (
+    ROWS_KEY,
+    SkipDiff,
+    SkipInventory,
+    diff_skips,
+    known_keys,
+    thesis_skips,
+)
 from pipeline.ingest_thesis import (
     NameResult,
     OnboardingWindow,
@@ -1738,7 +1745,7 @@ def _run_daily_pass_locked(
     # this pass's artifact exists, or it would be its own baseline) against the SAME baseline the legs
     # muted on. Deduped across theses (one filing is one row). A --no-live pass is recorded but not
     # evaluated: it is never a baseline.
-    tonight_skips = [s for r in results for x in r.ingested for s in getattr(x, "ingest_skips", ())]
+    tonight_skips = [s for r in results for s in thesis_skips(r)]
     skips = diff_skips(tonight_skips, prior_skips, evaluated=allow_live)
     # the one writer at the edge for the skip kinds routed to the issue log (``skips.kinds``)
     ops_issue.report_skips(tonight_skips)

@@ -52,6 +52,8 @@ class ThesisReceipt:
     errored: int = (
         0  # a per-member resolver error (uncached offline / network) — counted, never fatal
     )
+    # (ticker, symbol, why): a history that could not be read, so it was compared as 0 bars
+    unread: list[tuple[str, str, str]] = field(default_factory=list)
     refused: bool = False  # a thesis-level fault (drives exit 1)
     skipped: str | None = None
     adopts: list[tuple[str, str, str]] = field(
@@ -124,6 +126,7 @@ def resolve_thesis(
             r.flags.append((tkr, None, f"resolve error: {exc}"))
             continue
 
+        r.unread.extend((tkr, sym, why) for sym, why in proposal.unread)
         if proposal.tier == "AUTO" and proposal.proposed_symbol:
             if not dry_run:
                 master.set_price_symbol(
@@ -276,6 +279,8 @@ def main(argv: list[str] | None = None) -> None:
             print(f"    {'WOULD ADOPT' if a.dry_run else 'ADOPT'} {tkr} -> {sym} [{basis}]")
         for tkr, cand, why in r.flags:
             print(f"    FLAG {tkr}: {cand or '-'} — {why}")
+        for tkr, sym, why in r.unread:
+            print(f"    HISTORY NOT READ {tkr}: {sym} was compared as 0 bars — {why}")
 
     total_adopted = sum(r.adopted for r in receipts)
     total_candidates = sum(r.candidates for r in receipts)
@@ -283,7 +288,8 @@ def main(argv: list[str] | None = None) -> None:
     print(
         f"TOTAL: {total_adopted} {verb}, {sum(r.operator_adopted for r in receipts)} operator-adopted, "
         f"{sum(r.flagged for r in receipts)} flagged, {sum(r.none_kept for r in receipts)} none-kept "
-        f"across {len(receipts)} thesis(es), {refused} refused"
+        f"across {len(receipts)} thesis(es), {refused} refused, "
+        f"{sum(len(r.unread) for r in receipts)} price history(ies) not read"
     )
 
     if refused:

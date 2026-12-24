@@ -72,6 +72,23 @@ REASON_HOLE_AS_SERVED = "hole_as_served"
 # of a vendor still serving the unadjusted basis, is counted in the totals line only
 DIVIDE_BACK_REASONS = frozenset({REASON_VENDOR_DOUBLED, REASON_MIS_FACTORED})
 
+# why pre-split bars were left as served without their scale being settled (``ScaleUnread.why``)
+UNREAD_FIRST_PULL = "first_pull"  # a first history that lacks the split, not safe to rescale
+UNREAD_UNPROVEN = "unproven"  # off the store by a split-sized ratio nothing proves
+UNREAD_NO_NEIGHBOR = "no_neighbor"  # new to the store, no decided bar near enough to read against
+
+
+@dataclass(frozen=True)
+class ScaleUnread:
+    """Bars before ``split`` left as served, their scale not settled: a report, never a decision. ``why`` is
+    one of ``UNREAD_*``."""
+
+    why: str
+    split: ListedSplit
+    first: date
+    last: date
+    bars: int
+
 
 @dataclass(frozen=True)
 class Guard:
@@ -106,6 +123,8 @@ class Normalized:
     ours: set[date] = field(default_factory=set)
     # the splits whose pre-split writes are all-or-nothing tonight (``Guard``)
     guard: list[Guard] = field(default_factory=list)
+    # the bars left as served although their scale could not be settled, per split and reason
+    scale_unread: list[ScaleUnread] = field(default_factory=list)
 
     @property
     def total(self) -> int:
@@ -225,6 +244,18 @@ def _read(ratio: float, cands: Sequence[tuple[float, tuple[int, ...], int]]):
     return best if dist <= min(_log(SCALE_BAND), gap / 2) else None
 
 
+def _scale_unread(unread: Mapping[date, str], splits: Sequence[ListedSplit]) -> list[ScaleUnread]:
+    """``unread`` (a pre-split date -> why) as one entry per next split and reason, oldest split first."""
+    groups: dict[tuple[int, str], list[date]] = {}
+    for d in sorted(unread):
+        after = sum(1 for s in splits if s.effective_date <= d)
+        groups.setdefault((after, unread[d]), []).append(d)
+    return [
+        ScaleUnread(why, splits[j], days[0], days[-1], len(days))
+        for (j, why), days in sorted(groups.items())
+    ]
+
+
 def _first_pull(fresh: Sequence[Mapping], splits: Sequence[ListedSplit]) -> Normalized:
     """The store holds nothing yet: a split in force whose pre-split history the vendor serves decisively RAW
     (``boundary`` on the vendor's own series, x3 or more, one clean run before it) is applied to it.
@@ -241,7 +272,11 @@ def _first_pull(fresh: Sequence[Mapping], splits: Sequence[ListedSplit]) -> Norm
             or abs(_log(factors[j])) < _log(FIRST_NIGHT_MIN_FACTOR)
             or not _clean_run(closes, factors[j])
         ):
-            continue
+            if boundary(by_d, (), s)[0] == STORE_RAW:
+                out.scale_unread.append(
+                    ScaleUnread(UNREAD_FIRST_PULL, s, pre[0], pre[-1], len(pre))
+                )
+            continue  # quiet: reported above when the history lacks the split; else nothing to rescale
         st, _ = boundary(by_d, (), s)  # the vendor's own pre- and post-split bars
         if st == STORE_RAW:
             apply.append(j)
@@ -413,13 +448,16 @@ def normalize(
     spans: list[tuple[date, date, float, str]] = (
         []
     )  # each proven run: first / last date, factor, reason
+    unread_runs: list[_Run] = []  # off the store's scale, and nothing proves which side is right
     for i, r in enumerate(runs):
         if r.sign == 0:
             continue  # quiet: already on the store's scale, nothing to prove
-        if r.sign > 0 and any(state[j] != STORE_CONTINUOUS for j in r.js):
-            continue  # "twice" needs the store positively carrying each split it names
-        if r.sign < 0 and any(state[j] == STORE_RAW for j in r.js):
+        if any(state[j] == STORE_RAW for j in r.js):
             continue  # quiet: the store itself lacks the split, and its Guard judges the write
+        if r.sign > 0 and any(state[j] != STORE_CONTINUOUS for j in r.js):
+            # "twice" needs the store positively carrying each split it names
+            unread_runs.append(r)
+            continue
         edges = ([edge(runs[i - 1], r)] if i else []) + (
             [edge(r, runs[i + 1])] if i + 1 < len(runs) else []
         )
@@ -427,6 +465,7 @@ def normalize(
             # a first night: the vendor's post-split tail is the run's next neighbour
             edges.append(t_edge)
         if _EDGE_FLAT not in edges or _EDGE_STEP in edges:
+            unread_runs.append(r)
             continue
         c = 1.0 / r.ratio
         match = sum(
@@ -435,6 +474,7 @@ def normalize(
             if abs(_log(float(by_d[d]["close"]) * c / s_close[d])) <= _log(1 + VENDOR_NOISE)
         )
         if match < RUN_MATCH_SHARE * len(r.dates):
+            unread_runs.append(r)
             continue
         reason = REASON_VENDOR_RAW if r.sign < 0 else REASON_VENDOR_DOUBLED
         for d in r.dates:
@@ -510,6 +550,7 @@ def normalize(
     # volume to judge by, is left as served and COUNTED (``Normalized.as_served``).
     f_dates = sorted(fresh_dates)
     pos = {d: i for i, d in enumerate(f_dates)}
+    unread_holes: list[date] = []
     for b in neighbors:
         d = b["d"]
         fc = _num(b.get("close"))
@@ -522,6 +563,7 @@ def normalize(
             if x != d and x in decided and seg(x) == seg(d)
         ]
         if not near_by:
+            unread_holes.append(d)
             continue
         near = min(near_by, key=lambda x: (abs(pos[x] - i), x))
         nb = by_d[near]
@@ -560,6 +602,17 @@ def normalize(
         else:
             result[d] = dict(b)
     out.bars = [result[b["d"]] for b in sorted(fresh, key=lambda b: b["d"])]
+    # not reported: a few bars off by less than BOUNDARY_MIN_FACTOR (an ordinary correction, which the
+    # restatement compare counts), and a bar a first night put on the list's scale
+    unread = {
+        d: UNREAD_UNPROVEN
+        for r in unread_runs
+        if abs(_log(r.ratio)) >= _log(BOUNDARY_MIN_FACTOR) or len(r.dates) >= MISFACTOR_MIN_BARS
+        for d in r.dates
+        if d not in reasons
+    }
+    unread.update({d: UNREAD_NO_NEIGHBOR for d in unread_holes})
+    out.scale_unread = _scale_unread(unread, splits)
     # --- 6. the first night's whole-company half: a stored pre-split bar the vendor did not serve tonight is
     # on the same (raw, proven clean) run as the ones it did, so it takes the same factor — from the STORE
     for d in stored:

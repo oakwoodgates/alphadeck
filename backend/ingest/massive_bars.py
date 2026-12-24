@@ -3,7 +3,7 @@ per-ticker range the price leg uses to fill sessions another vendor left without
 
 No ``MASSIVE_API_KEY`` means no source. Live reads share the Massive.com limiter; the key never
 reaches a cached or raised URL. A session not served yet raises ``NotServedYet``, a status, never
-cached. Values parse as exact decimals; an unreadable row is skipped and counted. Cache files are
+cached. Values parse as exact decimals; an unreadable row is skipped and reported. Cache files are
 pruned after ``CACHE_KEEP_DAYS``.
 """
 
@@ -89,6 +89,25 @@ class GroupedDay:
         return self.bars.get(symbol) if symbol else None
 
 
+class RangeBars(dict[date, MassiveBar]):
+    """One symbol's bars by session. ``unread_days``: sessions whose row was there but could not be read;
+    ``unread_undated``: rows that named no readable session."""
+
+    def __init__(self) -> None:
+        super().__init__()
+        self.unread_days: set[date] = set()
+        self.unread_undated = 0
+
+    def put(self, d: date | None, bar: MassiveBar | None) -> None:
+        """Keep one row, or note that it could not be read."""
+        if d is None:
+            self.unread_undated += 1
+        elif bar is None:
+            self.unread_days.add(d)
+        else:
+            self[d] = bar
+
+
 def grouped_url(session: date) -> str:
     """The session's URL WITHOUT the apiKey (every message and the request log use this form)."""
     return (
@@ -161,28 +180,30 @@ def _session_of_t(t: object) -> date | None:
         return None
     try:
         return datetime.fromtimestamp(int(t) / 1000, tz=market_tz()).date()
-    except (OverflowError, OSError, ValueError):
+    except (OverflowError, OSError, ValueError):  # quiet: the caller counts the row as undated
         return None
 
 
-def parse_range(text: str) -> dict[date, MassiveBar]:
+def parse_range(text: str) -> RangeBars:
     """One per-ticker range body as ``{session: MassiveBar}``. A row with no readable ``t`` / close / volume is
-    skipped (never patched). Raises ``ValueError`` on a body that is not a JSON object."""
+    left out and noted (never patched). Raises ``ValueError`` on a body that is not a JSON object.
+    """
     payload = json.loads(text, parse_float=Decimal)
     if not isinstance(payload, dict):
         raise ValueError("Massive.com range bars: the body is not a JSON object")
-    out: dict[date, MassiveBar] = {}
+    out = RangeBars()
     for r in payload.get("results") or []:
         if not isinstance(r, Mapping):
+            out.unread_undated += 1
             continue
         d = _session_of_t(r.get("t"))
-        bar = _bar(r.get("o"), r.get("h"), r.get("l"), r.get("c"), r.get("v"), r.get("otc"))
-        if d is not None and bar is not None:
-            out[d] = bar
+        out.put(d, _bar(r.get("o"), r.get("h"), r.get("l"), r.get("c"), r.get("v"), r.get("otc")))
     return out
 
 
-def _compact_range(bars: Mapping[date, MassiveBar]) -> str:
+def _compact_range(bars: RangeBars) -> str:
+    """The cache form: the bars, and what could not be read only when something could not."""
+
     def num(d: Decimal | None) -> str:
         return "null" if d is None else str(d)
 
@@ -191,16 +212,24 @@ def _compact_range(bars: Mapping[date, MassiveBar]) -> str:
         f"{'true' if b.otc else 'false'}]"
         for d, b in sorted(bars.items())
     )
-    return f'{{"bars":{{{rows}}}}}'
+    unread = ""
+    if bars.unread_days:
+        unread += f',"unread_days":{json.dumps(sorted(d.isoformat() for d in bars.unread_days))}'
+    if bars.unread_undated:
+        unread += f',"unread_undated":{bars.unread_undated}'
+    return f'{{"bars":{{{rows}}}{unread}}}'
 
 
-def _from_compact_range(text: str) -> dict[date, MassiveBar]:
+def _from_compact_range(text: str) -> RangeBars:
     payload = json.loads(text, parse_float=Decimal)
-    out: dict[date, MassiveBar] = {}
+    out = RangeBars()
     for d, row in (payload.get("bars") or {}).items():
-        bar = _bar(*row) if isinstance(row, list) and len(row) == 6 else None
-        if bar is not None:
-            out[date.fromisoformat(d)] = bar
+        out.put(
+            date.fromisoformat(d),
+            _bar(*row) if isinstance(row, list) and len(row) == 6 else None,
+        )
+    out.unread_days.update(date.fromisoformat(d) for d in payload.get("unread_days") or [])
+    out.unread_undated += int(payload.get("unread_undated") or 0)
     return out
 
 
@@ -347,9 +376,7 @@ class MassiveBarSource:
         self._prune()
         return day
 
-    def bars(
-        self, symbol: str, start: date, end: date, *, allow_live: bool
-    ) -> dict[date, MassiveBar]:
+    def bars(self, symbol: str, start: date, end: date, *, allow_live: bool) -> RangeBars:
         """One symbol's raw bars ``start..end``, cache-first per (symbol, start, end, market day): a
         re-read the same day makes no request, the next day reads again (a ``DELAYED`` day may be revised).
         Raises ``CacheMiss`` (cache-only and not cached), ``NotServedYet`` or ``MassiveBarsError``; ``ValueError``

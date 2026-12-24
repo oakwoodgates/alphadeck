@@ -50,6 +50,7 @@ from ingest.prices.split_normalize import (
     REASON_HOLE_AS_SERVED,
     SCALE_BAND,
     Normalized,
+    ScaleUnread,
     normalize,
 )
 from pipeline import split_repair as sr
@@ -99,6 +100,10 @@ class BarsResult:
     split_stamp: str | None = None
     split_stamped: int = 0
     split_provenance: str | None = None
+    # what the pass could not settle, for the report only: pre-split bars left on the vendor's scale
+    # (``split_normalize.ScaleUnread``), and the sessions whose Massive.com row could not be read
+    scale_unread: tuple[ScaleUnread, ...] = ()
+    fill_unreadable: tuple[date, ...] = ()
 
     @property
     def total(self) -> int:
@@ -363,6 +368,12 @@ def ingest_bars_for_security(
                 ) + len(guarded.from_store)
             stamp = guarded.stamp
 
+    scale_unread = tuple(norm.scale_unread) if norm is not None else ()
+    if guarded is not None and guarded.judged_before is not None:
+        # those bars were judged whole: refused and reported, or shown to be on one scale
+        judged = guarded.judged_before
+        scale_unread = tuple(u for u in scale_unread if u.split.effective_date > judged)
+
     appended = ingest_prices(conn, sec.id, tail_rows, tenant_id=tenant_id)
     reversioned = ingest_prices(conn, sec.id, overlap_rows, tenant_id=tenant_id)
     if guarded is not None and guarded.stamped:
@@ -390,6 +401,8 @@ def ingest_bars_for_security(
         split_stamp=None if stamp is None else stamp.isoformat(),
         split_stamped=len(guarded.stamped) if guarded and stamp is not None else 0,
         split_provenance=guarded.provenance if guarded and stamp is not None else None,
+        scale_unread=scale_unread,
+        fill_unreadable=fill.unreadable,
     )
 
 
@@ -407,6 +420,7 @@ class _Guarded:
     from_store: tuple[date, ...] = ()
     stamp: datetime | None = None
     provenance: str | None = None
+    judged_before: date | None = None  # the pre-split writes before this day were judged
 
 
 def _scale_row(row: Mapping, c: float) -> dict:
@@ -453,7 +467,7 @@ def _guard(
         after[r["d"]] = r
     reasons = judge(full, after, in_force, norm.guard, asof=day, writes_pre=bool(pre))
     if reasons:
-        return _Guarded(post_tail, post_overlap, refused=tuple(reasons))
+        return _Guarded(post_tail, post_overlap, refused=tuple(reasons), judged_before=s_g)
     ours = set(norm.ours) | {r["d"] for r in store_rows}
     rebased: list[str] = []
     for g in norm.guard:
@@ -469,7 +483,8 @@ def _guard(
         if n:
             rebased.append(f"{g.split.label} {g.split.effective_date.isoformat()}")
     if not (ours & {r["d"] for r in pre}) and not rebased:
-        return _Guarded(tail_rows, overlap_rows)  # nothing split-sized moved: ordinary writes
+        # nothing split-sized moved: ordinary writes
+        return _Guarded(tail_rows, overlap_rows, judged_before=s_g)
     with conn.cursor() as cur:
         cur.execute("SELECT clock_timestamp() AS t")
         stamp = cur.fetchone()["t"]
@@ -490,6 +505,7 @@ def _guard(
             post_tail,
             post_overlap,
             refused=(f"the provenance file could not be written ({type(e).__name__}: {e})",),
+            judged_before=s_g,
         )
     return _Guarded(
         post_tail,
@@ -499,6 +515,7 @@ def _guard(
         from_store=tuple(r["d"] for r in store_rows),
         stamp=stamp,
         provenance=str(path),
+        judged_before=s_g,
     )
 
 
