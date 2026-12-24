@@ -14,6 +14,7 @@ from app import deps, llm_routing
 from domain.settings import get_settings
 from llm.provenance import seam_provenance
 from llm.providers import PROVIDERS
+from llm.providers.base import LLMConfigError
 from llm.seams import SEAMS, client_for
 
 STEWARD = uuid4()
@@ -109,15 +110,26 @@ def test_a_route_on_one_seam_leaves_the_others_alone(routes):
             assert _dials(llm_routing.seam_client(seam)) == _dials(client_for(seam)), seam
 
 
-def test_a_row_naming_an_unregistered_provider_runs_the_default_and_warns(routes, caplog):
+def _choices_not_used(sink) -> list[tuple[str, str]]:
+    return [(r.subject, r.message) for r in sink.reports if r.kind == "model_choice_not_used"]
+
+
+def test_a_row_naming_an_unregistered_provider_runs_the_default_and_warns(
+    routes, db, caplog, ops_issue_sink
+):
     routes("purity", "gone-provider:some-model")
     with caplog.at_level(logging.WARNING, logger="alphadeck.llm"):
         c = deps.get_purity_client()
     assert _dials(c) == _dials(client_for("purity"))
     assert "unregistered provider" in caplog.text
+    want = [("purity", "the chosen provider is not one this build has")]
+    assert _choices_not_used(ops_issue_sink) == want
+    llm_routing.readout(db)  # the Admin readouts say it themselves and count nothing
+    llm_routing.setting_now("purity", db)
+    assert _choices_not_used(ops_issue_sink) == want
 
 
-def test_a_failed_lookup_runs_the_default_and_warns(routes, monkeypatch, caplog):
+def test_a_failed_lookup_runs_the_default_and_warns(routes, monkeypatch, caplog, ops_issue_sink):
     routes("flag", "openai:gpt-routed")
 
     def boom():
@@ -128,6 +140,34 @@ def test_a_failed_lookup_runs_the_default_and_warns(routes, monkeypatch, caplog)
         c = deps.get_llm_client()
     assert _dials(c) == _dials(client_for("flag"))
     assert "lookup for seam flag failed" in caplog.text
+    assert _choices_not_used(ops_issue_sink) == [
+        ("flag", "the choice could not be read (RuntimeError)")
+    ]
+
+
+def test_a_route_that_cannot_be_built_runs_the_default_and_is_counted(
+    routes, monkeypatch, ops_issue_sink
+):
+    routes("flag", "openai:gpt-routed")
+
+    def refuses(seam, **dials):
+        if dials:
+            raise LLMConfigError("names the setting")
+        return client_for(seam)
+
+    monkeypatch.setattr(llm_routing, "client_for", refuses)
+    assert _dials(llm_routing.seam_client("flag")) == _dials(client_for("flag"))
+    assert _choices_not_used(ops_issue_sink) == [
+        ("flag", "the chosen model could not be set up (LLMConfigError)")
+    ]
+
+
+def test_a_choice_that_runs_and_no_choice_at_all_count_nothing(routes, ops_issue_sink):
+    routes("flag", "openai:gpt-routed")
+    routes("purity", None)
+    for seam in SEAMS:
+        llm_routing.seam_client(seam)
+    assert _choices_not_used(ops_issue_sink) == []
 
 
 def test_the_run_log_records_the_routed_provider_and_model(routes):

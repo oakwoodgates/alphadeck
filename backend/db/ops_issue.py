@@ -68,6 +68,16 @@ class IssueKind:
 KINDS: dict[str, IssueKind] = {
     "model_call_failed": IssueKind("model", True, "A model call failed", MODEL_SEAMS),
     "model_call_truncated": IssueKind("model", True, "A model reply was cut short", MODEL_SEAMS),
+    "model_answer_unreadable": IssueKind(
+        "model", True, "A model's answer could not be read", MODEL_SEAMS
+    ),
+    # by seam (``app/llm_routing.py``): counted each time a client is built, whether or not a call follows
+    "model_choice_not_used": IssueKind(
+        "model",
+        True,
+        "The model choice could not be read or used, so the default stood in",
+        MODEL_SEAMS,
+    ),
     # a message due on Slack that did not go, or went without part of itself, by ``MESSAGES`` and a reason: the
     # operator's channel, then a workspace's own webhooks
     "operator_slack_failed": IssueKind(
@@ -519,7 +529,8 @@ def _register_atexit() -> None:
 def _after_fork_in_child() -> None:
     """A forked child inherits the parent's queue and counters but not its thread: give it fresh, empty state
     and new locks (a lock held by another parent thread at the fork would stay held forever)."""
-    global _NO_URL_WARNING, _STRIPPED_ONCE, _atexit_lock
+    global _NO_URL_WARNING, _STRIPPED_ONCE, _atexit_lock, _lost, _lost_lock
+    _lost, _lost_lock = 0, threading.Lock()
     _NO_URL_WARNING = _RateLimit()
     _STRIPPED_ONCE = _RateLimit(
         float("inf")
@@ -536,6 +547,19 @@ if hasattr(os, "register_at_fork"):  # POSIX only; Windows has no fork
     os.register_at_fork(after_in_child=_after_fork_in_child)
 
 
+# reports that never reached the sink, since this process started (``lost_reports``)
+_lost = 0
+_lost_lock = threading.Lock()
+
+
+def lost_reports() -> int:
+    """How many reports this process lost before the sink had them (an unknown kind, a bad argument, a sink that
+    raised); the sink's own losses are in its ``stats``. Admin's Issues tab shows the backend's sum.
+    """
+    with _lost_lock:
+        return _lost
+
+
 def report(
     kind: str,
     *,
@@ -547,7 +571,9 @@ def report(
     **_ignored: object,
 ) -> None:
     """Count one issue: validate, bound and ENQUEUE it (see the module). NEVER raises: an unknown keyword (a stale
-    ``conn=``) is ignored rather than raising a TypeError outside the guard."""
+    ``conn=``) is ignored rather than raising a TypeError outside the guard. A report lost here is counted in
+    ``lost_reports``."""
+    global _lost
     try:
         rep = _build(
             kind,
@@ -559,7 +585,12 @@ def report(
         )
         if rep is not None:
             _sink.submit(rep)
+        else:
+            with _lost_lock:
+                _lost += 1
     except Exception:  # noqa: BLE001 — an issue report never costs its caller
+        with _lost_lock:
+            _lost += 1
         try:
             _log.warning("ops issue report failed (fail-open)", exc_info=True)
         except Exception:  # noqa: BLE001
@@ -568,11 +599,15 @@ def report(
 
 def report_skips(skips: Iterable[Skip]) -> None:
     """The edge's writer for the skip kinds that report here: ONE event per kind per call, its message the
-    count. Never a filing, a company or a reason; a kind not routed here is ignored. Never raises.
+    count. Never a filing, a company or a reason; a kind not routed here is ignored. Never raises; a list that
+    cannot be counted is one lost report (``lost_reports``).
     """
+    global _lost
     try:
         counts = Counter(s.kind for s in skips if s.kind in SKIP_KINDS)
     except Exception:  # noqa: BLE001 — an issue report never costs its caller
+        with _lost_lock:
+            _lost += 1
         _log.warning("ops issue skip report failed (fail-open)", exc_info=True)
         return
     for kind, n in sorted(counts.items()):
@@ -590,7 +625,9 @@ def report_now(
     **_ignored: object,
 ) -> None:
     """Count one issue synchronously on a short connection of its own (one-shot CLIs). NEVER raises; an unknown
-    keyword is ignored."""
+    keyword is ignored. A report lost here is counted in ``lost_reports``, which ends with the process: from a CLI
+    only the warning on its terminal shows it."""
+    global _lost
     try:
         rep = _build(
             kind,
@@ -602,7 +639,12 @@ def report_now(
         )
         if rep is not None:
             _sink.submit_now(rep)
+        else:
+            with _lost_lock:
+                _lost += 1
     except Exception:  # noqa: BLE001
+        with _lost_lock:
+            _lost += 1
         try:
             _log.warning("ops issue report failed (fail-open)", exc_info=True)
         except Exception:  # noqa: BLE001

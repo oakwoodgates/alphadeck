@@ -1,6 +1,6 @@
 # Side flows flowchart
 
-> **Code changed since last check** (verified 2026-12-23). Changed since then: `backend/app/routers/build_studio.py`, `backend/app/routers/playbooks.py`, `backend/app/routers/workbench.py`, `backend/gardener/detectors.py`, `backend/pipeline/gardener.py`. Re-check this chart against the code before trusting it (`docs/flowcharts/README.md`, "Re-verify a chart").
+> **Verified against code, 2026-12-23.** The 44 backend files this chart cites are unchanged since that check (docstrings, comments and whitespace aside).
 
 The parts of the product beside the nightly call path that no other chart draws end to end, traced from the code: the SPAC and fund radars after their nightly scan (what a match is, attach, send to the Inbox), the Thesis Gardener, the business corpus build and its daily update, the three Saturday jobs, Playbooks, Ticker Lookup, the backtests and the repair and backfill CLIs as one group. For each: what starts it, what it reads and writes and in which tenant scope, and where its result is seen.
 

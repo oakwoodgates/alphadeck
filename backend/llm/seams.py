@@ -94,4 +94,5 @@ def client_for(
         max_tokens=max_tokens if max_tokens is not None else getattr(s, spec.max_tokens),
         timeout_s=getattr(s, spec.timeout_s),
         max_retries=spec.max_retries,
+        seam=seam,
     )

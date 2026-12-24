@@ -5,14 +5,8 @@
  "backend/agent_tools/server.py": {
   "except": 2
  },
- "backend/app/access_issues.py": {
-  "except": 2
- },
  "backend/app/client_address.py": {
   "except": 1
- },
- "backend/app/llm_routing.py": {
-  "except": 2
  },
  "backend/app/routers/admin_issues.py": {
   "except": 2
@@ -45,9 +39,6 @@
  },
  "backend/corpus/extract_sections.py": {
   "continue": 4
- },
- "backend/db/ops_issue.py": {
-  "except": 3
  },
  "backend/domain/insider_amendments.py": {
   "continue": 2,
@@ -125,16 +116,7 @@
  "backend/llm/blueprint.py": {
   "continue": 5
  },
- "backend/llm/issues.py": {
-  "except": 1
- },
  "backend/llm/provenance.py": {
-  "except": 1
- },
- "backend/llm/providers/openai_compat.py": {
-  "except": 1
- },
- "backend/llm/providers/openai_responses.py": {
   "except": 1
  },
  "backend/notify/logsafe.py": {

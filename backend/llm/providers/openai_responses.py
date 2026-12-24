@@ -16,7 +16,13 @@ from typing import Any
 
 from domain.settings import get_settings
 from llm.providers.base import LLMTruncated, ModelCheck, ToolSpec
-from llm.providers.openai_common import API_KEY_ENV, DEFAULT_BASE_URL, check_model, post_json
+from llm.providers.openai_common import (
+    API_KEY_ENV,
+    DEFAULT_BASE_URL,
+    check_model,
+    note_unreadable_answer,
+    post_json,
+)
 
 # The same logger as the other providers: a truncated structured call must be loud (#9).
 _log = logging.getLogger("alphadeck.llm")
@@ -47,7 +53,7 @@ def _parse_args(raw: Any) -> dict[str, Any] | None:
     try:
         args = json.loads(raw) if isinstance(raw, str) else raw
     except ValueError:
-        return None
+        return None  # quiet: the caller reports it, as a cut-off or an unreadable answer
     return args if isinstance(args, dict) else None
 
 
@@ -60,6 +66,7 @@ class OpenAIResponsesProvider:
     built-in web search tool for research)."""
 
     name = "openai-responses"
+    seam: str | None = None
     # Whether ``research`` runs a web-search pass here; the Admin model routing reads it (app/llm_routing.py).
     supports_research = True
 
@@ -148,7 +155,7 @@ class OpenAIResponsesProvider:
                 continue  # quiet: a call to some other tool, not the one asked for
             args = _parse_args(call.get("arguments"))
             if args is None:
-                _log.warning("LLM tool call '%s' returned arguments that are not JSON", tool.name)
+                note_unreadable_answer(tool.name, self.seam)
             return args
         return None
 

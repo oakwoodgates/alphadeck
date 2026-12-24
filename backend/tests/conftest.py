@@ -125,12 +125,13 @@ def ops_issue_sink(request):
 
     A test marked ``@pytest.mark.ops_issue_db`` gets a fresh REAL ``DatabaseSink`` instead (the issue log's own
     writer tests, on this worktree's test database); it is flushed and its writer thread stopped before the swap
-    back."""
+    back. The process's lost-report count starts each test at zero."""
     from db import ops_issue
 
     real = request.node.get_closest_marker("ops_issue_db") is not None
     sink = ops_issue.DatabaseSink() if real else ops_issue.MemorySink()
     previous = ops_issue.set_sink(sink)
+    ops_issue._lost = 0
     try:
         yield sink
     finally:

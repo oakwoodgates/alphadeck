@@ -133,7 +133,8 @@ keyword, decompose and research rows warn that a change moves discovery recall; 
 `llm_seam_route` (migration 0237). `app/llm_routing.py` (`seam_client`, called by every `app.deps` seam factory)
 reads the newest row each time a client is built, with no cache, and passes it to `client_for` as keywords, so
 `backend/llm` reads no database. A draft already running keeps its client. A failed lookup, or a row naming a
-provider nothing registers, logs a warning on `alphadeck.llm` and runs the env default. The research seam is
+provider nothing registers, logs a warning on `alphadeck.llm`, counts in the steward's issue log
+(`model_choice_not_used`) and runs the env default. The research seam is
 refused on a provider without web search (422). No route calls a model; the run logs record the routed provider and
 model (`llm/provenance.py`). Qualify the candidate first where there is time.
 

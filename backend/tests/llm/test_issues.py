@@ -203,6 +203,7 @@ def test_issue_kind_is_the_one_rule():
 def test_suppressed_reports_nothing_and_restores(ops_issue_sink):
     with issues.suppressed():
         generate_keywords(_Raises(_SecretBearingError()), "a narrative")
+        issues.note_unreadable("keyword")
     assert ops_issue_sink.reports == []
     generate_keywords(_Raises(_SecretBearingError()), "a narrative")
     assert len(ops_issue_sink.reports) == 1

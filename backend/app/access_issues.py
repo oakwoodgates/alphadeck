@@ -170,6 +170,7 @@ class RefusalReporter:
         self.dropped = 0
         self.lookups = 0
         self.lookup_failures = 0
+        self.report_failures = 0  # a refusal whose report, or whose worker's start, raised
         self._tokens = float(burst)
         self._filled_at = monotonic()
         self._hour: str | None = None
@@ -194,7 +195,8 @@ class RefusalReporter:
             if self.autostart:
                 self.start()
         except Exception:  # noqa: BLE001 - a report never costs the request
-            pass
+            with self._done:
+                self.report_failures += 1
 
     # --- the worker -----------------------------------------------------------------------------------------------
 
@@ -247,6 +249,8 @@ class RefusalReporter:
             try:
                 self._handle(*item)
             except Exception as exc:  # noqa: BLE001 - the worker never dies
+                with self._done:
+                    self.report_failures += 1
                 _log.warning("mcp refusal report failed (%s)", type(exc).__name__)
             finally:
                 with self._done:
@@ -322,11 +326,13 @@ def mcp_refusal_hook(connect: Callable[[], psycopg.Connection]) -> RefusalReport
     return _active
 
 
-def reporter_losses() -> tuple[int, int]:
-    """``(dropped refusals, failed lookups)`` of the mounted ``/mcp`` refusal reporter since this process
-    started; ``(0, 0)`` when none is mounted."""
+def reporter_losses() -> tuple[int, int, int]:
+    """``(dropped refusals, failed lookups, failed reports)`` of the mounted ``/mcp`` refusal reporter since this
+    process started; zeros when none is mounted."""
     r = _active
-    return (0, 0) if r is None else (int(r.dropped), int(r.lookup_failures))
+    if r is None:
+        return (0, 0, 0)
+    return int(r.dropped), int(r.lookup_failures), int(r.report_failures)
 
 
 def _uuid_or_none(value: str | None) -> UUID | None:

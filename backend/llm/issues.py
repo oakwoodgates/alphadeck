@@ -1,9 +1,9 @@
 """Which model failure is an issue for the steward's issue log, decided in one place.
 
-Each feature's fail-open handler calls ``note_failure(seam, exc)``. ``LLMUnavailable`` is the
-deliberate off switch and is not reported; ``LLMTruncated`` is ``model_call_truncated``; anything
-else is ``model_call_failed``. The report carries the seam name and the exception's class name,
-never ``str(exc)``, a user or a company. ``db.ops_issue`` is imported lazily; nothing here raises.
+Each feature's fail-open handler calls ``note_failure``; a provider whose answer does not parse
+calls ``note_unreadable``. ``LLMUnavailable`` is the deliberate off switch and is not reported. A
+report carries the seam and a class name or fixed phrase, never ``str(exc)``, model output, a user
+or a company. ``db.ops_issue`` is imported lazily; nothing here raises.
 ``suppressed()`` turns reporting off while open.
 """
 
@@ -42,16 +42,25 @@ def issue_kind(exc: BaseException) -> str | None:
 
 def note_failure(seam: str, exc: BaseException) -> None:
     """Count one failed model call on ``seam`` in the issue log (see the module). Never raises."""
+    kind = issue_kind(exc)
+    if kind is not None:
+        _report(kind, seam, type(exc).__name__)
+
+
+def note_unreadable(seam: str | None) -> None:
+    """Count one model answer that was not the JSON object asked for. ``seam`` is ``None`` for a client built
+    outside the seam table. Never raises."""
+    _report("model_answer_unreadable", seam, "the answer was not in the form asked for")
+
+
+def _report(kind: str, seam: str | None, message: str) -> None:
     try:
         if _suppressed:
             return
-        kind = issue_kind(exc)
-        if kind is None:
-            return
         from db import ops_issue
 
-        ops_issue.report(kind, subject=seam, message=type(exc).__name__)
-    except Exception:  # noqa: BLE001 — an issue report never costs the feature its fallback
+        ops_issue.report(kind, subject=seam, message=message)
+    except Exception:  # noqa: BLE001  # quiet: ``report`` counts its own losses
         try:
             _log.debug("model issue report skipped (fail-open)", exc_info=True)
         except Exception:  # noqa: BLE001

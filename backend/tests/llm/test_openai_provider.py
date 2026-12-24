@@ -34,6 +34,7 @@ from llm.keyword_gen import KEYWORD_TOOL
 from llm.providers.base import LLMTruncated, ToolSpec
 from llm.providers.openai_compat import API_KEY_ENV, OpenAICompatError, OpenAICompatProvider
 from llm.purity_estimate import PURITY_TOOL
+from llm.seams import client_for
 from tests.llm.test_provider_payloads import _STRUCTURED_CASES as _ANTHROPIC_CASES
 
 GOLDEN = Path(__file__).resolve().parents[1] / "fixtures" / "llm" / "openai_provider_payloads.json"
@@ -293,6 +294,23 @@ def test_no_usable_tool_call_returns_none(monkeypatch, answer):
     log: list[dict[str, Any]] = []
     monkeypatch.setitem(sys.modules, "httpx", _fake_httpx(log, answer))
     assert _draft(_provider()) is None
+
+
+@pytest.mark.parametrize("arguments", ['{"x": "SECRET unterminated', '["SECRET"]'])
+def test_an_unreadable_answer_is_counted_under_its_seam_never_quoted(
+    monkeypatch, ops_issue_sink, arguments
+):
+    answer = _tool_call_answer("echo_tool", arguments)
+    monkeypatch.setitem(sys.modules, "httpx", _fake_httpx([], answer))
+    monkeypatch.setenv(API_KEY_ENV, "sk-test")
+    client = client_for("purity", model_setting="openai:gpt-x")
+    assert client.draft_structured(system="s", user="u", tool=_TOOL) is None
+    (rep,) = ops_issue_sink.reports
+    assert (rep.kind, rep.subject, rep.message) == (
+        "model_answer_unreadable",
+        "purity",
+        "the answer was not in the form asked for",
+    )
 
 
 def test_a_cut_off_output_raises_truncated_and_logs_the_warning(monkeypatch, caplog):

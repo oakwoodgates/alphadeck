@@ -570,6 +570,26 @@ def test_a_failed_lookup_says_so_and_is_counted(ops_issue_sink):
     assert reporter.lookup_failures == 1
 
 
+def test_a_report_or_a_worker_start_that_raises_is_counted(monkeypatch):
+    def broken_clock():
+        raise RuntimeError("no clock")
+
+    reporter = access_issues.RefusalReporter(lambda: None, clock=broken_clock)
+    reporter("h", "wrong_audience", None)
+    assert reporter.flush(10)
+    assert reporter.report_failures == 1
+    reporter.stop()
+
+    stuck = access_issues.RefusalReporter(lambda: None)
+
+    def no_thread():
+        raise RuntimeError("can't start new thread")
+
+    monkeypatch.setattr(stuck, "start", no_thread)
+    stuck("h", "wrong_audience", None)  # never raises into the request
+    assert stuck.report_failures == 1
+
+
 def _wait_for(pred, timeout_s: float = 10.0) -> bool:
     import time
 
@@ -619,12 +639,13 @@ def test_an_hour_whose_last_report_was_its_total_is_not_reported_again(ops_issue
 
 def test_the_reporters_losses_show_on_the_issues_tab(client, db, monkeypatch):
     reporter = access_issues.RefusalReporter(lambda: None, autostart=False)
-    reporter.dropped, reporter.lookup_failures = 4, 1
+    reporter.dropped, reporter.lookup_failures, reporter.report_failures = 4, 1, 2
     monkeypatch.setattr(access_issues, "_active", reporter)
     got = client.get("/admin/issues").json()
     [fact] = [f for f in got["facts"] if f["kind"] == "issue_log_dropped"]
     assert fact["detail"].startswith(
-        "the /mcp refusal reporter dropped 4 refusals; 1 refusal lookup failed since this process started ("
+        "the /mcp refusal reporter dropped 4 refusals; 1 refusal lookup failed; 2 refusal reports failed "
+        "since this process started ("
     )
     assert got["read_error"] is False
 
