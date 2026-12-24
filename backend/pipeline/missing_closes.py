@@ -45,6 +45,7 @@ RESOLVED_LEFT = "left_basket"
 _OTC_VENUES = frozenset({"OTC", "PNK", "OQB", "OQX"})
 
 _ERROR_CLIP = 200
+_FILLED_SHOWN = 8  # filled companies named on the line before "+N more"
 
 
 def is_otc(exchange: str | None) -> bool:
@@ -178,13 +179,14 @@ class Facts:
     """The DB facts the judgment reads (``read_facts``). ``stored``: ``(security_id, session) ->
     first recorded_at`` for each carried pair now stored; ``members``: the active basket union
     (``None`` = unread, so nothing is dropped as left); ``exchanges``: the master venue per listed
-    company."""
+    company; ``filled`` the companies whose bar for the session Massive.com's file supplied."""
 
     benchmarks: tuple[str, ...] = ()
     stored: Mapping[tuple[UUID, date], datetime] = field(default_factory=dict)
     edges: Mapping[UUID, date | None] = field(default_factory=dict)
     members: Collection[UUID] | None = None
     exchanges: Mapping[UUID, str | None] = field(default_factory=dict)
+    filled: Collection[UUID] = ()
 
 
 @dataclass
@@ -209,6 +211,9 @@ class MissingCloses:
     still_missing: tuple[MissingClose, ...] = ()
     arrived: tuple[ArrivedClose, ...] = ()
     resolved: tuple[ResolvedClose, ...] = ()
+    # (company, ticker) per judged company whose close for the session came from Massive.com because the
+    # vendor had none (``price_bar_fill``), earlier passes for the session included
+    filled: tuple[tuple[UUID, str | None], ...] = ()
     # the previous check's open rows this one could not read, so they are no longer followed
     carried_unreadable: int = 0
     duration_s: float | None = None
@@ -234,6 +239,7 @@ class MissingCloses:
                 "still_missing": [m.to_json() for m in self.still_missing],
                 "arrived": [a.to_json() for a in self.arrived],
                 "resolved": [r.to_json() for r in self.resolved],
+                "filled": [{"security_id": str(s), "ticker": t} for s, t in self.filled],
                 "carried_unreadable": self.carried_unreadable,
                 "usual_late_window": USUAL_LATE_WINDOW,
                 "duration_s": self.duration_s,
@@ -400,6 +406,19 @@ def _judged_before(blocks: Sequence[Mapping], session: date) -> int:
     )
 
 
+def _filled_before(blocks: Sequence[Mapping], session: date) -> dict[UUID, str | None]:
+    """The companies an earlier pass counted as filled for ``session``: a catch-up walks only some."""
+    out: dict[UUID, str | None] = {}
+    for b in blocks:
+        if not b.get("is_session") or _day(b.get("session")) != session:
+            continue  # quiet: another session's block
+        for r in _filled_rows(b):
+            sid = _sid(r.get("security_id"))
+            if sid is not None:
+                out.setdefault(sid, r.get("ticker") if isinstance(r.get("ticker"), str) else None)
+    return out
+
+
 def late_history(
     blocks: Sequence[Mapping], *, session: date, tonight: Collection[UUID] | None
 ) -> tuple[dict[UUID, int], int]:
@@ -564,6 +583,11 @@ def judge(
             otc=is_otc(exch.get(m.security_id)),
         )
 
+    filled: dict[UUID, str | None] = {}
+    if is_session:
+        filled = _filled_before(history, session)
+        filled.update({sid: c.ticker for sid, c in candidates.items() if sid in facts.filled})
+
     order = lambda m: (m.session, (m.ticker or "").upper(), str(m.security_id))  # noqa: E731
     return MissingCloses(
         evaluated=True,
@@ -577,6 +601,7 @@ def judge(
         still_missing=tuple(sorted((mark(m) for m in carried_older), key=order)),
         arrived=tuple(sorted(arrived, key=lambda a: (a.session, (a.ticker or "").upper()))),
         resolved=tuple(resolved),
+        filled=tuple(sorted(filled.items(), key=lambda f: ((f[1] or "").upper(), str(f[0])))),
     )
 
 
@@ -611,6 +636,12 @@ _EDGES_SQL = """
      WHERE security_id = ANY(%(ids)s) GROUP BY security_id
 """
 
+# any fill for the session counts, whether or not a later vendor close has since re-versioned the bar
+_FILLED_SQL = """
+    SELECT DISTINCT security_id FROM price_bar_fill
+     WHERE tenant_id = %(tenant_id)s AND security_id = ANY(%(ids)s) AND d = %(d)s
+"""
+
 _EXCHANGE_SQL = "SELECT id, exchange FROM security_master WHERE id = ANY(%(ids)s)"
 
 
@@ -621,10 +652,12 @@ def read_facts(
     tenant_id: UUID,
     carried: Sequence[MissingClose],
     listed: Collection[UUID],
+    judged: Collection[UUID] = (),
 ) -> Facts:
     """The check's DB facts — SELECTs only (transaction control is the caller's). ``carried`` = the previous
     pass's open entries (their exact bars, current edges and membership are read); ``listed`` = every company
-    the artifact may name tonight (its venue is read for the OTC marker)."""
+    the artifact may name tonight (its venue is read for the OTC marker); ``judged`` = the companies whose fills
+    for ``session`` are read."""
     from securities.benchmarks import benchmark_ids  # lazy: keep the monitor's import graph narrow
 
     bench = benchmark_ids(conn, tenant_id=tenant_id)
@@ -654,8 +687,17 @@ def read_facts(
         if ids:
             cur.execute(_EXCHANGE_SQL, {"ids": ids})
             exchanges = {r["id"]: r["exchange"] for r in cur.fetchall()}
+        filled: set[UUID] = set()
+        if judged:
+            cur.execute(_FILLED_SQL, {"tenant_id": tenant_id, "ids": list(judged), "d": session})
+            filled = {r["security_id"] for r in cur.fetchall()}
     return Facts(
-        benchmarks=benchmarks, stored=stored, edges=edges, members=members, exchanges=exchanges
+        benchmarks=benchmarks,
+        stored=stored,
+        edges=edges,
+        members=members,
+        exchanges=exchanges,
+        filled=filled,
     )
 
 
@@ -693,7 +735,12 @@ def run_missing_closes(
         try:
             conn.read_only = True  # the monitor reads; structurally it cannot write a row
             facts = read_facts(
-                conn, session=asof, tenant_id=tenant_id, carried=previous, listed=listed
+                conn,
+                session=asof,
+                tenant_id=tenant_id,
+                carried=previous,
+                listed=listed,
+                judged=list(candidates),
             )
             conn.rollback()  # end the read-only transaction; nothing to keep
         finally:
@@ -764,6 +811,59 @@ def short_night_line(mc: MissingCloses | Mapping) -> str | None:
     )
 
 
+def _filled_rows(block: Mapping) -> list[Mapping]:
+    rows = block.get("filled")
+    return [r for r in rows if isinstance(r, Mapping)] if isinstance(rows, list) else []
+
+
+def filled_line(mc: MissingCloses | Mapping) -> str | None:
+    """How many companies' closes came from Massive.com because the vendor had none, naming the first few;
+    ``None`` when none did. ONE builder for the cron log and Admin."""
+    block = mc.payload()["missing_closes"] if isinstance(mc, MissingCloses) else mc
+    rows, session = _filled_rows(block), _day(block.get("session"))
+    if not rows or not block.get("is_session") or session is None:
+        return None
+    names = [
+        label_of(
+            r.get("ticker") if isinstance(r.get("ticker"), str) else None, str(r.get("security_id"))
+        )
+        for r in rows[:_FILLED_SHOWN]
+    ]
+    more = f", +{len(rows) - _FILLED_SHOWN} more" if len(rows) > _FILLED_SHOWN else ""
+    return (
+        f"Closing prices from Massive.com · Yahoo had no close for {fmt_day(session)} for {len(rows)} of "
+        f"{_count(block.get('judged'))} companies, so Massive.com's was stored: {', '.join(names)}{more}"
+    )
+
+
+def filled_night_line(mc: MissingCloses | Mapping) -> str | None:
+    """The LOUD line of a night more than ``SHORT_NIGHT_SHARE`` of whose judged companies' closes came from
+    Massive.com, else ``None``. The calls used that night's close, so it is never a cron verdict."""
+    block = mc.payload()["missing_closes"] if isinstance(mc, MissingCloses) else mc
+    judged, session, n = (
+        _count(block.get("judged")),
+        _day(block.get("session")),
+        len(_filled_rows(block)),
+    )
+    if not block.get("is_session") or session is None or judged <= 0:
+        return None
+    if n / judged <= SHORT_NIGHT_SHARE:
+        return None
+    return (
+        f"Yahoo had no close for {fmt_day(session)} for {n} of {judged} companies at the night's run; "
+        "Massive.com's was stored, and that night's calls used it"
+    )
+
+
+def standing_filled_night(payloads: Sequence[Mapping]) -> str | None:
+    """The newest judged session's ``filled_night_line`` (``payloads`` newest first); a later judged session
+    clears it. A catch-up's block carries the earlier passes' count, so the newest block answers."""
+    for block in evaluated_blocks(payloads):
+        if block.get("is_session"):
+            return filled_night_line(block)
+    return None
+
+
 def standing_short_night(payloads: Sequence[Mapping]) -> str | None:
     """The newest judged session's ``short_night_line`` (``payloads`` = the run artifacts, newest first).
 
@@ -819,8 +919,12 @@ def report_lines(mc: MissingCloses) -> list[str]:
         return []
     short = short_night_line(mc)
     out = [f"MISSING CLOSES — {line}" for line in ([short] if short else []) + loud_lines(mc)]
+    if loud_fill := filled_night_line(mc):
+        out.append(f"CLOSES FROM MASSIVE.COM — {loud_fill}")
     q = quiet_line(mc)
     out.append(q[0].lower() + q[1:])
+    if fills := filled_line(mc):
+        out.append(fills[0].lower() + fills[1:])
     if mc.arrived:
         lags = [a.lag_h for a in mc.arrived]
         out.append(

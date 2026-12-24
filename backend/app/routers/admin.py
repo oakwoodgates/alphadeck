@@ -118,9 +118,15 @@ from pipeline.insider_amendment_scan import new_labels_of as amendment_new_label
 from pipeline.insider_amendment_scan import new_more_of as amendment_new_more
 from pipeline.insider_hold_scan import new_labels_of as hold_new_labels
 from pipeline.insider_hold_scan import new_more_of as hold_new_more
+from pipeline.missing_closes import (
+    filled_line,
+    filled_night_line,
+    short_night_line,
+    standing_filled_night,
+    standing_short_night,
+)
 from pipeline.missing_closes import loud_lines as missing_close_loud_lines
 from pipeline.missing_closes import quiet_line as missing_close_quiet_line
-from pipeline.missing_closes import short_night_line, standing_short_night
 from pipeline.night_coverage import NightCoverage, read_night_coverage
 from pipeline.populate_master import JOB as MASTER_JOB
 from pipeline.populate_master import (
@@ -690,6 +696,7 @@ def _crosscheck_out(doc: Mapping | None) -> AdminTapeCrosscheckOut | None:
             ),
             judged=int(block.get("judged") or 0),
             compared=int(block.get("compared") or 0),
+            filled=int(block.get("filled") or 0),
             **count,
             line=crosscheck_quiet_line(block),
             disagree_line=crosscheck_disagree_line(block),
@@ -854,6 +861,8 @@ def _missing_closes_out(payloads: list[dict]) -> AdminMissingClosesOut | None:
                 still_missing=still,
                 loud_lines=missing_close_loud_lines(block),
                 arrived=arrived,
+                filled_line=filled_line(block),
+                filled_loud=filled_night_line(block) is not None,
                 error=error,
                 unreadable=missing_unread
                 + still_unread
@@ -1510,6 +1519,8 @@ def get_admin_status(
     later session's pass — from the newest artifact that ran the check; never paged. Neither changes the verdict.
     A night more than 10% of whose judged companies had no close does: ``unhealthy``, and a
     ``nightly_issues.missing_closes`` line, until a later session is judged or the night is run again in full.
+    ``filled_line`` counts the closes stored from Massive.com because Yahoo had none; past the same 10% it is
+    loud here and on ``nightly_issues.filled_closes``, and the verdict stays as it is.
     """
     now = _now()
     # The run artifacts, newest-first (a bounded file read): every artifact-sourced read below comes
@@ -1905,6 +1916,7 @@ def _nightly_reads(
         "failed steps", lambda: failed_steps.failed_steps(live, nightly_issues.asof_of), []
     )
     short_night = safe("missing closes", lambda: standing_short_night(payloads), None)
+    filled_night = safe("closes from Massive.com", lambda: standing_filled_night(payloads), None)
     new_skips = safe("skipped filings", lambda: skip_list.new_loss_lines(payloads), [])
 
     def company(sid: UUID, ticker: str | None = None, **kw) -> AdminNightlyCompanyOut:
@@ -1985,6 +1997,7 @@ def _nightly_reads(
             AdminNightlySkipOut(kind=k.spec.key, label=k.spec.label, new=k.new) for k in new_skips
         ],
         missing_closes=_bounded(short_night, _SAMPLE_CHARS),
+        filled_closes=_bounded(filled_night, _SAMPLE_CHARS),
         read_error=bool(failed_parts),
     )
     anything = (
@@ -2000,6 +2013,7 @@ def _nightly_reads(
         or out.late_steps_unfinished_asof
         or out.skipped_filings_new
         or out.missing_closes
+        or out.filled_closes
         or out.read_error
     )
     facts = (

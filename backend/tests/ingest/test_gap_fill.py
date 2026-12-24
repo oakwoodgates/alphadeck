@@ -576,3 +576,86 @@ def test_sndk_the_price_leg_stores_massive_s_raw_close_for_11_20(db):
     assert (res.appended, res.reversioned, res.filled, res.filled_dates) == (1, 0, 1, (NOV20,))
     assert _count(db, "fact_price_eod", sid) == n0 + 1 and _count(db, "price_bar_fill", sid) == 1
     assert src.asked == []
+
+
+# --- scope ``tonight``: the split rule, plus the session of the grouped day in hand --------------------------
+
+
+def _tonight(fresh, stored, in_force, *, night, grouped=True, tk="PARA", pending=(), **kw):
+    """The nightly's plan under scope ``tonight``; a range read fails the test unless ``kw`` brings a source."""
+    src = kw.pop("source", None) or _Ranges({}, fail=AssertionError("no range read"))
+    gap = gf.GapSource(
+        src,
+        tonight=_grouped(night) if grouped else None,
+        scope=gf.SCOPE_TONIGHT,
+        split_sessions=WINDOW,
+        **kw,
+    )
+    plan = gap.plan(fresh, stored, in_force, symbol=tk, now=_night(night), pending=pending)
+    return plan, src
+
+
+def _until(tk: str, last: date) -> list[dict]:
+    """The vendor's real bars through ``last``."""
+    return [b for b in _settled(tk, NOV25) if b["d"] <= last]
+
+
+def test_tonight_fills_only_the_files_session_and_leaves_an_older_hole_alone():
+    fresh = [b for b in _until("PARA", NOV20) if b["d"] != NOV19]  # STATED: 11-19 dropped, a hole
+    plan, src = _tonight(fresh, _stored(fresh), [], night=NOV23)
+    assert [(f.d, f.reason) for f in plan.fills] == [(NOV23, gf.REASON_TONIGHT)]
+    assert plan.fills[0].close == _grouped(NOV23).get("PARA").close
+    assert (NOV19, gf.WHY_NO_SPLIT) in [(r.d, r.why) for r in plan.refused]
+    assert src.asked == [] and not plan.deferred
+    # without the file nothing is read or filled for it
+    plan, src = _tonight(fresh, _stored(fresh), [], night=NOV23, grouped=False)
+    assert plan.fills == [] and src.asked == []
+
+
+def test_tonight_keeps_the_split_rule_and_both_split_refusals():
+    fresh = _settled("SNDK", NOV25)
+    plan, src = _tonight(
+        fresh,
+        _stored(fresh),
+        [SNDK_8_FOR_1],
+        night=NOV25,
+        tk="SNDK",
+        source=_Ranges({"SNDK": _range("SNDK")}),
+    )
+    assert [(f.d, f.reason) for f in plan.fills] == [
+        (d, gf.REASON_SPLIT_WINDOW) for d in (NOV20, NOV23, NOV24, NOV25)
+    ]
+    assert src.asked == [("SNDK", NOV20, NOV24)]
+    # a split in force after the session, and a pending one on it: refused
+    fresh = _until("PARA", NOV20)
+    plan, _ = _tonight(fresh, _stored(fresh), [_split(NOV24, 100, 1)], night=NOV23)
+    assert plan.fills == [] and (NOV23, gf.WHY_BEFORE_SPLIT) in [(r.d, r.why) for r in plan.refused]
+    plan, _ = _tonight(fresh, _stored(fresh), [], night=NOV23, pending=[PARA_1_FOR_100])
+    assert plan.fills == [] and (NOV23, gf.WHY_PENDING_SPLIT) in [
+        (r.d, r.why) for r in plan.refused
+    ]
+
+
+def test_tonight_never_restarts_a_stopped_tape():
+    """A tape at the stopped-feed threshold stays with the steward; one day short of it is filled."""
+    stopped = _until("PARA", date(2026, 11, 18))  # five calendar days before 11-23
+    plan, _ = _tonight(stopped, _stored(stopped), [], night=NOV23)
+    assert plan.fills == [] and (NOV23, gf.WHY_STOPPED_TAPE) in [(r.d, r.why) for r in plan.refused]
+    recent = _until("PARA", NOV19)
+    plan, _ = _tonight(recent, _stored(recent), [], night=NOV23)
+    assert [f.d for f in plan.fills] == [NOV23]
+    plan, _ = _tonight(stopped, _stored(stopped), [], night=NOV23, stale_days=0)  # the monitor off
+    assert [f.d for f in plan.fills] == [NOV23]
+
+
+def test_an_unreadable_row_of_tonights_file_is_reported_and_survives_the_cache():
+    from ingest.massive_bars import _compact, _from_compact
+
+    body = json.dumps({"results": [{"T": "PARA", "c": "x", "v": 5}, {"c": 1, "v": 5}]})
+    day = parse_grouped(body, session=NOV23)
+    fresh = _until("PARA", NOV20)
+    for d in (day, _from_compact(_compact(day), session=NOV23)):
+        assert (d.skipped, d.unread) == (2, {"PARA"})
+        gap = gf.GapSource(_Ranges({}), tonight=d, scope=gf.SCOPE_TONIGHT, split_sessions=WINDOW)
+        plan = gap.plan(fresh, _stored(fresh), [], symbol="PARA", now=_night(NOV23))
+        assert plan.fills == [] and plan.unreadable == (NOV23,)

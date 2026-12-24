@@ -120,7 +120,8 @@ The first card, from `GET /admin/status`.
   read are counted in one line (`tape.unreadable`, `tape.massive_unreadable`), shown with no stopped feed too.
 - **Missing closes:** one quiet line each night; loud here only for a close still missing after the next session's
   pass; never a page. A night short of closes is loud on Cron health instead: a Nightly issues line and the verdict
-  ([FEED_MONITORS](FEED_MONITORS.md), "Missing closes").
+  ([FEED_MONITORS](FEED_MONITORS.md), "Missing closes"). Under it, one line for the closes that came from Massive.com
+  because Yahoo had none (`filled_line`), loud here and in Nightly issues past 10% of the companies.
 - **The Massive.com cross-check** (`missing_closes.crosscheck`, `TapeCrossCheck.tsx`), under the missing closes: how
   many stored closes disagree with Massive.com's, how many companies traded with no stored close and how many stopped
   tapes still trade, opening to a table that sorts, filters by finding and pages. Plain, never loud; one quiet line

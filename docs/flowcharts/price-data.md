@@ -2,7 +2,7 @@
 
 > **Verified against code, 2026-12-24.** The 51 backend files this chart cites are unchanged since that check (docstrings, comments and whitespace aside).
 
-How an end-of-day price bar gets into Alpha Deck and becomes readable by a detector, traced from the code. Bars come from Yahoo's chart API. Massive.com is not the bar source: it supplies the split reference, fills a session Yahoo left without a close near a split, and cross-checks tonight's closes. The nightly pass updates the split list before each company's price leg; the price leg then stores only settled session bars, on the split list's scale, as append-only versions. The chart ends where the bars are readable on the public clock; the `breakout-to-call` chart starts there.
+How an end-of-day price bar gets into Alpha Deck and becomes readable by a detector, traced from the code. Bars come from Yahoo's chart API. Massive.com is not the bar source: it supplies the split reference, fills tonight's session (and an older one near a split) where Yahoo served no close, and cross-checks tonight's closes. The nightly pass updates the split list before each company's price leg; the price leg then stores only settled session bars, on the split list's scale, as append-only versions. The chart ends where the bars are readable on the public clock; the `breakout-to-call` chart starts there.
 
 Where this reaches a call: through the bars a detector reads (stage 6) and through the split list, which decides each bar's scale. The split-night hold sits at the call seam, in the next chart. Everything in stage 5 is display: the monitors, the Admin readouts and the Cockpit data flags never feed a call (invariant 3). Read this companion beside the interactive chart, [price-data.html](./price-data.html), and the owning docs (`docs/DATA_SOURCES.md`, `docs/INGEST.md`, `docs/FEED_LOOP.md`, `docs/FEED_MONITORS.md`, `docs/FILINGS.md`).
 
@@ -10,13 +10,13 @@ This is the overview. Each step's full detail, the fields extracted and every br
 
 ## Overview
 
-How an end-of-day price bar gets into `fact_price_eod` and becomes readable by a detector. Bars come from Yahoo's chart API through the `PriceSource` seam; Massive.com is not the bar source: it lists splits, fills a session Yahoo left without a close near a split, and cross-checks tonight's closes. Before each company's price leg the nightly updates the split list (Massive.com's split reference and the company's SEC filings must agree, or the steward decides). The price leg then withholds unsettled and no-session bars, fills holes, puts pre-split bars on the list's scale, re-versions restated bars (holding a revert), lets a split's pre-split writes land all at once or not at all, and appends. Monitors and Admin show what is missing, held or off scale. On the public clock a bar counts from its session's settle instant, on the scale of the view's day.
+How an end-of-day price bar gets into `fact_price_eod` and becomes readable by a detector. Bars come from Yahoo's chart API through the `PriceSource` seam; Massive.com is not the bar source: it lists splits, fills tonight's session (and an older one near a split) where Yahoo served no close, and cross-checks tonight's closes. Before each company's price leg the nightly updates the split list (Massive.com's split reference and the company's SEC filings must agree, or the steward decides). The price leg then withholds unsettled and no-session bars, fills holes, puts pre-split bars on the list's scale, re-versions restated bars (holding a revert), lets a split's pre-split writes land all at once or not at all, and appends. Monitors and Admin show what is missing, held or off scale. On the public clock a bar counts from its session's settle instant, on the scale of the view's day.
 
 - `fact_price_eod` (DATA, append-only versions), `price_bar_fill` (each filled bar's provenance), `price_restatement_hold` (a held revert, operational).
 - `security_split`, the split list (DATA, append-only versions): what the price leg, the history views, the split-night hold and the market cap scale by.
 - Run artifact blocks and Admin readouts: missing closes, split-basis defects, unlisted split jumps, stopped tapes, the Massive.com cross-check; Cockpit data flags on read.
 - Bar source: Yahoo chart API (`YahooPriceSource`, 2y range; benchmarks 5y), cache-first under `data/price_cache`
-- Massive.com roles: Split reference (one request a pass), gap-fill raw bars, tonight's grouped day for the cross-check; off without `MASSIVE_API_KEY`
+- Massive.com roles: Split reference (one request a pass), gap-fill raw bars, tonight's grouped day for the fill and the cross-check; off without `MASSIVE_API_KEY`
 - Settled: A bar dated d is stored only from d at `price_settle_time` (18:00 market time), and only for a session day
 - Scale: Every bar on the split list's scale; only `confirmed` splits and `announced` ones whose first session arrived apply
 - Invariants: #1 No lookahead, #3 Deterministic triggers, #6 Explainability, #7 Inverse loudness, #9 Recall is sacred, #10 Model recommends; person decides, #12 Two tenant scopes, WB#1 Reversibility, WB#2 Keep it visible
@@ -76,7 +76,7 @@ How an end-of-day price bar gets into `fact_price_eod` and becomes readable by a
 | Two sources agree | Same ratio exactly; a trading date equal, a legal date within 2 sessions | `confirmed` (or `announced` before the first session), also when one source and the stored tape agree on a reverse split of x1.8 or more; else `needs_review` | `SDEC` |
 | Distribution set-aside | Forward, under the factor, Massive.com only, no filing about a split | Set aside automatically, listed grayed | `SDEC` |
 | In force | `confirmed`, or `announced` with the first session on or before the market day | Applied by every reader; anything else rescales nothing | `SLIST` |
-| Gap-fill scope | A settled hole after the first bar; scope `split`: within the window of the newest split or vendor silent since | Massive.com's raw bar fills it, or the refusal is listed | `DGAP` |
+| Gap-fill scope | A settled hole after the first bar; scope `tonight`: tonight's session, or within the window of the newest split, or vendor silent since | Massive.com's raw bar fills it, or the refusal is listed | `DGAP` |
 | Normalize a run | Store continuous at a local edge, boundary agrees, 90% of the run matches | Run rescaled or divided back; else passes as served | `NORM` |
 | First night | No stored bar on or after the split, store RAW across it, factor x3 or more | Whole pre-split history rescaled, guarded | `FIRSTN` |
 | Restatement compare | Newest 3 sessions exact; older past 0.5% close or 5% volume | New version; a revert set is held whole | `DOVER` |
@@ -143,7 +143,7 @@ How an end-of-day price bar gets into `fact_price_eod` and becomes readable by a
 ## Known limits
 
 - Every stored bar except a filled hole comes from one free, unofficial, uncontracted vendor (Yahoo). Massive.com reads are fail-open and capped: one split-reference request a pass, at most `price_gap_fill_max_names` range reads a night for fills.
-- The nightly fill reaches only holes inside its window around a split (scope `split`); an older hole, or one with no split nearby, stays a hole until `pipeline.fill_price_gaps --since` or scope `all`.
+- The nightly fill reaches tonight's session and holes inside its window around a split (scope `tonight`); an older hole with no split nearby stays a hole until `pipeline.fill_price_gaps --since` or scope `all`.
 - The fast lane and the onboarding job run no split detection and no gap fill. A joining name's split list comes from the onboarding batch's split-history step or the next nightly.
 - A first night moves only splits of x3 or more. A smaller split depends on the vendor's own re-base being normalized; the split-basis monitor and `pipeline.repair_split_basis` catch a store left off scale.
 - Benchmarks skip the split list, the gap fill, the revert hold and the guard.
@@ -155,7 +155,7 @@ How an end-of-day price bar gets into `fact_price_eod` and becomes readable by a
 
 1. The market closed at 4 pm and the nightly pulls my name at 5 pm market time. Is today's bar stored, and from when can a detector read it?
 2. Massive.com lists a reverse split for my name but no SEC filing states it. Is the price history rescaled, and who settles it?
-3. Yahoo serves no bar for one session last week, with no split near it. Does the nightly fill the hole, and where would I see it?
+3. Tonight Yahoo serves today's bar with no close for half the market, and for one name it also serves no bar for a session last week, with no split near either. What does the nightly store for each, and where would I see it?
 4. Yahoo revises the close of a bar from two weeks ago by 3%. What is stored, and does a call replayed as of last week see the new close?
 5. Yahoo returns a 404 for my name every night from tonight. What happens to its tape, and where and when does it show?
 6. Massive.com's grouped day disagrees with a close stored tonight. Does that change the stored close or the call?

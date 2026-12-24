@@ -210,19 +210,20 @@ def _crosscheck(session: date):
         / "grouped"
         / f"{session.isoformat()}.json"
     ).read_text("utf-8")
-    ids = {t: uuid.uuid4() for t in ("SNDK", "SCNI", "AITX", "MARA")}
+    ids = {t: uuid.uuid4() for t in ("SNDK", "SCNI", "AITX", "MARA", "BRK-B")}
     sndk_split = ListedSplit(
         date(2026, 11, 20), date(2026, 11, 20), Decimal(1), Decimal(8), "confirmed"
     )
     out = tc.judge(
         session=session,
         asof=session,
-        judged=[tc.Name(ids["AITX"], "AITX"), tc.Name(ids["MARA"], "MARA")],
+        judged=[tc.Name(ids[t], t) for t in ("AITX", "MARA", "BRK-B")],
         stale=[
             tc.Name(ids["SNDK"], "SNDK", edge=date(2026, 11, 19)),
             tc.Name(ids["SCNI"], "SCNI", edge=date(2026, 11, 18)),
         ],
-        stored={ids["MARA"]: Decimal("5.42")},
+        stored={ids["MARA"]: Decimal("5.42"), ids["BRK-B"]: Decimal("579.32")},
+        filled={ids["BRK-B"]},  # the price fill's own close
         massive=parse_grouped(text, session=session),
         listed={ids["SNDK"]: [sndk_split]},
         tolerance=0.02,
@@ -260,15 +261,11 @@ def test_the_CROSSCHECK_rides_the_missing_close_flag_and_marks_the_stale_rows_th
     body = client.get("/admin/status").json()
     got = body["missing_closes"]["crosscheck"]
     assert got["line"] == (
-        "Massive.com cross-check · Nov 25: 1 compared, 0 disagree; Massive.com traded 1 we have no close "
-        "for: AITX 0.0002"
+        "Massive.com cross-check · Nov 25: 1 compared, 0 disagree; 1 is Massive.com's own close, not "
+        "compared; Massive.com traded 1 we have no close for: AITX 0.0002"
     )
-    assert (got["status"], got["session"], got["judged"], got["compared"]) == (
-        "on",
-        "2026-11-25",
-        2,
-        1,
-    )
+    assert (got["status"], got["session"]) == ("on", "2026-11-25")
+    assert (got["judged"], got["compared"], got["filled"]) == (3, 1, 1)
     assert (got["vendor_gap"], got["disagree"], got["no_trade"], got["unmapped"]) == (1, 0, 0, 0)
     assert [(r["ticker"], r["kind"], r["massive"], r["otc"]) for r in got["rows"]] == [
         ("AITX", "vendor_gap", 0.0002, True)
@@ -355,3 +352,49 @@ def test_an_EARLIER_finding_is_listed_with_the_night_it_was_found_beside_tonight
     assert (got["vendor_gap"], got["earlier"]) == (1, 1)  # the class counts stay tonight's
     assert got["earlier_line"].endswith("1 still open from earlier nights: AITX (2026-11-20)")
     assert got["earlier_error"] == "OperationalError: db down"
+
+
+def _filled(n: int, of: int) -> MissingCloses:
+    """A night whose ``of`` companies all have a close, the first ``n`` of them from Massive.com."""
+    walks = _stored(of, WED)
+    theses = [daily.ThesisRunResult(thesis_id=uuid.uuid4(), name="T", ingested=walks)]
+    cands, excluded, stale = candidates_of(theses)
+    return judge(
+        session=WED,
+        candidates=cands,
+        excluded=excluded,
+        stale_ids=stale,
+        previous=[],
+        history=[],
+        facts=Facts(benchmarks=("SPY",), filled=[w.security_id for w in walks[:n]]),
+        now=_at(WED),
+        settled=True,
+    )
+
+
+def test_closes_from_MASSIVE_are_one_quiet_line_and_loud_past_the_same_ten_percent(client):
+    _artifact(WED, _filled(10, 100))  # the limit itself is quiet
+    body = client.get("/admin/status").json()
+    got = body["missing_closes"]
+    assert got["filled_line"] == (
+        "Closing prices from Massive.com · Yahoo had no close for Oct 21 for 10 of 100 companies, so "
+        "Massive.com's was stored: OK0, OK1, OK2, OK3, OK4, OK5, OK6, OK7, +2 more"
+    )
+    assert got["filled_loud"] is False
+    assert (body["nightly_issues"] or {}).get("filled_closes") is None
+
+    _artifact(WED, _filled(56, 100), at=_at(WED) + timedelta(minutes=30))
+    body = client.get("/admin/status").json()
+    assert body["missing_closes"]["filled_loud"] is True
+    assert body["nightly_issues"]["filled_closes"] == (
+        "Yahoo had no close for Oct 21 for 56 of 100 companies at the night's run; Massive.com's was "
+        "stored, and that night's calls used it"
+    )
+    # the calls used that night's close: never a missing close, a run problem or the cron verdict
+    assert body["nightly_issues"]["missing_closes"] is None
+    assert body["last_run"]["healthy"] is True and body["last_run"]["problems"] == []
+
+    _artifact(THU, _judge(THU, _stored(100, THU)))
+    body = client.get("/admin/status").json()
+    assert body["missing_closes"]["filled_line"] is None
+    assert (body["nightly_issues"] or {}).get("filled_closes") is None

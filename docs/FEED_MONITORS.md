@@ -109,6 +109,12 @@ and stands until a pass judges a later session or a full pass for the same sessi
 does not clear it, because the calls it skips stay on the prior close. A catch-up's own count is out of the night's
 companies, not the few it walked.
 
+A close the price leg took from Massive.com because Yahoo had none is stored, so it is not missing. The check counts
+those companies from `price_bar_fill` and keeps them on the block (`filled`), an earlier pass's for the same session
+included. One line under the missing closes says how many of how many and names the first few. Past the same 10% it is
+loud in the cron log, on Record freshness and in Nightly issues (`filled_closes`) until a later session is judged; the
+verdict and the run row stay as they are, because the calls used that night's close.
+
 Judged leaves out companies on a stale tape, still onboarding, or with no stored bar (`excluded` on the block). A
 vendor outage long enough to age tapes past `tape_stale_days` moves its companies out of the count and onto the
 stale-feed page.
@@ -124,9 +130,13 @@ Massive.com shows no trade: a halt placeholder, or a symbol it writes differentl
 `unmapped` (no symbol). A stale price row whose symbol traded tonight gets its own line, "a vendor gap, not a
 rename", naming the split on the list after its edge: Yahoo nulls sessions around some splits (SNDK, SCNI), so
 the stale advice to look for a rename is wrong there. No key, `ALPHADECK_TAPE_CROSSCHECK=false`, a session
-Massive.com has not served yet (a 403) or a failed read is a status on the block; nothing is judged. It never
-writes the tape; the price leg's fill does, from the same grouped day, around a split ([INGEST](INGEST.md)), and
-the pass prints one quiet line naming the sessions it filled. Admin shows the newest judged pass's findings and the
+Massive.com has not served yet (a 403) or a failed read is a status on the block; nothing is judged. The switch
+turns off the check, not the file, which is still read while the price fill is on. The check never
+writes the tape; the price leg's fill does, from the same grouped day ([INGEST](INGEST.md)), and
+the pass prints one quiet line counting the sessions it filled. A close the fill wrote is the file's own, so
+comparing it proves nothing: it is counted apart (`filled` on the block, "N are Massive.com's own close, not
+compared" on the line), never in `compared` and never a `disagree`. Once Yahoo's close replaces it, a later judging
+of that session compares it. Admin shows the newest judged pass's findings and the
 earlier ones still open ([ADMIN](ADMIN.md), "Record freshness").
 
 A `disagree`, a `vendor_gap` or a stopped tape that traded stays open until our stored close for the night it was

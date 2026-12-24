@@ -32,8 +32,12 @@ from ingest.prices.settle import is_settled
 
 SCOPE_OFF = "off"
 SCOPE_SPLIT = "split"
+# ``split``, plus the session of the grouped day in hand for every tape that has not stopped
+SCOPE_TONIGHT = "tonight"
 SCOPE_ALL = "all"
-SCOPES = (SCOPE_OFF, SCOPE_SPLIT, SCOPE_ALL)
+SCOPES = (SCOPE_OFF, SCOPE_SPLIT, SCOPE_TONIGHT, SCOPE_ALL)
+
+_FILLING = (SCOPE_SPLIT, SCOPE_TONIGHT, SCOPE_ALL)
 
 SOURCE_MASSIVE = "massive"  # ``price_bar_fill.source`` (the CHECK admits this one value)
 
@@ -44,13 +48,17 @@ REASON_SPLIT_WINDOW = (
 REASON_VENDOR_SILENT = (
     "vendor_silent"  # the vendor has served no bar on or after that first session
 )
+REASON_TONIGHT = "tonight"  # scope ``tonight``: read off the pass's grouped day
 REASON_ALL = "all"  # scope ``all``
 
 # why a gap was NOT filled (listed, never silent)
 WHY_BEFORE_SPLIT = "before_split"  # before the newest split in force's first session
 WHY_PENDING_SPLIT = "pending_split"  # on/after a pending split's first session
-WHY_NO_SPLIT = "no_split"  # scope ``split`` and no split in force
-WHY_OUTSIDE_WINDOW = "outside_window"  # scope ``split``, past the window, the vendor serving again
+WHY_NO_SPLIT = "no_split"  # scope ``split`` / ``tonight`` and no split in force
+WHY_OUTSIDE_WINDOW = "outside_window"  # the same scopes, past the window, the vendor serving again
+WHY_STOPPED_TAPE = (
+    "stopped_tape"  # scope ``tonight``: the tape stopped before it (a steward's repair)
+)
 WHY_NO_TRADE = "no_trade"  # Massive.com has no bar, or volume 0
 WHY_NOT_READ = (
     "not_read"  # Massive.com was not read for it (deferred past the cap, or the read failed)
@@ -172,6 +180,17 @@ def _newest_first_session(in_force: Sequence[ListedSplit]) -> date | None:
     return max((s.effective_date for s in in_force), default=None)
 
 
+def _tape_stopped(
+    fresh: Sequence[Mapping], stored: Mapping[date, Any], s: date | None, stale_days: int
+) -> bool:
+    """Is the newest bar before ``s`` already ``stale_days`` old (the stopped-tape monitor's threshold; 0 =
+    never)? One new bar there would clear that flag and leave a hole behind it."""
+    if s is None or stale_days <= 0:
+        return False
+    before = [d for d in ({b["d"] for b in fresh} | set(stored)) if d < s]
+    return bool(before) and (s - max(before)).days >= stale_days
+
+
 def _rule(
     s: date,
     *,
@@ -180,6 +199,8 @@ def _rule(
     vendor_since_f: bool,
     scope: str,
     split_window: int,
+    tonight: date | None,
+    stopped: bool,
 ) -> tuple[str | None, str | None]:
     """``(reason, None)`` when rules 4-6 allow filling ``s``, else ``(None, why)``."""
     if f is not None and s < f:
@@ -188,13 +209,14 @@ def _rule(
         return None, WHY_PENDING_SPLIT
     if scope == SCOPE_ALL:
         return REASON_ALL, None
-    if f is None:
-        return None, WHY_NO_SPLIT
-    if session_distance(f, s) < split_window:
-        return REASON_SPLIT_WINDOW, None
-    if not vendor_since_f:
-        return REASON_VENDOR_SILENT, None
-    return None, WHY_OUTSIDE_WINDOW
+    if f is not None:
+        if session_distance(f, s) < split_window:
+            return REASON_SPLIT_WINDOW, None
+        if not vendor_since_f:
+            return REASON_VENDOR_SILENT, None
+    if scope == SCOPE_TONIGHT and s == tonight:
+        return (None, WHY_STOPPED_TAPE) if stopped else (REASON_TONIGHT, None)
+    return None, WHY_NO_SPLIT if f is None else WHY_OUTSIDE_WINDOW
 
 
 def wanted(
@@ -206,10 +228,13 @@ def wanted(
     scope: str,
     split_window: int,
     pending: Sequence[ListedSplit] = (),
+    tonight: date | None = None,
+    stale_days: int = 0,
 ) -> list[date]:
     """The gaps rules 1-2 and 4-6 would fill if Massive.com traded them: the sessions worth reading it for."""
-    if scope not in (SCOPE_SPLIT, SCOPE_ALL):
+    if scope not in _FILLING:
         return []
+    stopped = _tape_stopped(fresh, stored, tonight, stale_days)
     f = _newest_first_session(in_force)
     vendor_since_f = f is not None and any(b["d"] >= f for b in fresh)
     return [
@@ -222,6 +247,8 @@ def wanted(
             vendor_since_f=vendor_since_f,
             scope=scope,
             split_window=split_window,
+            tonight=tonight,
+            stopped=stopped,
         )[0]
         is not None
     ]
@@ -239,14 +266,18 @@ def plan_fill(
     symbol: str,
     pending: Sequence[ListedSplit] = (),
     unread: Collection[date] = (),
+    tonight: date | None = None,
+    stale_days: int = 0,
 ) -> FillPlan:
     """The fills for one name (the module docstring's rule). ``fresh`` = the vendor's settled, session-dated
     pull; ``stored`` = the newest stored version per date; ``in_force`` / ``pending`` = the split list read on the
     pass's market day; ``massive`` = Massive.com's raw bars by session (``symbol`` its spelling); ``unread`` = the
     sessions Massive.com was not read for (listed ``not_read``, never ``no_trade``)."""
+    # ``tonight`` = the session of the grouped day in hand, None without one
     out = FillPlan(split=max(in_force, key=lambda s: s.effective_date, default=None))
-    if scope not in (SCOPE_SPLIT, SCOPE_ALL):
+    if scope not in _FILLING:
         return out
+    stopped = _tape_stopped(fresh, stored, tonight, stale_days)
     f = _newest_first_session(in_force)
     vendor_since_f = f is not None and any(b["d"] >= f for b in fresh)
     through = max(sessions) if sessions else None
@@ -258,6 +289,8 @@ def plan_fill(
             vendor_since_f=vendor_since_f,
             scope=scope,
             split_window=split_window,
+            tonight=tonight,
+            stopped=stopped,
         )
         if reason is None:
             out.refused.append(Refused(s, why or WHY_NO_TRADE))
@@ -318,7 +351,8 @@ class MassiveRead:
 class GapSource:
     """The pass's fill context: ``tonight`` is the grouped day already fetched; ``source`` serves
     range reads for older sessions, at most ``max_names`` a pass (past it a name is listed in
-    ``deferred``). ``since`` widens the candidate sessions to every session since that day."""
+    ``deferred``). ``since`` widens the candidate sessions to every session since that day;
+    ``stale_days`` is the stopped-tape threshold of scope ``tonight``."""
 
     def __init__(
         self,
@@ -330,6 +364,7 @@ class GapSource:
         max_names: int = 10,
         allow_live: bool = True,
         since: date | None = None,
+        stale_days: int = 5,
     ) -> None:
         if scope not in SCOPES:
             raise ValueError(f"price gap fill scope must be one of {SCOPES}, not {scope!r}")
@@ -340,6 +375,7 @@ class GapSource:
         self.max_names = max_names
         self.allow_live = allow_live
         self.since = since
+        self.stale_days = stale_days
         self.range_reads = 0
         self.deferred: list[str] = []
 
@@ -358,31 +394,35 @@ class GapSource:
             return MassiveRead({}, tuple(dates), note="no symbol to read Massive.com under")
         out: dict[date, MassiveBar] = {}
         rest = list(dates)
+        garbled: tuple[date, ...] = ()
         if self.tonight is not None and self.tonight.session in rest:
             bar = self.tonight.get(symbol)
             if bar is not None:
                 out[self.tonight.session] = bar
+            elif symbol in self.tonight.unread:
+                garbled = (self.tonight.session,)
             rest = [d for d in rest if d != self.tonight.session]
         if not rest:
-            return MassiveRead(out)
+            return MassiveRead(out, unreadable=garbled)
         if self.source is None:
-            return MassiveRead(out, tuple(rest), note="no Massive.com range source")
+            return MassiveRead(
+                out, tuple(rest), note="no Massive.com range source", unreadable=garbled
+            )
         if self.range_reads >= self.max_names:
             self.deferred.append(symbol)
-            return MassiveRead(out, tuple(rest), deferred=True)
+            return MassiveRead(out, tuple(rest), deferred=True, unreadable=garbled)
         self.range_reads += 1
         try:
             got = self.source.bars(symbol, min(rest), max(rest), allow_live=self.allow_live)
         except (NotServedYet, CacheMiss, MassiveBarsError, ValueError) as e:
             return MassiveRead(
-                out, tuple(rest), note=f"{type(e).__name__}: {e}"[:200]
+                out, tuple(rest), note=f"{type(e).__name__}: {e}"[:200], unreadable=garbled
             )  # quiet: the note reaches the pass as the fill error, and the dates as unread
         keep = set(rest)
         out.update({d: b for d, b in got.items() if d in keep})
         bad, undated = getattr(got, "unread_days", ()), getattr(got, "unread_undated", 0)
-        return MassiveRead(
-            out, unreadable=tuple(d for d in sorted(keep) if d not in got and (undated or d in bad))
-        )
+        lost = {d for d in keep if d not in got and (undated or d in bad)}
+        return MassiveRead(out, unreadable=tuple(sorted({*lost, *garbled})))
 
     def plan(
         self,
@@ -397,6 +437,7 @@ class GapSource:
         """One name's fills for a pass at ``now``: the rule's gaps, Massive.com read only for those."""
         msym = massive_symbol(symbol)
         sessions = self.sessions(now)
+        tonight = self.tonight.session if self.tonight is not None else None
         want = wanted(
             fresh,
             stored,
@@ -405,6 +446,8 @@ class GapSource:
             scope=self.scope,
             split_window=self.split_sessions,
             pending=pending,
+            tonight=tonight,
+            stale_days=self.stale_days,
         )
         read = self.read(msym, want)
         plan = plan_fill(
@@ -418,6 +461,8 @@ class GapSource:
             symbol=msym or "",
             pending=pending,
             unread=read.unread,
+            tonight=tonight,
+            stale_days=self.stale_days,
         )
         plan.deferred, plan.note, plan.unreadable = read.deferred, read.note, read.unreadable
         return plan
@@ -440,4 +485,5 @@ def default_gap_source(*, tonight: GroupedDay | None, allow_live: bool) -> GapSo
         split_sessions=s.price_gap_fill_split_sessions,
         max_names=s.price_gap_fill_max_names,
         allow_live=allow_live,
+        stale_days=s.tape_stale_days,
     )

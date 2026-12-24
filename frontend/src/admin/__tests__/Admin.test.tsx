@@ -1720,6 +1720,21 @@ describe("Admin — missing closing prices (2026-10-23)", () => {
     error: null as string | null,
   };
 
+  it("says how many closes came from Massive.com under the line: quiet, loud when the backend says so, else absent", () => {
+    const filled = { ...QUIET, filled_line: "Closing prices from Massive.com · 3 of 679", filled_loud: false };
+    h.status = { ...h.status, data: { ...STATUS_CURRENT, missing_closes: filled } };
+    const { unmount } = renderAdmin();
+    expect(screen.getByTestId("adm-filled-closes").className).toContain("adm-quiet");
+    unmount();
+    h.status = { ...h.status, data: { ...STATUS_CURRENT, missing_closes: { ...filled, filled_loud: true } } };
+    const loud = renderAdmin();
+    expect(screen.getByTestId("adm-filled-closes").className).toContain("adm-loud");
+    loud.unmount();
+    h.status = { ...h.status, data: { ...STATUS_CURRENT, missing_closes: QUIET } };
+    renderAdmin();
+    expect(screen.queryByTestId("adm-filled-closes")).toBeNull();
+  });
+
   it("renders the night's line QUIETLY, expanding to each company with its marker and the arrivals", () => {
     h.status = { ...h.status, data: { ...STATUS_CURRENT, missing_closes: QUIET } };
     renderAdmin();

@@ -946,6 +946,7 @@ def _with_crosscheck() -> dict:
         "tolerance": 0.02,
         "judged": 300,
         "compared": 298,
+        "filled": 2,
         "disagree": 0,
         "vendor_gap": 1,
         "no_trade": 1,
@@ -988,7 +989,7 @@ def test_the_missing_closes_section_carries_the_crosscheck_and_pages_its_rows():
     api = FakeApi(status=_with_crosscheck())
     closes = ok(api, "get_admin_status", section="missing_closes")
     cc = closes["crosscheck"]
-    assert (cc["status"], cc["compared"], cc["vendor_gap"], cc["no_trade"]) == ("on", 298, 1, 1)
+    assert (cc["status"], cc["compared"], cc["filled"], cc["vendor_gap"]) == ("on", 298, 2, 1)
     assert "rows" not in cc  # the rows page as their own list
     assert [(r["ticker"], r["kind"]) for r in closes["crosscheck_rows"]] == [
         ("TK09", "vendor_gap"),

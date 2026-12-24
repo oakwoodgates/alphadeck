@@ -10,7 +10,7 @@ stored close for its night agrees with the Massive.com close read that night.
 from __future__ import annotations
 
 import math
-from collections.abc import Callable, Iterable, Mapping, Sequence
+from collections.abc import Callable, Collection, Iterable, Mapping, Sequence
 from dataclasses import dataclass, field, replace
 from datetime import date
 from decimal import Decimal
@@ -40,6 +40,7 @@ from ingest.massive_bars import (
     default_bar_source,
     massive_symbol,
 )
+from ingest.prices.gap_fill import SCOPE_OFF
 from pipeline.missing_closes import candidates_of, fmt_day
 
 STATUS_ON = "on"
@@ -60,6 +61,7 @@ PRICE_FLOOR = 0.01
 _SHAPED_STATUSES = (*LIVE_STATUSES, STATUS_NEEDS_REVIEW)
 _SHOWN = 8  # names on one line before "+N more"
 _ERROR_CLIP = 200
+_SWITCHED_OFF = "ALPHADECK_TAPE_CROSSCHECK=false"
 
 
 # --- the inputs -----------------------------------------------------------------------------------------------
@@ -212,6 +214,7 @@ class TapeCrossCheck:
     tolerance: float | None = None
     judged: int = 0
     compared: int = 0
+    filled: int = 0  # the stored close is Massive.com's own (the price fill's): not compared
     excluded: dict[str, int] = field(default_factory=dict)
     disagree: tuple[CrossRow, ...] = ()
     vendor_gap: tuple[CrossRow, ...] = ()
@@ -242,6 +245,7 @@ class TapeCrossCheck:
                 "tolerance": self.tolerance,
                 "judged": self.judged,
                 "compared": self.compared,
+                "filled": self.filled,
                 "excluded": dict(self.excluded),
                 "disagree": [r.to_json() for r in self.disagree],
                 "vendor_gap": [r.to_json() for r in self.vendor_gap],
@@ -352,10 +356,12 @@ def judge(
     massive: GroupedDay,
     listed: Mapping[UUID, Sequence[ListedSplit]],
     tolerance: float,
+    filled: Collection[UUID] = (),
 ) -> TapeCrossCheck:
     """The classes in the module docstring, pure over its inputs. ``stored`` = the session's newest
     stored close per judged company (absent = no bar); ``massive`` = the session's grouped day;
-    ``listed`` = each company's split list; ``asof`` = the pass's as-of (the store's scale)."""
+    ``listed`` = each company's split list; ``asof`` = the pass's as-of (the store's scale);
+    ``filled`` = the companies whose stored close the price fill took from Massive.com."""
     out = TapeCrossCheck(
         evaluated=True,
         status=STATUS_ON,
@@ -374,7 +380,7 @@ def judge(
     gaps: list[CrossRow] = []
     no_trade: list[CrossRow] = []
     unmapped: list[CrossRow] = []
-    compared = 0
+    compared = own = 0
     for n in judged:
         splits = list(listed.get(n.security_id, ()))
         sym = n.massive
@@ -397,6 +403,9 @@ def judge(
         if ours is None:
             gaps.append(row)
             continue  # quiet: listed as a vendor gap
+        if n.security_id in filled:
+            own += 1
+            continue  # quiet: counted as filled; Massive.com's close against itself proves nothing
         compared += 1
         off, ratio = _disagrees(ours, theirs, tolerance)
         if off:
@@ -437,6 +446,7 @@ def judge(
         )
     out.judged = len(judged)
     out.compared = compared
+    out.filled = own
     out.disagree = tuple(sorted(disagree, key=_order))
     out.vendor_gap = tuple(sorted(gaps, key=_order))
     out.no_trade = tuple(sorted(no_trade, key=_order))
@@ -596,18 +606,20 @@ def fetch_grouped(
     source: Any = None,
     clock: Callable[[], float] = perf_counter,
 ) -> GroupedFetch:
-    """The pass's ONE grouped read for session ``asof`` (one request; a cache hit makes none). FAIL-OPEN: off
-    (``enabled`` False — ``Settings.tape_crosscheck`` when None — or no key), not served yet, uncached on a
-    ``--no-live`` pass, or failed is a ``status`` with a ``note``, never an exception into the pass.
+    """The pass's ONE grouped read for session ``asof`` (one request; a cache hit makes none), for the
+    cross-check and the price gap fill: made while either is on (``enabled`` overrides). FAIL-OPEN: off, no
+    key, not served yet, uncached on a ``--no-live`` pass, or failed is a ``status`` with a ``note``, never an
+    exception into the pass.
     """
     t0 = clock()
     try:
         if enabled is None:
-            enabled = get_settings().tape_crosscheck
+            s = get_settings()
+            enabled = s.tape_crosscheck or s.price_gap_fill != SCOPE_OFF
     except Exception as e:  # noqa: BLE001  # quiet: the status is failed, with this error
         return GroupedFetch(asof, STATUS_FAILED, _fault(e))
     if not enabled:
-        return GroupedFetch(asof, STATUS_OFF, "ALPHADECK_TAPE_CROSSCHECK=false")
+        return GroupedFetch(asof, STATUS_OFF, _SWITCHED_OFF)
     try:
         src = source if source is not None else default_bar_source()
         if src is None:
@@ -626,12 +638,17 @@ def fetch_grouped(
     return GroupedFetch(asof, status, note, day, duration_s=round(clock() - t0, 3))
 
 
-# the session's NEWEST stored version per company (the ``stored_bars`` pick: newest ``recorded_at`` wins)
+# the session's NEWEST stored version per company (the ``stored_bars`` pick: newest ``recorded_at`` wins), and
+# whether the price fill wrote THAT version: a fill a later Yahoo close replaced is Yahoo's again
 _STORED_SQL = """
-    SELECT DISTINCT ON (security_id) security_id, close
-      FROM fact_price_eod
-     WHERE tenant_id = %(tenant_id)s AND security_id = ANY(%(ids)s) AND d = %(d)s
-     ORDER BY security_id, recorded_at DESC
+    SELECT s.security_id, s.close,
+           EXISTS (SELECT 1 FROM price_bar_fill f
+                    WHERE f.tenant_id = %(tenant_id)s AND f.security_id = s.security_id
+                      AND f.d = %(d)s AND f.bar_recorded_at = s.recorded_at) AS filled
+      FROM (SELECT DISTINCT ON (security_id) security_id, close, recorded_at
+              FROM fact_price_eod
+             WHERE tenant_id = %(tenant_id)s AND security_id = ANY(%(ids)s) AND d = %(d)s
+             ORDER BY security_id, recorded_at DESC) s
 """
 
 
@@ -642,18 +659,21 @@ def read_facts(
     tenant_id: UUID,
     judged: Sequence[UUID],
     listed_for: Sequence[UUID],
-) -> tuple[dict[UUID, Decimal], dict[UUID, list[ListedSplit]]]:
-    """``(stored, listed)`` — SELECTs only (transaction control is the caller's): the session's newest stored
-    close per judged company, and the split list (the newest version of each split) of every named company,
-    in one batched read."""
+) -> tuple[dict[UUID, Decimal], set[UUID], dict[UUID, list[ListedSplit]]]:
+    """``(stored, filled, listed)`` — SELECTs only (transaction control is the caller's): the session's newest
+    stored close per judged company, the companies whose close the price fill wrote, and the split list (the
+    newest version of each split) of every named company."""
     stored: dict[UUID, Decimal] = {}
+    filled: set[UUID] = set()
     if judged:
         with conn.cursor() as cur:
             cur.execute(_STORED_SQL, {"tenant_id": tenant_id, "ids": list(judged), "d": session})
             for r in cur.fetchall():
                 if r["close"] is not None:
                     stored[r["security_id"]] = Decimal(str(r["close"]))
-    return stored, _read_splits(conn, tenant_id=tenant_id, ids=listed_for)
+                if r["filled"]:
+                    filled.add(r["security_id"])
+    return stored, filled, _read_splits(conn, tenant_id=tenant_id, ids=listed_for)
 
 
 def _read_splits(
@@ -755,6 +775,15 @@ def _carry(
     out.stale_traded = tuple(replace(s, found=first.get(s.security_id)) for s in out.stale_traded)
 
 
+def _switched_off(grouped: GroupedFetch) -> GroupedFetch:
+    """The read as a switched-off monitor sees it: no day to judge, and a read the price fill needed that
+    brought none still named."""
+    note = _SWITCHED_OFF
+    if grouped.day is None and grouped.status != STATUS_OFF:
+        note += f"; the price fill's file: {grouped.status}, {grouped.note}"
+    return GroupedFetch(grouped.session, STATUS_OFF, note, duration_s=grouped.duration_s)
+
+
 def run_tape_crosscheck(
     *,
     results: Sequence[Any],
@@ -766,10 +795,14 @@ def run_tape_crosscheck(
     payloads: Callable[[], Iterable[Mapping]],
     clock: Callable[[], float],
     tolerance: float,
+    enabled: bool = True,
 ) -> TapeCrossCheck:
     """The nightly unit: judge tonight's session, then re-check the earlier findings in ``payloads`` (the run
-    artifacts, newest-first), which happens even when tonight has no grouped day. A ``--no-live`` pass
-    does neither."""
+    artifacts, newest-first), which happens even when tonight has no grouped day. ``enabled`` False (the
+    switch) judges nothing, though the price fill may have read the file. A ``--no-live`` pass does neither.
+    """
+    if not enabled:
+        grouped = _switched_off(grouped)
     out = _judge_tonight(
         results=results,
         asof=asof,
@@ -821,12 +854,13 @@ def _judge_tonight(
         ids = [n.security_id for n in judged]
         named = sorted({*ids, *(n.security_id for n in stale)})
         stored: dict[UUID, Decimal] = {}
+        filled: set[UUID] = set()
         listed: dict[UUID, list[ListedSplit]] = {}
         if named:
             conn = connect()
             try:
                 conn.read_only = True  # the monitor reads; structurally it cannot write a row
-                stored, listed = read_facts(
+                stored, filled, listed = read_facts(
                     conn, session=asof, tenant_id=tenant_id, judged=ids, listed_for=named
                 )
                 conn.rollback()  # end the read-only transaction; nothing to keep
@@ -841,6 +875,7 @@ def _judge_tonight(
             massive=grouped.day,
             listed=listed,
             tolerance=tolerance,
+            filled=filled,
         )
         out.excluded = excluded
     except Exception as e:  # noqa: BLE001  # quiet: the check's ``error`` prints as FAILED
@@ -917,6 +952,8 @@ def quiet_line(cc: TapeCrossCheck | Mapping) -> str:
         f"{day}: {int(b.get('compared') or 0):,} compared, {len(disagree)} disagree"
         + (f" ({shaped} split-shaped)" if shaped else "")
     ]
+    if own := int(b.get("filled") or 0):
+        parts.append(f"{own:,} {'is' if own == 1 else 'are'} Massive.com's own close, not compared")
     gaps = _rows(b, "vendor_gap")
     if gaps:
         parts.append(

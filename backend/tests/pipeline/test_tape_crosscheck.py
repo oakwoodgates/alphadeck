@@ -72,7 +72,7 @@ SNDK_8_FOR_1 = _split(NOV20, 1, 8)  # 8-for-1 forward, first session 2026-11-20
 SCNI_1_FOR_4 = _split(NOV19, 4, 1)  # 1-for-4 reverse, first session 2026-11-19
 
 
-def _judge(session, judged=(), *, stored=None, listed=None, stale=(), asof=None):
+def _judge(session, judged=(), *, stored=None, listed=None, stale=(), asof=None, filled=()):
     return tc.judge(
         session=session,
         asof=asof or session,
@@ -82,6 +82,7 @@ def _judge(session, judged=(), *, stored=None, listed=None, stale=(), asof=None)
         massive=_day(session),
         listed={k.sid: v for k, v in (listed or {}).items()},
         tolerance=TOL,
+        filled={c.sid for c in filled},
     )
 
 
@@ -115,6 +116,19 @@ def test_MARA_official_close_vs_Massives_last_trade_AGREES():
     mara = Co("MARA")
     out = _judge(NOV20, [mara], stored={mara: "5.09"})  # Massive.com 5.085: 0.098% apart
     assert (out.compared, out.disagree, out.no_trade, out.vendor_gap) == (1, (), (), ())
+
+
+def test_a_FILLED_close_is_counted_apart_never_compared_never_a_disagreement():
+    mara, brk = Co("MARA"), Co("BRK-B")
+    stored = {mara: "6.10", brk: "570"}  # MARA is x1.2 off: a disagreement had Yahoo served it
+    out = _judge(NOV20, [mara, brk], stored=stored, filled=[mara])
+    assert (out.judged, out.compared, out.filled, out.disagree) == (2, 1, 1, ())
+    line = "1 compared, 0 disagree; 1 is Massive.com's own close, not compared"
+    assert tc.quiet_line(out) == f"Massive.com cross-check · Nov 20: {line}"
+    block = out.payload()["tape_crosscheck"]
+    assert block["filled"] == 1 and tc.quiet_line(block) == tc.quiet_line(out)
+    del block["filled"]  # an artifact written before the count
+    assert "own close" not in tc.quiet_line(block)
 
 
 def test_HCMC_sub_penny_AGREES_under_the_one_cent_floor():
@@ -334,8 +348,12 @@ def test_NO_KEY_is_the_off_switch_and_so_is_the_setting(monkeypatch):
 def test_the_setting_is_read_at_the_pass_and_a_settings_fault_is_a_status(monkeypatch):
     from types import SimpleNamespace
 
-    monkeypatch.setattr(tc, "get_settings", lambda: SimpleNamespace(tape_crosscheck=False))
+    def switches(crosscheck: bool, fill: str):
+        s = SimpleNamespace(tape_crosscheck=crosscheck, price_gap_fill=fill)
+        monkeypatch.setattr(tc, "get_settings", lambda: s)
+
     src = _Source(day=_day(NOV25))
+    switches(False, "off")
     assert tc.fetch_grouped(asof=NOV25, allow_live=True, source=src).status == tc.STATUS_OFF
     monkeypatch.setattr(tc, "get_settings", lambda: SimpleNamespace())  # a stub without the field
     got = tc.fetch_grouped(asof=NOV25, allow_live=True, source=src)
@@ -438,6 +456,7 @@ ARTIFACT_KEYS = {
     "tolerance",
     "judged",
     "compared",
+    "filled",
     "excluded",
     "disagree",
     "vendor_gap",
@@ -769,3 +788,41 @@ def test_an_earlier_finding_that_cannot_be_read_is_counted_once_and_said():
         "1 earlier finding could not be read and is no longer followed" in tc.report_lines(out)[-1]
     )
     assert tc.carried_unreadable_line(0) is None
+
+
+def test_the_FILE_is_read_for_the_price_fill_with_the_monitor_off_and_the_monitor_stays_off(
+    monkeypatch,
+):
+    from types import SimpleNamespace
+
+    for crosscheck, fill in ((False, "tonight"), (False, "split"), (True, "off")):
+        s = SimpleNamespace(tape_crosscheck=crosscheck, price_gap_fill=fill)
+        monkeypatch.setattr(tc, "get_settings", lambda s=s: s)
+        src = _Source(day=_day(NOV25))
+        got = tc.fetch_grouped(asof=NOV25, allow_live=True, source=src)
+        assert got.status == tc.STATUS_ON and got.day is not None and len(src.asked) == 1
+
+    def check(grouped):
+        return tc.run_tape_crosscheck(
+            results=[_thesis(Co("ZQ01").walk(NOV25))],
+            asof=NOV25,
+            allow_live=True,
+            grouped=grouped,
+            tenant_id=DEFAULT_TENANT_ID,
+            connect=lambda: (_ for _ in ()).throw(AssertionError("nothing to judge")),
+            payloads=lambda: [],
+            clock=lambda: 0.0,
+            tolerance=TOL,
+            enabled=False,
+        )
+
+    out = check(got)
+    assert (out.evaluated, out.status, out.note) == (
+        False,
+        tc.STATUS_OFF,
+        "ALPHADECK_TAPE_CROSSCHECK=false",
+    )
+    # a read the fill needed that failed is still named
+    failed = check(tc.GroupedFetch(NOV25, tc.STATUS_FAILED, "HTTP 500"))
+    assert failed.status == tc.STATUS_OFF
+    assert failed.note == "ALPHADECK_TAPE_CROSSCHECK=false; the price fill's file: failed, HTTP 500"

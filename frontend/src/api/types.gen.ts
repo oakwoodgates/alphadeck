@@ -1646,6 +1646,8 @@ export interface paths {
          *     later session's pass — from the newest artifact that ran the check; never paged. Neither changes the verdict.
          *     A night more than 10% of whose judged companies had no close does: ``unhealthy``, and a
          *     ``nightly_issues.missing_closes`` line, until a later session is judged or the night is run again in full.
+         *     ``filled_line`` counts the closes stored from Massive.com because Yahoo had none; past the same 10% it is
+         *     loud here and on ``nightly_issues.filled_closes``, and the verdict stays as it is.
          */
         get: operations["get_admin_status_admin_status_get"];
         put?: never;
@@ -7058,7 +7060,9 @@ export interface components {
          *     close for Oct 21: X, Y"); it persists until the bar arrives or the tape goes stale (the stopped-feed list
          *     takes over). Never paged and never the cron verdict; a night short of closes is
          *     (``nightly_issues.missing_closes``). ``error`` = the check could not run on that pass. ``unreadable`` counts the
-         *     rows that could not be read, so a company may be missing from the lists.
+         *     rows that could not be read, so a company may be missing from the lists. ``filled_line`` = how many companies'
+         *     closes came from Massive.com because Yahoo had none, naming the first few (null when none did);
+         *     ``filled_loud`` = more than 10% of the judged companies did (``nightly_issues.filled_closes``).
          */
         AdminMissingClosesOut: {
             /**
@@ -7102,6 +7106,13 @@ export interface components {
              * @default []
              */
             arrived: components["schemas"]["AdminArrivedCloseOut"][];
+            /** Filled Line */
+            filled_line?: string | null;
+            /**
+             * Filled Loud
+             * @default false
+             */
+            filled_loud: boolean;
             /** Error */
             error?: string | null;
             /**
@@ -7179,7 +7190,8 @@ export interface components {
          *     non-session date, within the last seven days. ``skipped_filings_new`` = the loss kinds of skipped filing with
          *     new filings on the newest finished live pass, one line per kind. ``missing_closes`` = the line for a night
          *     more than 10% of whose judged companies had no close (how many of how many, and the session); it also makes
-         *     the cron verdict ``unhealthy``. ``read_error`` = some part of this block could
+         *     the cron verdict ``unhealthy``. ``filled_closes`` = the line for a night more than 10% of whose judged
+         *     companies' closes came from Massive.com because Yahoo had none; never the verdict. ``read_error`` = some part of this block could
          *     not be read: that part reads as empty, the rest is shown.
          */
         AdminNightlyIssuesOut: {
@@ -7236,6 +7248,8 @@ export interface components {
             skipped_filings_new: components["schemas"]["AdminNightlySkipOut"][];
             /** Missing Closes */
             missing_closes?: string | null;
+            /** Filled Closes */
+            filled_closes?: string | null;
             /**
              * Read Error
              * @default false
@@ -9647,7 +9661,8 @@ export interface components {
          *     not served the session yet, ``uncached``, ``failed``, ``not_run``) with its ``note``; ``error`` = the check
          *     itself failed. ``line`` is the backend-authored quiet line; ``disagree_line`` names the disagreements;
          *     ``stale_lines`` one line per open stale price row whose symbol traded on Massive.com that session ("a vendor
-         *     gap, not a rename"). The counts are per class, for this session; ``rows`` carry every named company with its
+         *     gap, not a rename"). The counts are per class, for this session; ``filled`` counts the companies whose stored
+         *     close is Massive.com's own (the price fill's), so it was not compared; ``rows`` carry every named company with its
          *     ``kind``. ``earlier`` counts the findings of earlier nights still open (in ``rows`` too, each until the stored
          *     close for its session agrees with the Massive.com close read that night), ``earlier_line`` names them, and
          *     ``earlier_error`` says they could not be re-checked on this pass. ``status`` ``unreadable`` (with an ``error``) =
@@ -9677,6 +9692,11 @@ export interface components {
              * @default 0
              */
             compared: number;
+            /**
+             * Filled
+             * @default 0
+             */
+            filled: number;
             /**
              * Disagree
              * @default 0
