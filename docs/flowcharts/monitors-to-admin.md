@@ -16,7 +16,7 @@ After the per-thesis loop, the nightly pass runs its scans (the order is the `ni
 - One health page per pass when something is new (benign class), or a self-audit check failed (alarm).
 - Admin blocks on the Overview, Prices & splits and Insiders tabs; data flags on a user's card; and a short list of findings no page shows.
 - Scans: 13: split basis, call-offs, jumps, missing closes, tape cross-check, Massive.com reference, rename probe, auto-adopt, successor CIK, Form 4/A, held rows, self-audit, shell sweep
-- Change data by themselves: After the loop: auto-adopt (`price_symbol`) and the shell sweep (`security_master.sector`, SEC's SIC description); the rest only raise. Before the loop: the Form 4/A sweep's system rows
+- Change data by themselves: After the loop: auto-adopt (`price_symbol`) and the shell sweep (the company's SEC profile on `security_master`: sector from SEC's SIC description, status, category, the origin and filer-form fields); the rest only raise. Before the loop: the Form 4/A sweep's system rows
 - Steward clicks: Each appends a row with its own Undo or Revoke; Adopt, Set and Adopt CIK also change `security_master` in place
 - Shown on no Admin page: Massive.com's word on plain and closed stopped tapes; a failed auto-adopt and several scan faults
 - Invariants: #1 No lookahead, #3 Deterministic triggers, #6 Explainability, #7 Inverse loudness, #9 Recall is sacred, #10 Model recommends; person decides, WB#1 Reversibility, WB#2 Keep it visible
@@ -168,7 +168,7 @@ After the per-thesis loop, the nightly pass runs its scans (the order is the `ni
 ## Acceptance questions
 
 1. Tonight's split-basis scan finds a new island on a basket name. What pages, where does the steward see it on Admin, what does a user see on the card, and what makes both go away?
-2. The tape cross-check finds a stored close that disagrees with Massive.com. Does anything page, on which Admin page can the steward see it, and when does it leave?
+2. The tape cross-check finds a stored close that disagrees with Massive.com, on a night when many other closes were stored from Massive.com because Yahoo had none. Does anything page, where on Admin does the steward see each, are the filled closes compared, and when does the disagreement leave?
 3. A renamed name the company-list refresh pinned verifies under the strict rule. What does the pass write, does it page, and how does the steward reverse it?
 4. A Form 4 row is held for an impossible transaction date. What does the user's card show until the steward acts, what can the steward click, and what does each click write?
 5. The self-audit's `splits_applied` check fails. How loud is it, where on Admin does it show, and when does it clear?

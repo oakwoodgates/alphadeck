@@ -74,7 +74,7 @@ window.FLOWCHART_DATA = {
   },
   stats: [
     { label: "Scans", value: "13: split basis, call-offs, jumps, missing closes, tape cross-check, Massive.com reference, rename probe, auto-adopt, successor CIK, Form 4/A, held rows, self-audit, shell sweep" },
-    { label: "Change data by themselves", value: "After the loop: auto-adopt (`price_symbol`) and the shell sweep (`security_master.sector`, SEC's SIC description); the rest only raise. Before the loop: the Form 4/A sweep's system rows" },
+    { label: "Change data by themselves", value: "After the loop: auto-adopt (`price_symbol`) and the shell sweep (the company's SEC profile on `security_master`: sector from SEC's SIC description, status, category, the origin and filer-form fields); the rest only raise. Before the loop: the Form 4/A sweep's system rows" },
     { label: "Steward clicks", value: "Each appends a row with its own Undo or Revoke; Adopt, Set and Adopt CIK also change `security_master` in place" },
     { label: "Shown on no Admin page", value: "Massive.com's word on plain and closed stopped tapes; a failed auto-adopt and several scan faults" }
   ],
@@ -1079,7 +1079,7 @@ window.FLOWCHART_DATA = {
       kicker: "PASSENGER · WRITES BY ITSELF",
       title: "Shell Sweep",
       sub: "run_shell_sweep",
-      summary: "Changes data by itself: the master's un-enriched blank-check-shaped names (and, on the week's first session, the known shells) get SEC's SIC stored on `security_master`.",
+      summary: "Changes data by itself: the master's un-enriched blank-check-shaped names (and, on the week's first session, the known shells) get their SEC profile stored on `security_master` (sector from SEC's SIC description, status, category, the origin and filer-form fields).",
       details: [
         "The name pattern only selects; SEC's `sicDescription` decides. No person, no recommendation.",
         "A raise or per-item errors go on the artifact's `passenger_failures`, never the health page. Raising on two finished live passes running sends one Slack line of its own, not a health page."
@@ -1325,7 +1325,7 @@ window.FLOWCHART_DATA = {
     { src: "Form 4/A inventory", raw: "owed key, disposition, what it suppresses, in window", col: "`insider_amendments` block", note: "The panel reads the tables live.", node: "AM_SCAN" },
     { src: "Held rows", raw: "counts by reason and bucket, new keys", col: "`insider_holds` block", note: "The panel reads the table live.", node: "HO_SCAN" },
     { src: "Self-audit", raw: "check, ok, detail", col: "`audit`", note: "Re-read by the run row and the cron verdict.", node: "AU_SCAN" },
-    { src: "Shell sweep", raw: "admitted, flipped, errors", col: "`security_master.sector` (SEC's SIC description); `passenger_failures` on a failure", note: "Writes the master directly.", node: "SW_SCAN" }
+    { src: "Shell sweep", raw: "admitted, flipped, errors", col: "`security_master` profile fields (sector from SEC's SIC description, status, category, origin and filer-form fields); `passenger_failures` on a failure", note: "Writes the master directly.", node: "SW_SCAN" }
   ],
   decisionRows: [
     { stage: "Splits", name: "New split-basis defect", cond: "Its kind and security absent from the previous evaluated pass", out: "One benign page; loud on the Overview until the scan stops finding it", dial: "None", node: "SB_SCAN" },
@@ -1395,7 +1395,7 @@ window.FLOWCHART_DATA = {
     ],
     questions: [
       "Tonight's split-basis scan finds a new island on a basket name. What pages, where does the steward see it on Admin, what does a user see on the card, and what makes both go away?",
-      "The tape cross-check finds a stored close that disagrees with Massive.com. Does anything page, on which Admin page can the steward see it, and when does it leave?",
+      "The tape cross-check finds a stored close that disagrees with Massive.com, on a night when many other closes were stored from Massive.com because Yahoo had none. Does anything page, where on Admin does the steward see each, are the filled closes compared, and when does the disagreement leave?",
       "A renamed name the company-list refresh pinned verifies under the strict rule. What does the pass write, does it page, and how does the steward reverse it?",
       "A Form 4 row is held for an impossible transaction date. What does the user's card show until the steward acts, what can the steward click, and what does each click write?",
       "The self-audit's `splits_applied` check fails. How loud is it, where on Admin does it show, and when does it clear?",
