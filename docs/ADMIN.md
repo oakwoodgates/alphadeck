@@ -309,7 +309,7 @@ shows as an email, a company as ticker and CIK, never a card.
 
 ### Skipped filings
 
-The filings the nightly legs did not store or could not date, from the newest finished live pass, the listed companies Build
+The filings, prices and reported figures the nightly legs did not store, could not date or could not check, from the newest finished live pass, the listed companies Build
 Studio discovery found that the shared company list does not have, the data-flag inputs that could not be read, and
 the jobs' run records that could not be read
 (`GET /admin/skips`, `admin_skips.py`, read by `pipeline/skip_list.py`). Read-only, nothing owed. One line per kind from the registry
@@ -319,12 +319,18 @@ before). Two tones:
 | Kind | Tone | What it means |
 |---|---|---|
 | `form4_unparseable` | Loss | A Form 4 or 4/A that failed to fetch or parse; its trades are missing; retried nightly |
+| `form4_rows_undated` | Loss | A Form 4 or 4/A stored without a trade the filing gives no transaction date. A stored filing is not read again, so it leaves after a night; the issue log keeps the count |
 | `schedule13_identity` | Loss | A 13D/G stored with no filer or stake because the filer could not be read; retried nightly |
+| `schedule13_stake_unread` | Loss | A 13D/G whose first percent of class is not a number, stored with no stake or with a later filer's on the same cover. Leaves after a night, as above |
 | `filing_date_unreadable` | Loss | A filing SEC's own list for the company gives no readable date, so whatever needs the date went without it; read again nightly |
 | `index_date_unreadable` | Loss | A SPAC or fund filing SEC's daily index gives no readable date, so its radar left it out. Its company need not be on our list: the row then shows the CIK alone. It leaves once its day is out of the radars' three-day window, read or not |
 | `spac_items_unread` | Loss | A SPAC's 8-K stored without its item codes because SEC's filing list for the company could not be read. Leaves with its day, as above |
 | `filing_list_unread` | Loss | A company whose SEC filing list could not be read, so the delisting, name-change, deregistration and succession checks went without it; read again nightly |
 | `fund_shares_backup` | Loss | A fund whose share count came from a backup source because the first one failed or could not be read; asked again nightly |
+| `price_fill_unread` | Loss | A session the price feed gave no close for, whose Massive.com row came back unreadable, so it still has no price. Asked again while the session is recent, then leaves, found or not |
+| `price_scale_unread` | Loss | Prices before a listed split taken as the feed served them because nothing showed whether they were already adjusted for it. The row can leave the next night unchecked: compare the chart across the split |
+| `revenue_q4_rejected` | Loss | An annual report whose year is not above its first nine months, so the fourth quarter (the difference) is zero or less and is not stored; a year with no revenue at all is not listed. Read again nightly |
+| `share_row_unread` | Loss | A share count SEC's data gives without a date, a number or a filing, so it was left out. Read again nightly |
 | `discovery_no_entry` | Loss | A company a Build Studio search or radar found that has a ticker at SEC and no company-list entry, so it never reached an Inbox |
 | `flag_fundamentals_unread` | Loss | A company's cached SEC filing list or fundamentals file, or its stored fundamentals, could not be read, or the list gives a report that may be its latest no readable date |
 | `flag_predecessor_unread` | Loss | A company's or its predecessor's cached fundamentals file could not be read |
@@ -341,7 +347,7 @@ sorted and paged on the server (`GET /admin/skips/{kind}`): company, CIK, form, 
 its EDGAR index), why (a loss) or the company it belongs to (a correct skip), and new. Every column sorts; the
 filters are company (ticker, CIK or accession), form, a filed-date range and new only. The view lives in the URL
 (`?sk.*`, `admin/skipView.ts`). A row links to the company page; nothing on the card changes data, and a loss
-leaves the list once a later pass reads the filing (`index_date_unreadable` and `spac_items_unread` aside). A pass written before the list existed shows its counts and
+leaves the list once a later pass reads the filing (`form4_rows_undated`, `schedule13_stake_unread`, `index_date_unreadable`, `spac_items_unread`, `price_fill_unread` and `price_scale_unread` aside). A pass written before the list existed shows its counts and
 says the list starts with the next run. A catch-up pass that walked only some theses holds only their skips: the
 card flags it above the counts ("Partial pass: this catch-up walked N of M theses") and on the list, and the next
 full pass lists them all.

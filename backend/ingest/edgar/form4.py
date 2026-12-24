@@ -538,11 +538,12 @@ def ingest_form4(
     accepted=None,
     member_cik: str | None = None,
     filed: date | None = None,
+    dropped: list[int] | None = None,
 ) -> Form4Ingest:
-    """Parse a Form 4 and append its transactions to ``fact_insider_txn``; the caller owns the
-    transaction (no commit here). ``filed`` is evidence on a held row only; ``accepted`` is stamped
-    on every row. A row the sanity bound refuses is HELD, never stored or clamped, and printed and
-    counted only when newly held. A filing of another issuer stores nothing.
+    """Parse a Form 4 and append its transactions to ``fact_insider_txn`` (no commit here). ``filed``
+    is evidence on a held row only; ``accepted`` is stamped on every row. A row the sanity bound refuses
+    is HELD, never stored or clamped, and printed and counted only when newly held. ``dropped`` collects
+    each row with no date. Another issuer's filing stores nothing.
     """
     count = 0
     rejected = 0
@@ -555,6 +556,8 @@ def ingest_form4(
     evidence = hold_evidence(xml) if held else HoldEvidence(None, None, ())
     for i, t in enumerate(rows):
         if t["txn_date"] is None:
+            if dropped is not None:
+                dropped.append(i)
             continue
         if i in held:
             # HELD, never stored as a fact. Counted and printed only when the row is NEW to the hold

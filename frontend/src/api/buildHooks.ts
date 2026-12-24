@@ -330,7 +330,7 @@ export function useBuildRuns(thesisId: string) {
     queryFn: async (): Promise<BuildSavedRunOut[]> => {
       try {
         const { data, error } = await api.GET("/build/theses/{thesis_id}/runs", {
-          params: { path: { thesis_id: thesisId } },
+          params: { path: { thesis_id: thesisId }, query: { include_unreadable: true } },
         });
         if (error || !Array.isArray(data)) return [];
         return data;

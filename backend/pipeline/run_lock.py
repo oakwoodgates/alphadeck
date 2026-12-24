@@ -178,9 +178,7 @@ def call_of_record_holder(conn: psycopg.Connection, *, job: str | None) -> str |
     """
     try:
         return _read_holder(conn, LOCK_ID_CALL_OF_RECORD)
-    except (
-        Exception
-    ) as exc:  # noqa: BLE001  # quiet: the answer is unknown, and the issue log has it
+    except Exception as exc:  # noqa: BLE001  # quiet: answered as unknown; the issue log has it
         _log.warning("run lock: the call-of-record lock could not be read", exc_info=True)
         if job is not None:
             _report_unread(job, exc)

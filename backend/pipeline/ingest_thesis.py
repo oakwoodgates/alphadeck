@@ -33,7 +33,12 @@ from ingest.edgar.acceptance import AcceptanceTally, resolve_filing_acceptance
 from ingest.edgar.client import EdgarClient
 from ingest.edgar.filing_index import FilingIndexResult, ingest_filing_index
 from ingest.edgar.form4 import existing_accessions, ingest_form4, other_issuer_cik
-from ingest.edgar.form4a import filed_dates, form4_leg_filings, ingest_amendments
+from ingest.edgar.form4a import (
+    filed_dates,
+    form4_leg_filings,
+    ingest_amendments,
+    report_undated,
+)
 from ingest.edgar.form8k import ingest_form8k
 from ingest.edgar.schedule13 import ingest_schedule13
 from ingest.edgar.submissions import (
@@ -68,9 +73,15 @@ from ingest.funds.ingest_security import (
 from ingest.funds.source import FundSharesSource
 from ingest.prices.eod_loader import latest_bar_date
 from ingest.prices.gap_fill import GapSource
-from ingest.prices.ingest_security import ingest_bars_for_security
+from ingest.prices.ingest_security import BarsResult, ingest_bars_for_security
 from ingest.prices.source import PriceSource, YahooPriceSource
-from ingest.prices.split_normalize import DIVIDE_BACK_REASONS, REASON_HOLE_AS_SERVED
+from ingest.prices.split_normalize import (
+    DIVIDE_BACK_REASONS,
+    REASON_HOLE_AS_SERVED,
+    UNREAD_FIRST_PULL,
+    UNREAD_NO_NEIGHBOR,
+    UNREAD_UNPROVEN,
+)
 from pipeline.fetch_ahead import FetchAhead, Handoff, fetch_workers, thread_completed
 from pipeline.pass_timings import timed
 
@@ -85,6 +96,8 @@ from skips.kinds import (
     FORM4_OTHER_ISSUER,
     FORM4_UNPARSEABLE,
     FUND_SHARES_BACKUP,
+    PRICE_FILL_UNREAD,
+    PRICE_SCALE_UNREAD,
 )
 from skips.tally import Skip, SkipReporter, SkipTally, dedup_skips
 
@@ -407,6 +420,7 @@ def _form4_filer(
             # the SEC acceptance (the public instant on history views) — the ownership XML has none, so it
             # comes from the enumeration, checked against the filing date (``ingest.edgar.acceptance``)
             resolved = resolve_filing_acceptance(client, filer, f)
+            undated: list[int] = []
             one = ingest_form4(
                 conn,
                 sec.id,
@@ -416,10 +430,18 @@ def _form4_filer(
                 accepted=resolved.at,
                 member_cik=member,
                 filed=filed_by.get(f["accession"]),
+                dropped=undated,
             )
             seen.add(f["accession"])
             if acceptance is not None:
                 acceptance.add(resolved)  # counted once the filing parsed and stored
+            report_undated(
+                skips,
+                len(undated),
+                f["accession"],
+                form=f.get("form") or "4",
+                filed=f.get("filed"),
+            )
             appended += one.appended
             txn_rejected += one.rejected
         except Exception as e:
@@ -563,6 +585,43 @@ def _filing_index_leg(
 # The price leg is ``ingest.prices.ingest_security.ingest_bars_for_security``: ONE implementation
 # shared with the Workbench's per-name pull, so the incremental / cache-first / no-lookahead rules
 # cannot fork.
+
+
+# why -> (which bars, for the row's name; the reason a reader gets)
+_SCALE_WORDS = {
+    UNREAD_FIRST_PULL: (
+        "first history",
+        "the feed's first history lacks the split, which is under 3 to 1 or has other jumps its size",
+    ),
+    UNREAD_UNPROVEN: (
+        "changed prices",
+        "off the stored prices by about the split's ratio, and nothing proves which are right",
+    ),
+    UNREAD_NO_NEIGHBOR: ("new prices", "no checked price near enough to compare them with"),
+}
+
+
+def price_skips(bars: BarsResult, sec: Security) -> tuple[Skip, ...]:
+    """What the price leg could not settle, as skip rows. A row's name holds the split or the company, never
+    the dates that slide nightly, so a standing condition stays known."""
+    name = sec.ticker or str(sec.id)
+    tally: SkipTally[Skip] = SkipTally()
+    skips = tally.reporter(security_id=sec.id, ticker=sec.ticker)
+    for u in bars.scale_unread:
+        which, why = _SCALE_WORDS[u.why]
+        skips.skip(
+            PRICE_SCALE_UNREAD,
+            f"{which} of {name} before its {u.split.label} split of {u.split.effective_date}",
+            f"{u.bars} session(s), {u.first} to {u.last}: {why}",
+        )
+    if bars.fill_unreadable:
+        days = ", ".join(d.isoformat() for d in bars.fill_unreadable)
+        skips.skip(
+            PRICE_FILL_UNREAD,
+            f"missing closes of {name}",
+            f"Massive.com's answer had rows that could not be read; no close for {days}",
+        )
+    return tally.rows()
 
 
 def ingest_thesis(
@@ -1040,6 +1099,7 @@ def _ingest_one(
         px_filled, px_fill_split = bars.filled_dates, bars.fill_split
         px_fill_deferred, px_fill_error = bars.fill_deferred, bars.fill_error
         conn.commit()
+        skips.extend(price_skips(bars, sec))
     except Exception as e:  # noqa: BLE001
         conn.rollback()
         errs.append(f"price: {e}")

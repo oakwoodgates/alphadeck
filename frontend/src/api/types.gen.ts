@@ -11321,7 +11321,7 @@ export interface components {
              * Format
              * @enum {string}
              */
-            format: "v1" | "v2";
+            format: "v1" | "v2" | "unreadable";
             /** Candidate Count */
             candidate_count: number;
             /** Term Count */
@@ -12757,6 +12757,8 @@ export interface components {
              * @default 0
              */
             anchors_added: number;
+            /** Anchors Not Added */
+            anchors_not_added?: string[];
             ingest?: components["schemas"]["PromoteIngestRef"] | null;
             onboarding?: components["schemas"]["PromoteOnboardingRef"] | null;
         };
@@ -20251,6 +20253,13 @@ export interface components {
             /** Tail Unparsed Lines */
             tail_unparsed_lines?: string[];
             /**
+             * Tail Left Out Count
+             * @default 0
+             */
+            tail_left_out_count: number;
+            /** Tail Left Out Lines */
+            tail_left_out_lines?: string[];
+            /**
              * Enriched Count
              * @default 0
              */
@@ -20284,6 +20293,16 @@ export interface components {
              * @default 0
              */
             grounding_attempted: number;
+            /**
+             * Business Text Unread
+             * @default 0
+             */
+            business_text_unread: number;
+            /**
+             * Run Not Saved
+             * @default false
+             */
+            run_not_saved: boolean;
         };
         /**
          * MultiplesBarOut
@@ -30106,7 +30125,10 @@ export interface operations {
     };
     list_saved_runs_build_theses__thesis_id__runs_get: {
         parameters: {
-            query?: never;
+            query?: {
+                /** @description also list the saved files that could not be read, as `unreadable` */
+                include_unreadable?: boolean;
+            };
             header?: never;
             path: {
                 thesis_id: string;

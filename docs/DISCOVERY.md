@@ -107,8 +107,9 @@ term, a seed or a company. A clean run reports nothing.
 
 - Each completed Build Studio discovery writes one JSON file under `data/draft_runs/<thesis_id>/`
   (`write_build_discovery_run_log`): the terms as used, the dials (both caps, `dials.llm` with each seam's provider,
-  model and prompt SHA-256 from `llm/provenance.py`), the report and every row the run found. A failed write is
-  logged and swallowed. The files live on the `appdata:/data` volume. Why: once the Inbox is cut, what a run surfaced
+  model and prompt SHA-256 from `llm/provenance.py`, or `null` when they could not be worked out), the report and
+  every row the run found. A failed write never fails the run: the run report says it was not saved, and it is a
+  gap in the issue log. The files live on the `appdata:/data` volume. Why: once the Inbox is cut, what a run surfaced
   and under which dials is otherwise gone; the recall re-score reads this file.
 - Files written by the retired Workbench draft stay on disk. Build Studio lists them as `v1` runs and can load one
   into the Inbox, but never serves one in full ([BUILD_STUDIO](BUILD_STUDIO.md) "Run history and loading past runs").

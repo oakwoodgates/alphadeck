@@ -1,6 +1,6 @@
 # Editions flowchart
 
-> **Verified against code, 2026-12-23.** The 20 backend files this chart cites are unchanged since that check (docstrings, comments and whitespace aside).
+> **Verified against code, 2026-12-24.** The 20 backend files this chart cites are unchanged since that check (docstrings, comments and whitespace aside).
 
 What an edition is and how one is made, traced from the code: the engine and its fingerprint, the operator's Edition 1, when the nightly job runs and when it tries a cut, the substance comparison that decides whether to cut (a text-only difference cuts nothing), what a cut writes, the operator's reset into a new generation and the purge with its guards, and what a reader sees after each. Read this companion beside the interactive chart, [editions.html](./editions.html); the owning doc is `docs/EDITIONS.md`.
 
@@ -92,7 +92,7 @@ An edition is a frozen re-run of today's call rules over one workspace's history
 |---|---|---|---|
 | Publish refused | Edition 1 or the same cut already held (current generation); no live card; no honest recorded night (without --end) | Exit 2, nothing run or written | `D_PUB` |
 | Pass gate | Newest run artifact is a nightly pass, finished, not --no-live, with an as-of | Page through its as-of, else skip | `D_GATE` |
-| Locks | Editions lock free; call-of-record lock not held (probed at start and before each write) | Run, else exit 75 | `D_LOCK` |
+| Locks | Editions lock free; call-of-record lock not held and readable (probed at start and before each write) | Run, else exit 75 | `D_LOCK` |
 | Event | Fingerprint or its version differs from the last checked; or a changed-row repair journaled after the last check, by the cut | Try, else no_event | `D_EVENT` |
 | One per night | E published on today's market date | Refused until the next run | `D_ONE` |
 | Onboarding hold | A member of N's rosters with an onboarding row not done | Deferred, nothing written | `D_LOAD` |

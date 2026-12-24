@@ -47,11 +47,12 @@ def seam_provenance(seam: str, client: Any | None, prompt_names: Sequence[str]) 
 def run_provenance(
     seams: Mapping[str, tuple[Any | None, Sequence[str]]],
 ) -> dict[str, Any] | None:
-    """``{seam: block}`` for ``{seam: (client, prompt names)}``; ``None`` on any fault, logged as a warning.
+    """``{seam: block}`` for ``{seam: (client, prompt names)}``; ``None`` on any fault, logged as a warning,
+    which the caller records as not known.
 
     Fail-open: provenance is bookkeeping and must never fail the run it describes."""
     try:
         return {seam: seam_provenance(seam, c, names) for seam, (c, names) in seams.items()}
-    except Exception:  # noqa: BLE001 - fail-open by contract: warn, never fail the run
+    except Exception:  # noqa: BLE001  # quiet: the run record then carries an empty ``llm``
         _log.warning("run provenance could not be computed (fail-open)", exc_info=True)
         return None

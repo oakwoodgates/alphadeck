@@ -8,6 +8,7 @@ same evening (``status`` ``DELAYED``). No network: a fetch is a fake, or ``httpx
 
 from __future__ import annotations
 
+import json
 from datetime import date
 from decimal import Decimal
 from pathlib import Path
@@ -307,3 +308,29 @@ def test_a_range_error_names_the_range_read_and_never_the_key(tmp_path, monkeypa
         src.bars("SNDK", date(2026, 11, 20), date(2026, 11, 24), allow_live=True)
     assert "Massive.com range bars: HTTP 401" in str(err.value)
     assert "sekrit-key-123" not in str(err.value) and not (tmp_path / "range").exists()
+
+
+def _odd_range() -> str:
+    """The real SNDK range with one row's close nulled, one row's time blanked and one row replaced by text."""
+    payload = json.loads(_range_text("SNDK"))
+    rows = payload["results"]
+    payload["results"] = [{**rows[0], "c": None}, *rows[1:], {**rows[1], "t": None}, "not a row"]
+    return json.dumps(payload)
+
+
+def test_a_range_row_that_cannot_be_read_is_noted_and_the_note_survives_the_cache(tmp_path):
+    whole = mb.parse_range(_range_text("SNDK"))
+    assert (whole.unread_days, whole.unread_undated) == (set(), 0)
+    assert '"unread' not in mb._compact_range(whole)  # a clean answer is cached as it always was
+    lost = min(whole)
+    src = _source(tmp_path, fetch=lambda url: _odd_range())
+    span = (min(whole), max(whole))
+    live = src.bars("SNDK", *span, allow_live=True)
+    cached = src.bars("SNDK", *span, allow_live=False)
+    for got in (live, cached):
+        assert got == {d: b for d, b in whole.items() if d != lost}
+        assert (got.unread_days, got.unread_undated) == ({lost}, 2)
+
+
+def test_a_row_whose_time_is_out_of_range_is_undated():
+    assert mb._session_of_t(10**30) is None

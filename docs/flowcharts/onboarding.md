@@ -1,6 +1,6 @@
 # Onboarding flowchart
 
-> **Verified against code, 2026-12-23.** The 30 backend files this chart cites are unchanged since that check (docstrings, comments and whitespace aside).
+> **Verified against code, 2026-12-24.** The 30 backend files this chart cites are unchanged since that check (docstrings, comments and whitespace aside).
 
 What happens between a write that adds companies to a card and those companies having their history loaded, traced from the code. Every basket writer calls `start_member_load`. Cold names (no other live card holds them, or their load is still pending) are queued; a few, outside the nightly window, load at once in a background fast lane, and the rest wait for the staged onboarding job, which the cron sidecar fires 30 minutes after its previous run ends and which refuses inside the window. A name is ready when its row is `done`: its Form 4 and 4/A, 8-K and 13D/G legs all succeeded. Until then the nightly reads only its last 30 days of Form 4 and 13D/G filings (no 4/A), runs its 8-K tape, filing index and price leg as for any name, and marks its cards' call rows `ingest_fresh=false`.
 
@@ -73,7 +73,7 @@ What happens between a write that adds companies to a card and those companies h
 | Fast lane | No cold name, or at most the limit of cold names and outside the nightly window | Background ingest now, else wait for the job | `PLAN` |
 | Global ingest cap | Fewer running ingest jobs than the cap, or this card already has one | Kick or merge, else wait for the job | `LANE` |
 | Allowance | A plain user has one `price_pull` unit left per new name | Units taken and the job kicked, else none taken and wait | `LANE` |
-| May it run | Outside the window, no other batch, no pass holding the call-of-record lock | Run, else refused with one line | `GUARD` |
+| May it run | Outside the window, no other batch, no pass holding the call-of-record lock, and that lock readable | Run, else refused with one line | `GUARD` |
 | Batch bounds | Names this run, wall time, names attempted today | Stop between names or legs; the rest resume next run | `WORK` |
 | Done | Form 4, 8-K and 13D/G legs all succeeded | done; else re-queued, failed after the attempts | `FINISH` |
 | Try the load again | On a live card; `failed`, or waiting over 24 h; under 3 nights used; not tried this night; the cron's live pass | Up to 5 names in 900 s, least-tried first; `failed` after the third night | `NRETRY` |

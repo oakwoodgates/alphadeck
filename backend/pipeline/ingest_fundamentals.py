@@ -36,6 +36,7 @@ from pipeline import pass_timings
 from pipeline.pass_timings import timed
 from repositories import thesis_repo
 from securities import cik_lineage, master
+from skips.tally import Skip, SkipTally
 
 
 @dataclass
@@ -62,6 +63,8 @@ class NameResult:
     # the predecessors whose share rows this read held out (share basis not shown 1:1): counted on
     # the nightly's summary line (``pipeline.daily._print_fundamentals``); the data flag says why
     held_out: tuple[ShareBasis, ...] = ()
+    # what the parse left out of the series (``skips.tally``), for the pass's Skipped filings list
+    ingest_skips: tuple[Skip, ...] = ()
 
 
 @dataclass
@@ -154,6 +157,7 @@ def ingest_fundamentals_for_securities(
             memo.securities.discard(sec.id)  # a later thesis holding it this pass may try again
             results.append(NameResult(sec.ticker, sec.id, error=f"not refreshed: {busy}"))
             continue
+        tally: SkipTally[Skip] = SkipTally()
         try:
             with lock:  # released after the commit — the commit happens under the lock
                 # the readers are chosen only now, under the lock: a busy lock consumes no prefetched outcome
@@ -164,6 +168,7 @@ def ingest_fundamentals_for_securities(
                     client=reader,
                     tenant_id=tenant_id,
                     predecessor_clients=pred_readers,
+                    skips=tally.reporter(security_id=sec.id, ticker=sec.ticker),
                 )
                 conn.commit()
             if cik is not None:
@@ -178,6 +183,7 @@ def ingest_fundamentals_for_securities(
                     skipped=res.skipped,
                     screened=res.screened,
                     held_out=res.held_out,
+                    ingest_skips=tally.rows(),
                 )
             )
         except Exception as e:  # noqa: BLE001  # quiet: the name's result carries the error
@@ -466,6 +472,8 @@ def _report(results: list[NameResult]) -> int:
             sk = f", {r.skipped} already stored" if r.skipped else ""
             sc = f", {len(r.screened)} row(s) screened out" if r.screened else ""
             print(f"  {r.ticker or r.security_id}: +{r.appended} quarters{sk}{sc}")
+        for s in r.ingest_skips:
+            print(s.line())
     screened = sum(len(r.screened) for r in results)
     sc = f", {screened} revenue row(s) screened out (data quality)" if screened else ""
     print(f"done: {len(results)} names, +{total_new} quarterly facts{sc}, {len(errored)} errored")

@@ -423,7 +423,8 @@ def test_commit_blueprint_single_card_playbook_and_caps(env):
                 },
             ],
             "umbrella_terms": [{"term": "nuclear power", "tier": "broad"}],
-            "anchor_tickers": ["CMPS"],
+            "anchor_tickers": ["CMPS", "ZZQX"],
+            "anchor_etfs": ["ZZQE"],
         },
     )
     assert r_pb.status_code == 200, r_pb.text
@@ -431,6 +432,9 @@ def test_commit_blueprint_single_card_playbook_and_caps(env):
     assert pb_body["mode"] == "playbook"
     assert pb_body["playbook_id"] is not None
     assert len(pb_body["cards"]) == 2
+    # the anchors go on the first card; one with no company in the company list is named, never guessed (#11)
+    assert [c["anchors_added"] for c in pb_body["cards"]] == [1, 0]
+    assert [c["anchors_not_added"] for c in pb_body["cards"]] == [["ZZQX", "ZZQE"], []]
 
     # Workspace cap enforcement: cap live cards at 3 (already have 3 live cards -> 4th must 409).
     with db.cursor() as cur:
@@ -803,8 +807,9 @@ def test_manual_add_links_spin_out_extract_purity_and_gardener(env, monkeypatch,
     assert all(s["label"] != "Care Clinics" for s in r_rem.json()["segments"])
 
     # 3. Extract purity: writes ephemeral ~est ONLY onto thesis_candidate, NEVER fact_revenue_mix!
-    def _fake_extract(client, cik, *, include_annual=False):
+    def _fake_extract(client, cik, *, include_annual=False, dropped):
         assert include_annual is True
+        dropped.append("RuntimeError")
         return ExtractionResult(
             facts=[
                 ExtractedFact(
@@ -848,6 +853,9 @@ def test_manual_add_links_spin_out_extract_purity_and_gardener(env, monkeypatch,
     ext_body = r_ext.json()
     assert ext_body["candidate"]["est_purity_pct"] == 84.0
     assert ext_body["candidate"]["est_purity_segment"] == "Therapeutics"
+    # An exhibit it could not read is counted for the steward, with no user and no company.
+    (lost,) = [r for r in ops_issue_sink.reports if r.kind == "purity_exhibit_unread"]
+    assert (lost.message, lost.user_id, lost.security_id) == ("RuntimeError", None, None)
     assert ext_body["candidate"]["confirmed_purity_pct"] is None
     # Structural Invariant #3 proof: ZERO rows written to fact_revenue_mix!
     with db.cursor() as cur:
@@ -935,7 +943,7 @@ def test_sub_one_percent_purity_not_multiplied_and_stale_job_reaped(env, monkeyp
     studio = env["a"].get(f"/build/theses/{tid}/studio").json()
     cmps_cand_id = next(c["id"] for c in studio["candidates"] if c["ticker"] == "CMPS")
 
-    def _fake_extract(client, cik, *, include_annual=False):
+    def _fake_extract(client, cik, *, include_annual=False, **_):
         return ExtractionResult(
             facts=[
                 ExtractedFact(
@@ -1126,6 +1134,13 @@ def test_a_saved_run_written_by_the_real_writer_reads_back_whole(env, draft_runs
     assert unres["tail_sweep_listing"] == "no ticker"
     assert unres["tail_sweep_line"] == "- Private Psychedelic Co, private developer"
     assert env["b"].get(f"/build/theses/{tid}/runs/{path.stem}").status_code == 404
+    # a damaged file beside it is listed only on request, as one that could not be read
+    (path.parent / "20200101T000000Z-bad.json").write_text("{not json", encoding="utf-8")
+    listed = env["a"].get(f"/build/theses/{tid}/runs").json()
+    assert [r["run_id"] for r in listed] == [path.stem]
+    every = env["a"].get(f"/build/theses/{tid}/runs?include_unreadable=true").json()
+    assert every[0] == listed[0] and every[1]["run_id"] == "20200101T000000Z-bad"
+    assert every[1]["format"] == "unreadable"
 
 
 def test_saved_runs_history_and_load_v1_and_v2_preserves_decided_rows(

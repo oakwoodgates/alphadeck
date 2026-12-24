@@ -3,7 +3,7 @@
 window.FLOWCHART_STAMPS = {
   "breakout-to-call": {
     "state": "verified",
-    "date": "2026-12-23",
+    "date": "2026-12-24",
     "count": 33,
     "changed": []
   },
@@ -15,103 +15,103 @@ window.FLOWCHART_STAMPS = {
   },
   "companyfacts-xbrl": {
     "state": "verified",
-    "date": "2026-12-23",
+    "date": "2026-12-24",
     "count": 54,
     "changed": []
   },
   "daily-index": {
     "state": "verified",
-    "date": "2026-12-23",
+    "date": "2026-12-24",
     "count": 32,
     "changed": []
   },
   "discovery-to-basket": {
     "state": "verified",
-    "date": "2026-12-23",
+    "date": "2026-12-24",
     "count": 28,
     "changed": []
   },
   "editions": {
     "state": "verified",
-    "date": "2026-12-23",
+    "date": "2026-12-24",
     "count": 20,
     "changed": []
   },
   "form-25-and-15": {
     "state": "verified",
-    "date": "2026-12-23",
+    "date": "2026-12-24",
     "count": 24,
     "changed": []
   },
   "form-4-and-4a": {
     "state": "verified",
-    "date": "2026-12-23",
+    "date": "2026-12-24",
     "count": 66,
     "changed": []
   },
   "form-8k": {
     "state": "verified",
-    "date": "2026-12-23",
+    "date": "2026-12-24",
     "count": 59,
     "changed": []
   },
   "form-nport": {
     "state": "verified",
-    "date": "2026-12-23",
+    "date": "2026-12-24",
     "count": 16,
     "changed": []
   },
   "monitors-to-admin": {
     "state": "verified",
-    "date": "2026-12-23",
+    "date": "2026-12-24",
     "count": 29,
     "changed": []
   },
   "nightly-pass": {
     "state": "verified",
-    "date": "2026-12-23",
+    "date": "2026-12-24",
     "count": 59,
     "changed": []
   },
   "onboarding": {
     "state": "verified",
-    "date": "2026-12-23",
+    "date": "2026-12-24",
     "count": 30,
     "changed": []
   },
   "periodic-filings": {
     "state": "verified",
-    "date": "2026-12-23",
+    "date": "2026-12-24",
     "count": 57,
     "changed": []
   },
   "platform-values": {
     "state": "verified",
-    "date": "2026-12-23",
+    "date": "2026-12-24",
     "count": 42,
     "changed": []
   },
   "price-data": {
     "state": "verified",
-    "date": "2026-12-23",
+    "date": "2026-12-24",
     "count": 51,
     "changed": []
   },
   "product-map": {
     "state": "verified",
-    "date": "2026-12-23",
+    "date": "2026-12-24",
     "count": 40,
     "changed": []
   },
   "record-and-push": {
     "state": "verified",
-    "date": "2026-12-23",
+    "date": "2026-12-24",
     "count": 13,
     "changed": []
   },
   "schedule-13d-13g": {
     "state": "verified",
-    "date": "2026-12-23",
+    "date": "2026-12-24",
     "count": 34,
     "changed": []
   },
@@ -123,31 +123,31 @@ window.FLOWCHART_STAMPS = {
   },
   "sec-efts": {
     "state": "verified",
-    "date": "2026-12-23",
+    "date": "2026-12-24",
     "count": 35,
     "changed": []
   },
   "sec-ticker-files": {
     "state": "verified",
-    "date": "2026-12-23",
+    "date": "2026-12-24",
     "count": 34,
     "changed": []
   },
   "side-flows": {
     "state": "verified",
-    "date": "2026-12-23",
+    "date": "2026-12-24",
     "count": 44,
     "changed": []
   },
   "sign-in-and-workspaces": {
     "state": "verified",
-    "date": "2026-12-23",
+    "date": "2026-12-24",
     "count": 24,
     "changed": []
   },
   "submissions-json": {
     "state": "verified",
-    "date": "2026-12-23",
+    "date": "2026-12-24",
     "count": 40,
     "changed": []
   },

@@ -1,6 +1,6 @@
 """The cross-pass diff of skipped filings: per kind, how many are standing and which are new.
 
-This pass's skips (the legs' tallies, via ``NameResult.ingest_skips``, and the radars') against the previous pass's
+This pass's skips (the legs' and the fundamentals step's, ``thesis_skips``, and the radars') against the previous pass's
 inventory; every run-report kind (``skips.kinds``) gets a summary, zero or not, and no inventory
 makes everything new. The artifact carries ``ingest_skips`` (the counts) and ``ingest_skip_rows``
 (one compact row per filing, the Admin list). Pure.
@@ -10,6 +10,7 @@ from __future__ import annotations
 
 from collections.abc import Iterable, Mapping
 from dataclasses import dataclass, field
+from typing import Any
 
 from skips.kinds import LOSS, RUN_REPORT, kind_of, kinds_showing
 from skips.tally import Skip, dedup_skips, skip_key
@@ -32,6 +33,12 @@ ROW_COLUMNS: tuple[str, ...] = (
     "cik",
 )
 ROWS_KEY = "ingest_skip_rows"
+
+
+def thesis_skips(result: Any) -> list[Skip]:
+    """What one thesis's walk (a ``ThesisRunResult``) skipped: its ingest legs, then its fundamentals refresh."""
+    walked = (*result.ingested, *(getattr(result, "fundamentals", ()) or ()))
+    return [s for x in walked for s in getattr(x, "ingest_skips", ())]
 
 
 def stored_accessions(doc: Mapping, kind: str) -> set[str]:

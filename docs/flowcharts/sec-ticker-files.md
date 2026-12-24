@@ -1,6 +1,6 @@
 # SEC ticker files processing flowchart
 
-> **Verified against code, 2026-12-23.** The 34 backend files this chart cites are unchanged since that check (docstrings, comments and whitespace aside).
+> **Verified against code, 2026-12-24.** The 34 backend files this chart cites are unchanged since that check (docstrings, comments and whitespace aside).
 
 End-to-end processing of SEC's two published ticker files: `company_tickers_exchange.json` (operating companies with per-instrument exchange) and `company_tickers_mf.json` (mutual funds and ETFs keyed by trust CIK and series ID). The machine runs the weekly company-list refresh, boot catch-up, nightly tape-health rename guard, rename auto-adoption, successor-CIK scan, and Fund Radar symbol leg; the operator runs dry-run plans or manual `--live --apply` refreshes; the steward curates ticker-reuse conflicts, successor-CIK adopts, and predecessor links on Admin; plain users search former tickers, view canonical securities, and trigger on-the-fly ETF holdings resolution. Identity writes never enter a fact table or feed a call detector (invariant #3). Read this companion alongside the interactive visual flowchart in [sec-ticker-files.html](./sec-ticker-files.html) and the owning docs (`docs/DATA_SOURCES.md`, `docs/ADMIN.md`, `docs/FEED_MONITORS.md`, `docs/CRON_SIDECAR.md`, `docs/FUND_RADAR.md`, `docs/DISCOVERY.md`).
 
@@ -57,7 +57,7 @@ End-to-end processing of SEC's two published ticker files: `company_tickers_exch
 | Decision or guard | Condition | Outcome | Node |
 |---|---|---|---|
 | Boot catch-up staleness skip | `--if-stale-days` set AND (no applied run on record OR `now - ran < if_stale_days`, where the newest applied run may be a failed one) | Print one line and exit 0 (no lock, no fetch, no write) | `G_LOCK` |
-| Apply window & lock guards | `--apply` inside nightly window, OR lock 5 (`LOCK_ID_MASTER_REFRESH`) busy, OR lock 1 held in `pg_locks` | Refuse with exit 75 (`EXIT_ALREADY_RUNNING`); nothing written; cron retries hourly | `G_LOCK` |
+| Apply window & lock guards | `--apply` inside nightly window, OR lock 5 (`LOCK_ID_MASTER_REFRESH`) busy, OR lock 1 held in `pg_locks` or unreadable | Refuse with exit 75 (`EXIT_ALREADY_RUNNING`); nothing written; cron retries hourly | `G_LOCK` |
 | Canonical primary composite rank | Multi-row CIK in `company_tickers_exchange.json` | Min of `(class_rank, exchange_rank, otc_f_ordinary, file_index)` wins `is_primary = True` | `RANK` |
 | Sticky primacy on file-order tie | Current primary row still in SEC's file AND structural rank `(class, exchange, F-ordinary)` ties or beats file's pick | Keep current row primary; insert any new sibling non-primary (`KIND_NEW_CLASS`) | `D_DIFF` |
 | Ticker-reuse conflict rule | Wanted ticker held by a row of another (or no) CIK or another CIK in SEC's file (rename, new class, new primary); for a new company, a live-basket row of another CIK holding its primary ticker | Leave unapplied, record `Conflict` with `holders[]`; non-basket new-company overlap inserts as `shared` (invariant #9) | `CONF` |

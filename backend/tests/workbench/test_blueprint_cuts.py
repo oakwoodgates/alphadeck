@@ -209,3 +209,80 @@ def test_an_anchor_lookup_fault_is_said_not_hidden(monkeypatch):
         "The anchor tickers could not be checked against the company master; one not found there will not "
         "be added to the card."
     ]
+
+
+def test_an_entry_the_parser_cannot_read_is_named_in_cut_notes():
+    """The entries that do read are kept exactly as before; the rest are named, short and with no numbers."""
+    link = _link("Link A", "widget one")
+    link["suggested_terms"].append("loose widget")
+    bp = draft_blueprint(
+        None,
+        _Llm(
+            {
+                "links": [link, "Link Q worth $5 billion"],
+                "umbrella_terms": [_term("gizmo"), ["nested"]],
+                "suggested_etfs": [
+                    {"ticker": "ZZQE", "reason": "r"},
+                    {"ticker": "zzqe", "reason": "again"},
+                    {"ticker": "Zeta Widget Fund", "reason": "r"},
+                    {"ticker": "", "reason": ""},
+                    "ZZQF",
+                ],
+                "draft_catalysts": [{"description": "A ruling", "date_hint": ""}, "A vote"],
+            }
+        ),
+        "n",
+        web_search=False,
+    )
+    assert bp is not None
+    assert [t.term for t in bp.links[0].suggested_terms] == ["widget one"] and len(bp.links) == 1
+    assert [t.term for t in bp.umbrella_terms] == ["gizmo"]
+    assert [e.ticker for e in bp.suggested_etfs] == ["ZZQE"]
+    assert [c.description for c in bp.draft_catalysts] == ["A ruling"]
+    [note] = bp.cut_notes
+    assert note.startswith("7 item(s) of the model's draft could not be read and were left out: ")
+    for said in (
+        "a link 'Link Q worth'",
+        "a term 'loose widget'",
+        "a term \"['nested']\"",
+        "an ETF 'ZZQF'",
+        "an ETF with no usable ticker 'ZETA WIDGET FUND'",
+        "an empty ETF",
+        "a catalyst 'A vote'",
+    ):
+        assert said in note
+
+
+def test_a_list_that_is_no_list_is_named_and_yields_nothing():
+    bp = draft_blueprint(
+        None,
+        _Llm(
+            {
+                "links": [_link("Link A", "widget one")],
+                "umbrella_terms": [],
+                "suggested_etfs": {"ticker": "ZZQE", "reason": "r"},
+            }
+        ),
+        "n",
+        web_search=False,
+    )
+    assert bp is not None and bp.suggested_etfs == []
+    assert len(bp.cut_notes) == 1 and "an ETF list" in bp.cut_notes[0]
+
+
+def test_an_anchor_text_read_that_failed_is_said(monkeypatch):
+    _no_probe(monkeypatch, found={"KNWN": object()})
+    monkeypatch.setattr(wb_blueprint, "_load_anchor_item1_texts", lambda *a, **kw: None)
+    out = wb_blueprint.build_thesis_blueprint(
+        object(),  # type: ignore[arg-type]
+        None,
+        _Llm({"links": [], "umbrella_terms": []}),
+        object(),
+        narrative="A narrative",
+        anchor_tickers=["KNWN"],
+        web_search=False,
+    )
+    assert out.reverse_seeded_terms == []
+    assert out.cut_notes == [
+        "The anchor companies' business descriptions could not be read, so no terms were suggested from them."
+    ]

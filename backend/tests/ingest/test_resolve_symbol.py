@@ -48,7 +48,7 @@ def test_ticker_search_auto(monkeypatch):
         bars={"FDCT": 16, "FDCTD": 251},
     )
     p = resolve_price_symbol(_sec(), allow_live=True)
-    assert (p.tier, p.proposed_symbol) == ("AUTO", "FDCTD")
+    assert (p.tier, p.proposed_symbol, p.unread) == ("AUTO", "FDCTD", ())
 
 
 def test_name_fallback_when_ticker_search_empty(monkeypatch):
@@ -91,6 +91,10 @@ def test_probe_failure_is_guarded_to_flag_not_crash(monkeypatch):
     monkeypatch.setattr(resolve_symbol, "fetch_eod", _boom)
     p = resolve_price_symbol(_sec(), allow_live=True)
     assert (p.tier, p.proposed_symbol) == ("FLAG", "FDCTD")  # candidate found, unverified
+    assert p.unread == (
+        ("FDCT", "RuntimeError: yahoo down"),
+        ("FDCTD", "RuntimeError: yahoo down"),
+    )
 
 
 def test_shortened_name_fallback_resolves_curaleaf(monkeypatch):

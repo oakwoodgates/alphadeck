@@ -1,12 +1,13 @@
 """The price-symbol resolver's I/O around the pure ``propose_price_symbol``.
 
 Searches Yahoo by ticker, then by name; probes history depth with ``fetch_eod`` for the ticker
-and each candidate (a failed probe counts 0 bars, unverified); hands both to the decider.
+and each candidate (a failed probe counts 0 bars and is named in ``unread``); hands both to the decider.
 Read-only: the caller decides whether to set the master's price symbol.
 """
 
 from __future__ import annotations
 
+from dataclasses import replace
 from pathlib import Path
 
 from domain.security import Security
@@ -18,6 +19,7 @@ from securities.price_symbol import (
     shortened_name_queries,
     us_equity_name_matches,
 )
+from skips.tally import clip_reason
 
 
 def _bar_count(
@@ -26,10 +28,11 @@ def _bar_count(
     price_cache_dir: Path | None,
     allow_live: bool,
     force_refresh: bool,
+    unread: dict[str, str],
 ) -> int:
     """The history depth for a symbol (``fetch_eod`` bar count), GUARDED: an uncached-offline miss or a
-    live fetch error yields 0 (unverified), never an exception — a probe never crashes the resolution.
-    """
+    live fetch error yields 0 and an entry in ``unread`` (symbol -> why), never an exception — a probe
+    never crashes the resolution."""
     try:
         return len(
             fetch_eod(
@@ -39,9 +42,8 @@ def _bar_count(
                 force_refresh=force_refresh,
             )
         )
-    except (
-        Exception
-    ):  # noqa: BLE001 — any probe failure (CacheMiss / network) is just "unverified" (0 bars)
+    except Exception as e:  # noqa: BLE001 — any probe failure (CacheMiss / network) is unverified
+        unread[symbol] = clip_reason(f"{type(e).__name__}: {e}")
         return 0
 
 
@@ -97,18 +99,27 @@ def resolve_price_symbol(
             if matches:
                 break
 
+    unread: dict[str, str] = {}
     # probe history for the CANONICAL ticker + each winning candidate, so the decider can confirm longer history
     canonical_bars = _bar_count(
-        tkr, price_cache_dir=price_cache_dir, allow_live=allow_live, force_refresh=force_refresh
+        tkr,
+        price_cache_dir=price_cache_dir,
+        allow_live=allow_live,
+        force_refresh=force_refresh,
+        unread=unread,
     )
     candidate_bars = {
         m: _bar_count(
-            m, price_cache_dir=price_cache_dir, allow_live=allow_live, force_refresh=force_refresh
+            m,
+            price_cache_dir=price_cache_dir,
+            allow_live=allow_live,
+            force_refresh=force_refresh,
+            unread=unread,
         )
         for m in matches
     }
 
-    return propose_price_symbol(
+    proposal = propose_price_symbol(
         ticker=sec.ticker,
         name=sec.name,
         ticker_search=ticker_search,
@@ -117,3 +128,4 @@ def resolve_price_symbol(
         canonical_bars=canonical_bars,
         candidate_bars=candidate_bars,
     )
+    return replace(proposal, unread=tuple(unread.items()))

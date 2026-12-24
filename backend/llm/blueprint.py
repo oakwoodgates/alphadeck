@@ -32,6 +32,7 @@ _BLUEPRINT_MAX_WEB_SEARCHES = 3
 _GROUND_BATCH_SIZE = 10
 _GROUND_MAX_WORKERS = 4
 _FIT_SUMMARY_MAX_WORDS = 25
+_UNREAD_CLIP = 60
 
 # Deterministic number-leak guard (Invariant #3). Ordered broadest-unit-first so "$1.2B", "72%", "14.5x",
 # "USD 500 million", and standalone digits are removed cleanly without leaving dangling unit suffixes.
@@ -303,12 +304,27 @@ def _parse_role(raw: Any) -> LinkRole:
     return "direct"
 
 
-def _parse_terms(raw_list: Any) -> list[ProposedTerm]:
+def _unread_text(raw: Any) -> str:
+    """What the model wrote where an entry was expected, short and number-free, for a cut note."""
+    text = sanitize_no_numbers(" ".join(str(raw).split()))
+    return text if len(text) <= _UNREAD_CLIP else text[: _UNREAD_CLIP - 1] + "…"
+
+
+def _entries(raw: Any, what: str, unread: list[str]) -> list[dict[str, Any]]:
+    """The entries of one list of the model's answer. Anything there that is not an entry goes on ``unread``
+    as ``what`` and the text that arrived; an absent or empty list is nothing lost."""
+    if not isinstance(raw, list):
+        if raw:
+            unread.append(f"{what} list {_unread_text(raw)!r}")
+        return []
+    unread.extend(f"{what} {_unread_text(item)!r}" for item in raw if not isinstance(item, dict))
+    return [item for item in raw if isinstance(item, dict)]
+
+
+def _parse_terms(raw_list: Any, unread: list[str]) -> list[ProposedTerm]:
     out: list[ProposedTerm] = []
     seen: set[str] = set()
-    for item in raw_list if isinstance(raw_list, list) else []:
-        if not isinstance(item, dict):
-            continue
+    for item in _entries(raw_list, "a term", unread):
         term = str(item.get("term") or "").strip()
         key = term.casefold()
         if not key or key in seen:
@@ -436,15 +452,15 @@ def draft_blueprint(
 
     # Recall wins (#9): no link and no term is cut by count. A link past the prompt's six is kept; a link whose label
     # repeats an earlier one has its terms MERGED into that first link; anything still lost (a link with no usable
-    # label) is named in ``cut_notes``, which the user sees on the blueprint.
+    # label, an entry that is not in the form asked for) is named in ``cut_notes``, which the user sees on the
+    # blueprint.
     links: list[ProposedLink] = []
     by_label: dict[str, ProposedLink] = {}
     cut_notes: list[str] = []
-    for item in raw.get("links") if isinstance(raw.get("links"), list) else []:
-        if not isinstance(item, dict):
-            continue
+    unread: list[str] = []
+    for item in _entries(raw.get("links"), "a link", unread):
         label = sanitize_no_numbers(str(item.get("label") or "")).strip()
-        terms = _parse_terms(item.get("suggested_terms"))
+        terms = _parse_terms(item.get("suggested_terms"), unread)
         if not label:
             if terms:
                 cut_notes.append(
@@ -468,25 +484,25 @@ def draft_blueprint(
         by_label[label.casefold()] = link
         links.append(link)
 
-    umbrella_terms = _parse_terms(raw.get("umbrella_terms"))
+    umbrella_terms = _parse_terms(raw.get("umbrella_terms"), unread)
 
     suggested_etfs: list[SuggestedEtf] = []
     seen_etfs: set[str] = set()
-    for item in raw.get("suggested_etfs") if isinstance(raw.get("suggested_etfs"), list) else []:
-        if not isinstance(item, dict):
-            continue
+    for item in _entries(raw.get("suggested_etfs"), "an ETF", unread):
         ticker = str(item.get("ticker") or "").strip().upper()
-        if not ticker or not re.fullmatch(r"[A-Z0-9.\-]{1,10}", ticker) or ticker in seen_etfs:
+        if not re.fullmatch(r"[A-Z0-9.\-]{1,10}", ticker):
+            said = _unread_text(ticker or item.get("reason") or "")
+            unread.append(f"an ETF with no usable ticker {said!r}" if said else "an empty ETF")
             continue
+        if ticker in seen_etfs:
+            continue  # quiet: the same ETF again, already listed
         seen_etfs.add(ticker)
         suggested_etfs.append(
             SuggestedEtf(ticker=ticker, reason=sanitize_no_numbers(str(item.get("reason") or "")))
         )
 
     draft_catalysts: list[DraftCatalyst] = []
-    for item in raw.get("draft_catalysts") if isinstance(raw.get("draft_catalysts"), list) else []:
-        if not isinstance(item, dict):
-            continue
+    for item in _entries(raw.get("draft_catalysts"), "a catalyst", unread):
         desc = sanitize_no_numbers(str(item.get("description") or ""))
         if not desc:
             continue  # quiet: no description, so there is nothing to show
@@ -500,6 +516,13 @@ def draft_blueprint(
         clean = sanitize_no_numbers(str(item or ""))
         if clean:
             kill_criteria.append(clean)
+
+    if unread:
+        cut_notes.append(
+            f"{len(unread)} item(s) of the model's draft could not be read and were left out: "
+            + "; ".join(unread)
+            + "."
+        )
 
     if not links and not umbrella_terms and not truncated:
         return (

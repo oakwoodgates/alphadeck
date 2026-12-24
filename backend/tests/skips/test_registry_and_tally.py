@@ -17,6 +17,7 @@ from db import ops_issue
 from editions.fingerprint import ENGINE_SOURCES, engine_files
 from skips import kinds
 from skips.kinds import (
+    CASH_PART_UNREAD,
     CORRECT,
     DISCOVERY_NO_ENTRY,
     DISCOVERY_RUNS,
@@ -24,6 +25,7 @@ from skips.kinds import (
     FILING_LIST_UNREAD,
     FLAG_INPUTS,
     FORM4_OTHER_ISSUER,
+    FORM4_ROWS_UNDATED,
     FORM4_UNPARSEABLE,
     FUND_SHARES_BACKUP,
     GARDENER_UNFINISHED,
@@ -33,11 +35,19 @@ from skips.kinds import (
     MEMBER_LOAD_NOT_STARTED,
     NIGHTLY_ISSUES,
     OPS_ISSUE,
+    PRICE_FILL_UNREAD,
+    PRICE_SCALE_UNREAD,
+    PURITY_EXHIBIT_UNREAD,
+    REVENUE_Q4_REJECTED,
     RUN_FILE_UNREAD,
     RUN_REPORT,
     SCHEDULE13_IDENTITY,
     SCHEDULE13_OUTBOUND,
+    SCHEDULE13_STAKE_UNREAD,
+    SHARE_COUNT_PART_UNREAD,
+    SHARE_ROW_UNREAD,
     SPAC_ITEMS_UNREAD,
+    SPLIT_PART_UNREAD,
     SURFACES,
     TONES,
     kind_of,
@@ -91,11 +101,21 @@ def test_each_kind_is_classed_a_loss_or_a_correct_skip():
         SPAC_ITEMS_UNREAD: LOSS,
         FILING_LIST_UNREAD: LOSS,
         FUND_SHARES_BACKUP: LOSS,
+        PRICE_FILL_UNREAD: LOSS,
+        PRICE_SCALE_UNREAD: LOSS,
+        REVENUE_Q4_REJECTED: LOSS,
+        SHARE_ROW_UNREAD: LOSS,
         DISCOVERY_NO_ENTRY: LOSS,
         **{k.key: LOSS for k in FLAG_KINDS},
         RUN_FILE_UNREAD: LOSS,
         GARDENER_UNFINISHED: LOSS,
         MEMBER_LOAD_NOT_STARTED: LOSS,
+        FORM4_ROWS_UNDATED: LOSS,
+        SCHEDULE13_STAKE_UNREAD: LOSS,
+        SHARE_COUNT_PART_UNREAD: LOSS,
+        CASH_PART_UNREAD: LOSS,
+        SPLIT_PART_UNREAD: LOSS,
+        PURITY_EXHIBIT_UNREAD: LOSS,
         FORM4_OTHER_ISSUER: CORRECT,
         SCHEDULE13_OUTBOUND: CORRECT,
     }
@@ -202,6 +222,37 @@ def test_report_skips_writes_one_event_per_routed_kind_never_a_filing(monkeypatc
 def test_a_kind_not_routed_to_the_issue_log_is_ignored(ops_issue_sink):
     ops_issue.report_skips([Skip(FORM4_UNPARSEABLE, "A-1", uuid.uuid4(), None, "x")])
     assert ops_issue_sink.reports == []
+
+
+def test_parts_is_one_skip_per_filing_naming_each_part_and_none_for_a_whole_read():
+    t: SkipTally[Skip] = SkipTally()
+    rep = t.reporter(security_id=None, ticker="AAA")
+    rep.parts(CASH_PART_UNREAD, "A-0", [])
+    assert len(t) == 0
+    rep.parts(CASH_PART_UNREAD, "A-1", ["one thing", "another", "one thing"], form="20-F")
+    (row,) = t.rows()
+    assert (row.accession, row.form, row.reason) == ("A-1", "20-F", "2 x one thing; another")
+
+
+def test_report_filings_writes_one_event_per_filing_naming_it(ops_issue_sink):
+    sid = uuid.uuid4()
+    acc = "0000000000-26-000001"
+    ops_issue.report_filings(
+        [
+            Skip(
+                CASH_PART_UNREAD, acc, sid, "AAA", "a cash flow figure at 2026-06-30", form="10-Q"
+            ),
+            Skip(CASH_PART_UNREAD, "0000000000-26-000002", sid, "AAA", "x"),
+            Skip(FORM4_OTHER_ISSUER, "A-3", sid, "AAA", "x"),  # not routed here: ignored
+        ]
+    )
+    first, second = ops_issue_sink.reports
+    assert (first.kind, str(first.security_id), first.message) == (
+        CASH_PART_UNREAD,
+        str(sid),
+        f"10-Q {acc}: a cash flow figure at 2026-06-30",
+    )
+    assert first.dedupe_key != second.dedupe_key
 
 
 def test_the_package_is_outside_every_fingerprint_path_and_imports_only_the_stdlib():

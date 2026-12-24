@@ -23,6 +23,7 @@ from uuid import UUID
 import psycopg
 from psycopg.pq import TransactionStatus
 
+from db import ops_issue
 from db.session import connect, name_session, set_statement_timeout
 from db.write_lock import CompanyLockBusy, acquire_company_lock
 from domain.market_time import market_now, market_tz
@@ -46,7 +47,7 @@ from pipeline.run_lock import (
 )
 from pipeline.schedule import parse_run_at
 from securities import master
-from skips.tally import SkipTally
+from skips.tally import Skip, SkipTally
 
 _log = logging.getLogger("alphadeck.onboarding")
 
@@ -634,10 +635,13 @@ def _run_leg(
     ``ingest_fundamentals_for_securities``), so the incremental / append-if-changed / no-lookahead rules cannot
     fork. Returns the rows it appended; raises on a leg failure (the caller rolls back and records it). The
     caller commits."""
-    # a skipped filing is never marked seen, so the nightly retries it and records the skip there
-    skips = SkipTally().reporter(security_id=sec.id, ticker=sec.ticker)
+    # a filing not stored is never marked seen, so the nightly retries it and records the skip there; one stored
+    # without a part of it is not read again, so its kinds go to the issue log here
+    tally: SkipTally[Skip] = SkipTally()
+    skips = tally.reporter(security_id=sec.id, ticker=sec.ticker)
     if leg == "form4":
         appended, _, _ = IT._form4_leg(conn, client, sec, tenant_id=tenant_id, skips=skips)
+        ops_issue.report_filings(tally)
         return appended
     if leg == "form8k":
         appended, reversioned = IT._form8k_leg(conn, client, sec, tenant_id=tenant_id)
@@ -646,6 +650,7 @@ def _run_leg(
         appended, reversioned, _ = IT._schedule13_leg(
             conn, client, sec, tenant_id=tenant_id, skips=skips
         )
+        ops_issue.report_filings(tally)
         return appended + reversioned
     if leg == "filing_index":
         # the display-only index (0070): a raise here is a TAIL-leg failure (recorded, never blocks `done`)
@@ -659,6 +664,8 @@ def _run_leg(
             force_refresh=True,
             source=source,
         )
+        for s in IT.price_skips(bars, sec):
+            print(s.line())  # a first history is judged once, so no later pass repeats it
         return bars.appended + bars.reversioned
     if leg == "fund_shares":
         shares = timed("fund_shares")(ingest_fund_shares_for_security)(

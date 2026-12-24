@@ -32,12 +32,14 @@ class PriceSymbolProposal:
     """A resolution outcome: the ``tier`` (AUTO/FLAG/NONE), the ``proposed_symbol`` to adopt (AUTO) or the
     first/only candidate (FLAG; ``None`` for NONE), the human-readable ``why`` (provenance for the basis),
     and every US-EQUITY exact-name ``candidates`` considered (so a FLAG can list the ambiguous set).
+    ``unread``: each symbol whose history could not be read, with why; it was compared as 0 bars.
     """
 
     tier: str  # "AUTO" | "FLAG" | "NONE"
     proposed_symbol: str | None
     why: str
     candidates: tuple[str, ...] = field(default_factory=tuple)
+    unread: tuple[tuple[str, str], ...] = ()
 
 
 def normalize_company_name(name: str | None) -> str:

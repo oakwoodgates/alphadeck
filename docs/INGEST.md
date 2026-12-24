@@ -66,7 +66,8 @@ per pass ([FEED_LOOP](FEED_LOOP.md), "Walk each company once").
   new-member ingest job reports a failed job and the CLI exits 1. Lock order and ids: [FEED_LOOP](FEED_LOOP.md).
 - **A leg reports a skip and writes nothing:** each filing a leg does not store goes to the name's skip
   tally by kind (`skips/tally.py`), with its form, filed date and, for a filing about another company, that
-  company's CIK. The leg prints no line. The edge decides: the nightly pass prints a line only for a filing
+  company's CIK. So does a Form 4 stored without an undated trade, or a 13D/G whose stake does not read.
+  The leg prints no line. The edge decides: the nightly pass prints a line only for a filing
   that did not skip the same way in its thesis's last covering pass, then one quiet line per kind; the CLI and
   the new-member load print every one. A leg that fails keeps none of the skips it reported. A listed filing
   date goes through `skips/dates.py` (`filed_or_report`), so a filing left out for its date is on the tally.
@@ -128,7 +129,8 @@ sits behind `ingest/prices/source.py`'s `PriceSource` ([DATA_SOURCES](DATA_SOURC
    vendor has served nothing since it. Why: Yahoo nulls sessions around some splits (SNDK, SCNI). A vendor or
    stored bar is never replaced. Each fill's provenance is a `price_bar_fill` row (migration 0217), never split
    evidence; a later vendor close re-versions it in step 5. Tonight's session reads the nightly's grouped day;
-   an older one is one range read, at most `price_gap_fill_max_names` a night, the rest deferred.
+   an older one is one range read, at most `price_gap_fill_max_names` a night, the rest deferred. A session whose
+   Massive.com row cannot be read stays empty and is a `price_fill_unread` row on Admin's Skipped filings card.
 4. **Split normalization** (`split_normalize.py`): each vendor bar dated before a split in force is put on the
    split list's scale before storing. A run of bars is rescaled only when the store's own boundary proves the
    step is the vendor's, never on a read alone, because a genuine vendor re-base of a raw store reads the same
@@ -137,7 +139,9 @@ sits behind `ingest/prices/source.py`'s `PriceSource` ([DATA_SOURCES](DATA_SOURC
    beside a late first post-split bar is still put back on the new scale. The first night moves the whole
    company: a stored pre-split bar the vendor does not serve that night (a null close, a date older than its
    window) is rescaled from the store (`Normalized.from_store`). Counts ride `BarsResult.split_normalized`; a
-   divide-back is named whenever it changes. Stored bars off the list's scale are repaired with
+   divide-back is named whenever it changes. Bars whose scale nothing settles are taken as served and reported
+   (`BarsResult.scale_unread`, the `price_scale_unread` row on Admin's Skipped filings card); a first history the
+   onboarding job loads prints its line in that job's log only. Stored bars off the list's scale are repaired with
    `pipeline.repair_split_basis` (the `data-repair` skill).
 5. **Restatements** (`restatement.py`): bars in the vendor pull's newest three sessions use the exact compare, so late
    volume lands. An older bar re-versions only when its close or volume moved past the module's tolerances. An

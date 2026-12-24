@@ -26,6 +26,8 @@ from ingest.edgar.client import EdgarClient
 from ingest.edgar.extract import REVENUE_CONCEPTS, companyfacts_url
 from ingest.edgar.lineage_facts import ShareBasis, lineage_listings, merge_companyfacts
 from securities import cik_lineage
+from skips.kinds import REVENUE_Q4_REJECTED, SHARE_ROW_UNREAD
+from skips.tally import SkipReporter
 
 # The metric_key the revenue series is stored under. The detector repeats the literal
 # (``signals.revenue_acceleration._REVENUE_METRIC``) so it needs no ingest import.
@@ -140,6 +142,19 @@ class ScreenedRow:
     accession: str
 
 
+@dataclass(frozen=True)
+class RejectedQ4:
+    """A fourth quarter not derived because the year's total is not above its first nine months.
+    ``accession``, ``form`` and ``filed`` are the annual report's."""
+
+    period_end: date
+    filed: date
+    accession: str
+    form: str | None
+    year_total: float
+    nine_months: float
+
+
 def _span_days(row: dict[str, Any]) -> int | None:
     s, e = row.get("start"), row.get("end")
     if not s or not e:
@@ -167,12 +182,15 @@ def _stampable_usd_duration_rows(node: dict[str, Any] | None) -> list[dict[str, 
 class RevenueSelection:
     """``select_revenue``'s answer: the current revenue label (``None`` when no label yields a
     quarter), its sorted points, ``labels`` mapping each label with a quarter to ``(quarters, first
-    period end, last period end)``, and the chosen label's screened rows."""
+    period end, last period end)``, the chosen label's screened rows, and ``rejected_q4``: the fourth
+    quarters left out of the series and not in it from another filing (every label's when none was chosen).
+    """
 
     concept: str | None
     points: list[QuarterPoint]
     labels: dict[str, tuple[int, date, date]] = field(default_factory=dict)
     screened: list[ScreenedRow] = field(default_factory=list)
+    rejected_q4: list[RejectedQ4] = field(default_factory=list)
 
 
 def select_revenue(companyfacts: dict[str, Any]) -> RevenueSelection:
@@ -185,12 +203,18 @@ def select_revenue(companyfacts: dict[str, Any]) -> RevenueSelection:
     """
     facts = companyfacts.get("facts", {})
     per: dict[str, tuple[list[QuarterPoint], list[ScreenedRow]]] = {}
+    rejected: dict[str, list[RejectedQ4]] = {}
     for tax, concept in REVENUE_CONCEPTS:
-        pts, screened = _label_series(_stampable_usd_duration_rows(facts.get(tax, {}).get(concept)))
+        pts, screened = _label_series(
+            _stampable_usd_duration_rows(facts.get(tax, {}).get(concept)),
+            rejected.setdefault(concept, []),
+        )
         if pts:
             per[concept] = (pts, screened)
     if not per:
-        return RevenueSelection(concept=None, points=[])
+        return RevenueSelection(
+            concept=None, points=[], rejected_q4=[q for qs in rejected.values() for q in qs]
+        )
     labels = {
         c: (len(p), p[0].period_end, max(q.period_end for q in p)) for c, (p, _s) in per.items()
     }
@@ -202,11 +226,13 @@ def select_revenue(companyfacts: dict[str, Any]) -> RevenueSelection:
     whole = [c for c in tied if not any(_dominated(per[c][0], per[o][0]) for o in tied if o != c)]
     current = max(whole or tied, key=lambda c: labels[c][0])
     pts, screened = per[current]
+    have = {p.period_end for p in pts}
     return RevenueSelection(
         concept=current,
         points=[replace(p, concept=current) for p in pts],
         labels=labels,
         screened=screened,
+        rejected_q4=[q for q in rejected[current] if q.period_end not in have],
     )
 
 
@@ -338,11 +364,12 @@ def _same_basis(a: dict[str, Any], y: dict[str, Any], annuals, ytd9) -> bool:
 
 def _label_series(
     rows: list[dict[str, Any]],
+    rejected_q4: list[RejectedQ4] | None = None,
 ) -> tuple[list[QuarterPoint], list[ScreenedRow]]:
-    """One label's rows -> (its quarterly points, the screened rows). Native ~3-month facts plus a
+    """One label's rows -> (quarterly points, screened rows). Native ~3-month facts plus a
     derived Q4 (FY minus same-year 9-month YTD) where no native quarter ends at the FY end. Screens
-    a fiscal-year total under a quarter context and a derived Q4 whose FY and 9-month rows sit on
-    different restatement bases.
+    a fiscal-year total under a quarter context and a derived Q4 on two restatement bases. A Q4 of zero or
+    less goes to ``rejected_q4``: ``set_aside_fundamentals`` acts on screened rows.
     """
     # dedup by (period_end, filed) — companyfacts can repeat a fact; the first wins (deterministic).
     points: dict[tuple[date, date], QuarterPoint] = {}
@@ -392,7 +419,7 @@ def _label_series(
             if y["start"] == a["start"] and date.fromisoformat(y["filed"]) <= a_filed
         ]
         if not cands:
-            continue
+            continue  # quiet: SEC gives no nine-month total for the year, so no Q4 can be worked out
         y = max(cands, key=lambda r: r["filed"])
         # ...and on the FY total's own basis (the same start date alone is not enough)
         if not _same_basis(a, y, annuals, ytd9):
@@ -409,7 +436,14 @@ def _label_series(
             continue  # quiet: kept in ``screened``, which the pass reports
         q4_val = float(a["val"]) - float(y["val"])
         if q4_val <= 0:
-            continue  # a non-positive derived quarter is a bad pair, not real revenue — decline (no fabrication)
+            # a non-positive derived quarter is a bad pair, not real revenue — decline (no fabrication)
+            if rejected_q4 is not None:
+                rejected_q4.append(
+                    RejectedQ4(
+                        a_end, a_filed, a["accn"], a.get("form"), float(a["val"]), float(y["val"])
+                    )
+                )
+            continue
         filed = max(a_filed, date.fromisoformat(y["filed"]))  # the later-of knowability (the 10-K)
         points.setdefault(
             (a_end, filed),
@@ -428,9 +462,44 @@ def _label_series(
     return sorted(points.values(), key=lambda p: (p.period_end, p.filed)), screened
 
 
-def extract_share_points(companyfacts: dict[str, Any]) -> list[QuarterPoint]:
+def report_rejected_q4(rejected: Iterable[RejectedQ4], skips: SkipReporter) -> None:
+    """One row per annual report on ``skips``, naming each fourth quarter it could not give. A quarter two
+    reports reject is the earliest one's. A year with no revenue at all is not listed."""
+    first: dict[date, RejectedQ4] = {}
+    for q in sorted(rejected, key=lambda q: (q.filed, q.accession)):
+        if q.year_total == 0 and q.nine_months == 0:
+            continue  # quiet: no revenue all year, so no fourth quarter is missing
+        first.setdefault(q.period_end, q)
+    by_report: dict[str, list[RejectedQ4]] = {}
+    for q in sorted(first.values(), key=lambda q: q.period_end, reverse=True):
+        by_report.setdefault(q.accession, []).append(q)
+    for accession, quarters in by_report.items():
+        skips.skip(
+            REVENUE_Q4_REJECTED,
+            accession,
+            "; ".join(
+                f"quarter ending {q.period_end}: {q.year_total:,.0f} for the year, "
+                f"{q.nine_months:,.0f} for its first nine months"
+                for q in quarters
+            ),
+            form=quarters[0].form,
+            filed=quarters[0].filed,
+        )
+
+
+_SHARE_ROW_NEEDS = {
+    "end": "period end",
+    "val": "count",
+    "filed": "filing date",
+    "accn": "accession number",
+}
+
+
+def extract_share_points(
+    companyfacts: dict[str, Any], skips: SkipReporter | None = None
+) -> list[QuarterPoint]:
     """A companyfacts dict -> the instant points for all three ``SHARE_CONCEPTS`` (pure), each
-    'native' and dated at its own filing. Rows missing end/val/filed/accn are dropped; degenerate
+    'native' and dated at its own filing. Rows missing end/val/filed/accn go to ``skips``; degenerate
     values are kept as-is, since the ``share_creep`` detector screens them. Deduped per (metric,
     end, filed)."""
     facts = companyfacts.get("facts", {})
@@ -440,6 +509,18 @@ def extract_share_points(companyfacts: dict[str, Any]) -> list[QuarterPoint]:
         rows = node.get("units", {}).get("shares", []) if node else []
         for r in rows:
             if not (r.get("end") and r.get("val") is not None and r.get("filed") and r.get("accn")):
+                if skips is not None:
+                    lacks = [w for k, w in _SHARE_ROW_NEEDS.items() if r.get(k) in (None, "")]
+                    skips.skip(
+                        SHARE_ROW_UNREAD,
+                        str(
+                            r.get("accn")
+                            or f"{concept} of {skips.company}, {r.get('end') or 'no period end'}"
+                        ),
+                        f"{concept} for {r.get('end') or 'no stated date'}: no {', no '.join(lacks)}",
+                        form=r.get("form"),
+                        filed=r.get("filed"),
+                    )
                 continue
             e, f = date.fromisoformat(r["end"]), date.fromisoformat(r["filed"])
             points.setdefault(
@@ -739,9 +820,10 @@ def ingest_fundamentals_for_security(
     client: EdgarClient,
     tenant_id: UUID = DEFAULT_TENANT_ID,
     predecessor_clients: Mapping[str, EdgarClient] | None = None,
+    skips: SkipReporter | None = None,
 ) -> FundamentalsResult:
     """Fetch a security's companyfacts, extract its revenue and share-count series, and store them.
-    A CIK-less security contributes nothing.
+    A CIK-less security contributes nothing. What the parse left out goes to ``skips``.
 
     Confirmed predecessor CIKs (``securities.cik_lineage``) are read too, through
     ``predecessor_clients[cik]`` or ``client``, and merged before the parse. A predecessor with no
@@ -758,13 +840,15 @@ def ingest_fundamentals_for_security(
         cf, [(p, _companyfacts_or_none(readers.get(p, client), p)) for p in preds]
     )
     sel = select_revenue(merged.doc)
+    if skips is not None:
+        report_rejected_q4(sel.rejected_q4, skips)
     # a revenue filing is dated by its trusted acceptance (the cached submissions index; no request
     # here); a stored filing keeps its stored dating
     points = dated_points(
         conn,
         sec.id,
         sec.cik,
-        sel.points + extract_share_points(merged.doc),
+        sel.points + extract_share_points(merged.doc, skips),
         cache_dir=getattr(client, "cache_dir", None),
         tenant_id=tenant_id,
         predecessors=preds,
@@ -785,6 +869,8 @@ __all__ = [
     "FundamentalsResult",
     "RevenueSelection",
     "ScreenedRow",
+    "RejectedQ4",
+    "report_rejected_q4",
     "SCREEN_FY_IN_QUARTER",
     "SCREEN_YEAR_IN_Q4",
     "SCREEN_RESTATED_FY_Q4",
