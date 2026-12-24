@@ -12,11 +12,7 @@
   "except": 2
  },
  "backend/app/routers/build_studio.py": {
-  "continue": 4
- },
- "backend/corpus/embedder.py": {
-  "continue": 1,
-  "except": 2
+  "continue": 3
  },
  "backend/corpus/extract_sections.py": {
   "continue": 4
@@ -38,41 +34,11 @@
  "backend/ingest/edgar/acceptance.py": {
   "except": 1
  },
- "backend/ingest/edgar/ads_ratio.py": {
-  "continue": 2
- },
- "backend/ingest/edgar/annual_runway.py": {
-  "continue": 2
- },
- "backend/ingest/edgar/extract.py": {
-  "continue": 1,
-  "except": 1
- },
- "backend/ingest/edgar/form4.py": {
-  "continue": 1
- },
- "backend/ingest/edgar/form4a.py": {
-  "continue": 1
- },
  "backend/ingest/edgar/inline_xbrl.py": {
   "continue": 1,
   "except": 1
  },
- "backend/ingest/edgar/interim_6k.py": {
-  "continue": 1,
-  "except": 1
- },
- "backend/ingest/edgar/nport.py": {
-  "continue": 3,
-  "except": 1
- },
- "backend/ingest/edgar/schedule13.py": {
-  "except": 1
- },
  "backend/ingest/edgar/split_calloff.py": {
-  "continue": 1
- },
- "backend/ingest/edgar/split_filing.py": {
   "continue": 1
  },
  "backend/ingest/edgar/succession.py": {
@@ -80,12 +46,6 @@
  },
  "backend/ingest/prices/eod_loader.py": {
   "continue": 2
- },
- "backend/llm/blueprint.py": {
-  "continue": 5
- },
- "backend/llm/provenance.py": {
-  "except": 1
  },
  "backend/notify/logsafe.py": {
   "except": 1
@@ -173,19 +133,5 @@
  },
  "backend/signals/volume_breakout.py": {
   "continue": 1
- },
- "backend/workbench/blueprint.py": {
-  "except": 2
- },
- "backend/workbench/discovery_v2.py": {
-  "continue": 1,
-  "except": 1
- },
- "backend/workbench/draft_run_log.py": {
-  "except": 1
- },
- "backend/workbench/run_loader.py": {
-  "continue": 1,
-  "except": 2
  }
 }

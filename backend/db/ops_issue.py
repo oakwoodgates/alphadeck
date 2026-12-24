@@ -1,8 +1,9 @@
 """The steward's issue log (``ops_issue``): "the platform noticed something went wrong".
 
-Every issue the platform notices must show on an Admin page. A caller that catches a failure it will
+Every issue the platform notices shows on an Admin page. A caller that catches a failure it will
 not raise calls ``report``: one row per kind, dedupe key and hour, its ``n`` raised by every repeat.
-``message`` and ``subject`` are a class name or a fixed phrase, never ``str(exc)`` or user text.
+``message`` and ``subject`` are a class name, a fixed phrase or a filing's accession, never ``str(exc)``,
+filing text or user text.
 ``report`` never raises and only enqueues. With no ``DATABASE_URL`` nothing is written."""
 
 from __future__ import annotations
@@ -612,6 +613,21 @@ def report_skips(skips: Iterable[Skip]) -> None:
         return
     for kind, n in sorted(counts.items()):
         report(kind, message=f"{n} skipped", dedupe_key=kind)
+
+
+def report_filings(skips: Iterable[Skip]) -> None:
+    """The writer for a job with no list of its own (``report_skips``: one with a list): ONE event per filing and
+    kind, naming the company, the filing and what was left out. Only for platform data, never a filing read for
+    one user, and never with an exception's text. A kind not routed here is ignored; never raises.
+    """
+    for s in skips:
+        if s.kind in SKIP_KINDS:
+            report(
+                s.kind,
+                security_id=s.security_id,
+                message=f"{s.form or 'filing'} {s.accession}: {s.reason}",
+                dedupe_key=f"{s.key}|{s.security_id}",
+            )
 
 
 def report_now(

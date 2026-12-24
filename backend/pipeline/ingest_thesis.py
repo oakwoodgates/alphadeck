@@ -33,7 +33,12 @@ from ingest.edgar.acceptance import AcceptanceTally, resolve_filing_acceptance
 from ingest.edgar.client import EdgarClient
 from ingest.edgar.filing_index import FilingIndexResult, ingest_filing_index
 from ingest.edgar.form4 import existing_accessions, ingest_form4, other_issuer_cik
-from ingest.edgar.form4a import filed_dates, form4_leg_filings, ingest_amendments
+from ingest.edgar.form4a import (
+    filed_dates,
+    form4_leg_filings,
+    ingest_amendments,
+    report_undated,
+)
 from ingest.edgar.form8k import ingest_form8k
 from ingest.edgar.schedule13 import ingest_schedule13
 from ingest.edgar.submissions import (
@@ -415,6 +420,7 @@ def _form4_filer(
             # the SEC acceptance (the public instant on history views) — the ownership XML has none, so it
             # comes from the enumeration, checked against the filing date (``ingest.edgar.acceptance``)
             resolved = resolve_filing_acceptance(client, filer, f)
+            undated: list[int] = []
             one = ingest_form4(
                 conn,
                 sec.id,
@@ -424,10 +430,18 @@ def _form4_filer(
                 accepted=resolved.at,
                 member_cik=member,
                 filed=filed_by.get(f["accession"]),
+                dropped=undated,
             )
             seen.add(f["accession"])
             if acceptance is not None:
                 acceptance.add(resolved)  # counted once the filing parsed and stored
+            report_undated(
+                skips,
+                len(undated),
+                f["accession"],
+                form=f.get("form") or "4",
+                filed=f.get("filed"),
+            )
             appended += one.appended
             txn_rejected += one.rejected
         except Exception as e:

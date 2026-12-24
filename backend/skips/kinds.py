@@ -26,7 +26,9 @@ SURFACES = (RUN_REPORT, DISCOVERY_RUNS, FLAG_INPUTS, RUN_FILES, NIGHTLY_ISSUES, 
 OPS_AREA = "jobs"
 
 FORM4_UNPARSEABLE = "form4_unparseable"
+FORM4_ROWS_UNDATED = "form4_rows_undated"
 SCHEDULE13_IDENTITY = "schedule13_identity"
+SCHEDULE13_STAKE_UNREAD = "schedule13_stake_unread"
 FILING_DATE_UNREADABLE = "filing_date_unreadable"
 INDEX_DATE_UNREADABLE = "index_date_unreadable"
 FILING_LIST_UNREAD = "filing_list_unread"
@@ -47,6 +49,10 @@ FLAG_RUN_RECORD_UNREAD = "flag_run_record_unread"
 RUN_FILE_UNREAD = "run_file_unread"
 GARDENER_UNFINISHED = "gardener_unfinished"
 MEMBER_LOAD_NOT_STARTED = "member_load_not_started"
+SHARE_COUNT_PART_UNREAD = "share_count_part_unread"
+CASH_PART_UNREAD = "cash_part_unread"
+SPLIT_PART_UNREAD = "split_part_unread"
+PURITY_EXHIBIT_UNREAD = "purity_exhibit_unread"
 
 # the kinds the SPAC and fund radars report: their filings belong to no thesis
 RADAR_KINDS = (INDEX_DATE_UNREADABLE, SPAC_ITEMS_UNREAD)
@@ -86,6 +92,17 @@ KINDS: dict[str, SkipKind] = {
             NIGHTLY_ISSUES,
         ),
         _kind(
+            FORM4_ROWS_UNDATED,
+            "Form 4s with a trade left out for having no date",
+            "The filing gives a trade no transaction date, so that trade is missing; its dated trades are "
+            "stored. A filing is read once, so it leaves this list after a night: open it on EDGAR to see the "
+            "trade.",
+            LOSS,
+            RUN_REPORT,
+            NIGHTLY_ISSUES,
+            OPS_ISSUE,
+        ),
+        _kind(
             SCHEDULE13_IDENTITY,
             "13D/G filings stored without their filer",
             "The filer could not be read, so the filing is stored with no filer or stake. It is retried "
@@ -93,6 +110,17 @@ KINDS: dict[str, SkipKind] = {
             LOSS,
             RUN_REPORT,
             NIGHTLY_ISSUES,
+        ),
+        _kind(
+            SCHEDULE13_STAKE_UNREAD,
+            "13D/G filings whose stake could not be read",
+            "The first percent of class on the cover is not a number, so the filing is stored with no stake or "
+            "with a later filer's on the same cover. A filing is read once, so it leaves this list after a "
+            "night: open it on EDGAR to see the stake.",
+            LOSS,
+            RUN_REPORT,
+            NIGHTLY_ISSUES,
+            OPS_ISSUE,
         ),
         _kind(
             FILING_DATE_UNREADABLE,
@@ -253,6 +281,38 @@ KINDS: dict[str, SkipKind] = {
             "The data load for a card's new companies did not start",
             "The companies were added, but the load of their prices and filings could not be started. They load "
             "in the background or with the next nightly run.",
+            LOSS,
+            OPS_ISSUE,
+        ),
+        _kind(
+            SHARE_COUNT_PART_UNREAD,
+            "Part of a filing's share count could not be read",
+            "A foreign filer's ADS ratio change or ADR program ending, or a newer 6-K, was left out of the share "
+            "count reading. Open the filing before approving the count.",
+            LOSS,
+            OPS_ISSUE,
+        ),
+        _kind(
+            CASH_PART_UNREAD,
+            "Part of a filing's cash and burn could not be read",
+            "A figure the filing gives was left out of the cash and burn reading. Open the filing before "
+            "approving the value.",
+            LOSS,
+            OPS_ISSUE,
+        ),
+        _kind(
+            SPLIT_PART_UNREAD,
+            "Part of a split filing could not be read",
+            "A document of the filing has no text, or a sentence ending the ADR program has no date, so the split "
+            "list was checked without it. Open the filing on EDGAR to see what it says.",
+            LOSS,
+            OPS_ISSUE,
+        ),
+        _kind(
+            PURITY_EXHIBIT_UNREAD,
+            "An annual report's exhibit could not be read for a purity estimate",
+            "The financial statements exhibit could not be searched, so the passages came from the main document "
+            "alone. Running the extract again tries it again.",
             LOSS,
             OPS_ISSUE,
         ),

@@ -112,6 +112,7 @@ function loadWaitText(r: { onboarding?: PromoteOnboardingRef | null } | undefine
 }
 
 function formatRunLabel(r: BuildSavedRunOut): string {
+  if (r.format === "unreadable") return `${r.run_id} · could not be read`;
   let ts = r.run_id;
   if (r.written_at) {
     const d = new Date(r.written_at);
@@ -226,9 +227,11 @@ export function BuildStudio({
     startDiscovery.isPending ||
     activeJob?.status === "running" ||
     activeJob?.status === "queued";
-  const chosenRunId = savedRuns.some((r) => r.run_id === selectedRunId)
+  // a saved file that could not be read is listed, never chosen: there is nothing to load
+  const readableRuns = savedRuns.filter((r) => r.format !== "unreadable");
+  const chosenRunId = readableRuns.some((r) => r.run_id === selectedRunId)
     ? selectedRunId
-    : (savedRuns[0]?.run_id ?? "");
+    : (readableRuns[0]?.run_id ?? "");
 
   // Sync term drafts from server when studio loads or thesis changes (unless user has unsaved edits)
   useEffect(() => {
@@ -1167,10 +1170,18 @@ export function BuildStudio({
         const enrichUnread = lines(r.enrich_unread);
         const enrichSkipped = lines(r.enrich_skipped);
         const etfLookupFailed = lines(r.etf_lookup_failed);
+        // tail-sweep lines that name a company outside the list format: in no row of the run (#9)
+        const tailLeftOut = num(r.tail_left_out_count);
+        const tailLeftOutLines = lines(r.tail_left_out_lines);
+        const textUnread = num(r.business_text_unread);
+        const runNotSaved = r.run_not_saved === true;
         const hasGap =
           enrichUnread.length > 0 ||
           enrichSkipped.length > 0 ||
           etfLookupFailed.length > 0 ||
+          tailLeftOut > 0 ||
+          textUnread > 0 ||
+          runNotSaved ||
           failedNets.length > 0 ||
           etfUnread.length > 0 ||
           corpusNoId > 0 ||
@@ -1260,6 +1271,34 @@ export function BuildStudio({
                     {tailUnparsed} tail-sweep line{tailUnparsed === 1 ? "" : "s"} not read
                   </strong>{" "}
                   (kept under Unresolved)
+                </>
+              )}
+              {tailLeftOut > 0 && (
+                <>
+                  {" · "}
+                  <strong>
+                    {tailLeftOut} tail-sweep line{tailLeftOut === 1 ? "" : "s"} naming a company outside the
+                    list, left out
+                  </strong>{" "}
+                  ({tailLeftOutLines.join("; ")}
+                  {tailLeftOut > tailLeftOutLines.length &&
+                    `; and ${tailLeftOut - tailLeftOutLines.length} more`}
+                  )
+                </>
+              )}
+              {textUnread > 0 && (
+                <>
+                  {" · "}
+                  <strong>
+                    Stored business text could not be read for {textUnread} name{textUnread === 1 ? "" : "s"}
+                  </strong>{" "}
+                  (screened without it)
+                </>
+              )}
+              {runNotSaved && (
+                <>
+                  {" · "}
+                  <strong>This run was not saved, so it will not be under past runs</strong>
                 </>
               )}
               {failedNets.length > 0 && (
@@ -1485,7 +1524,7 @@ export function BuildStudio({
                         onChange={(e) => setSelectedRunId(e.target.value)}
                       >
                         {savedRuns.map((r) => (
-                          <option key={r.run_id} value={r.run_id}>
+                          <option key={r.run_id} value={r.run_id} disabled={r.format === "unreadable"}>
                             {formatRunLabel(r)}
                           </option>
                         ))}

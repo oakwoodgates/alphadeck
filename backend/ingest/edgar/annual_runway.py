@@ -29,6 +29,8 @@ from ingest.edgar.client import EdgarClient
 from ingest.edgar.extract import _days, _doc_url
 from ingest.edgar.share_age import apply_age_limit
 from ingest.edgar.submissions import fetch_submissions, filings_of
+from skips.kinds import CASH_PART_UNREAD, SHARE_COUNT_PART_UNREAD
+from skips.tally import SkipReporter
 
 _DAYS_PER_YEAR = 365.25
 _DAYS_PER_QUARTER = _DAYS_PER_YEAR / 4  # the meter's quarterly-burn basis (months = cash/(q/3))
@@ -1594,7 +1596,7 @@ def _sti_rows(text: str, cash: _Row, report_year: int) -> list[_Row]:
         ):
             # marketable securities count only from the cash row's own (current) section; a bare
             # "Non-Current" heading is a section change too
-            continue
+            continue  # quiet: another section's line, never counted as cash
         if _STI_PRE_VETO_RE.search(text[max(0, m.start() - 40) : m.start()]):
             continue  # quiet: restricted, a flow, or the combined cash line the cash row covers
         if _LONG_BEFORE_RE.search(text[max(0, m.start() - 20) : m.start()]):
@@ -1812,17 +1814,24 @@ def _note_discontinued(
     report_year: int,
     flag: Callable[[str], None],
     notes: list[str],
+    dropped: list[str] | None = None,
 ) -> None:
     """When the statement or companyfacts shows a continuing- or discontinued-operations operating
     cash flow for the same period that differs from the figure read, keep the figure as read, flag
     ``discontinued-operations`` and name every figure. Whether the burn should be the continuing
-    part is the steward's call."""
+    part is the steward's call. ``dropped`` collects each printed line whose figure could not be read.
+    """
     seen: list[str] = []
     for m in _OCF_SPLIT_LABEL_RE.finditer(text, ocf.region, ocf.region + _REGION_SPAN):
         if not _VALUE_GATE_RE.search(text[m.end() : m.end() + 14]):
             continue  # quiet: no figure follows the operating line's label
         row = _read_row(text, m.start(), m.end(), ocf.region, report_year)
         if row.raw is None:
+            if dropped is not None:
+                dropped.append(
+                    f"a {(m.group('a') or m.group('b')).lower()} operations cash flow whose figure could "
+                    "not be read"
+                )
             continue
         val = row.raw * (scale or 1.0)
         if abs(val - doc_ocf) > 0.5 * (scale or 1.0):
@@ -1883,11 +1892,13 @@ def extract_annual_runway(
     today: date,
     cfg: ExtractorConfig = DEFAULT_EXTRACTOR_CONFIG,
     filing_refs: Mapping[str, str] | None = None,
+    dropped: list[str] | None = None,
 ) -> tuple[list[ExtractedFact], str | None]:
     """Companyfacts (or None) and the cleaned annual text -> the one cash_burn FLAG candidate, or
     ``([], runway_empty_reason)`` when a statement row cannot be located. ``report_date`` is the
     period of report; ``today`` only ages the staleness flag. ``filing_refs`` (accession -> document
-    URL) names a later cited filing's document; without it, that filing's EDGAR index.
+    URL) names a later cited filing's document; without it, that filing's EDGAR index. ``dropped`` collects the
+    figures left out (``_note_discontinued``).
     """
     text = _ZERO_WIDTH_RE.sub("", annual_text)
     report_year = report_date.year
@@ -2239,6 +2250,7 @@ def extract_annual_runway(
             report_year,
             flag,
             notes,
+            dropped,
         )
     if ocf.dashed and ocf_value is None:
         notes.append(
@@ -2616,11 +2628,13 @@ def annual_facts_for_security(
     *,
     cfg: ExtractorConfig = DEFAULT_EXTRACTOR_CONFIG,
     today: date | None = None,
+    skips: SkipReporter | None = None,
 ) -> ExtractionResult:
     """CIK -> the latest 20-F or 40-F, fetched once (cache-first) -> its share-count candidates
     (``extract_annual_shares``, then ``with_interim``) and its cash/runway candidate (from the text
     ``resolve_statements`` picks, cited by that document's URL). ``empty_reason`` is set only with
     no facts at all; ``runway_empty_reason`` says why an annual filing yielded no cash_burn fact.
+    ``skips`` takes each filing read in part.
     """
     # Lazy import (the extract.py idiom): statement_sources imports this module's locators, so a
     # module-level import here would be a cycle.
@@ -2663,6 +2677,9 @@ def annual_facts_for_security(
         if isinstance(resolved, ResolvedStatements) and resolved.source_ref != url
         else None
     )
+    shares_dropped: list[str] = []
+    cash_dropped: list[str] = []
+    filed_on = filings_of(subs, form)[0]["filed"]
     shares = extract_annual_shares(
         cf,
         text,
@@ -2676,11 +2693,12 @@ def annual_facts_for_security(
         notes_text=exhibit.text if exhibit is not None else None,
         notes_ref=exhibit.source_ref if exhibit is not None else None,
         annual_accession=accession,
-        filed=date.fromisoformat(filings_of(subs, form)[0]["filed"]),
+        filed=date.fromisoformat(filed_on),
+        dropped=shares_dropped,
     )
     # a newer tagged 6-K's count replaces the annual one; the age limit last
     shares = with_interim(
-        client, cik, subs, shares, text, cfg=cfg, today=when, has_f6_filing=has_f6
+        client, cik, subs, shares, text, cfg=cfg, today=when, has_f6_filing=has_f6, skips=skips
     )
     shares = [apply_age_limit(f, when, cfg) for f in shares]
     if isinstance(resolved, StatementsDeferred):
@@ -2701,7 +2719,11 @@ def annual_facts_for_security(
             today=when,
             cfg=cfg,
             filing_refs=_filing_refs(subs, cik),
+            dropped=cash_dropped,
         )
+    if skips is not None:
+        skips.parts(SHARE_COUNT_PART_UNREAD, accession, shares_dropped, form=form, filed=filed_on)
+        skips.parts(CASH_PART_UNREAD, accession, cash_dropped, form=form, filed=filed_on)
     facts = shares + runway
     if not facts:
         return ExtractionResult(

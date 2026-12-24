@@ -2,7 +2,7 @@
 Inbox: both formats, Build Studio ``v2`` and the retired Workbench's ``v1``.
 
 Read-only and non-spine: it opens no database connection, returns plain dicts and never imports the
-``app`` wire schema. A corrupt artifact is skipped, a missing one is ``None``. A ``run_id`` is
+``app`` wire schema. A corrupt artifact is listed only on request, a missing one is ``None``. A ``run_id`` is
 served only when it is an actual entry in the runs dir. The path is ``draft_run_log._DEFAULT_RUNS``,
 read at call time."""
 
@@ -24,52 +24,61 @@ def _runs_dir(thesis_id: UUID, base_dir: Path | None) -> Path:
     return (base_dir or draft_run_log._DEFAULT_RUNS) / str(thesis_id)
 
 
-def list_build_runs(thesis_id: UUID, *, base_dir: Path | None = None) -> list[dict[str, Any]]:
+def _run_summary(f: Path) -> dict[str, Any]:
+    """One saved file's line in the list. A file that is damaged or in no known format keeps its id and says
+    ``"unreadable"``, with nothing else known."""
+    try:
+        payload = json.loads(f.read_text(encoding="utf-8"))
+        if isinstance(payload, dict) and payload.get("format") == "build_studio_v2":
+            candidates = payload.get("candidates")
+            return {
+                "run_id": f.stem,
+                "written_at": payload.get("written_at"),
+                "job_id": payload.get("job_id"),
+                "format": "v2",
+                "candidate_count": len(candidates) if isinstance(candidates, list) else 0,
+                "term_count": len(payload.get("term_set") or []),
+                "scope_segment": payload.get("scope_segment"),
+            }
+        draft = payload.get("draft") if isinstance(payload, dict) else None
+        if isinstance(draft, dict) and isinstance(draft.get("placements"), list):
+            return {
+                "run_id": f.stem,
+                "written_at": payload.get("written_at"),
+                "job_id": payload.get("job_id"),
+                "format": "v1",
+                "candidate_count": len(draft["placements"]),
+                "term_count": len(payload.get("term_set") or []),
+                "scope_segment": None,
+            }
+        _log.warning("build-run artifact %s is in no known format", f)
+    except Exception:  # noqa: BLE001  # quiet: listed below as a file that could not be read
+        _log.warning("unreadable build-run artifact %s", f, exc_info=True)
+    return {
+        "run_id": f.stem,
+        "written_at": None,
+        "job_id": None,
+        "format": "unreadable",
+        "candidate_count": 0,
+        "term_count": 0,
+        "scope_segment": None,
+    }
+
+
+def list_build_runs(
+    thesis_id: UUID, *, base_dir: Path | None = None, include_unreadable: bool = False
+) -> list[dict[str, Any]]:
     """List BOTH Build Studio ``v2`` and legacy Workbench ``v1`` artifacts for ``thesis_id``, newest-first.
 
-    Fail-open on corrupt or unrecognized JSON files. Each summary carries:
-    ``run_id``, ``written_at``, ``job_id``, ``format`` (``"v2"`` | ``"v1"``),
-    ``candidate_count``, ``term_count``, and ``scope_segment``.
+    Each summary carries: ``run_id``, ``written_at``, ``job_id``, ``format`` (``"v2"`` | ``"v1"``),
+    ``candidate_count``, ``term_count``, and ``scope_segment``. A file that could not be read is left out
+    unless ``include_unreadable``, which lists it as ``"unreadable"`` in its place.
     """
     d = _runs_dir(thesis_id, base_dir)
     if not d.is_dir():
         return []
-    out: list[dict[str, Any]] = []
-    for f in sorted(d.glob("*.json"), reverse=True):
-        try:
-            payload = json.loads(f.read_text(encoding="utf-8"))
-            if not isinstance(payload, dict):
-                continue
-            if payload.get("format") == "build_studio_v2":
-                candidates = payload.get("candidates")
-                out.append(
-                    {
-                        "run_id": f.stem,
-                        "written_at": payload.get("written_at"),
-                        "job_id": payload.get("job_id"),
-                        "format": "v2",
-                        "candidate_count": len(candidates) if isinstance(candidates, list) else 0,
-                        "term_count": len(payload.get("term_set") or []),
-                        "scope_segment": payload.get("scope_segment"),
-                    }
-                )
-            elif isinstance(payload.get("draft"), dict) and isinstance(
-                payload["draft"].get("placements"), list
-            ):
-                out.append(
-                    {
-                        "run_id": f.stem,
-                        "written_at": payload.get("written_at"),
-                        "job_id": payload.get("job_id"),
-                        "format": "v1",
-                        "candidate_count": len(payload["draft"]["placements"]),
-                        "term_count": len(payload.get("term_set") or []),
-                        "scope_segment": None,
-                    }
-                )
-        except Exception:  # noqa: BLE001 — fail-open on corrupt artifact
-            _log.warning("skipping unreadable build-run artifact %s", f, exc_info=True)
-    return out
+    runs = [_run_summary(f) for f in sorted(d.glob("*.json"), reverse=True)]
+    return [r for r in runs if include_unreadable or r["format"] != "unreadable"]
 
 
 def read_build_run(
@@ -87,7 +96,7 @@ def read_build_run(
         return None
     try:
         payload = json.loads((d / f"{run_id}.json").read_text(encoding="utf-8"))
-    except Exception:  # noqa: BLE001
+    except Exception:  # noqa: BLE001  # quiet: a 404; the list says it is unreadable
         _log.warning("unreadable build-run artifact %s/%s", thesis_id, run_id, exc_info=True)
         return None
     if not isinstance(payload, dict):

@@ -47,7 +47,9 @@ page-0 SEC EDGAR Full-Text Search (EFTS) probe before any card is saved. Every L
   the first. Only the first `MAX_PROBED_TERMS_PER_LINK` (`12`, twice the prompt's upper bound) of one link's terms
   are probed; the rest stay on the link unprobed. A link with no usable name, any unprobed term, a boilerplate
   term the gate dropped and a typed anchor ticker or ETF with no exact `security_master` row (the commit skips it,
-  invariant 11) are named in `cut_notes`, which the wizard shows.
+  invariant 11) are named in `cut_notes`, which the wizard shows. So are a link, term, ETF or catalyst the model
+  sent in a form the parser cannot read, and a failed read of the anchors' stored business text. The commit's reply
+  names the anchors it did not add (`anchors_not_added`), and the wizard shows them before it opens the card.
 - **Cut-off drafts:** a Blueprint draft cut off at the token limit is kept and marked `truncated`, and the wizard
   says links or terms may be missing; a cut-off web research pass reads `web_research_status = "truncated"` and its
   partial text is still used as context.
@@ -80,7 +82,9 @@ filing, another series, a read fault, not in the master), and so is one read fro
 latest, because a listed N-PORT gives no readable date; an attached ETF whose CUSIP-to-ticker lookup failed is
 named in `etf_lookup_failed` with the number of holdings left unanswered (those stay `unresolved`; the holdings
 OpenFIGI did answer bind in the same run, and the next run asks only for the rest); and a corpus query or radar read that failed is named in
-`failed_nets`, not only logged. The discovery strip shows the unbound counts in its quiet line, since most runs have
+`failed_nets`, not only logged. So is the half of the business-text search that matches by meaning when the
+embedding provider gives no vector for a query: that query then matched on words alone. When the read of the stored
+business text fails, the names go to the model without it and are counted (`business_text_unread`). The discovery strip shows the unbound counts in its quiet line, since most runs have
 some, and goes loud on the rest. Unresolved fund holdings merge on the Inbox's own key for an unbound row (ticker and
 name, case-insensitive) and keep every fund's weight. The five nets:
 
@@ -102,7 +106,9 @@ colon separator, and the no-ticker markers. Only a bare or US-exchange ticker bi
 a non-US exchange (`TSX: ABC`) is kept as evidence and the name stays unresolved (Invariant #11). A bullet line that
 still does not parse is never skipped: it becomes an `unresolved` row carrying its raw line (shown on the row), and
 the run report counts it (`tail_unparsed_count`, up to ten in `tail_unparsed_lines`), which turns the discovery
-strip loud. An `unresolved` row can be read but not accepted or excluded: it has no `security_id` to bind.
+strip loud. A line that names a company but is no bullet (`Name (TICKER)` on its own, or a table row) makes no row:
+the report counts and quotes it (`tail_left_out_count`, up to ten in `tail_left_out_lines`) unless the run already
+has the company. An `unresolved` row can be read but not accepted or excluded: it has no `security_id` to bind.
 
 Obvious Tier 3 boilerplate, shell, stale, and ETF/ETP candidates (including spot crypto/commodity ETFs and 1933 Act
 commodity grantor trusts matched by `is_etf_or_etp`) are pre-stratified into Tier 3 before live SEC enrichment and
@@ -122,8 +128,10 @@ Each completed Build Studio discovery job writes a fail-open `build_studio_v2` J
 `data/draft_runs/<thesis_id>/` via `draft_run_log.write_build_discovery_run_log`, alongside legacy Workbench `v1`
 draft artifacts. The record holds the run's report and every row the run found, whatever state the Inbox later gives
 it; each row carries its `cik` (`null` on an unresolved row), which `thesis_candidate` does not store. The recall
-re-score (invariant 9, the `recall-rescore` skill) scores this file at CIK level, never the Inbox. `GET /build/theses/{thesis_id}/runs` lists both `v2` and legacy `v1` runs newest-first via
-`run_loader.list_build_runs`; `GET /build/theses/{thesis_id}/runs/{run_id}` returns one `v2` run in full (its terms,
+re-score (invariant 9, the `recall-rescore` skill) scores this file at CIK level, never the Inbox. A run whose file
+could not be written says so on the discovery strip and in the steward's issue log (`run_not_saved`). `GET /build/theses/{thesis_id}/runs` lists both `v2` and legacy `v1` runs newest-first via
+`run_loader.list_build_runs`, and with `include_unreadable=true` also each file that could not be read, as
+`unreadable`: the past-runs picker shows those, and none can be chosen; `GET /build/theses/{thesis_id}/runs/{run_id}` returns one `v2` run in full (its terms,
 hit caps, report and every row; 404 for a `v1` run), which the MCP tool `get_discovery` reads; and
 `POST /build/theses/{thesis_id}/runs/{run_id}/load` replays a saved run into
 `thesis_candidate` (`state='inbox'`) with two modes:

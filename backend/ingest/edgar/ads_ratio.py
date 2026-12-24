@@ -298,16 +298,22 @@ def _month_end(sentence: str) -> date | None:
     return next(iter(found)) if len(found) == 1 else None
 
 
-def read_changes(text: str) -> ChangeRead:
-    """Every ADS ratio-change sentence of ``text``: one naming an ADS, the word "ratio" and a change
-    verb. Readable when it states two distinct amounts in "from" old "to" new order, or one amount
-    after a "to" with no "from", is neither conditional nor an announcement, and carries exactly one
-    date (a lone month and year counts). Anything else is loose.
+# what the readers below leave out, named for the steward
+CHANGE_UNREAD = "a dated ADS ratio change whose ratio could not be read"
+TERMINATION_UNDATED = "an ADR program ending whose date could not be read"
+
+
+def read_changes(text: str, *, dropped: list[str] | None = None) -> ChangeRead:
+    """Every ADS ratio-change sentence of ``text``. Readable when it states two amounts in "from" old
+    "to" new order, or one after a "to" with no "from", is neither conditional nor an announcement, and
+    carries one date (a lone month and year counts); else loose. One with no amount is left out:
+    ``dropped`` collects those that date a change already made.
     """
     spans: list[tuple[int, int]] = []
     changes: list[RatioChange] = []
     loose: list[tuple[Fraction, bool, int, str]] = []
     unparseable: list[str] = []
+    unread: set[tuple[int, int]] = set()  # one sentence can say "ratio" twice
     for cue in _RATIO_WORD.finditer(text):
         s, e = sentence_at(text, cue.start())
         if any(a <= cue.start() < b for a, b in spans):
@@ -317,7 +323,11 @@ def read_changes(text: str) -> ChangeRead:
             continue  # quiet: not a sentence about an ADS ratio change
         amounts = _amounts(sentence)
         if not amounts:
-            continue
+            made = not _CONDITIONAL.search(sentence) and not _ANNOUNCED.search(sentence)
+            if dropped is not None and made and _dates(sentence) and (s, e) not in unread:
+                unread.add((s, e))
+                dropped.append(CHANGE_UNREAD)
+            continue  # quiet: no amount to read; one that dates a change made is in ``dropped``
         spans.append((s, e))
         words = re.sub(r"\s+", " ", sentence).strip()
         if any(a.value is None for a in amounts):
@@ -425,10 +435,12 @@ def _termination_date(sentence: str, verb_end: int) -> date | None:
     return next(iter(when)) if len(when) == 1 else None
 
 
-def read_terminations(text: str) -> list[AdrTermination]:
+def read_terminations(text: str, *, dropped: list[str] | None = None) -> list[AdrTermination]:
     """Every sentence of ``text`` stating, in the past tense, that the ADR program (or the deposit agreement) was
     terminated, with its date (``_termination_date``). A sentence with modal or conditional wording, or with no
-    date it can place, reads nothing."""
+    date it can place, reads nothing; ``dropped`` collects ``TERMINATION_UNDATED`` when undated is all there is.
+    """
+    undated = 0
     out: list[AdrTermination] = []
     seen: set[tuple[int, int, date]] = set()
     for m in _TERMINATED.finditer(text):
@@ -439,8 +451,11 @@ def read_terminations(text: str) -> list[AdrTermination]:
         if _NOT_DONE.search(sentence):
             continue  # quiet: "may", "will" or "if": the program has not ended
         when = _termination_date(sentence, m.end() - s)
-        if when is None or (s, e, when) in seen:
+        if when is None:
+            undated += 1
             continue
+        if (s, e, when) in seen:
+            continue  # quiet: this sentence's ending is already read
         seen.add((s, e, when))
         out.append(
             AdrTermination(
@@ -449,6 +464,8 @@ def read_terminations(text: str) -> list[AdrTermination]:
                 offset=s,
             )
         )
+    if dropped is not None and undated and not out:
+        dropped.append(TERMINATION_UNDATED)
     return out
 
 
