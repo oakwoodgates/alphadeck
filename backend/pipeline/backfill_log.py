@@ -98,6 +98,8 @@ def write_backfill_log(
         path = run_dir / f"{started_at.strftime('%Y%m%dT%H%M%SZ')}.json"
         path.write_text(json.dumps(payload, indent=2), encoding="utf-8")
         return path
-    except Exception:  # noqa: BLE001 — fail-open by contract: log, never fail the backfill
+    except (
+        Exception
+    ):  # noqa: BLE001 — fail-open by contract # quiet: pipeline.backfill prints that no record was saved
         _log.exception("backfill log write failed (fail-open — the backfill itself is unaffected)")
         return None

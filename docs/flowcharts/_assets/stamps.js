@@ -14,16 +14,20 @@ window.FLOWCHART_STAMPS = {
     "changed": []
   },
   "companyfacts-xbrl": {
-    "state": "verified",
+    "state": "stale",
     "date": "2026-12-23",
     "count": 54,
-    "changed": []
+    "changed": [
+      "backend/pipeline/reingest_fundamentals.py"
+    ]
   },
   "daily-index": {
-    "state": "verified",
+    "state": "stale",
     "date": "2026-12-23",
     "count": 32,
-    "changed": []
+    "changed": [
+      "backend/pipeline/business_corpus.py"
+    ]
   },
   "discovery-to-basket": {
     "state": "verified",
@@ -62,10 +66,12 @@ window.FLOWCHART_STAMPS = {
     "changed": []
   },
   "monitors-to-admin": {
-    "state": "verified",
+    "state": "stale",
     "date": "2026-12-23",
     "count": 29,
-    "changed": []
+    "changed": [
+      "backend/pipeline/repair_split_basis.py"
+    ]
   },
   "nightly-pass": {
     "state": "verified",
@@ -80,10 +86,12 @@ window.FLOWCHART_STAMPS = {
     "changed": []
   },
   "periodic-filings": {
-    "state": "verified",
+    "state": "stale",
     "date": "2026-12-23",
     "count": 57,
-    "changed": []
+    "changed": [
+      "backend/pipeline/business_corpus.py"
+    ]
   },
   "platform-values": {
     "state": "verified",
@@ -92,10 +100,12 @@ window.FLOWCHART_STAMPS = {
     "changed": []
   },
   "price-data": {
-    "state": "verified",
+    "state": "stale",
     "date": "2026-12-23",
     "count": 51,
-    "changed": []
+    "changed": [
+      "backend/pipeline/repair_split_basis.py"
+    ]
   },
   "product-map": {
     "state": "verified",
@@ -128,16 +138,20 @@ window.FLOWCHART_STAMPS = {
     "changed": []
   },
   "sec-ticker-files": {
-    "state": "verified",
+    "state": "stale",
     "date": "2026-12-23",
     "count": 34,
-    "changed": []
+    "changed": [
+      "backend/pipeline/business_corpus.py"
+    ]
   },
   "side-flows": {
-    "state": "verified",
+    "state": "stale",
     "date": "2026-12-23",
     "count": 44,
-    "changed": []
+    "changed": [
+      "backend/pipeline/business_corpus.py"
+    ]
   },
   "sign-in-and-workspaces": {
     "state": "verified",

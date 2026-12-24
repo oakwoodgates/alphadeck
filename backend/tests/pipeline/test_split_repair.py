@@ -12,6 +12,7 @@ volume x66 above) is raw, as the diagnosis's caveat 6 says.
 
 from __future__ import annotations
 
+from dataclasses import replace
 from datetime import date
 from decimal import Decimal
 from fractions import Fraction
@@ -262,3 +263,20 @@ def test_the_correction_is_exact_on_the_stored_decimal():
     new = sr.repaired_bar(by[lab.d], sr.correction(lab))
     assert new["close"] == by[lab.d]["close"] * 16
     assert new["volume"] == by[lab.d]["volume"] / Decimal(16)
+
+
+def test_a_step_that_cannot_be_judged_is_named_and_moves_no_gate():
+    """The real BTOC tape with one stated edit: the first session's volume removed, so the step into it
+    (and out of it, when the repair drew an edge there) cannot be read."""
+    before = fx.bars("BTOC")
+    in_force = applicable(fx.splits("BTOC"), on=T)
+    first = max(s.effective_date for s in in_force)
+    after = sr.apply_labels(before, _classify("BTOC").labels)
+    whole: list[str] = []
+    found = sr.k_sized_steps(before, after, in_force, unread=whole)
+    blanked = [replace(b, volume=None) if b.d == first else b for b in after]
+    unread: list[str] = []
+    assert sr.k_sized_steps(before, blanked, in_force, unread=unread) == found == []
+    assert first.isoformat() in unread and first.isoformat() not in whole
+    # the nightly's caller passes no list and gets the same answer
+    assert sr.k_sized_steps(before, blanked, in_force) == []

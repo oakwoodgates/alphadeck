@@ -7,6 +7,7 @@ the lock / refusals write nothing, and ``--revoke`` appends the old values back.
 from __future__ import annotations
 
 import json
+import uuid
 from datetime import date
 from decimal import Decimal
 
@@ -23,6 +24,7 @@ from pipeline import repair_split_basis as tool
 from pipeline.run_lock import EXIT_ALREADY_RUNNING, acquire_pass_lock
 from repositories import split_repo
 from tests import split_s2_fixtures as fx
+from tests.workspaces import new_workspace
 
 T = fx.TODAY
 
@@ -357,3 +359,64 @@ def test_main_apply_with_raw_prints_writes_provenance_and_revoke_appends_the_old
     with pytest.raises(SystemExit) as exc:
         tool.main(["--revoke", prov["recorded_at"]])
     assert exc.value.code == tool.EXIT_REFUSED
+
+
+def test_a_ticker_no_company_has_is_told_apart_from_one_with_no_split(db, capsys):
+    _seed(db, "BTOC")
+    with db.cursor() as cur:
+        cur.execute(
+            "INSERT INTO security_master (id, tenant_id, ticker, valid_from) VALUES (%s, %s, %s, %s)",
+            (uuid.uuid4(), DEFAULT_TENANT_ID, "ZZNOSPLIT", "2020-01-01"),
+        )
+    db.commit()
+    tool.main(["--ticker", "zztypo,ZZNOSPLIT", "--today", T.isoformat(), "--quiet"])
+    out = capsys.readouterr().out
+    assert "ZZTYPO: UNKNOWN" in out and "this ticker matched no company" in out
+    assert "ZZNOSPLIT: NOTHING" in out and "no split on the list for this ticker" in out
+    assert "SUMMARY: nothing 1 · unknown 1" in out and "  unknown: ZZTYPO" in out
+
+
+def test_apply_still_refuses_a_ticker_no_company_has(db, monkeypatch, tmp_path):
+    _seed(db, "BTOC")
+    n0 = _count(db)
+    monkeypatch.setattr(tool, "_DEFAULT_LOG_DIR", tmp_path)
+    with pytest.raises(SystemExit) as exc:
+        tool.main(["--ticker", "BTOC,ZZTYPO", "--apply", "--today", T.isoformat(), "--quiet"])
+    assert exc.value.code == tool.EXIT_REFUSED and _count(db) == n0
+
+
+def test_a_listed_split_whose_company_has_no_entry_is_listed_not_dropped(db):
+    sid = _seed(db, "BTOC")["BTOC"]
+    other = new_workspace(db, "elsewhere")
+    with db.cursor() as cur:
+        cur.execute("UPDATE security_master SET tenant_id = %s WHERE id = %s", (other, sid))
+    db.commit()
+    (plan,) = tool.plan_all(db, today=T)
+    assert (plan.status, plan.security_id, plan.changes) == (tool.UNKNOWN, sid, [])
+    assert plan.refusals == ["it has splits on the list but no entry in the company list"]
+
+
+def test_a_revoke_that_finds_no_file_counts_the_ones_it_could_not_read(tmp_path):
+    stamp = "2026-10-20T15:04:05+00:00"
+    with pytest.raises(tool.RevokeRefused) as exc:
+        tool.find_provenance(stamp, tmp_path)
+    assert "could not be read" not in str(exc.value)
+    (tmp_path / "a-split-basis.json").write_text("{", encoding="utf-8")
+    with pytest.raises(tool.RevokeRefused, match=r"1 file\(s\) there could not be read"):
+        tool.find_provenance(stamp, tmp_path)
+    good = tmp_path / "b-split-basis.json"
+    good.write_text(json.dumps({"kind": tool.KIND, "recorded_at": stamp}), encoding="utf-8")
+    assert tool.find_provenance(stamp, tmp_path)[0] == good  # found: the unreadable one is not it
+
+
+def test_the_report_prints_what_the_gates_could_not_judge(db, capsys):
+    _seed(db, "BTOC")
+    absent = date(2026, 10, 18)  # a Sunday: no stored bar
+    spots = {"BTOC": {**fx.spots("BTOC"), absent: 1.0}}
+    plans = tool.plan_all(db, tickers=["BTOC"], today=T, spots=spots)
+    assert plans[0].status == tool.REPAIR and plans[0].gates.spot_unread == [absent.isoformat()]
+    plans[0].gates.k_steps_unread = ["2026-10-15"]
+    tool.report(plans, verbose=False)
+    out = capsys.readouterr().out
+    assert "raw prints NOT COMPARED: 1 (no stored close that day): 2026-10-18" in out
+    assert "steps NOT CHECKED: 1 (a close under $0.02 or no volume on one side): 2026-10-15" in out

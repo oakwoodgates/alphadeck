@@ -99,3 +99,28 @@ def test_audit_flags_a_dirty_spine_member(db, capsys):
     out = capsys.readouterr().out
     assert "SPINE CROSS_COMPANY" in out and "'Semis'" in out
     assert "1 need review" in out
+
+
+def test_an_unreadable_log_or_id_is_counted_and_never_audits_clean(db, tmp_path, capsys):
+    """What the sweep could not read was not checked, so the run is not clean: both are counted, exit 1."""
+    sid = _insert(db, "ZZA", name="Alpha Co", cik="0009999001")
+    placements = [
+        {"name": "Alpha Co", "ticker": "ZZA", "security_id": str(sid)},
+        {"name": "Alpha Co", "ticker": "ZZA", "security_id": "not-an-id"},
+        {"name": "Never bound", "ticker": "ZZB", "security_id": None},  # quiet: nothing to check
+    ]
+    (tmp_path / "good.json").write_text(json.dumps(placements[:1]), encoding="utf-8")
+    audit_identity.main(["--draft-runs", str(tmp_path)])
+    out = capsys.readouterr().out
+    assert "NOT CHECKED" not in out and "AUDIT: clean" in out
+
+    (tmp_path / "ids.json").write_text(json.dumps(placements), encoding="utf-8")
+    (tmp_path / "torn.json").write_text("{", encoding="utf-8")
+    with pytest.raises(SystemExit) as exc:
+        audit_identity.main(["--draft-runs", str(tmp_path)])
+    assert exc.value.code == 1
+    out = capsys.readouterr().out
+    assert (
+        "NOT CHECKED -- 1 unreadable file(s), 1 placement(s) with an unreadable security id" in out
+    )
+    assert "AUDIT: 2 item(s) need review" in out

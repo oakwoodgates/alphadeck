@@ -163,8 +163,8 @@ window.FLOWCHART_DATA = {
       kicker: "NO-INDEX DAY / FAULT", title: "No-Index Skip / Error", sub: "403/404 weekend skip | CacheMiss | errors[]",
       summary: "Handles dates without an EDGAR daily index quietly while surfacing real fetch errors loudly per day so other days in the window still scan.",
       details: [
-        "Weekends and market holidays: EDGAR's edge returns HTTP **403 Forbidden** (not 404) for an absent `master.YYYYMMDD.idx`. `_is_no_index_day` treats both 403 and 404 as a quiet `dates_skipped` entry (never an error; invariant #7).",
-        "Offline `--no-live` cache miss (`CacheMiss`): appends `<date> (not cached)` to `dates_skipped` (SPAC and Fund radars) or skips silently (Corpus daily).",
+        "Weekends and market holidays: EDGAR's edge returns HTTP **403 Forbidden** (not 404) for an absent `master.YYYYMMDD.idx`. `_is_no_index_day` treats both 403 and 404 as a quiet `dates_skipped` entry (never an error; invariant #7); the corpus counts the day on its printed summary.",
+        "Offline `--no-live` cache miss (`CacheMiss`): appends `<date> (not cached)` to `dates_skipped` (SPAC and Fund radars) or counts the day on the printed summary (Corpus daily).",
         "Any other HTTP/network/parse exception (5xx, timeout, `InvalidBody`, missing User-Agent) is appended to `result.errors` (fail-visible, invariant #9; CLIs exit 1 when errors are non-empty)."
       ],
       invariants: ["#7 Inverse loudness", "#9 Recall is sacred"],

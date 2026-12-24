@@ -46,6 +46,7 @@ from corpus.search import (
     fuse_rrf,
     hybrid_search,
 )
+from ingest import CacheMiss
 from ingest.edgar.client import EdgarClient
 from pipeline import business_corpus as corpus_cli
 
@@ -421,3 +422,91 @@ def test_business_corpus_cli_dry_run_default_and_no_forbidden_imports() -> None:
         assert "date.today()" not in src
         assert "from llm" not in src and "import llm" not in src
         assert "from notify" not in src and "import notify" not in src
+
+
+# ---------------------------------------------------------------------------
+# What a hand run left out shows in its output
+# ---------------------------------------------------------------------------
+
+
+class _Conn:
+    """A connection whose one read returns ``rows``."""
+
+    def __init__(self, rows: list[dict[str, Any]]) -> None:
+        self.rows = rows
+
+    def cursor(self) -> "_Conn":
+        return self
+
+    def __enter__(self) -> "_Conn":
+        return self
+
+    def __exit__(self, *exc: object) -> None:
+        return None
+
+    def execute(self, *args: object) -> None:
+        return None
+
+    def fetchall(self) -> list[dict[str, Any]]:
+        return self.rows
+
+    def rollback(self) -> None:
+        return None
+
+    def close(self) -> None:
+        return None
+
+
+def test_daily_counts_each_day_of_the_window(monkeypatch: pytest.MonkeyPatch) -> None:
+    class _NoIndex(Exception):
+        response = type("R", (), {"status_code": 403})()
+
+    answers = {
+        date(2026, 3, 1): _NoIndex(),
+        date(2026, 3, 2): CacheMiss("not cached"),
+        date(2026, 3, 3): RuntimeError("down"),
+        date(2026, 3, 4): [],
+    }
+
+    def _fetch(client: Any, day: date, **kw: Any) -> list[Any]:
+        got = answers[day]
+        if isinstance(got, Exception):
+            raise got
+        return got
+
+    monkeypatch.setattr(corpus_cli, "fetch_daily_index", _fetch)
+    result = corpus_cli.CorpusRunResult(mode="daily", applied=False)
+    assert corpus_cli._collect_daily_ciks(None, until=date(2026, 3, 4), days=4, result=result) == []
+    assert "index days: 1 read, 1 with none posted, 1 not cached" in result.summary
+    assert len(result.errors) == 1 and result.errors[0].startswith("2026-03-03")
+
+
+@pytest.mark.parametrize("blobs,lost", [([], 3), ([b"", b"x", b""], 2), ([b"x"] * 3, 0)])
+def test_embed_only_counts_the_chunks_left_without_a_vector(
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    blobs: list[bytes],
+    lost: int,
+) -> None:
+    class _Partial(NoOpEmbedder):
+        model_name = "stub-v1"
+
+        def embed_documents(self, texts: list[str]) -> list[bytes]:
+            return blobs
+
+    rows = [{"id": uuid4(), "security_id": uuid4(), "chunk_text": "t"} for _ in range(3)]
+    monkeypatch.setattr(corpus_cli, "connect", lambda: _Conn(rows))
+    monkeypatch.setattr(corpus_cli, "get_embedder", _Partial)
+    assert corpus_cli.main(["--embed-only"]) == (1 if lost else 0)
+    out = capsys.readouterr().out
+    assert f"({3 - lost} embedded)" in out
+    assert (f"ERROR: {lost} chunk(s) not embedded" in out) is bool(lost)
+
+
+def test_embed_only_with_no_provider_says_nothing_was_tried(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    monkeypatch.setattr(corpus_cli, "connect", lambda: _Conn([]))
+    monkeypatch.setattr(corpus_cli, "get_embedder", NoOpEmbedder)
+    assert corpus_cli.main(["--embed-only"]) == 0
+    assert "no embedding provider set: nothing embedded" in capsys.readouterr().out

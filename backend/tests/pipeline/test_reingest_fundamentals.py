@@ -23,6 +23,7 @@ from ingest.fundamentals import _quarters_from_rows, _stampable_usd_duration_row
 from pipeline import reingest_fundamentals as RF
 from pipeline.run_lock import EXIT_ALREADY_RUNNING, acquire_pass_lock
 from tests.fundamentals_fixtures import COMPANYFACTS_CIK, companyfacts_cache, companyfacts_revenue
+from tests.workspaces import new_workspace
 
 RFC_EX = "RevenueFromContractWithCustomerExcludingAssessedTax"
 
@@ -207,3 +208,30 @@ def test_the_cli_apply_exits_75_while_the_lock_is_held(db, world, monkeypatch, t
         assert _count(db) == before
     finally:
         held.release()
+
+
+def test_a_member_with_no_company_entry_and_an_unmatched_ticker_are_reported(db, world, capsys):
+    """Neither is planned, so neither may read as a clean run. The member's company sits outside the shared
+    company list (another tenant's row), the one way a bound member has no entry."""
+    other = new_workspace(db, "elsewhere")
+    stray = uuid.uuid4()
+    with db.cursor() as cur:
+        cur.execute(
+            "INSERT INTO security_master (id, tenant_id, ticker, valid_from) VALUES (%s, %s, %s, %s)",
+            (stray, other, "ZZSTRAY", "2020-01-01"),
+        )
+    _thesis(db, [("ZZSTRAY", stray)])
+    res = RF.reingest_fundamentals(db, client=_client(world))
+    assert res.missing == [stray] and res.unmatched == []
+    assert stray not in {c.security_id for c in res.companies}
+    RF.report(res)
+    assert "NOT PLANNED: 1 basket member(s) with no entry in the company list" in (
+        capsys.readouterr().out
+    )
+
+    res = RF.reingest_fundamentals(db, client=_client(world), tickers=["vicr", "zztypo"])
+    assert [c.ticker for c in res.companies] == ["VICR"] and res.unmatched == ["ZZTYPO"]
+    RF.report(res)
+    assert "1 named ticker(s) match no company in the baskets read: ZZTYPO" in (
+        capsys.readouterr().out
+    )
