@@ -8,6 +8,7 @@ is recorded. A row is a ``Skip`` (a filing), a ``MissingCompany`` (no company-li
 
 from __future__ import annotations
 
+from collections import Counter
 from collections.abc import Collection, Iterable, Iterator
 from dataclasses import dataclass
 from datetime import date
@@ -202,6 +203,21 @@ class SkipReporter:
                 cik=self.cik,
             )
         )
+
+    def parts(
+        self,
+        kind: str,
+        accession: str,
+        dropped: Iterable[str],
+        *,
+        form: str | None = None,
+        filed: date | str | None = None,
+    ) -> None:
+        """Report one filing read without some of its parts, each named by a fixed phrase in ``dropped``;
+        nothing when none was dropped."""
+        said = [f"{n} x {what}" if n > 1 else what for what, n in Counter(dropped).items()]
+        if said:
+            self.skip(kind, accession, "; ".join(said), form=form, filed=filed)
 
 
 def listed_date(value: date | str | None) -> date | None:

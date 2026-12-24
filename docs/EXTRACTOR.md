@@ -44,6 +44,11 @@ candidate: [PLATFORM_VALUES](PLATFORM_VALUES.md). When the machine runs it:
   can apply a count or confirm a split with no person looking is broad and stays broad: when it is unsure the
   reading goes to the steward's queue, and the queue is made quick to work, never the guard narrowed.
 
+- **What a reader leaves out is reported, never guessed.** A part it cannot read (a dated ADS ratio change with no
+  ratio, an ADR program ending or a tagged 6-K with no date, a printed continuing or discontinued cash flow, a cash
+  figure tagged with two values) changes no candidate, flag or note. Background extraction and Extract now report it
+  to the steward's issue log by company and filing (`share_count_part_unread`, `cash_part_unread`).
+
 ## Callers
 
 | Caller | Who | Entry | Gets |

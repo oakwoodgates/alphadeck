@@ -279,7 +279,10 @@ by seam), a Slack message that did not go or went without part of itself
 reason, never a card name; [FEED_LOOP](FEED_LOOP.md), "Notifications"), a failed change stamp
 (`change_stamp_failed`, per company), a part of a nightly run's record that could not be written
 (`run_record_not_saved`, by part), a card's Gardener check in which a read or a save failed (`gardener_unfinished`), a
-new company's data load that did not start (`member_load_not_started`) and sign-in and access events (area `access`, [AUTH](AUTH.md), "Sign-in protections"). The cron sidecar's scheduled
+new company's data load that did not start (`member_load_not_started`), a filing read in part
+(`share_count_part_unread`, `cash_part_unread` and `split_part_unread`, each per filing with its company;
+`form4_rows_undated` and `schedule13_stake_unread`, by count from the nightly and per filing from a company's first load;
+`purity_exhibit_unread`, which never names the company) and sign-in and access events (area `access`, [AUTH](AUTH.md), "Sign-in protections"). The cron sidecar's scheduled
 steps write status files instead, since a job that failed because Postgres was down could not report into it:
 `data/cron_steps/<step>.json` with the step, its exit status, the UTC time, the seconds and a state, rewritten on
 every run (`note_step` in `scripts/daily_cron.sh`; read by `pipeline/cron_steps.py`). The boot's age-gated backup

@@ -32,6 +32,8 @@ from ingest.edgar.client import EdgarClient
 from ingest.edgar.converts import clean_filing_text, visible_text
 from ingest.edgar.share_age import apply_age_limit
 from ingest.edgar.submissions import fetch_submissions, filings_of
+from skips.kinds import CASH_PART_UNREAD
+from skips.tally import SkipReporter
 
 # ---------------------------------------------------------------------------------------------------------
 # companyfacts helpers
@@ -2510,12 +2512,13 @@ def _filing_cash(
     late: list[str],
     cfg: ExtractorConfig,
     prior: PriorFiling | None = None,
+    dropped: list[str] | None = None,
 ) -> _FilingCash | None:
     """companyfacts' facts with the cited document's own cash, investment and operating-cash-flow
     rows at the period end added beside them (``_add_rows``), for a companyfacts ``late`` on the
     cited period. None when the document tags neither cash nor operating cash flow there. With
     ``cash_auto_companyfacts_behind``, also the reconciliation lines and the ``prior`` 10-Q's
-    same-start year to date.
+    same-start year to date. ``dropped``: ``_add_rows``'s.
     """
     pe = period_end.isoformat()
     a2 = cfg.cash_auto_companyfacts_behind
@@ -2535,14 +2538,14 @@ def _filing_cash(
             continue  # quiet: another date's balance
         found.setdefault(k, set()).add(f.value)  # type: ignore[arg-type]
     us = dict(facts.get("us-gaap", {}))
-    added = _add_rows(facts, us, found, pe, filed.isoformat() if filed else "")
+    added = _add_rows(facts, us, found, pe, filed.isoformat() if filed else "", dropped)
     if not any(c in _FILING_DURATIONS or c in {x for _, x in _CASH} for c, _, _ in added):
         return None
     from_prior: list[tuple[str, str | None, float]] = []
     if a2 and prior is not None:
         starts = {s for c, s, _ in added if c in _FILING_DURATIONS and s}
         from_prior = _add_rows(
-            facts, us, _prior_durations(prior, starts), prior.period_end.isoformat(), ""
+            facts, us, _prior_durations(prior, starts), prior.period_end.isoformat(), "", dropped
         )
     merged = {**facts, "us-gaap": us}
     # an equity balance is read only for the composition's guard, which names it when it applies
@@ -2584,14 +2587,21 @@ def _add_rows(
     found: dict[tuple[str, str | None], set[float]],
     end: str,
     filed: str,
+    dropped: list[str] | None = None,
 ) -> list[tuple[str, str | None, float]]:
     """Add each (concept, start) -> value read from a document to ``us`` as a companyfacts-shaped row ending ``end``,
-    unless companyfacts carries that concept and period already or the document tags it with two values.
+    unless companyfacts carries that concept and period already or the document tags it with two values
+    (``dropped`` collects those).
     """
     added: list[tuple[str, str | None, float]] = []
     for (concept, start), vals in found.items():
         on_file = _rows(facts, "us-gaap", concept, "USD")
-        if len(vals) != 1 or any(r["end"] == end and r.get("start") == start for r in on_file):
+        if any(r["end"] == end and r.get("start") == start for r in on_file):
+            continue  # quiet: companyfacts already has this figure
+        if len(vals) != 1:
+            if dropped is not None:
+                figure = "balance" if start is None else "cash flow figure"
+                dropped.append(f"a {figure} at {end} tagged with more than one value")
             continue
         row: dict[str, Any] = {"end": end, "val": vals.pop(), "accn": "", "form": ""}
         row["filed"] = filed
@@ -2700,17 +2710,18 @@ def _cash_candidate(
     raw: str | None,
     filed: date | None,
     prior: PriorFiling | None = None,
+    dropped: list[str] | None = None,
 ) -> ExtractedFact:
     """The cash candidate: ``_cash_burn`` over companyfacts, plus the ``raw`` document's own rows
     when companyfacts is behind the cited period (``_filing_cash``). A FLAG's note adds
-    ``_cash_evidence``, which never sets a figure, flag or tier.
+    ``_cash_evidence``, which never sets a figure, flag or tier. ``dropped``: ``_add_rows``'s.
     """
     if raw is None:
         return _cash_burn(facts, tenq_text, ref, period_end, cfg, source)
     late = _companyfacts_late(facts, period_end, cfg)
     contexts = inline_xbrl.read_contexts(raw) if late else None
     filing = (
-        _filing_cash(facts, raw, contexts, period_end, filed, late, cfg, prior)
+        _filing_cash(facts, raw, contexts, period_end, filed, late, cfg, prior, dropped)
         if contexts is not None
         else None
     )
@@ -2839,6 +2850,7 @@ def extract_facts(
     tenq_filed: date | None = None,
     tenq_prior: PriorFiling | None = None,
     class_terms: ClassTerms | None = None,
+    cash_dropped: list[str] | None = None,
 ) -> list[ExtractedFact]:
     """Pure, deterministic: companyfacts and the two filing texts -> the purity, shares and cash
     candidates.
@@ -2846,7 +2858,7 @@ def extract_facts(
     The ``tenq_*`` arguments are the VALUES filing, a 10-Q or a 10-K (``values_form``). ``tenq_raw``
     is its raw document and ``tenq_filed`` its filing date; without them the candidates come from
     companyfacts and text only. ``tenq_prior``: the previous 10-Q. ``class_terms``: the newest
-    annual report (``_weigh``).
+    annual report (``_weigh``). ``cash_dropped``: ``_add_rows``.
     """
     facts = companyfacts["facts"]
     cash_source = "10-k" if values_form == "10-K" else "10-q"
@@ -2872,6 +2884,7 @@ def extract_facts(
             raw=tenq_raw,
             filed=tenq_filed,
             prior=tenq_prior,
+            dropped=cash_dropped,
         ),
     ]
 
@@ -2979,11 +2992,12 @@ def extract_for_security(
     *,
     cfg: ExtractorConfig = DEFAULT_EXTRACTOR_CONFIG,
     values_only: bool = False,
+    skips: SkipReporter | None = None,
 ) -> list[ExtractedFact]:
     """Live (cache-first) wrapper: CIK -> companyfacts + the latest 10-Q and/or 10-K -> candidates;
     an empty list when the issuer has no 10-Q or 10-K. Shares and cash cite the newer filing
     (``_newer``); purity prefers the 10-K (``values_only``: the values filing). Each document is
-    read at most once, and only when a candidate needs it."""
+    read at most once, and only when a candidate needs it. ``skips``: cash left out."""
     cik = int(cik)
     cf = client.get_json(
         companyfacts_url(cik),
@@ -3008,6 +3022,9 @@ def extract_for_security(
         else _read_filing(client, cik, purity_row)
     )
 
+    dropped: list[str] = []
+    told: dict[str, Any] = {} if skips is None else {"cash_dropped": dropped}
+
     def run(terms: ClassTerms | None = None) -> list[ExtractedFact]:
         return extract_facts(
             cf,
@@ -3022,10 +3039,18 @@ def extract_for_security(
             tenq_raw=v.raw,
             tenq_filed=v.filed,
             tenq_prior=prior,
-            **({"class_terms": terms} if terms is not None else {}),
+            **({"class_terms": terms} if terms is not None else told),
         )
 
     facts = run()
+    if skips is not None:
+        skips.parts(
+            CASH_PART_UNREAD,
+            values_row["accession"],
+            dropped,
+            form="10-K" if values_row is tenk else "10-Q",
+            filed=values_row["filed"],
+        )
     # THE ANNUAL REPORT AS A SECOND SOURCE OF CLASS TERMS: a 10-Q rarely restates the class rights
     # its 10-K states. Only when the share count leaves a class unread and the newest 10-K is
     # another filing: one more document (cache-first, ``forms/`` cached forever; already read when
@@ -3079,12 +3104,14 @@ def extract_with_annual_fallback(
     cfg: ExtractorConfig = DEFAULT_EXTRACTOR_CONFIG,
     values_only: bool = False,
     today: date | None = None,
+    skips: SkipReporter | None = None,
 ) -> ExtractionResult:
     """The extract route's entry: the periodic path (``extract_for_security``, with the share-count
     age limit) unless ``_takes_annual_path``, else the annual 20-F/40-F path. The path is chosen
     from submissions first, because the periodic path fetches companyfacts, which some annual filers
-    lack. ``today`` None means the market date.
+    lack. ``today`` None means the market date. ``skips`` takes each filing a part of which was left out.
     """
+    told: dict[str, Any] = {} if skips is None else {"skips": skips}
     cik = int(cik)
     subs = fetch_submissions(client, cik)
     if not _takes_annual_path(subs):
@@ -3093,7 +3120,7 @@ def extract_with_annual_fallback(
         return ExtractionResult(
             facts=[
                 apply_age_limit(f, day, cfg)
-                for f in extract_for_security(client, cik, cfg=cfg, values_only=values_only)
+                for f in extract_for_security(client, cik, cfg=cfg, values_only=values_only, **told)
             ]
         )
     # Lazy import keeps the module DAG acyclic: the annual modules import this module's URL helpers.
@@ -3102,8 +3129,8 @@ def extract_with_annual_fallback(
     from ingest.edgar.annual_runway import annual_facts_for_security
 
     if today is None:  # the production call, unchanged
-        return annual_facts_for_security(client, cik, cfg=cfg)
-    return annual_facts_for_security(client, cik, cfg=cfg, today=today)
+        return annual_facts_for_security(client, cik, cfg=cfg, **told)
+    return annual_facts_for_security(client, cik, cfg=cfg, today=today, **told)
 
 
 # --- a successor issuer's CIK lineage ----------------------------------------------------------
@@ -3174,13 +3201,13 @@ def from_predecessor(result: ExtractionResult, filer: int, current: int) -> Extr
 
 
 def _annual_purity_for_subs(
-    client: EdgarClient, cik: int, subs: dict[str, Any]
+    client: EdgarClient, cik: int, subs: dict[str, Any], *, dropped: list[str] | None = None
 ) -> ExtractionResult:
     """Locate segment footnote and Item 4 business passages from an annual foreign filer's latest 20-F/40-F.
 
-    Always returns a ``Tier.HUMAN`` candidate with ``value=None`` (the extractor locates evidence; the operator
-    authors the purity percentage). For 40-F wrappers whose financial statements live in an EX-99 exhibit, falls
-    back to ``statement_sources.resolve_statements`` when the primary document has no numeric segment passages.
+    Always a ``Tier.HUMAN`` candidate with ``value=None`` (the operator authors the purity percentage). With no
+    numeric segment passages in the primary document (a 40-F wrapper), falls back to the statements exhibit
+    (``statement_sources.resolve_statements``); ``dropped`` collects the error's class when that fails.
     """
     best: tuple[date, str, dict[str, str]] | None = None
     for form in _ANNUAL_FORMS:
@@ -3233,8 +3260,9 @@ def _annual_purity_for_subs(
                     seg_passages = ex_seg
                     has_numeric_seg = any(bool(_SEG_NUM_RE.search(p.excerpt)) for p in seg_passages)
                     winning_ref = resolved.source_ref
-        except Exception:  # noqa: BLE001 — fail-open to primary document passages
-            pass
+        except Exception as exc:  # noqa: BLE001 — fail-open to primary document passages
+            if dropped is not None:
+                dropped.append(type(exc).__name__)
 
     biz_passage = _locate(
         text,
@@ -3278,12 +3306,16 @@ def _annual_purity_for_subs(
 
 
 def extract_purity_for_security(
-    client: EdgarClient, cik: str | int, *, include_annual: bool = False
+    client: EdgarClient,
+    cik: str | int,
+    *,
+    include_annual: bool = False,
+    dropped: list[str] | None = None,
 ) -> ExtractionResult:
     """A plain user's extract: the purity candidate alone (share count and cash are steward-decided
     platform values). An annual-path company gets ``no-annual-filing`` with no 20-F/40-F, else
     ``purity-not-covered`` unless ``include_annual``, which locates passages in its annual document
-    (``_annual_purity_for_subs``).
+    (``_annual_purity_for_subs``, which ``dropped`` goes to).
     """
     cik = int(cik)
     subs = fetch_submissions(client, cik)
@@ -3293,7 +3325,7 @@ def extract_purity_for_security(
             return ExtractionResult(facts=[], empty_reason="no-annual-filing")
         if not include_annual:
             return ExtractionResult(facts=[], empty_reason="purity-not-covered")
-        return _annual_purity_for_subs(client, cik, subs)
+        return _annual_purity_for_subs(client, cik, subs, dropped=dropped)
     row = next(iter(filings_of(subs, "10-K")), None) or next(iter(filings_of(subs, "10-Q")))
     cf = client.get_json(companyfacts_url(cik), f"companyfacts/CIK{cik:010d}.json")
     ref, text, period_end = _read_filing(client, cik, row)

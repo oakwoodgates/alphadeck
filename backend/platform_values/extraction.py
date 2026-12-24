@@ -18,6 +18,7 @@ from uuid import UUID
 
 import psycopg
 
+from db import ops_issue
 from db.write_lock import CompanyLockBusy
 from domain.market_time import market_date_of, market_tz
 from domain.platform_values import FACT_TYPES, FactType, ValueState
@@ -34,6 +35,7 @@ from platform_values.state import awaiting
 from repositories import platform_extraction_repo as repo
 from repositories import platform_value_repo as value_repo
 from securities import cik_lineage
+from skips.tally import Skip, SkipTally
 
 # The forms the extractor chooses from. Exact match: an amendment (10-Q/A) or a current report is never read.
 PERIODIC_FORMS: tuple[str, ...] = ("10-Q", "10-K", "20-F", "40-F")
@@ -548,7 +550,8 @@ def extract_one(
 ) -> AttemptResult:
     """Extract one company's platform values and append exactly one attempt row: ``done``, ``error``, ``busy`` or
     ``skipped`` (no CIK). It fetches with no transaction open, over the company's CIK lineage, and only then calls
-    the machine writer, which takes the company lock. Only a failure to write the attempt row propagates.
+    the machine writer, which takes the company lock. A filing read in part goes to the
+    issue log. Only a failure to write the attempt row propagates.
     """
     conn.rollback()
     before = _fetches(client)
@@ -558,6 +561,7 @@ def extract_one(
     status: AttemptStatus = "done"
     outcomes: Mapping[str, MachineOutcome] = {}
     err = detail = None
+    unread: SkipTally[Skip] = SkipTally()
     try:
         preds = cik_lineage.predecessor_ciks(conn, [company.security_id]).get(
             company.security_id, ()
@@ -570,7 +574,14 @@ def extract_one(
         )
         filer = lineage_filer(client, ciks)
         result = from_predecessor(
-            extract_with_annual_fallback(client, filer, values_only=True), filer, int(company.cik)
+            extract_with_annual_fallback(
+                client,
+                filer,
+                values_only=True,
+                skips=unread.reporter(security_id=company.security_id, ticker=company.ticker),
+            ),
+            filer,
+            int(company.cik),
         )
         outcomes = record_extraction(
             conn,
@@ -581,6 +592,8 @@ def extract_one(
             cik=company.cik if filer == int(company.cik) else str(filer),
             fact_types=company.fact_types,
         )
+        # only once the reading is recorded: a busy or failed attempt is retried and reports then
+        ops_issue.report_filings(unread)
     except CompanyLockBusy:
         status, detail = (
             "busy",

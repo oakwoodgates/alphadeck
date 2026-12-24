@@ -24,7 +24,7 @@ from domain.settings import get_settings
 from ingest.edgar.acceptance import public_date
 from ingest.edgar.form8k import filing_acceptance, filing_index_url
 from ingest.edgar.submissions import SCHEDULE13_D_FORMS, form4_doc_url
-from skips.kinds import SCHEDULE13_IDENTITY, SCHEDULE13_OUTBOUND
+from skips.kinds import SCHEDULE13_IDENTITY, SCHEDULE13_OUTBOUND, SCHEDULE13_STAKE_UNREAD
 from skips.tally import SkipReporter
 
 
@@ -58,13 +58,14 @@ def _norm_cik(raw: str | None) -> str | None:
     return s.zfill(10)
 
 
-def parse_structured_cover(xml_text: str) -> dict[str, Any]:
+def parse_structured_cover(xml_text: str, *, unread: list[str] | None = None) -> dict[str, Any]:
     """The structured-era 13D/G cover from the raw ``primary_doc.xml``: ``{filer_cik, filer_name,
     pct_owned, subject_cik}``.
 
     The first reporting person is the lead filer; its CIK falls back to the first ``cik`` element.
-    ``pct_owned`` is None when not numeric. ``subject_cik`` is the cover's ``issuerCIK``, the
-    schedule's true subject. ``dateOfEvent`` is never read: a filing is known from its public date.
+    ``pct_owned`` is the first numeric percent, else None; ``unread`` collects those not numbers.
+    ``subject_cik`` is the cover's ``issuerCIK``. ``dateOfEvent`` is never read: a filing is known from its
+    public date.
     """
     root = ET.fromstring(xml_text)
     filer_cik: str | None = None
@@ -92,6 +93,8 @@ def parse_structured_cover(xml_text: str) -> dict[str, Any]:
                 pct = float(text.rstrip("%").strip())
             except ValueError:
                 pct = None  # a non-numeric percent field stays evidence-absent, never guessed
+                if unread is not None:
+                    unread.append(text)
     return {
         "filer_cik": filer_cik or fallback_cik,
         "filer_name": filer_name,
@@ -144,13 +147,15 @@ def parse_sgml_subject_cik(txt: str) -> str | None:
     return None
 
 
-def _fetch_identity(client, cik: str | int, filing: dict[str, Any]) -> dict[str, Any] | None:
+def _fetch_identity(
+    client, cik: str | int, filing: dict[str, Any], *, unread: list[str] | None = None
+) -> dict[str, Any] | None:
     """Fetch and parse one filing's filer identity, or ``None`` for a classic-era 13G (not fetched).
 
     The structured era reads the raw ``primary_doc.xml``; a classic-era 13D-family filing reads the
     ``{accession}.txt`` SGML header; both are cached under ``forms/``. The dict carries
     ``subject_cik`` (None when unresolved). Raises on a fetch or parse failure; the caller stores
-    the row with NULL identity."""
+    the row with NULL identity. ``unread``: ``parse_structured_cover``'s."""
     primary_doc = filing.get("primary_doc") or ""
     accession = filing["accession"]
     if primary_doc.lower().endswith(".xml"):
@@ -158,7 +163,7 @@ def _fetch_identity(client, cik: str | int, filing: dict[str, Any]) -> dict[str,
         xml = client.get_text(
             form4_doc_url(cik, accession, primary_doc), f"forms/{accession}/{doc}"
         )
-        return parse_structured_cover(xml)
+        return parse_structured_cover(xml, unread=unread)
     if is_13d_family(filing["form"]):
         nodash = accession.replace("-", "")
         url = f"{get_settings().sec_archives_base}/{int(cik)}/{nodash}/{accession}.txt"
@@ -219,6 +224,7 @@ def ingest_schedule13(
     for f in filings:
         filed = date.fromisoformat(f["filed"])
         prior = existing.get(f["accession"])
+        unread: list[str] = []  # the cover's percents that are not numbers
         if prior is not None and (prior["filer_cik"] or prior["filer_name"]):
             # identity already on the tape — reuse it (no fetch; nothing to resolve)
             identity: dict[str, Any] | None = {
@@ -228,7 +234,7 @@ def ingest_schedule13(
             }
         else:
             try:
-                identity = _fetch_identity(client, cik, f)
+                identity = _fetch_identity(client, cik, f, unread=unread)
             except Exception as e:  # noqa: BLE001 — one filing's identity failure, never the leg's
                 identity = None
                 identity_skipped += 1
@@ -253,6 +259,14 @@ def ingest_schedule13(
                     other_cik=_norm_cik(subj),
                 )
             continue
+        if unread and skips is not None:
+            skips.skip(
+                SCHEDULE13_STAKE_UNREAD,
+                f["accession"],
+                f"the percent of class reads {unread[0][:60]!r}",
+                form=f["form"],
+                filed=filed,
+            )
         if prior is not None and (
             prior["form"] == f["form"]
             and prior["filed"] == filed

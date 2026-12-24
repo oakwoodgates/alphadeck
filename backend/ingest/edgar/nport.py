@@ -29,6 +29,8 @@ _HREF_CIK = re.compile(r"/Archives/edgar/data/(\d+)/")
 # 40 covers ~10 years; an ``asof`` older than the window honestly resolves to None (no filing knowable).
 _ATOM_COUNT = 40
 
+NO_ACCESSION = "no accession"
+
 
 @dataclass(frozen=True)
 class NportFilingRef:
@@ -86,25 +88,32 @@ def latest_nport_accession(
     *,
     asof: date | None = None,
     skips: SkipReporter | None = None,
+    dropped: list[str] | None = None,
 ) -> NportFilingRef | None:
-    """Locate the series' latest N-PORT filing (one ATOM fetch, mutable-cached ``browse-nport/`` key).
+    """The series' latest N-PORT filing (one ATOM fetch, mutable-cached), or ``None``.
 
-    Only filings with ``filed <= asof`` are candidates (#1). Pick = newest ``filed``; a same-day
-    NPORT-P/A beats its original; the accession breaks any remaining tie. ``None`` when none is
-    knowable. A filing whose date does not read is no candidate and is reported to ``skips``.
+    Only ``filed <= asof`` counts (#1). The newest ``filed`` wins, a same-day NPORT-P/A before its original,
+    then the accession. An unusable entry may be newer than the pick: ``skips`` takes one with no readable
+    date, ``dropped`` the accession (or ``NO_ACCESSION``) of one with no accession or trust link.
     """
     atom = client.get_text(browse_nport_url(series_id), f"browse-nport/{series_id}.atom")
     candidates: list[tuple[date, bool, str, NportFilingRef]] = []
     for entry in ET.fromstring(atom).findall("{*}entry"):
         content = entry.find("{*}content")
         if content is None:
+            if dropped is not None:
+                dropped.append(NO_ACCESSION)
             continue
         accession = (content.findtext("{*}accession-number") or "").strip()
         filed_raw = (content.findtext("{*}filing-date") or "").strip()
         ftype = (content.findtext("{*}filing-type") or "").strip()
         href = (content.findtext("{*}filing-href") or "").strip()
-        if not accession or not ftype.startswith("NPORT-P"):
-            continue  # defensive: a malformed entry is skipped, never a crash
+        if not ftype.startswith("NPORT-P"):
+            continue  # quiet: another form, not a holdings report
+        if not accession:
+            if dropped is not None:
+                dropped.append(NO_ACCESSION)
+            continue
         filed = filed_or_report(
             filed_raw, skips, accession=accession, form=ftype, source="SEC's fund filing list"
         )
@@ -113,8 +122,10 @@ def latest_nport_accession(
         if asof is not None and filed > asof:
             continue  # quiet: not public yet at ``asof``
         cik_m = _HREF_CIK.search(href)
-        if cik_m is None:
-            continue  # no trust CIK -> no archives URL to fetch; skip visibly-nothing, never guess
+        if cik_m is None:  # no trust CIK, so no archives URL to fetch; never guessed
+            if dropped is not None:
+                dropped.append(accession)
+            continue
         ref = NportFilingRef(
             accession=accession,
             filed=filed,
@@ -204,7 +215,7 @@ def parse_nport_holdings(xml: str) -> NportReport:
         try:
             pct_val = to_float(_clean(sec.findtext("{*}pctVal")))
         except ValueError:
-            pct_val = None
+            pct_val = None  # quiet: the holding is still matched and listed; its weight shows blank
         holdings.append(
             Holding(
                 name=_clean(sec.findtext("{*}name")),

@@ -75,6 +75,8 @@ from pipeline.run_lock import EXIT_ALREADY_RUNNING, PassAlreadyRunning, acquire_
 from pipeline.split_basis import _UNION
 from repositories import data_repair_repo, split_history_repo, split_repo
 from repositories.split_repo import AUTHOR_BACKFILL, SplitVersion, content_of, decision_values
+from skips.kinds import SPLIT_PART_UNREAD
+from skips.tally import Skip, SkipTally
 
 _log = logging.getLogger("alphadeck.backfill_splits")
 
@@ -293,6 +295,8 @@ class BackfillResult:
     stored_not_seen: int = 0
     sec_live_fetches: int = 0
     submissions_failed: dict[str, str] = field(default_factory=dict)
+    # the filings read without some of their parts
+    left_out: tuple[Skip, ...] = ()
     applied: bool = False
     appended: int = 0
     rows_before: int | None = None
@@ -594,18 +598,27 @@ def screen_of(ref: FilingRef) -> str:
 
 
 def extract_for(
-    documents: list[FilingDocument], ref: FilingRef, *, known: tuple[KnownSplit, ...] = ()
+    documents: list[FilingDocument],
+    ref: FilingRef,
+    *,
+    known: tuple[KnownSplit, ...] = (),
+    dropped: list[str] | None = None,
 ) -> SplitExtraction:
     """The extraction of one filing's documents, read as ``screen_of`` says, knowing the company's confirmed
-    splits in effect by then (``known``, ``known_for``). Pure."""
+    splits in effect by then (``known``, ``known_for``). ``dropped`` collects what the reader left out. Pure.
+    """
     screen = screen_of(ref)
     if screen == SCREEN_CATCH_ALL:
-        return extract_split(documents, filed=ref.filed, known=known)
+        return extract_split(documents, filed=ref.filed, known=known, dropped=dropped)
     if screen in (SCREEN_RESTATED, SCREEN_WIDE):
         return extract_split_screened(
-            documents, filed=ref.filed, wide=screen == SCREEN_WIDE, known=known
+            documents,
+            filed=ref.filed,
+            wide=screen == SCREEN_WIDE,
+            known=known,
+            dropped=dropped,
         )
-    return extract_split(documents, known=known)
+    return extract_split(documents, known=known, dropped=dropped)
 
 
 # the extraction memo's tag per screen (a catch-all reading is keyed apart: its items may resolve after a first
@@ -637,13 +650,14 @@ def read_filing(
     *,
     memo_dir: Path | None = None,
     known: tuple[KnownSplit, ...] = (),
+    dropped: list[str] | None = None,
 ) -> SecEvidence:
     """Fetch one filing's full submission through the EDGAR client and extract its split statement,
     read as ``screen_of`` says (``extract_for``).
 
-    ``memo_dir``: the extraction of an immutable filing by this exact extractor
-    (``EXTRACTOR_VERSION``) is kept as a small JSON there and served instead of re-reading the
-    document; the key carries the screen and the known splits."""
+    ``memo_dir``: the extraction by this exact extractor (``EXTRACTOR_VERSION``) is kept as a small
+    JSON there and served instead of re-reading the document; the key carries the screen and the known splits. ``dropped`` collects what a fresh
+    read left out."""
     tag = _MEMO_TAG[screen_of(ref)] + _known_tag(known)
     memo = memo_dir / f"{ref.accession}.{EXTRACTOR_VERSION}{tag}.json" if memo_dir else None
     x = _memo_load(memo) if memo is not None and memo.exists() else None
@@ -660,7 +674,7 @@ def read_filing(
                 _filing_url(cik, ref.accession), f"forms/{ref.accession}/{ref.accession}.txt"
             )
             docs = submission_documents(raw)
-        x = extract_for(docs, ref, known=known)
+        x = extract_for(docs, ref, known=known, dropped=dropped)
         if memo is not None:
             _memo_save(memo, x)
     return evidence_of(x, ref, url=filing_index_url(cik, ref.accession))
@@ -715,6 +729,8 @@ class SecReader:
         # each filing's ADR-termination reading (``adr_reading``), read once a run; ``None`` =
         # unreadable
         self.adr: dict[str, AdrReading | None] = {}
+        # the filings read without some of their parts; the caller reports them
+        self.skips: SkipTally[Skip] = SkipTally()
 
     def index(self, m: Member) -> dict[str, Any] | None:
         """The company's submissions index (``None`` when it has no CIK or the read failed)."""
@@ -770,6 +786,7 @@ class SecReader:
             key = acc + _known_tag(known)
             self.read_here.add(key)
             if key not in self.evidence:
+                dropped: list[str] = []
                 try:
                     self.evidence[key] = read_filing(
                         self.edgar,
@@ -777,7 +794,9 @@ class SecReader:
                         refs[acc],
                         memo_dir=self.memo_dir,
                         known=known,
+                        dropped=dropped,
                     )
+                    self._left_out(m, refs[acc], dropped)
                 except Exception as e:
                     if not _tolerable(e):
                         raise
@@ -790,6 +809,11 @@ class SecReader:
                 read.append(ev)
         return read, unread
 
+    def _left_out(self, m: Member, ref: FilingRef, dropped: list[str]) -> None:
+        self.skips.reporter(security_id=m.security_id, ticker=m.ticker).parts(
+            SPLIT_PART_UNREAD, ref.accession, dropped, form=ref.form, filed=ref.filed
+        )
+
     def adr_readings(self, m: Member, refs: dict[str, FilingRef]) -> list[AdrReading]:
         """Each filing's ADR-termination reading (``adr_reading``) over ``refs``, the same documents
         ``read_filing`` reads through the same EDGAR client and cache keys. A filing that cannot be read is
@@ -797,8 +821,10 @@ class SecReader:
         out: list[AdrReading] = []
         for acc in sorted(refs):
             if acc not in self.adr:
+                dropped: list[str] = []
                 try:
-                    self.adr[acc] = adr_reading(self.edgar, m.cik, refs[acc])  # type: ignore[arg-type]
+                    self.adr[acc] = adr_reading(self.edgar, m.cik, refs[acc], dropped=dropped)  # type: ignore[arg-type]
+                    self._left_out(m, refs[acc], dropped)
                 except Exception as e:  # quiet: no termination read, so the split stays in review
                     if not _tolerable(e):
                         raise
@@ -819,9 +845,12 @@ class AdrReading:
     pairs: tuple[frozenset[int], ...]
 
 
-def adr_reading(client: EdgarClient, cik: str, ref: FilingRef) -> AdrReading:
+def adr_reading(
+    client: EdgarClient, cik: str, ref: FilingRef, *, dropped: list[str] | None = None
+) -> AdrReading:
     """Fetch one filing as ``read_filing`` does (a wide periodic report's primary document, else the full
-    submission) and read its ADR-termination sentences and stated ADS ratios. Reads only."""
+    submission) and read its ADR-termination sentences and stated ADS ratios. ``dropped`` collects an
+    ending with no date when the filing dates none (``ads_ratio.read_terminations``). Reads only."""
     if ref.form in PRIMARY_ONLY_FORMS and ref.primary:
         raw = client.get_text(
             _document_url(cik, ref.accession, ref.primary),
@@ -834,10 +863,11 @@ def adr_reading(client: EdgarClient, cik: str, ref: FilingRef) -> AdrReading:
         )
         texts = [split_filing.document_text(d.raw) for d in submission_documents(raw)]
     terms: list[AdrTerminationEvidence] = []
+    undated: list[str] = []
     ratios: set[Fraction] = set()
     pairs: set[frozenset[int]] = set()
     for text in texts:
-        for t in ads_ratio.read_terminations(text):
+        for t in ads_ratio.read_terminations(text, dropped=undated):
             terms.append(
                 AdrTerminationEvidence(
                     accession=ref.accession,
@@ -850,6 +880,8 @@ def adr_reading(client: EdgarClient, cik: str, ref: FilingRef) -> AdrReading:
         exact, basis = ads_ratio.stated_magnitudes(text)
         ratios |= exact
         pairs |= basis
+    if dropped is not None and not terms:
+        dropped.extend(undated[:1])
     return AdrReading(tuple(terms), tuple(sorted(ratios)), tuple(pairs))
 
 
@@ -1280,6 +1312,7 @@ def backfill_splits(
         demote_forms=calloff_demote_forms(),
     )
     result.submissions_failed = dict(reader.submissions_failed)
+    result.left_out = reader.skips.rows()
     result.sec_live_fetches = edgar.live_fetches - fetches_before
 
     stored_by_sec: dict[UUID, list[SplitVersion]] = defaultdict(list)
@@ -1390,6 +1423,8 @@ def report(result: BackfillResult, *, out: Any = None) -> None:
         )
     for who, err in result.submissions_failed.items():
         w(f"  {who}: SEC filing index unread — {err}\n")
+    for skip in result.left_out:
+        w(skip.line() + "\n")
     st = result.by_status()
     w(
         f"MASSIVE.COM: {result.polygon_rows} rows in {result.polygon_pages} page(s) since "

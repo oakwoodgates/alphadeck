@@ -116,7 +116,7 @@ from repositories.candidate_repo import (
 from securities import cik_lineage, master
 from signals.base import PointInTimeData
 from signals.display import volume_regime
-from skips.kinds import GARDENER_UNFINISHED
+from skips.kinds import GARDENER_UNFINISHED, PURITY_EXHIBIT_UNREAD
 from workbench import (
     discovery_issues,
     discovery_skip_log,
@@ -2801,13 +2801,18 @@ def extract_candidate_purity(
 
     # End the read transaction before outbound SEC / LLM network requests.
     conn.rollback()
+    dropped: list[str] = []
     try:
         filer = lineage_filer(edgar, lineage)
         extraction = from_predecessor(
-            extract_purity_for_security(edgar, filer, include_annual=True), filer, int(cik)
+            extract_purity_for_security(edgar, filer, include_annual=True, dropped=dropped),
+            filer,
+            int(cik),
         )
     except Exception as exc:  # noqa: BLE001 — fail loudly with error contract
         raise errors.fail(502, SEC_FILINGS_UNREADABLE, exc, user=user) from exc
+    if dropped:  # a user's request: never says whose, or which company
+        ops_issue.report(PURITY_EXHIBIT_UNREAD, message=dropped[0])
 
     est_pct: float | None = None
     est_seg: str | None = None

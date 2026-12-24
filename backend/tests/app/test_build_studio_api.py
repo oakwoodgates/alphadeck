@@ -803,8 +803,9 @@ def test_manual_add_links_spin_out_extract_purity_and_gardener(env, monkeypatch,
     assert all(s["label"] != "Care Clinics" for s in r_rem.json()["segments"])
 
     # 3. Extract purity: writes ephemeral ~est ONLY onto thesis_candidate, NEVER fact_revenue_mix!
-    def _fake_extract(client, cik, *, include_annual=False):
+    def _fake_extract(client, cik, *, include_annual=False, dropped):
         assert include_annual is True
+        dropped.append("RuntimeError")
         return ExtractionResult(
             facts=[
                 ExtractedFact(
@@ -848,6 +849,9 @@ def test_manual_add_links_spin_out_extract_purity_and_gardener(env, monkeypatch,
     ext_body = r_ext.json()
     assert ext_body["candidate"]["est_purity_pct"] == 84.0
     assert ext_body["candidate"]["est_purity_segment"] == "Therapeutics"
+    # An exhibit it could not read is counted for the steward, with no user and no company.
+    (lost,) = [r for r in ops_issue_sink.reports if r.kind == "purity_exhibit_unread"]
+    assert (lost.message, lost.user_id, lost.security_id) == ("RuntimeError", None, None)
     assert ext_body["candidate"]["confirmed_purity_pct"] is None
     # Structural Invariant #3 proof: ZERO rows written to fact_revenue_mix!
     with db.cursor() as cur:
@@ -935,7 +939,7 @@ def test_sub_one_percent_purity_not_multiplied_and_stale_job_reaped(env, monkeyp
     studio = env["a"].get(f"/build/theses/{tid}/studio").json()
     cmps_cand_id = next(c["id"] for c in studio["candidates"] if c["ticker"] == "CMPS")
 
-    def _fake_extract(client, cik, *, include_annual=False):
+    def _fake_extract(client, cik, *, include_annual=False, **_):
         return ExtractionResult(
             facts=[
                 ExtractedFact(

@@ -21,6 +21,7 @@ from uuid import UUID
 
 import psycopg
 
+from db import ops_issue
 from db.write_lock import CompanyLockBusy, acquire_company_lock
 from domain.market_time import market_today
 from ingest import CacheMiss
@@ -225,6 +226,8 @@ def fill(
             out.companies.append(c)
             _fill_one(conn, reader, c, matched.get(m, []), asof=asof, apply=apply)
     finally:
+        if apply:
+            ops_issue.report_filings(reader.skips)
         # a run that appended journals it — even when a later company raised (its own transaction rolled back;
         # the companies before it are committed and must be on the journal)
         if apply and out.appended:

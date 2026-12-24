@@ -817,3 +817,30 @@ def test_no_call_path_module_names_the_background_extraction():
         "platform_extraction_attempt",
     )
     assert [p.name for p in files if any(n in p.read_text(encoding="utf-8") for n in names)] == []
+
+
+def test_a_filing_read_in_part_is_on_the_issue_log_once_the_reading_is_recorded(
+    db, monkeypatch, ops_issue_sink
+):
+    """The candidate and the attempt are the ones a whole read leaves; a failed reading reports nothing."""
+    sid, acc, client = _one_company(db)
+    ref = f"https://www.sec.gov/Archives/edgar/data/1001/{acc}/d.htm"
+
+    def partial(_client, _cik, *, skips, values_only=False, fail=False):
+        skips.parts("cash_part_unread", acc, ["a part"], form="10-Q")
+        if fail:
+            raise RuntimeError("SEC answered 503")
+        return ExtractionResult(facts=[_shares(ref), _cash(ref)])
+
+    monkeypatch.setattr(
+        ex, "extract_with_annual_fallback", lambda *a, **k: partial(*a, fail=True, **k)
+    )
+    got = ex.extract_one(db, _item(db, sid), client=client, wait_s=0, run_kind="backfill")
+    assert got.status == "error"
+    assert [r for r in ops_issue_sink.reports if r.kind == "cash_part_unread"] == []
+
+    monkeypatch.setattr(ex, "extract_with_annual_fallback", partial)
+    got = ex.extract_one(db, _item(db, sid), client=client, wait_s=0, run_kind="backfill")
+    assert (got.status, got.shares_reason, got.cash_reason) == ("done", "applied", "applied")
+    (rep,) = [r for r in ops_issue_sink.reports if r.kind == "cash_part_unread"]
+    assert (str(rep.security_id), rep.message) == (str(sid), f"10-Q {acc}: a part")
