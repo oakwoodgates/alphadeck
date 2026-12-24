@@ -272,7 +272,9 @@ local socket, never through `DATABASE_URL` or the app's login.
 
 A failure the platform catches and does not raise is counted in the steward's issue log (`ops_issue`,
 `backend/db/ops_issue.py`) beside its log line: a failed or cut-off model call (`model_call_failed`,
-`model_call_truncated`, by seam), a Slack message that did not go or went without part of itself
+`model_call_truncated`, by seam), a finished answer that could not be read (`model_answer_unreadable`, by seam), a
+model client built on the env default because the steward's route could not be read or used (`model_choice_not_used`,
+by seam), a Slack message that did not go or went without part of itself
 (`operator_slack_failed` on the operator's webhook, `message_not_sent` on a workspace's own; each by message kind and
 reason, never a card name; [FEED_LOOP](FEED_LOOP.md), "Notifications"), a failed change stamp
 (`change_stamp_failed`, per company), a part of a nightly run's record that could not be written
@@ -283,8 +285,10 @@ every run (`note_step` in `scripts/daily_cron.sh`; read by `pipeline/cron_steps.
 writes `backup_boot`, so a skip never hides a failed nightly `backup`; a step its kill switch turned off writes
 state `off`, and an undelivered `failure_page` stays on file until a newer one is lost. The
 reader flags a file older than its cadence allows (5 days nightly, 9 days weekly): display thresholds, not alarms. Admin's Issues tab shows both, read-only ([ADMIN](ADMIN.md), "Issues"); `python -m
-db.ops_issue list` prints the rows. The tab counts only the backend process's own lost reports: the cron
-container's are not visible from the API (its step files cover a failed job).
+db.ops_issue list` prints the rows. The log cannot hold its own failures: the tab's Facts count the
+reports the backend process lost since it started, whether one could not be queued, found the queue full or could not
+be written. The cron container's are not visible from the API (its step files cover a failed job), nor are a CLI's,
+which warns on its own terminal.
 
 ### Safety rules
 

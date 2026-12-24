@@ -21,9 +21,9 @@ __all__ = ["LLMClient", "LLMConfigError", "LLMUnavailable", "ToolSpec"]
 class LLMClient:
     """Cache-less, fail-open facade over one provider (Anthropic unless the model setting names another).
 
-    ``model`` may be written ``provider:model``; the prefix is read as a provider only when it is a registered
-    name, so a bare model id containing a colon stays a model id. ``provider=`` names it explicitly; an
-    unregistered name, or one that contradicts the model's prefix, raises ``LLMConfigError``."""
+    ``model`` may be ``provider:model``; the prefix counts only when registered, so a bare id may hold a colon.
+    ``provider=`` names it explicitly; an unregistered or contradicting name raises ``LLMConfigError``. ``seam`` is
+    the name an unreadable answer is counted under."""
 
     def __init__(
         self,
@@ -36,6 +36,7 @@ class LLMClient:
         base_url: str | None = None,
         max_retries: int | None = None,
         provider: str | None = None,
+        seam: str | None = None,
     ) -> None:
         self.allow_live = allow_live
         # operational dials default from Settings (the env-overridable home), overridable per call. `is None`
@@ -63,6 +64,7 @@ class LLMClient:
             base_url=base_url,
             max_retries=max_retries,
         )
+        self._provider.seam = seam
 
     @property
     def api_key(self) -> str | None:
