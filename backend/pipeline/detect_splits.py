@@ -26,6 +26,7 @@ from uuid import UUID
 
 import psycopg
 
+from db import ops_issue
 from domain.market_time import market_today, market_tz
 from domain.settings import get_settings
 from domain.split_calloffs import (
@@ -99,6 +100,7 @@ from repositories.split_repo import (
     content_of,
     decision_values,
 )
+from skips.tally import Skip
 
 _log = logging.getLogger("alphadeck.detect_splits")
 
@@ -1276,6 +1278,8 @@ class SplitDetector:
         self.calloff_demote_forms = calloff_demote_forms()
         self.planned: list[Planned] = []
         self.detections: list[SecurityDetection] = []
+        # the filings read without some of their parts
+        self.left_out: list[Skip] = []
 
     @classmethod
     def start(
@@ -1502,6 +1506,10 @@ class SplitDetector:
                 )
             return len(todo)
         finally:
+            # also when the check raised: a filing's reading is kept on disk and reports nothing again
+            self.left_out.extend(reader.skips)
+            if self.apply:  # a dry run prints them
+                ops_issue.report_filings(reader.skips)
             self.result.duration_s += perf_counter() - t0
 
     def fault(self, sec: Any, exc: BaseException) -> None:
@@ -1684,6 +1692,8 @@ def print_plan(detector: SplitDetector, *, out: Any = None) -> None:
         + " · ".join(f"{k} {v}" for k, v in sorted(by.items()))
         + f" · unplaced {len(detector.result.unplaced)}\n"
     )
+    for skip in detector.left_out:
+        w(skip.line() + "\n")
     for line in detector.result.report_lines():
         w(line + "\n")
 

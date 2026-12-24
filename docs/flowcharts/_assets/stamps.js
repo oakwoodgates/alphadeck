@@ -15,7 +15,7 @@ window.FLOWCHART_STAMPS = {
   },
   "companyfacts-xbrl": {
     "state": "verified",
-    "date": "2026-12-23",
+    "date": "2026-12-24",
     "count": 54,
     "changed": []
   },
@@ -39,19 +39,19 @@ window.FLOWCHART_STAMPS = {
   },
   "form-25-and-15": {
     "state": "verified",
-    "date": "2026-12-23",
+    "date": "2026-12-24",
     "count": 24,
     "changed": []
   },
   "form-4-and-4a": {
     "state": "verified",
-    "date": "2026-12-23",
+    "date": "2026-12-24",
     "count": 66,
     "changed": []
   },
   "form-8k": {
     "state": "verified",
-    "date": "2026-12-23",
+    "date": "2026-12-24",
     "count": 59,
     "changed": []
   },
@@ -63,13 +63,13 @@ window.FLOWCHART_STAMPS = {
   },
   "monitors-to-admin": {
     "state": "verified",
-    "date": "2026-12-23",
+    "date": "2026-12-24",
     "count": 29,
     "changed": []
   },
   "nightly-pass": {
     "state": "verified",
-    "date": "2026-12-23",
+    "date": "2026-12-24",
     "count": 59,
     "changed": []
   },
@@ -93,7 +93,7 @@ window.FLOWCHART_STAMPS = {
   },
   "price-data": {
     "state": "verified",
-    "date": "2026-12-23",
+    "date": "2026-12-24",
     "count": 51,
     "changed": []
   },
@@ -111,7 +111,7 @@ window.FLOWCHART_STAMPS = {
   },
   "schedule-13d-13g": {
     "state": "verified",
-    "date": "2026-12-23",
+    "date": "2026-12-24",
     "count": 34,
     "changed": []
   },
@@ -141,13 +141,13 @@ window.FLOWCHART_STAMPS = {
   },
   "sign-in-and-workspaces": {
     "state": "verified",
-    "date": "2026-12-23",
+    "date": "2026-12-24",
     "count": 24,
     "changed": []
   },
   "submissions-json": {
     "state": "verified",
-    "date": "2026-12-23",
+    "date": "2026-12-24",
     "count": 40,
     "changed": []
   },

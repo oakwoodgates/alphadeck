@@ -1432,11 +1432,19 @@ class _Read:
     operative: int
 
 
-def _documents(documents: list[FilingDocument], *, wide: bool) -> list[_Doc]:
+# what the reader leaves out, named for the steward
+DOCUMENT_NO_TEXT = "a document with no text"
+
+
+def _documents(
+    documents: list[FilingDocument], *, wide: bool, dropped: list[str] | None = None
+) -> list[_Doc]:
     docs: list[_Doc] = []
     for fd in relevant_documents(documents, wide=wide):
         text = document_text(fd.raw)
         if not text:
+            if dropped is not None:
+                dropped.append(DOCUMENT_NO_TEXT)
             continue
         match = text.translate(_MATCH_MAP)
         docs.append(
@@ -1690,12 +1698,14 @@ def _read(
     wide: bool,
     strict: bool,
     known: tuple[KnownSplit, ...] = (),
+    dropped: list[str] | None = None,
 ) -> _Read:
     """The extraction (``extract_split`` / ``extract_split_screened``). ``filed`` screens dates against the
     filing date; ``strict`` (the restatement screen's second reading) also dates a ratio stated in an undated
     sentence by the date sentence beside it, and never reads a sentence about what WILL happen as a past
-    split's. ``known``: the KNOWN splits (``_set_known_aside``)."""
-    docs = _documents(documents, wide=wide)
+    split's. ``known``: the KNOWN splits (``_set_known_aside``).
+    ``dropped`` collects ``DOCUMENT_NO_TEXT`` for each document that has none."""
+    docs = _documents(documents, wide=wide, dropped=dropped)
     if not docs:
         return _Read(SplitExtraction(abstain_reason="no readable document"), [], [], None, 0)
 
@@ -1966,15 +1976,18 @@ def extract_split(
     filed: date | None = None,
     wide: bool = False,
     known: Iterable[KnownSplit] = (),
+    dropped: list[str] | None = None,
 ) -> SplitExtraction:
     """Read one filing's split ratio, effective date and passage. Pure: an abstain is a result,
     never a raise.
 
     ``filed``: a date more than ``HISTORICAL_GAP_DAYS`` before it is a PAST split's. ``wide`` keeps
     the wide forms. ``known``: the security's confirmed splits in effect by the filing's date; a
-    ratio equal to one, stated as done, is that past split's.
+    ratio equal to one, stated as done, is that past split's. ``dropped``: ``_read``'s.
     """
-    return _read(documents, filed=filed, wide=wide, strict=False, known=tuple(known)).x
+    return _read(
+        documents, filed=filed, wide=wide, strict=False, known=tuple(known), dropped=dropped
+    ).x
 
 
 def extract_split_screened(
@@ -1983,14 +1996,15 @@ def extract_split_screened(
     filed: date,
     wide: bool = False,
     known: Iterable[KnownSplit] = (),
+    dropped: list[str] | None = None,
 ) -> SplitExtraction:
     """The restatement screen, for a filing that may restate OLD splits. It only REMOVES from the
     unscreened reading: a current date stands as read; a past date is dropped, never replaced; a
     ratio dated in the past is set aside; an abstain is never resolved into a reading. ``known``
-    applies to both readings.
+    applies to both readings. ``dropped``: ``_read``'s.
     """
     known = tuple(known)
-    bare = _read(documents, filed=None, wide=wide, strict=False, known=known)
+    bare = _read(documents, filed=None, wide=wide, strict=False, known=known, dropped=dropped)
     b = bare.x
     if b.effective_date is not None and not _past(b.effective_date, filed):
         return b

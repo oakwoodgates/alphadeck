@@ -57,7 +57,7 @@ from ingest.edgar.submissions import (
     form4_filings,
 )
 from skips.dates import filed_or_report
-from skips.kinds import FORM4_OTHER_ISSUER, FORM4_UNPARSEABLE
+from skips.kinds import FORM4_OTHER_ISSUER, FORM4_ROWS_UNDATED, FORM4_UNPARSEABLE
 from skips.tally import SkipReporter, SkipTally, clip_reason
 
 AMENDMENT_FORM = "4/A"
@@ -482,7 +482,8 @@ def existing_amendment_accessions(
 
 @dataclass(frozen=True)
 class AmendmentIngest:
-    """One 4/A's outcome. ``other_issuer`` = screened, nothing stored; else ``link`` is what was stored."""
+    """One 4/A's outcome. ``other_issuer`` = screened, nothing stored; else ``link`` is what was stored.
+    ``undated``: transactions left out because the filing gives them no date."""
 
     accession: str
     other_issuer: bool = False
@@ -490,6 +491,7 @@ class AmendmentIngest:
     link: LinkResult | None = None
     rejected: int = 0
     rows: int = 0
+    undated: int = 0
 
 
 def ingest_form4a(
@@ -520,6 +522,7 @@ def ingest_form4a(
         return AmendmentIngest(accession=accession, other_issuer=True, issuer_cik=parsed.issuer_cik)
     rows: list[dict[str, Any]] = []
     rejected = 0
+    undated = 0
     # the rows the sanity bound refuses (``{txn_seq: reason code}``, the Form 4 leg's own reading).
     # They stay out of the amendment record and are HELD (form '4/A'), written below beside the
     # record.
@@ -527,6 +530,7 @@ def ingest_form4a(
     evidence = hold_evidence(xml) if to_hold else HoldEvidence(None, None, ())
     for r in parsed.rows:
         if r.get("txn_date") is None:
+            undated += 1
             continue
         if r["txn_seq"] in to_hold:
             rejected += 1
@@ -615,6 +619,7 @@ def ingest_form4a(
         link=link,
         rejected=rejected,
         rows=len(rows),
+        undated=undated,
     )
 
 
@@ -669,6 +674,21 @@ def filed_dates(
     return out
 
 
+def report_undated(
+    skips: SkipReporter, undated: int, accession: str, *, form: str, filed: str | None
+) -> None:
+    """Report a Form 4 or 4/A read without ``undated`` of its trades; nothing when none was left out."""
+    if undated:
+        left = "1 trade" if undated == 1 else f"{undated} trades"
+        skips.skip(
+            FORM4_ROWS_UNDATED,
+            accession,
+            f"{left} left out: no transaction date",
+            form=form,
+            filed=filed,
+        )
+
+
 def ingest_amendments(
     conn: psycopg.Connection,
     client: Any,
@@ -684,9 +704,9 @@ def ingest_amendments(
     acceptance: AcceptanceTally | None = None,
 ) -> AmendmentLegResult:
     """The 4/A leg for one security: every 4/A in its submissions feed not yet stored is fetched,
-    parsed, screened, linked and stored, oldest first. Each filing not stored is reported to
-    ``skips``, never printed. ``tolerable`` decides which errors are one filing's; anything else
-    raises. Run after the Form 4 leg, so same-night originals are stored before linking.
+    parsed, screened, linked and stored, oldest first. A filing not stored, or stored without a trade,
+    is reported to ``skips``. ``tolerable`` decides which errors are one filing's; anything else raises.
+    Run after the Form 4 leg, so same-night originals are stored before linking.
     """
     result = AmendmentLegResult()
     if skips is None:
@@ -749,6 +769,7 @@ def ingest_amendments(
             )
             continue
         result.stored.append(one)
+        report_undated(skips, one.undated, acc, form=AMENDMENT_FORM, filed=f.get("filed"))
         if acceptance is not None:
             acceptance.add(resolved)  # counted once the 4/A is stored
     return result

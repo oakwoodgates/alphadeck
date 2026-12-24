@@ -108,16 +108,25 @@ class InterimReading:
 # ---------------------------------------------------------------------------------------------------------------
 
 
+# why a tagged 6-K is passed over, named for the steward
+SIX_K_UNDATED = (
+    "a tagged 6-K with no readable filing date, period end or accession, so its count was not read"
+)
+
+
 def _iso(v: object) -> date | None:
     try:
         return date.fromisoformat(str(v)[:10])
     except ValueError:
-        return None
+        return None  # quiet: tagged_6ks passes over the filing and reports it
 
 
-def tagged_6ks(submissions: dict[str, Any]) -> list[TaggedSixK]:
+def tagged_6ks(
+    submissions: dict[str, Any], *, dropped: list[tuple[str, date | None]] | None = None
+) -> list[TaggedSixK]:
     """Every 6-K in the submissions ``recent`` arrays whose row says ``isXBRL``, with a readable filing date and
-    period end, newest period end first (then newest filing). A 6-K/A is not read."""
+    period end, newest period end first (then newest filing). A 6-K/A is not read. ``dropped`` collects the
+    accession ("" when blank) and filing date of each tagged one left out."""
     recent = submissions.get("filings", {}).get("recent", {})
     forms = recent.get("form", []) or []
 
@@ -131,6 +140,8 @@ def tagged_6ks(submissions: dict[str, Any]) -> list[TaggedSixK]:
             continue  # quiet: not a 6-K, or one with no tagged numbers
         filed, report = _iso(at("filingDate", i)), _iso(at("reportDate", i))
         if filed is None or report is None or not at("accessionNumber", i):
+            if dropped is not None:
+                dropped.append((str(at("accessionNumber", i) or ""), filed))
             continue
         out.append(
             TaggedSixK(
@@ -144,10 +155,17 @@ def tagged_6ks(submissions: dict[str, Any]) -> list[TaggedSixK]:
     return sorted(out, key=lambda f: (f.report_date, f.filed), reverse=True)
 
 
-def newest_tagged_6k(submissions: dict[str, Any], *, after: date) -> TaggedSixK | None:
+def newest_tagged_6k(
+    submissions: dict[str, Any], *, after: date, dropped: list[str] | None = None
+) -> TaggedSixK | None:
     """The tagged 6-K with the newest period end strictly after ``after`` (the date of the count it would replace),
-    and not after its own filing date; None when there is none."""
-    for f in tagged_6ks(submissions):
+    and not after its own filing date; None when there is none. ``dropped`` collects each tagged 6-K left out
+    that may be newer: one filed on or before ``after`` cannot end a period past it."""
+    left_out: list[tuple[str, date | None]] = []
+    filings = tagged_6ks(submissions, dropped=left_out)
+    if dropped is not None:
+        dropped.extend(acc or "no accession" for acc, on in left_out if on is None or on > after)
+    for f in filings:
         if f.report_date <= after:
             return None
         if f.report_date <= f.filed:

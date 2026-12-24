@@ -40,6 +40,8 @@ from ingest.edgar.extract import (
 )
 from ingest.edgar.share_age import apply_age_limit
 from ingest.edgar.submissions import fetch_submissions, filings_of
+from skips.kinds import SHARE_COUNT_PART_UNREAD
+from skips.tally import SkipReporter
 
 # The SEC form instruction ITSELF — the discriminator between a real annual cover and a footnote
 # lookalike. Every arm is load-bearing:
@@ -157,12 +159,16 @@ def ads_reading_at(
 
 
 def ads_reading_in(
-    text: str, at: date, *, cfg: ExtractorConfig = DEFAULT_EXTRACTOR_CONFIG
+    text: str,
+    at: date,
+    *,
+    cfg: ExtractorConfig = DEFAULT_EXTRACTOR_CONFIG,
+    dropped: list[str] | None = None,
 ) -> AdsReading:
     """The ADS reading a document states in its OWN text for a count dated ``at``, with no cover block and no F-6
     evidence (``_detect_ads_ratio`` over the whole text): a 6-K's statement of its ratio ("each ADS represents 600
     ordinary shares"). Status ``None`` when the text states no ratio."""
-    return _detect_ads_ratio(text, 0, False, cfg, at)
+    return _detect_ads_ratio(text, 0, False, cfg, at, dropped)
 
 
 # --- the share basis a cover count is stated on (``domain.ads.count_scale``) ---------------------
@@ -214,11 +220,12 @@ def _detect_ads_ratio(
     has_f6_filing: bool,
     cfg: ExtractorConfig,
     count_date: date,
+    dropped: list[str] | None = None,
 ) -> AdsReading:
     """The ADS reading of the cleaned text for a count dated ``count_date``. Evidence: a ratio
-    phrase, an ADS mention in the cover's registration block, or an F-6 on file. The ratio in force
+    phrase, an ADS mention in the cover's registration block, or an F-6. The ratio in force
     on that date wins (a later change leaves the old side); another distinct value is a conflict;
-    one out of bounds is unread.
+    one out of bounds is unread. ``dropped`` collects sentences left out.
     """
     sr = text.lower().find(_SR_ANCHOR)
     if 0 <= sr < cue_start and cue_start - sr <= _SR_MAX_SPAN:
@@ -227,7 +234,7 @@ def _detect_ads_ratio(
         region_start = max(0, cue_start - _SR_FALLBACK_PRE)
         region = text[region_start:cue_start]
 
-    changes = ads_ratio.read_changes(text)
+    changes = ads_ratio.read_changes(text, dropped=dropped)
     values: dict[Fraction, bool] = {}  # value -> stated with words and digits agreeing somewhere
     hits: list[tuple[str, int, Fraction | None]] = []
     evidence = has_f6_filing or bool(_ADS_MENTION_RE.search(region))
@@ -266,7 +273,7 @@ def _detect_ads_ratio(
 
     # an ADR TERMINATION: a dated past-tense sentence, and a cover that lists no ADS any more (a sentence about an
     # older program beside a listed ADS is a conflict, never a termination)
-    ended = ads_ratio.read_terminations(text)
+    ended = ads_ratio.read_terminations(text, dropped=dropped)
     if ended:
         t = max(ended, key=lambda x: x.effective)
         if _ADS_MENTION_RE.search(region):
@@ -825,12 +832,13 @@ def extract_annual_shares(
     notes_ref: str | None = None,
     annual_accession: str | None = None,
     filed: date | None = None,
+    dropped: list[str] | None = None,
 ) -> list[ExtractedFact]:
     """Companyfacts (or None) and the cleaned annual text -> the one shares_outstanding FLAG
     candidate, or ``[]`` when the cover cannot be read. ``raw`` carries the inline XBRL;
     ``notes_text`` is read for class economics, never a count; ``filed`` (default ``today``) bounds
     cover dates. The later-dated of cover and companyfacts wins; a cover count is checked against
-    the statements.
+    the statements. ``dropped``: ``_detect_ads_ratio``.
     """
     # primary (class-enumeration) instruction, then the secondary (direct-count) phrasing; the
     # primary short-circuits.
@@ -1012,7 +1020,7 @@ def extract_annual_shares(
 
     # the ADS ratio — the count stays the true ORDINARY count; the ratio IN FORCE ON THE COUNT'S
     # DATE rides as derivation metadata for the market cap (apply where read, suppress where not).
-    reading = _detect_ads_ratio(annual_text, m.start(), has_f6_filing, cfg, asof)
+    reading = _detect_ads_ratio(annual_text, m.start(), has_f6_filing, cfg, asof, dropped)
     ads_status, ads_hits = reading.status, reading.hits
     flags.extend(reading.flags)
     if ads_status == "known":
@@ -1218,15 +1226,21 @@ def with_interim(
     cfg: ExtractorConfig = DEFAULT_EXTRACTOR_CONFIG,
     today: date,
     has_f6_filing: bool = False,
+    skips: SkipReporter | None = None,
 ) -> list[ExtractedFact]:
     """The annual share-count candidate, replaced by the newest tagged 6-K's count dated after it
     (``interim_6k``), or flagged ``interim-unread`` when that 6-K cannot be read. No newer tagged
-    6-K, or not exactly one shares candidate: ``facts`` unchanged, no request."""
+    6-K, or not exactly one shares candidate: ``facts`` unchanged, no request. ``skips`` takes each newer
+    tagged 6-K passed over for an unreadable date, and what the 6-K's own ADS reading left out."""
     shares = [f for f in facts if f.fact_type == "shares_outstanding"]
     if len(shares) != 1:
         return facts
     annual = shares[0]
-    filing = i6.newest_tagged_6k(subs, after=annual.event_date)
+    undated: list[str] = []
+    filing = i6.newest_tagged_6k(subs, after=annual.event_date, dropped=undated)
+    if skips is not None:
+        for acc in undated:
+            skips.skip(SHARE_COUNT_PART_UNREAD, acc, i6.SIX_K_UNDATED, form="6-K")
     if filing is None:
         return facts
     # A 6-K that cannot be read (not cached, an SEC error, a budget refusal, a timeout, a parse failure) never fails the
@@ -1244,7 +1258,16 @@ def with_interim(
             )
             # the ratio the 6-K's own text states, if any; one that differs from the 20-F's makes it
             # unread
-            ads_own = ads_reading_in(reading.text, reading.period_end, cfg=cfg)
+            dropped: list[str] = []
+            ads_own = ads_reading_in(reading.text, reading.period_end, cfg=cfg, dropped=dropped)
+            if skips is not None:
+                skips.parts(
+                    SHARE_COUNT_PART_UNREAD,
+                    filing.accession,
+                    dropped,
+                    form="6-K",
+                    filed=filing.filed,
+                )
             newer = i6.interim_fact(
                 annual,
                 reading,

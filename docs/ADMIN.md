@@ -318,7 +318,9 @@ before). Two tones:
 | Kind | Tone | What it means |
 |---|---|---|
 | `form4_unparseable` | Loss | A Form 4 or 4/A that failed to fetch or parse; its trades are missing; retried nightly |
+| `form4_rows_undated` | Loss | A Form 4 or 4/A stored without a trade the filing gives no transaction date. A stored filing is not read again, so it leaves after a night; the issue log keeps the count |
 | `schedule13_identity` | Loss | A 13D/G stored with no filer or stake because the filer could not be read; retried nightly |
+| `schedule13_stake_unread` | Loss | A 13D/G whose first percent of class is not a number, stored with no stake or with a later filer's on the same cover. Leaves after a night, as above |
 | `filing_date_unreadable` | Loss | A filing SEC's own list for the company gives no readable date, so whatever needs the date went without it; read again nightly |
 | `index_date_unreadable` | Loss | A SPAC or fund filing SEC's daily index gives no readable date, so its radar left it out. Its company need not be on our list: the row then shows the CIK alone. It leaves once its day is out of the radars' three-day window, read or not |
 | `spac_items_unread` | Loss | A SPAC's 8-K stored without its item codes because SEC's filing list for the company could not be read. Leaves with its day, as above |
@@ -340,7 +342,7 @@ sorted and paged on the server (`GET /admin/skips/{kind}`): company, CIK, form, 
 its EDGAR index), why (a loss) or the company it belongs to (a correct skip), and new. Every column sorts; the
 filters are company (ticker, CIK or accession), form, a filed-date range and new only. The view lives in the URL
 (`?sk.*`, `admin/skipView.ts`). A row links to the company page; nothing on the card changes data, and a loss
-leaves the list once a later pass reads the filing (`index_date_unreadable` and `spac_items_unread` aside). A pass written before the list existed shows its counts and
+leaves the list once a later pass reads the filing (`form4_rows_undated`, `schedule13_stake_unread`, `index_date_unreadable` and `spac_items_unread` aside). A pass written before the list existed shows its counts and
 says the list starts with the next run. A catch-up pass that walked only some theses holds only their skips: the
 card flags it above the counts ("Partial pass: this catch-up walked N of M theses") and on the list, and the next
 full pass lists them all.

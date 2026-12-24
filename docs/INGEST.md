@@ -66,7 +66,8 @@ per pass ([FEED_LOOP](FEED_LOOP.md), "Walk each company once").
   new-member ingest job reports a failed job and the CLI exits 1. Lock order and ids: [FEED_LOOP](FEED_LOOP.md).
 - **A leg reports a skip and writes nothing:** each filing a leg does not store goes to the name's skip
   tally by kind (`skips/tally.py`), with its form, filed date and, for a filing about another company, that
-  company's CIK. The leg prints no line. The edge decides: the nightly pass prints a line only for a filing
+  company's CIK. So does a Form 4 stored without an undated trade, or a 13D/G whose stake does not read.
+  The leg prints no line. The edge decides: the nightly pass prints a line only for a filing
   that did not skip the same way in its thesis's last covering pass, then one quiet line per kind; the CLI and
   the new-member load print every one. A leg that fails keeps none of the skips it reported. A listed filing
   date goes through `skips/dates.py` (`filed_or_report`), so a filing left out for its date is on the tally.
