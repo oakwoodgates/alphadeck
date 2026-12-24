@@ -170,6 +170,10 @@ def _num(v: Any) -> str:
     return "-" if v is None else f"{v:,}" if isinstance(v, int) else str(v)
 
 
+def _unreadable(days: Iterable[date]) -> str:
+    return f"its answer had rows that could not be read; no close for {', '.join(map(str, days))}"
+
+
 def report(rows: list[NamePlan], *, apply: bool, out: Any = None) -> list[str]:
     """The printed plan (or what was written), one block per company with anything to say, then a totals line."""
     lines: list[str] = []
@@ -182,7 +186,7 @@ def report(rows: list[NamePlan], *, apply: bool, out: Any = None) -> list[str]:
             continue
         if apply and r.written is not None:
             w = r.written
-            if w.filled or w.fill_deferred or w.fill_error:
+            if w.filled or w.fill_deferred or w.fill_error or w.fill_unreadable:
                 fills += w.filled
                 deferred += int(w.fill_deferred)
                 days = ", ".join(d.isoformat() for d in w.filled_dates)
@@ -191,10 +195,11 @@ def report(rows: list[NamePlan], *, apply: bool, out: Any = None) -> list[str]:
                     + (f" — {w.fill_split}" if w.fill_split else "")
                     + (" · DEFERRED (range-read cap)" if w.fill_deferred else "")
                     + (f" · {w.fill_error}" if w.fill_error else "")
+                    + (f" · {_unreadable(w.fill_unreadable)}" if w.fill_unreadable else "")
                 )
             continue  # quiet: its ERROR line is printed and counted above
         p = r.plan
-        if p is None or not (p.fills or p.refused or p.deferred or p.note):
+        if p is None or not (p.fills or p.refused or p.deferred or p.note or p.unreadable):
             continue  # quiet: written, with its fills and faults listed above
         fills += len(p.fills)
         refused += len(p.refused)
@@ -212,6 +217,8 @@ def report(rows: list[NamePlan], *, apply: bool, out: Any = None) -> list[str]:
             )
         if p.note:
             lines.append(f"      Massive.com: {p.note}")
+        if p.unreadable:
+            lines.append(f"      Massive.com: {_unreadable(p.unreadable)}")
     verb = "filled" if apply else "planned"
     lines.append(
         f"PLAN: {len(rows)} name(s) · {fills} {verb} · {refused} not fillable by rule · {deferred} deferred · "

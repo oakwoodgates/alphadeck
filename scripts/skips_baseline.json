@@ -78,21 +78,8 @@
  "backend/ingest/edgar/succession.py": {
   "except": 1
  },
- "backend/ingest/fundamentals.py": {
-  "continue": 3
- },
- "backend/ingest/massive_bars.py": {
-  "continue": 1,
-  "except": 1
- },
  "backend/ingest/prices/eod_loader.py": {
   "continue": 2
- },
- "backend/ingest/prices/resolve_symbol.py": {
-  "except": 1
- },
- "backend/ingest/prices/split_normalize.py": {
-  "continue": 5
  },
  "backend/llm/blueprint.py": {
   "continue": 5

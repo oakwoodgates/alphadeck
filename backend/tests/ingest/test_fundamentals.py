@@ -25,8 +25,12 @@ from ingest.fundamentals import (
     extract_revenue_quarters,
     extract_share_points,
     ingest_fundamentals_for_security,
+    report_rejected_q4,
+    select_revenue,
     store_quarters,
 )
+from skips.kinds import REVENUE_Q4_REJECTED, SHARE_ROW_UNREAD
+from skips.tally import SkipTally
 
 _PIN = datetime(2027, 1, 1, tzinfo=timezone.utc)
 
@@ -122,6 +126,90 @@ def test_extract_declines_a_non_positive_derived_quarter():
         ]
     )
     assert all(q.period_end != date(2023, 12, 31) for q in extract_revenue_quarters(cf))
+
+
+def _reporter():
+    tally = SkipTally()
+    return tally, tally.reporter(security_id=UUID(int=1), ticker="DEVCO")
+
+
+def test_a_rejected_fourth_quarter_is_one_row_per_annual_report():
+    """The first report to give the year names the quarter; a later one repeating it adds nothing, a zero
+    quarter counts, and the screened rows (which a repair tool acts on) stay empty."""
+    cf = _companyfacts(
+        [
+            _rev_row("2022-01-01", "2022-09-30", 0, "2022-11-08", "q22", 2022, "Q3"),
+            _rev_row("2022-01-01", "2022-12-31", 0, "2023-02-20", "fy22", 2022, "FY"),
+            _rev_row("2023-01-01", "2023-03-31", 100, "2023-05-10", "q1", 2023, "Q1"),
+            _rev_row("2023-01-01", "2023-09-30", 600, "2023-11-08", "q23", 2023, "Q3"),
+            _rev_row("2022-01-01", "2022-12-31", 0, "2024-02-20", "fy23", 2022, "FY"),
+            _rev_row("2023-01-01", "2023-12-31", 500, "2024-02-20", "fy23", 2023, "FY")
+            | {"form": "10-K"},
+        ]
+    )
+    sel = select_revenue(cf)
+    assert [p.period_end for p in sel.points] == [date(2023, 3, 31)] and sel.screened == []
+    tally, skips = _reporter()
+    report_rejected_q4(sel.rejected_q4, skips)
+    rows = {s.accession: s for s in tally}
+    assert set(rows) == {"fy22", "fy23"}
+    assert rows["fy23"].reason == (
+        "quarter ending 2023-12-31: 500 for the year, 600 for its first nine months"
+    )
+    assert (rows["fy23"].kind, rows["fy23"].form, rows["fy23"].filed) == (
+        REVENUE_Q4_REJECTED,
+        "10-K",
+        date(2024, 2, 20),
+    )
+
+
+def test_a_fourth_quarter_a_later_report_gives_is_not_reported():
+    cf = _companyfacts(
+        [
+            _rev_row("2023-01-01", "2023-09-30", 600, "2023-11-08", "q3", 2023, "Q3"),
+            _rev_row("2023-01-01", "2023-12-31", 500, "2024-02-20", "fy", 2023, "FY"),
+            _rev_row("2023-01-01", "2023-09-30", 400, "2024-05-20", "q3a", 2023, "Q3"),
+            _rev_row("2023-01-01", "2023-12-31", 500, "2024-05-20", "fya", 2023, "FY"),
+        ]
+    )
+    sel = select_revenue(cf)
+    assert [(p.period_end, p.value) for p in sel.points] == [(date(2023, 12, 31), 100.0)]
+    assert sel.rejected_q4 == []
+
+
+def test_rejected_quarters_are_reported_when_no_revenue_label_is_chosen():
+    cf = _companyfacts(
+        [
+            _rev_row("2023-01-01", "2023-09-30", 0, "2023-11-08", "q3", 2023, "Q3"),
+            _rev_row("2023-01-01", "2023-12-31", 0, "2024-02-20", "fy", 2023, "FY"),
+        ]
+    )
+    sel = select_revenue(cf)
+    assert (sel.concept, sel.points) == (None, [])
+    assert [q.period_end for q in sel.rejected_q4] == [date(2023, 12, 31)]
+
+
+def test_a_share_count_with_something_missing_is_reported_and_the_rest_are_unchanged():
+    good = _shares_row("2023-03-31", 1_000_000, "2023-05-10", "acc-q1")
+    bad = [
+        {"end": "2023-06-30", "val": 1_100_000, "filed": "2023-08-09"},
+        {"end": "2023-09-30", "val": 1_200_000, "accn": "acc-q3"},
+    ]
+    tally, skips = _reporter()
+    got = extract_share_points(_facts_with_shares([], gaap_out=[good, *bad]), skips)
+    assert got == extract_share_points(_facts_with_shares([], gaap_out=[good])) and len(got) == 1
+    assert [(s.kind, s.accession, s.reason) for s in tally] == [
+        (
+            SHARE_ROW_UNREAD,
+            "CommonStockSharesOutstanding of DEVCO, 2023-06-30",
+            "CommonStockSharesOutstanding for 2023-06-30: no accession number",
+        ),
+        (
+            SHARE_ROW_UNREAD,
+            "acc-q3",
+            "CommonStockSharesOutstanding for 2023-09-30: no filing date",
+        ),
+    ]
 
 
 def test_extract_drops_rows_that_cannot_be_stamped():

@@ -105,6 +105,8 @@ class FillPlan:
     split: ListedSplit | None = None
     deferred: bool = False
     note: str | None = None
+    # the sessions still without a bar because Massive.com's row for them could not be read
+    unreadable: tuple[date, ...] = ()
 
     @property
     def dates(self) -> tuple[date, ...]:
@@ -302,12 +304,15 @@ class RangeSource(Protocol):
 
 @dataclass(frozen=True)
 class MassiveRead:
-    """Massive.com's bars for the sessions asked: ``unread`` = the ones not read (deferred, failed, no source)."""
+    """Massive.com's bars for the sessions asked: ``unread`` = the ones not read (deferred, failed, no source);
+    ``unreadable`` = the ones asked for whose row came back unreadable, or that have no bar beside a row naming
+    no readable session."""
 
     bars: dict[date, MassiveBar]
     unread: tuple[date, ...] = ()
     deferred: bool = False
     note: str | None = None
+    unreadable: tuple[date, ...] = ()
 
 
 class GapSource:
@@ -374,7 +379,10 @@ class GapSource:
             )  # quiet: the note reaches the pass as the fill error, and the dates as unread
         keep = set(rest)
         out.update({d: b for d, b in got.items() if d in keep})
-        return MassiveRead(out)
+        bad, undated = getattr(got, "unread_days", ()), getattr(got, "unread_undated", 0)
+        return MassiveRead(
+            out, unreadable=tuple(d for d in sorted(keep) if d not in got and (undated or d in bad))
+        )
 
     def plan(
         self,
@@ -411,7 +419,7 @@ class GapSource:
             pending=pending,
             unread=read.unread,
         )
-        plan.deferred, plan.note = read.deferred, read.note
+        plan.deferred, plan.note, plan.unreadable = read.deferred, read.note, read.unreadable
         return plan
 
 

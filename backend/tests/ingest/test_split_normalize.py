@@ -28,6 +28,9 @@ from ingest.prices.split_normalize import (
     STORE_CONTINUOUS,
     STORE_RAW,
     STORE_UNREADABLE,
+    UNREAD_FIRST_PULL,
+    UNREAD_NO_NEIGHBOR,
+    UNREAD_UNPROVEN,
     boundary,
     normalize,
 )
@@ -665,3 +668,65 @@ def test_a_first_night_tail_that_steps_or_sits_too_far_proves_nothing(tail, gap)
     moved = _moved(norm, stored)
     assert sorted(moved) == _pre(fresh, s)
     assert all(m == pytest.approx(0.1, rel=1e-9) for m in moved.values())
+
+
+# --- what the read could not settle: reported, the bars exactly as before -------------------------------------
+
+
+def _unread(norm) -> list[tuple]:
+    return [(u.why, u.split.effective_date, u.first, u.last, u.bars) for u in norm.scale_unread]
+
+
+def test_a_long_gap_inside_the_store_settles_bar_by_bar_and_reports_nothing():
+    """CONTRACT (holes): BTOC's repaired store with fourteen consecutive real sessions dropped, the vendor raw.
+    Each hole is read against the one settled before it, so all fourteen land on the store's scale.
+    """
+    full = _stored(_repaired("BTOC"))
+    ds = sorted(d for d in full if date(2026, 3, 2) <= d)[:14]
+    stored = {d: b for d, b in full.items() if d not in ds}
+    norm = normalize(fx.yahoo("BTOC"), stored, applicable(fx.splits("BTOC"), on=T))
+    got = {b["d"]: b["close"] for b in norm.bars}
+    assert all(got[d] == pytest.approx(full[d]["close"], rel=1e-6) for d in ds)
+    assert norm.scale_unread == []
+
+
+def test_bars_older_than_the_store_with_no_settled_bar_near_are_reported():
+    """CONTRACT (holes): the store starts long after the vendor's series, so the vendor's oldest bars have no
+    settled bar near them."""
+    stored, fresh, s = _first_night(store_k=1.0, vendor_k=1.0)
+    kept = sorted(stored)[-20:]
+    norm = normalize(fresh, {d: stored[d] for d in kept}, applicable(fx.splits("VRME"), on=T))
+    assert [b["close"] for b in norm.bars] == [b["close"] for b in fresh]
+    ((why, eff, first, last, bars),) = _unread(norm)
+    assert (why, eff, first) == (UNREAD_NO_NEIGHBOR, s.effective_date, fresh[0]["d"])
+    assert last < kept[0] and bars == sum(1 for b in fresh if b["d"] <= last)
+
+
+def test_an_unproven_run_is_reported_and_left_as_served():
+    stored, fresh, s = _first_night(store_k=1.0, vendor_k=0.1, tail=0.25)
+    norm = normalize(fresh, stored, applicable(fx.splits("VRME"), on=T))
+    pre = _pre(fresh, s)
+    assert norm.total == 0
+    assert _unread(norm) == [(UNREAD_UNPROVEN, s.effective_date, pre[0], pre[-1], len(pre))]
+
+
+def test_a_settled_read_and_an_ordinary_correction_report_nothing():
+    for tk in ("BTOC", "OPTT", "BURU"):
+        norm = normalize(fx.yahoo(tk), _stored(_repaired(tk)), applicable(fx.splits(tk), on=T))
+        assert norm.scale_unread == []
+    stored, fresh, _ = _first_night(store_k=0.1, vendor_k=0.1)
+    assert normalize(fresh, stored, applicable(fx.splits("VRME"), on=T)).scale_unread == []
+
+
+def test_a_first_history_that_lacks_a_split_too_jumpy_to_apply_is_reported():
+    """CONTRACT: VRME's raw first history, one real close moved by the split's own ratio, so the run before the
+    split is not clean and the split is not applied."""
+    _, fresh, s = _first_night(store_k=1.0, vendor_k=0.1)
+    in_force = applicable(fx.splits("VRME"), on=T)
+    clean = normalize(fresh, {}, in_force)
+    assert clean.first_night and clean.scale_unread == []
+    pre = _pre(fresh, s)
+    jumpy = [{**b, "close": b["close"] * 10} if b["d"] == pre[30] else b for b in fresh]
+    norm = normalize(jumpy, {}, in_force)
+    assert norm.first_night == [] and [b["close"] for b in norm.bars] == [b["close"] for b in jumpy]
+    assert _unread(norm) == [(UNREAD_FIRST_PULL, s.effective_date, pre[0], pre[-1], len(pre))]

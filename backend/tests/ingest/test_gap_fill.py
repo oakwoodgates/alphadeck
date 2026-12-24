@@ -28,7 +28,13 @@ from db.session import DEFAULT_TENANT_ID
 from domain.security import Security
 from domain.splits import STATUS_CONFIRMED, STATUS_NEEDS_REVIEW, ListedSplit
 from ingest import CacheMiss
-from ingest.massive_bars import MassiveBar, MassiveBarsError, parse_grouped, parse_range
+from ingest.massive_bars import (
+    MassiveBar,
+    MassiveBarsError,
+    RangeBars,
+    parse_grouped,
+    parse_range,
+)
 from ingest.prices import gap_fill as gf
 from ingest.prices.eod_loader import ingest_prices, parse_yahoo_chart
 from ingest.prices.ingest_security import ingest_bars_for_security
@@ -447,6 +453,31 @@ def test_a_failed_range_read_fills_only_what_was_read_and_says_why(fail):
     plan = gap.plan(fresh, _stored(fresh), [SNDK_8_FOR_1], symbol="SNDK", now=_night(NOV25))
     assert [f.d for f in plan.fills] == [NOV25] and not plan.deferred
     assert plan.note and str(fail) in plan.note
+
+
+def test_a_session_whose_massive_row_cannot_be_read_is_named_and_nothing_else_changes():
+    whole = _range("SNDK")
+    fresh = _settled("SNDK", NOV25)
+
+    def plan(got):
+        src = _Ranges({})
+        src.bars = lambda *a, **kw: got
+        gap = gf.GapSource(src, tonight=_grouped(NOV25), split_sessions=WINDOW, max_names=10)
+        return gap.plan(fresh, _stored(fresh), [SNDK_8_FOR_1], symbol="SNDK", now=_night(NOV25))
+
+    def answer(*, unread_days=(), undated=0, without=NOV23):
+        out = RangeBars()
+        out.update({d: b for d, b in whole.items() if d != without})
+        out.unread_days, out.unread_undated = set(unread_days), undated
+        return out
+
+    before = plan({d: b for d, b in whole.items() if d != NOV23})
+    # a day never asked for loses nothing, nor does an undated row when every close was found
+    assert before.unreadable == plan(answer(unread_days=[date(2026, 11, 19)])).unreadable == ()
+    assert plan(answer(undated=1, without=None)).unreadable == ()
+    for got in (plan(answer(unread_days=[NOV23])), plan(answer(undated=1))):
+        assert got.unreadable == (NOV23,)
+        assert (got.fills, got.refused, got.note) == (before.fills, before.refused, before.note)
 
 
 def test_a_name_massive_did_not_trade_tonight_makes_no_request_for_tonight():

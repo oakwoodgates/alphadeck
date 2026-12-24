@@ -645,6 +645,8 @@ def _run_leg(
             force_refresh=True,
             source=source,
         )
+        for s in IT.price_skips(bars, sec):
+            print(s.line())  # a first history is judged once, so no later pass repeats it
         return bars.appended + bars.reversioned
     if leg == "fund_shares":
         shares = timed("fund_shares")(ingest_fund_shares_for_security)(

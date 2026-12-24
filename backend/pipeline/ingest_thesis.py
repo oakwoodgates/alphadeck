@@ -68,9 +68,15 @@ from ingest.funds.ingest_security import (
 from ingest.funds.source import FundSharesSource
 from ingest.prices.eod_loader import latest_bar_date
 from ingest.prices.gap_fill import GapSource
-from ingest.prices.ingest_security import ingest_bars_for_security
+from ingest.prices.ingest_security import BarsResult, ingest_bars_for_security
 from ingest.prices.source import PriceSource, YahooPriceSource
-from ingest.prices.split_normalize import DIVIDE_BACK_REASONS, REASON_HOLE_AS_SERVED
+from ingest.prices.split_normalize import (
+    DIVIDE_BACK_REASONS,
+    REASON_HOLE_AS_SERVED,
+    UNREAD_FIRST_PULL,
+    UNREAD_NO_NEIGHBOR,
+    UNREAD_UNPROVEN,
+)
 from pipeline.fetch_ahead import FetchAhead, Handoff, fetch_workers, thread_completed
 from pipeline.pass_timings import timed
 
@@ -85,6 +91,8 @@ from skips.kinds import (
     FORM4_OTHER_ISSUER,
     FORM4_UNPARSEABLE,
     FUND_SHARES_BACKUP,
+    PRICE_FILL_UNREAD,
+    PRICE_SCALE_UNREAD,
 )
 from skips.tally import Skip, SkipReporter, SkipTally, dedup_skips
 
@@ -565,6 +573,43 @@ def _filing_index_leg(
 # cannot fork.
 
 
+# why -> (which bars, for the row's name; the reason a reader gets)
+_SCALE_WORDS = {
+    UNREAD_FIRST_PULL: (
+        "first history",
+        "the feed's first history lacks the split, which is under 3 to 1 or has other jumps its size",
+    ),
+    UNREAD_UNPROVEN: (
+        "changed prices",
+        "off the stored prices by about the split's ratio, and nothing proves which are right",
+    ),
+    UNREAD_NO_NEIGHBOR: ("new prices", "no checked price near enough to compare them with"),
+}
+
+
+def price_skips(bars: BarsResult, sec: Security) -> tuple[Skip, ...]:
+    """What the price leg could not settle, as skip rows. A row's name holds the split or the company, never
+    the dates that slide nightly, so a standing condition stays known."""
+    name = sec.ticker or str(sec.id)
+    tally: SkipTally[Skip] = SkipTally()
+    skips = tally.reporter(security_id=sec.id, ticker=sec.ticker)
+    for u in bars.scale_unread:
+        which, why = _SCALE_WORDS[u.why]
+        skips.skip(
+            PRICE_SCALE_UNREAD,
+            f"{which} of {name} before its {u.split.label} split of {u.split.effective_date}",
+            f"{u.bars} session(s), {u.first} to {u.last}: {why}",
+        )
+    if bars.fill_unreadable:
+        days = ", ".join(d.isoformat() for d in bars.fill_unreadable)
+        skips.skip(
+            PRICE_FILL_UNREAD,
+            f"missing closes of {name}",
+            f"Massive.com's answer had rows that could not be read; no close for {days}",
+        )
+    return tally.rows()
+
+
 def ingest_thesis(
     conn: psycopg.Connection,
     thesis_id: UUID,
@@ -1040,6 +1085,7 @@ def _ingest_one(
         px_filled, px_fill_split = bars.filled_dates, bars.fill_split
         px_fill_deferred, px_fill_error = bars.fill_deferred, bars.fill_error
         conn.commit()
+        skips.extend(price_skips(bars, sec))
     except Exception as e:  # noqa: BLE001
         conn.rollback()
         errs.append(f"price: {e}")
