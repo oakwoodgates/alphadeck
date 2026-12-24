@@ -167,8 +167,9 @@ KINDS: dict[str, SkipKind] = {
             REVENUE_Q4_REJECTED,
             "Fourth-quarter revenue that could not be worked out",
             "The fourth quarter is the year less its first nine months. SEC's figures make it zero or less, so "
-            "the quarter is not stored and the company's revenue has a gap there. It is worked out again every "
-            "night and leaves this list once a filing gives a usable figure.",
+            "the quarter is not stored and the company's revenue has a gap there. A year with no revenue at all "
+            "is not listed. It is worked out again every night and leaves this list once a filing gives a "
+            "usable figure.",
             LOSS,
             RUN_REPORT,
             NIGHTLY_ISSUES,

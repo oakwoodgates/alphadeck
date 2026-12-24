@@ -134,8 +134,9 @@ def _reporter():
 
 
 def test_a_rejected_fourth_quarter_is_one_row_per_annual_report():
-    """The first report to give the year names the quarter; a later one repeating it adds nothing, a zero
-    quarter counts, and the screened rows (which a repair tool acts on) stay empty."""
+    """The first report to give the year names the quarter; a later one repeating it adds nothing, a year
+    with no revenue at all is not listed, and the screened rows (which a repair tool acts on) stay empty.
+    """
     cf = _companyfacts(
         [
             _rev_row("2022-01-01", "2022-09-30", 0, "2022-11-08", "q22", 2022, "Q3"),
@@ -152,7 +153,11 @@ def test_a_rejected_fourth_quarter_is_one_row_per_annual_report():
     tally, skips = _reporter()
     report_rejected_q4(sel.rejected_q4, skips)
     rows = {s.accession: s for s in tally}
-    assert set(rows) == {"fy22", "fy23"}
+    assert {q.accession for q in sel.rejected_q4} == {
+        "fy22",
+        "fy23",
+    }  # the reader still collects both
+    assert set(rows) == {"fy23"}  # 2022 had no revenue: no quarter is missing
     assert rows["fy23"].reason == (
         "quarter ending 2023-12-31: 500 for the year, 600 for its first nine months"
     )

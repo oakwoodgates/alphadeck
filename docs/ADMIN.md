@@ -326,7 +326,7 @@ before). Two tones:
 | `fund_shares_backup` | Loss | A fund whose share count came from a backup source because the first one failed or could not be read; asked again nightly |
 | `price_fill_unread` | Loss | A session the price feed gave no close for, whose Massive.com row came back unreadable, so it still has no price. Asked again while the session is recent, then leaves, found or not |
 | `price_scale_unread` | Loss | Prices before a listed split taken as the feed served them because nothing showed whether they were already adjusted for it. The row can leave the next night unchecked: compare the chart across the split |
-| `revenue_q4_rejected` | Loss | An annual report whose year is not above its first nine months, so the fourth quarter (the difference) is zero or less and is not stored. Read again nightly |
+| `revenue_q4_rejected` | Loss | An annual report whose year is not above its first nine months, so the fourth quarter (the difference) is zero or less and is not stored; a year with no revenue at all is not listed. Read again nightly |
 | `share_row_unread` | Loss | A share count SEC's data gives without a date, a number or a filing, so it was left out. Read again nightly |
 | `discovery_no_entry` | Loss | A company a Build Studio search or radar found that has a ticker at SEC and no company-list entry, so it never reached an Inbox |
 | `flag_fundamentals_unread` | Loss | A company's cached SEC filing list or fundamentals file, or its stored fundamentals, could not be read, or the list gives a report that may be its latest no readable date |

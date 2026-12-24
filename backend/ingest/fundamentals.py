@@ -464,9 +464,11 @@ def _label_series(
 
 def report_rejected_q4(rejected: Iterable[RejectedQ4], skips: SkipReporter) -> None:
     """One row per annual report on ``skips``, naming each fourth quarter it could not give. A quarter two
-    reports reject is the earliest one's."""
+    reports reject is the earliest one's. A year with no revenue at all is not listed."""
     first: dict[date, RejectedQ4] = {}
     for q in sorted(rejected, key=lambda q: (q.filed, q.accession)):
+        if q.year_total == 0 and q.nine_months == 0:
+            continue  # quiet: no revenue all year, so no fourth quarter is missing
         first.setdefault(q.period_end, q)
     by_report: dict[str, list[RejectedQ4]] = {}
     for q in sorted(first.values(), key=lambda q: q.period_end, reverse=True):
