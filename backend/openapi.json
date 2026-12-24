@@ -2728,6 +2728,18 @@
               "format": "uuid",
               "title": "Thesis Id"
             }
+          },
+          {
+            "name": "include_unreadable",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "boolean",
+              "description": "also list the saved files that could not be read, as `unreadable`",
+              "default": false,
+              "title": "Include Unreadable"
+            },
+            "description": "also list the saved files that could not be read, as `unreadable`"
           }
         ],
         "responses": {
@@ -24522,7 +24534,8 @@
             "type": "string",
             "enum": [
               "v1",
-              "v2"
+              "v2",
+              "unreadable"
             ],
             "title": "Format"
           },
@@ -28180,6 +28193,13 @@
             "type": "integer",
             "title": "Anchors Added",
             "default": 0
+          },
+          "anchors_not_added": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Anchors Not Added"
           },
           "ingest": {
             "anyOf": [
@@ -46388,6 +46408,18 @@
             "type": "array",
             "title": "Tail Unparsed Lines"
           },
+          "tail_left_out_count": {
+            "type": "integer",
+            "title": "Tail Left Out Count",
+            "default": 0
+          },
+          "tail_left_out_lines": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Tail Left Out Lines"
+          },
           "enriched_count": {
             "type": "integer",
             "title": "Enriched Count",
@@ -46431,6 +46463,16 @@
             "type": "integer",
             "title": "Grounding Attempted",
             "default": 0
+          },
+          "business_text_unread": {
+            "type": "integer",
+            "title": "Business Text Unread",
+            "default": 0
+          },
+          "run_not_saved": {
+            "type": "boolean",
+            "title": "Run Not Saved",
+            "default": false
           }
         },
         "additionalProperties": false,

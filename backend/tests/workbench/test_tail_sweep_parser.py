@@ -8,7 +8,7 @@ from __future__ import annotations
 
 import pytest
 
-from workbench.discovery_v2 import _parse_tail_sweep_lines
+from workbench.discovery_v2 import _parse_tail_sweep_lines, _tail_lines_left_out
 
 
 def _one(line: str):
@@ -193,3 +193,44 @@ def test_the_prompt_states_the_format_the_parser_reads():
     assert "(NO US TICKER)" in p
     e, unparsed = _one("- Company Name (NO US TICKER) — private; one-line role")
     assert e.ticker is None and e.listing == "NO US TICKER" and unparsed == []
+
+
+@pytest.mark.parametrize(
+    "line",
+    [
+        "Acme Bio (ACMB) — makes widgets",
+        "**Acme Bio (ACMB):** makes widgets",
+        "Acme Bio (NASDAQ: ACMB), a widget maker.",
+        "Acme Bio (formerly Beta Bio) (ACMB) - makes widgets",
+        "Acme Bio (ACMB) (ADR)",
+        "Acme Bio (NO US TICKER) — private; makes widgets",
+        "| Acme Bio | ACMB | makes widgets |",
+    ],
+)
+def test_a_company_line_with_no_bullet_is_named_and_makes_no_entry(line):
+    assert _parse_tail_sweep_lines(line) == ([], [])
+    assert _tail_lines_left_out(line, []) == [line]
+
+
+@pytest.mark.parametrize(
+    "line",
+    [
+        "",
+        "Foreign companies (ADR)",
+        "Brand-new listings (IPO):",
+        "Mentioned for completeness (private):",
+        "Nothing new in this corner.",
+        "The sweep of brand-new listings turned up no names that were not (ACMB) already there",
+        "| Company | Ticker | Role |",
+        "|---|---|---|",
+        "- Acme Bio (ACMB) — makes widgets",  # a bullet: the parser's own
+    ],
+)
+def test_a_heading_a_sentence_or_a_bullet_is_not_a_left_out_line(line):
+    assert _tail_lines_left_out(line, []) == []
+
+
+def test_a_left_out_company_is_named_once_and_never_when_the_run_has_it():
+    text = "Acme Bio (ACMB) — one\nAcme Bio (ACMB) — two\nZeta Quorn (ZQL) — three"
+    assert _tail_lines_left_out(text, ["zql"]) == ["Acme Bio (ACMB) — one"]
+    assert _tail_lines_left_out(None, []) == []

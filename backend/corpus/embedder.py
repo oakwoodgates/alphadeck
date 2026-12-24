@@ -3,7 +3,8 @@
 No mandatory ML or numeric dependencies: float16 pack/unpack and L2-normalized cosine
 similarity run in pure Python stdlib (``struct`` + ``math``), with an automatic optional
 ``numpy`` fast path when installed. Every network embedder fails open (logging a warning
-and returning empty bytes so FTS-only search continues undisturbed).
+and returning empty bytes so FTS-only search continues undisturbed), and says so to an open
+``watch_failures``.
 """
 
 from __future__ import annotations
@@ -12,7 +13,9 @@ import logging
 import math
 import os
 import struct
-from collections.abc import Sequence
+from collections.abc import Iterator, Sequence
+from contextlib import contextmanager
+from contextvars import ContextVar
 from typing import Protocol, runtime_checkable
 
 try:  # Optional acceleration — never a mandatory dependency.
@@ -36,6 +39,28 @@ _MODEL_DIMS: dict[str, int] = {
     "text-embedding-3-large": 3072,
     "text-embedding-ada-002": 1536,
 }
+
+_failures: ContextVar[list[str] | None] = ContextVar("embedding_failures", default=None)
+
+
+@contextmanager
+def watch_failures() -> Iterator[list[str]]:
+    """Collect the model name of every provider call that gave no vectors while open, in this thread.
+
+    An empty vector looks the same as a text with nothing near it, so a caller that must tell the two
+    apart reads this list. ``NoOpEmbedder`` (no provider set up) is never a failure."""
+    failed: list[str] = []
+    token = _failures.set(failed)
+    try:
+        yield failed
+    finally:
+        _failures.reset(token)
+
+
+def _note_failed_call(model_name: str) -> None:
+    failed = _failures.get()
+    if failed is not None:
+        failed.append(model_name)
 
 
 @runtime_checkable
@@ -157,7 +182,7 @@ def batch_cosine_similarities(
     for blob in doc_blobs:
         if not blob or len(blob) != q_len:
             out_py.append(0.0)
-            continue
+            continue  # quiet: the search reads only vectors one model stored, all of one length
         ud = struct.unpack(fmt, blob)
         dot = math.fsum(x * y for x, y in zip(uq, ud))
         out_py.append(1.0 if dot > 1.0 else (-1.0 if dot < -1.0 else dot))
@@ -201,6 +226,7 @@ class VoyageEmbedder:
             return []
         if not self._api_key:
             _log.warning("voyage embedder: VOYAGE_API_KEY unset; failing open to empty embeddings")
+            _note_failed_call(self.model_name)
             return [b"" for _ in texts]
 
         import httpx
@@ -235,8 +261,9 @@ class VoyageEmbedder:
                         if self.dim <= 0 and vec:
                             self.dim = len(vec)
                         results.append(pack_f16(vec))
-        except Exception as exc:  # noqa: BLE001 — fail-open to FTS-only
+        except Exception as exc:  # noqa: BLE001  # quiet: told to ``watch_failures``
             _log.warning("voyage embedder failed (%s); failing open to empty embeddings", exc)
+            _note_failed_call(self.model_name)
             return [b"" for _ in texts]
         return results
 
@@ -274,6 +301,7 @@ class OpenAIEmbedder:
             return []
         if not self._api_key:
             _log.warning("openai embedder: OPENAI_API_KEY unset; failing open to empty embeddings")
+            _note_failed_call(self.model_name)
             return [b"" for _ in texts]
 
         import httpx
@@ -304,8 +332,9 @@ class OpenAIEmbedder:
                         if self.dim <= 0 and vec:
                             self.dim = len(vec)
                         results.append(pack_f16(vec))
-        except Exception as exc:  # noqa: BLE001 — fail-open to FTS-only
+        except Exception as exc:  # noqa: BLE001  # quiet: told to ``watch_failures``
             _log.warning("openai embedder failed (%s); failing open to empty embeddings", exc)
+            _note_failed_call(self.model_name)
             return [b"" for _ in texts]
         return results
 
@@ -363,4 +392,5 @@ __all__ = [
     "get_embedder",
     "pack_f16",
     "unpack_f16",
+    "watch_failures",
 ]

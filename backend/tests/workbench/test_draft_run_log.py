@@ -174,4 +174,4 @@ def test_a_provenance_failure_warns_and_never_fails_the_run(tmp_path, monkeypatc
         path = _write(_thesis(), "p7", tmp_path)
     assert path is not None  # the run log still lands
     dials = json.loads(path.read_text(encoding="utf-8"))["dials"]
-    assert "llm" not in dials and "research_model" in dials
+    assert dials["llm"] is None and "research_model" in dials  # said as not known, never left out

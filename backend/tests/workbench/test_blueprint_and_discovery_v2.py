@@ -795,7 +795,9 @@ def test_run_multinet_discovery_end_to_end_with_fakes(monkeypatch):
     research_llm = _FakeResearchLlm(
         "- Foreign ADR Co (ADRC) — European psilocybin clinic operator\n"
         "- Private Unlisted Labs — Swiss GMP API supplier (PRIVATE)\n"
-        "- a clinic partner of some group (ticker unclear) — clinics"  # off-format: kept, counted
+        "- a clinic partner of some group (ticker unclear) — clinics\n"  # off-format: kept, counted
+        "Zeta Gadgets (ZZGQ) — a clinic supplier\n"  # no bullet: in no row, named on the report
+        "Also seen: Core Example (CORE), already found."  # in the run already: not lost
     )
     decompose_llm = _FakeStructuredLlm(
         {
@@ -857,6 +859,12 @@ def test_run_multinet_discovery_end_to_end_with_fakes(monkeypatch):
     assert res.report.tail_unparsed_lines == [
         "- a clinic partner of some group (ticker unclear) — clinics"
     ]
+    assert res.report.tail_left_out_count == 1
+    assert res.report.tail_left_out_lines == ["Zeta Gadgets (ZZGQ) — a clinic supplier"]
+    assert "ZZGQ" not in {
+        c.ticker for c in res.candidates
+    }  # reported only: the run finds what it found
+    assert res.report.business_text_unread == 0 and res.report.run_not_saved is False
     assert res.report.grounded_count == 3
 
     by_ticker = {c.ticker: c for c in res.candidates if c.ticker}
@@ -1792,7 +1800,7 @@ def test_fail_open_db_helpers_isolate_errors_in_savepoints(monkeypatch):
         discovery_v2._load_corpus_profiles(
             conn_prof, [uuid4()], tenant_id=DATA_TENANT_ID  # type: ignore[arg-type]
         )
-        == {}
+        is None  # a failed read, never "no text stored"
     )
     assert conn_prof.savepoints_entered == 2
     assert conn_prof.savepoints_rolled_back == 2
@@ -1813,7 +1821,7 @@ def test_fail_open_db_helpers_isolate_errors_in_savepoints(monkeypatch):
         wb_blueprint._load_anchor_item1_texts(
             conn_bp_master, ["TST1"], tenant_id=DATA_TENANT_ID  # type: ignore[arg-type]
         )
-        == []
+        is None
     )
     assert conn_bp_master.savepoints_entered == 1
     assert conn_bp_master.savepoints_rolled_back == 1
@@ -1832,7 +1840,7 @@ def test_fail_open_db_helpers_isolate_errors_in_savepoints(monkeypatch):
         wb_blueprint._load_anchor_item1_texts(
             conn_bp_prof, ["EXMP"], tenant_id=DATA_TENANT_ID  # type: ignore[arg-type]
         )
-        == []
+        is None
     )
     assert conn_bp_prof.savepoints_entered == 2
     assert conn_bp_prof.savepoints_committed == 1
@@ -1842,7 +1850,9 @@ def test_fail_open_db_helpers_isolate_errors_in_savepoints(monkeypatch):
         cur.execute("SELECT 1")
 
 
-def _one_name_discovery(monkeypatch, *, decompose_llm: Any, busy: bool = False) -> Any:
+def _one_name_discovery(
+    monkeypatch, *, decompose_llm: Any, busy: bool = False, text_unread: bool = False
+) -> Any:
     """``run_multinet_discovery`` over one in-master SIGNAL hit (a made-up company), everything else faked."""
     from workbench.research_runner import ResearchInFlight
 
@@ -1883,7 +1893,9 @@ def _one_name_discovery(monkeypatch, *, decompose_llm: Any, busy: bool = False) 
     monkeypatch.setattr(discovery_v2, "identities_for_ciks", lambda edgar, ciks: {})
     monkeypatch.setattr(discovery_v2, "_run_radar_nets", lambda *a, **kw: (0, 0))
     monkeypatch.setattr(
-        discovery_v2, "_load_corpus_profiles", lambda conn, sids, tenant_id=DATA_TENANT_ID: {}
+        discovery_v2,
+        "_load_corpus_profiles",
+        lambda conn, sids, tenant_id=DATA_TENANT_ID: None if text_unread else {},
     )
     if busy:
 
@@ -2016,3 +2028,18 @@ def test_run_radar_nets_matches_fund_launches_and_skips_private_to_public(monkey
     assert acc.matched_broad_terms == {"neuroscience"}
     assert acc.fund_source_ref == views[0].source_ref
     assert sid_priv not in accums
+
+
+def test_a_failed_business_text_read_is_counted_and_changes_no_row(monkeypatch):
+    """The names go to the model without their stored text: the report says how many, and every row is the one
+    a run with no stored text gives."""
+
+    def row(res: Any) -> Any:
+        return [c.model_dump(exclude={"security_id"}) for c in res.candidates]
+
+    llm = _FakeStructuredLlm({"candidates": [{"ref": 1, "fit_summary": "x", "off_thesis": False}]})
+    none_stored = _one_name_discovery(monkeypatch, decompose_llm=llm)
+    unread = _one_name_discovery(monkeypatch, decompose_llm=llm, text_unread=True)
+    assert none_stored.report.business_text_unread == 0
+    assert unread.report.business_text_unread == 1
+    assert row(unread) == row(none_stored)

@@ -725,6 +725,15 @@ describe("BuildStudio — 3-tier Inbox, keyboard triage, purity, and basket", ()
     // Now provide saved runs with inbox === 0 -> loads directly without confirmation modal
     h.savedRunsData = [
       {
+        run_id: "20261028T040000Z-bad",
+        written_at: null,
+        job_id: null,
+        format: "unreadable",
+        candidate_count: 0,
+        term_count: 0,
+        scope_segment: null,
+      },
+      {
         run_id: "2026-10-26T01-11-00Z",
         written_at: "2026-10-26T01:11:00Z",
         job_id: "j-old",
@@ -752,6 +761,10 @@ describe("BuildStudio — 3-tier Inbox, keyboard triage, purity, and basket", ()
     rerender(<BuildStudio thesisId="thesis-1" asof="2026-05-10" />);
 
     const select = screen.getByLabelText("Saved discovery runs");
+    // a damaged file is listed and cannot be chosen: the newest readable run stays the default
+    const damaged = screen.getByRole("option", { name: "20261028T040000Z-bad · could not be read" });
+    expect(damaged).toBeDisabled();
+    expect(select).toHaveValue("2026-10-26T01-11-00Z");
     expect(select).toHaveTextContent("2026-10-26 01:11 UTC · 248 names · 18 terms · v1");
     expect(select).toHaveTextContent(
       "2026-10-27 04:00 UTC · 95 names · 12 terms · v2 · Fuel & Enrichment",
@@ -984,6 +997,37 @@ describe("BlueprintWizard — single-card vs Playbook commit", () => {
       draft_kill_criteria: [],
     });
     expect(onCreated).toHaveBeenCalledWith({ primaryThesisId: "quick-1", playbookId: null });
+  });
+
+  it("names the typed anchors a save could not add before it opens the card", async () => {
+    const user = userEvent.setup();
+    const onCreated = vi.fn();
+    h.commitBlueprintMutateAsync.mockResolvedValueOnce({
+      mode: "single_card",
+      playbook_id: null,
+      playbook_name: null,
+      cards: [
+        { thesis_id: "new-t2", name: "Widgets", terms_count: 1, anchors_added: 0, anchors_not_added: ["ZZQX"] },
+      ],
+    });
+    render(
+      <QueryClientProvider client={new QueryClient()}>
+        <BlueprintWizard mode="create" onCreated={onCreated} />
+      </QueryClientProvider>,
+    );
+    await user.type(screen.getByLabelText("Blueprint thesis name"), "Widgets");
+    await user.type(screen.getByLabelText("Blueprint thesis narrative"), "Widgets are scarce.");
+    await user.click(screen.getByRole("button", { name: /Generate Blueprint/i }));
+    await user.click(await screen.findByRole("button", { name: /Create & Start Discovery/i }));
+
+    expect(await screen.findByTestId("anchors-not-added")).toHaveTextContent(
+      "Not in the company list, so not on the card: ZZQX",
+    );
+    expect(onCreated).not.toHaveBeenCalled();
+    // the card is saved: there is no second save to press
+    expect(screen.queryByRole("button", { name: /Create & Start Discovery/i })).not.toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: /Continue to the card/i }));
+    expect(onCreated).toHaveBeenCalledWith({ primaryThesisId: "new-t2", playbookId: null });
   });
 
   it("commits blueprint as a single card or splits into a Playbook of N sibling cards", async () => {
@@ -1304,6 +1348,17 @@ describe("PuritySprintModal — reactive queue advancement", () => {
     ],
     ["a corpus hit with no id", { corpus_no_id_count: 2 }, /2 business-text hits with no company id/i],
     ["a nameless fund holding", { etf_nameless_count: 1 }, /1 fund holding with no name/i],
+    [
+      "a tail-sweep company outside the list",
+      { tail_left_out_count: 12, tail_left_out_lines: ["Zeta Gadgets (ZZGQ) — widgets"] },
+      /12 tail-sweep lines naming a company outside the list, left out \(Zeta Gadgets \(ZZGQ\) — widgets; and 11 more\)/i,
+    ],
+    [
+      "business text not read",
+      { business_text_unread: 1 },
+      /Stored business text could not be read for 1 name \(screened without it\)/i,
+    ],
+    ["a run that was not saved", { run_not_saved: true }, /This run was not saved, so it will not be under past runs/i],
   ])("%s is a gap: the strip goes loud (#9)", (label, patch, text) => {
     const base = makeStudio([makeCandidate({ id: "c1", state: "inbox", sub_tier: "1a" })]);
     h.studioData = {
