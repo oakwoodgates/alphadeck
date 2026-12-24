@@ -8,6 +8,7 @@ workspace (`get_workspace`); foreign workspace playbook IDs always answer 404.
 from __future__ import annotations
 
 from collections.abc import Sequence
+from dataclasses import dataclass
 from datetime import date, datetime
 from statistics import median
 from typing import Annotated, Literal
@@ -81,10 +82,15 @@ class PlaybookCardSummaryOut(BaseModel):
     voting_count: int = 0
     silent_count: int = 0
     etf_count: int = 0
+    # members matched to no company in the company list: in none of the counts above and in no return
+    unmatched_count: int = 0
     inbox_count: int = 0
     inbox_unseen_count: int = 0
     return_1w: float | None = None
     return_1m: float | None = None
+    # the voting members each median leaves out: no stored price now or that far back
+    unpriced_1w_count: int = 0
+    unpriced_1m_count: int = 0
     armed_count: int = 0
     archived: bool = False
 
@@ -144,6 +150,15 @@ class PlaybookCatalystOut(BaseModel):
     grade: Literal["core", "flip"] | None = None
 
 
+class PlaybookLeftOutOut(BaseModel):
+    """A card's member that is in neither the universe nor the ETF sleeves: it is matched to no company in
+    the company list, so nothing can be read for it."""
+
+    thesis_id: UUID
+    thesis_name: str
+    ticker: str
+
+
 class PlaybookDetailOut(BaseModel):
     id: UUID
     name: str
@@ -158,6 +173,7 @@ class PlaybookDetailOut(BaseModel):
     universe: list[PlaybookUniverseCompanyOut] = Field(default_factory=list)
     etf_sleeves: list[PlaybookEtfSleeveOut] = Field(default_factory=list)
     catalysts: list[PlaybookCatalystOut] = Field(default_factory=list)
+    left_out: list[PlaybookLeftOutOut] = Field(default_factory=list)
 
 
 # ---------------------------------------------------------------------------------------------------------
@@ -191,7 +207,7 @@ def _batch_trailing_returns(
     for sid in ids:
         bars = [b for b in pit.price_history(sid) if b.get("close") is not None]
         if not bars:
-            continue
+            continue  # quiet: the row shows no price, and its card's unpriced counts include it
         closes = [float(b["close"]) for b in bars]
         c0 = closes[-1]
         c_1w = closes[-(_BARS_1W + 1)] if len(closes) >= _BARS_1W + 1 else None
@@ -239,13 +255,32 @@ def _median_return(
     return round(float(median(vals)), 2)
 
 
-def _card_member_counts(thesis: Thesis) -> tuple[int, int, int, list[UUID]]:
+def _unpriced_count(
+    sids: Sequence[UUID], returns_map: dict[UUID, dict[str, float | None]], key: str
+) -> int:
+    """How many of ``sids`` ``_median_return`` leaves out for ``key``."""
+    return sum(1 for sid in dict.fromkeys(sids) if returns_map.get(sid, {}).get(key) is None)
+
+
+@dataclass(frozen=True)
+class _MemberCounts:
+    """One card's members, each company once; ``unmatched`` is the tickers bound to no company."""
+
+    voting: list[UUID]
+    silent: int
+    etfs: int
+    unmatched: list[str]
+
+
+def _card_member_counts(thesis: Thesis) -> _MemberCounts:
+    unmatched: dict[str, None] = {}
     voting_sids: list[UUID] = []
     silent_sids: set[UUID] = set()
     etf_sids: set[UUID] = set()
     for m in thesis.basket:
         if m.security_id is None:
-            continue
+            unmatched[m.ticker] = None
+            continue  # quiet: counted in ``unmatched``
         if is_silent(m):
             silent_sids.add(m.security_id)
             if m.segment == ETFS_LABEL:
@@ -253,7 +288,7 @@ def _card_member_counts(thesis: Thesis) -> tuple[int, int, int, list[UUID]]:
         else:
             if m.security_id not in voting_sids:
                 voting_sids.append(m.security_id)
-    return len(voting_sids), len(silent_sids), len(etf_sids), voting_sids
+    return _MemberCounts(voting_sids, len(silent_sids), len(etf_sids), list(unmatched))
 
 
 def _build_playbook_detail(
@@ -291,6 +326,7 @@ def _build_playbook_detail(
     company_badges: dict[UUID, list[PlaybookCompanyCardBadgeOut]] = {}
     etf_badges: dict[UUID, list[PlaybookCompanyCardBadgeOut]] = {}
     catalysts_out: list[PlaybookCatalystOut] = []
+    left_out: list[PlaybookLeftOutOut] = []
     total_inbox = 0
     total_unseen = 0
 
@@ -299,7 +335,11 @@ def _build_playbook_detail(
         if t is None:
             continue  # quiet: a playbook only holds this workspace's cards, all loaded above
         live_call = read_call(conn, t, asof, mclock=mclock)
-        v_cnt, s_cnt, e_cnt, v_sids = _card_member_counts(t)
+        members = _card_member_counts(t)
+        left_out.extend(
+            PlaybookLeftOutOut(thesis_id=t.id, thesis_name=t.name, ticker=ticker)
+            for ticker in members.unmatched
+        )
         card_inbox = inbox_total.get(t.id, 0)
         card_unseen = inbox_unseen.get(t.id, 0)
         total_inbox += card_inbox
@@ -314,13 +354,16 @@ def _build_playbook_detail(
                 grade=live_call.entry_grade or live_call.conviction_grade,
                 position=pc.position,
                 role_note=pc.role_note,
-                voting_count=v_cnt,
-                silent_count=s_cnt,
-                etf_count=e_cnt,
+                voting_count=len(members.voting),
+                silent_count=members.silent,
+                etf_count=members.etfs,
+                unmatched_count=len(members.unmatched),
                 inbox_count=card_inbox,
                 inbox_unseen_count=card_unseen,
-                return_1w=_median_return(v_sids, returns_map, "return_1w"),
-                return_1m=_median_return(v_sids, returns_map, "return_1m"),
+                return_1w=_median_return(members.voting, returns_map, "return_1w"),
+                return_1m=_median_return(members.voting, returns_map, "return_1m"),
+                unpriced_1w_count=_unpriced_count(members.voting, returns_map, "return_1w"),
+                unpriced_1m_count=_unpriced_count(members.voting, returns_map, "return_1m"),
                 armed_count=len(live_call.armed_members),
                 archived=t.archived_at is not None,
             )
@@ -331,7 +374,7 @@ def _build_playbook_detail(
         for m in t.basket:
             sid = m.security_id
             if sid is None:
-                continue
+                continue  # quiet: named in ``left_out``
             key = (sid, m.segment)
             if key in seen_in_card:
                 continue  # quiet: the same company in the same link already has its badge
@@ -425,6 +468,7 @@ def _build_playbook_detail(
         universe=universe,
         etf_sleeves=etf_sleeves,
         catalysts=catalysts_out,
+        left_out=left_out,
     )
 
 
@@ -460,11 +504,11 @@ def list_playbooks(
     inbox_unseen = candidate_repo.inbox_counts_for_workspace(conn, workspace, unseen_only=True)
 
     all_voting_sids: list[UUID] = []
-    card_stats: dict[UUID, tuple[int, int, int, list[UUID]]] = {}
+    card_stats: dict[UUID, _MemberCounts] = {}
     for tid, t in theses_map.items():
         stats = _card_member_counts(t)
         card_stats[tid] = stats
-        all_voting_sids.extend(stats[3])
+        all_voting_sids.extend(stats.voting)
 
     returns_map = _batch_trailing_returns(conn, all_voting_sids, effective_asof)
 
@@ -478,7 +522,7 @@ def list_playbooks(
             if t is None:
                 continue  # quiet: the list loads archived cards too, so every playbook card is found
             rec = recorded.get(t.id)
-            v_cnt, s_cnt, e_cnt, v_sids = card_stats[t.id]
+            members = card_stats[t.id]
             c_inbox = inbox_total.get(t.id, 0)
             c_unseen = inbox_unseen.get(t.id, 0)
             tot_inbox += c_inbox
@@ -496,13 +540,16 @@ def list_playbooks(
                     ),
                     position=pc.position,
                     role_note=pc.role_note,
-                    voting_count=v_cnt,
-                    silent_count=s_cnt,
-                    etf_count=e_cnt,
+                    voting_count=len(members.voting),
+                    silent_count=members.silent,
+                    etf_count=members.etfs,
+                    unmatched_count=len(members.unmatched),
                     inbox_count=c_inbox,
                     inbox_unseen_count=c_unseen,
-                    return_1w=_median_return(v_sids, returns_map, "return_1w"),
-                    return_1m=_median_return(v_sids, returns_map, "return_1m"),
+                    return_1w=_median_return(members.voting, returns_map, "return_1w"),
+                    return_1m=_median_return(members.voting, returns_map, "return_1m"),
+                    unpriced_1w_count=_unpriced_count(members.voting, returns_map, "return_1w"),
+                    unpriced_1m_count=_unpriced_count(members.voting, returns_map, "return_1m"),
                     armed_count=len(rec.card.armed_members) if rec is not None else 0,
                     archived=t.archived_at is not None,
                 )

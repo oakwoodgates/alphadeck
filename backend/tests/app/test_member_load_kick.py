@@ -208,3 +208,19 @@ def test_poll_404s_for_an_unknown_job_or_the_wrong_thesis(client, db, security_i
     assert client.get(f"/workbench/theses/{tid}/ingest/jobs/{uuid.uuid4().hex}").status_code == 404
     # a real job under the WRONG thesis -> 404 (the job_id must belong to the thesis)
     assert client.get(f"/workbench/theses/{uuid.uuid4()}/ingest/jobs/{job_id}").status_code == 404
+
+
+def test_a_load_that_cannot_start_is_said_on_the_write_and_reported(
+    client, db, security_id, monkeypatch, ops_issue_sink
+):
+    def broken(job):
+        raise RuntimeError("can't start new thread")
+
+    monkeypatch.setattr(ingest_jobs, "_DEFAULT_EXECUTOR", broken)
+    body = _add(client, _card(db), security_id)  # the write itself succeeds
+    assert body["ingest"] is None
+    ref = body["onboarding"]
+    assert ref["not_started"] is True and ref["new_members"] == 1
+    assert "could not be started" in ref["reason"]
+    (rep,) = [r for r in ops_issue_sink.reports if r.kind == "member_load_not_started"]
+    assert (rep.message, rep.security_id, rep.user_id) == ("RuntimeError", None, None)

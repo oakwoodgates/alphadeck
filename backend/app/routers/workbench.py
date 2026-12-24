@@ -43,6 +43,7 @@ from app.schemas_api import (
     SecurityMatchOut,
     WorkbenchScored,
 )
+from db import ops_issue
 from db.session import connect_job, name_session
 from db.write_lock import CompanyLockBusy
 from domain.extraction import ExtractionResult
@@ -72,6 +73,7 @@ from repositories import price_feed_repo, thesis_repo
 from securities import cik_lineage, master
 from securities.price_history_health import is_thin_history
 from signals.base import PointInTimeData
+from skips.kinds import MEMBER_LOAD_NOT_STARTED
 from workbench import ingest_jobs
 from workbench.scoring import score_member, score_thesis, scored_bounds
 
@@ -540,7 +542,7 @@ def _kick_member_ingest(
 ) -> ingest_jobs.IngestJob | None:
     """Kick (or queue, see ``ingest_jobs.start_ingest_job``) the background ingest for a write's
     newly added members. The kick never fails the committed write: a fault is logged and
-    swallowed, and the nightly remains the backstop. ``IngestCapReached`` is re-raised for the
+    reported, ``None`` comes back, and the nightly remains the backstop. ``IngestCapReached`` is re-raised for the
     caller."""
     try:
         return ingest_jobs.start_ingest_job(
@@ -550,13 +552,14 @@ def _kick_member_ingest(
         )
     except ingest_jobs.IngestCapReached:
         raise  # the caller sends the names to the onboarding queue
-    except Exception:  # noqa: BLE001 — fail the kick, never the committed write
+    except Exception as exc:  # noqa: BLE001 — fail the kick, never the committed write
         _log.exception(
             "member load: could not kick the new-member ingest for thesis %s (%d new members) — "
             "the nightly cron will pick them up",
             thesis_id,
             len(new_ids),
         )
+        ops_issue.report(MEMBER_LOAD_NOT_STARTED, message=type(exc).__name__)
         return None
 
 
@@ -565,6 +568,12 @@ def _kick_member_ingest(
 FAST_LANE_ALLOWANCE_SPENT = (
     "today's limit on loading new names at once is used up — their history loads outside the nightly "
     "window instead"
+)
+
+# The load was due at once and could not be started (``PromoteOnboardingRef.not_started``).
+LOAD_NOT_STARTED = (
+    "the load of their prices and filings could not be started; they load in the background or with the "
+    "next nightly run"
 )
 
 
@@ -576,8 +585,8 @@ def start_member_load(
 ) -> tuple[PromoteIngestRef | None, PromoteOnboardingRef | None]:
     """Start the data load for the companies a committed write just added to a card: the one lane
     every basket writer that adds companies uses. Returns the fast-lane job or the onboarding queue,
-    never both; ``(None, None)`` when nothing was added or the kick failed open. Never raises over
-    the load.
+    never both; ``(None, None)`` when nothing was added. A load that could not be started is the
+    onboarding ref with ``not_started``. Never raises over the load.
     """
     ingest_ref: PromoteIngestRef | None = None
     onboarding_ref: PromoteOnboardingRef | None = None
@@ -601,6 +610,7 @@ def start_member_load(
         allowance.exempt(user) or allowance.consume(conn, user.id, "price_pull", n=len(new_ids))
     ):
         plan = onboarding.PromotePlan(plan.cold, False, FAST_LANE_ALLOWANCE_SPENT)
+    not_started = False
     if plan.fast:
         try:
             job = _kick_member_ingest(thesis_id, new_ids, tenant_id=DATA_TENANT_ID)
@@ -609,9 +619,15 @@ def start_member_load(
             plan = onboarding.PromotePlan(plan.cold, False, INGEST_AT_CAPACITY)
         if job is not None:
             ingest_ref = PromoteIngestRef(job_id=job.job_id, new_members=len(new_ids))
+        elif plan.fast:
+            not_started = True
+            plan = onboarding.PromotePlan(plan.cold, False, LOAD_NOT_STARTED)
     if not plan.fast:
         onboarding_ref = PromoteOnboardingRef(
-            queued=len(plan.cold), new_members=len(new_ids), reason=plan.reason or ""
+            queued=len(plan.cold),
+            new_members=len(new_ids),
+            reason=plan.reason or "",
+            not_started=not_started,
         )
     return ingest_ref, onboarding_ref
 

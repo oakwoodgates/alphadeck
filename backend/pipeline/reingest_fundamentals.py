@@ -100,6 +100,10 @@ class ReingestResult:
     rows_before: int | None = None
     rows_after: int | None = None
     appended: int = 0
+    # basket members bound to a company with no entry in the company list, and named tickers no active
+    # basket company has: neither was planned
+    missing: list[UUID] = field(default_factory=list)
+    unmatched: list[str] = field(default_factory=list)
     started_at: datetime | None = None
     finished_at: datetime | None = None
 
@@ -132,10 +136,15 @@ def first_present_label(companyfacts: dict[str, Any]) -> str | None:
 
 
 def active_securities(
-    conn: psycopg.Connection, *, thesis_id: UUID | None = None, tickers: Sequence[str] = ()
+    conn: psycopg.Connection,
+    *,
+    thesis_id: UUID | None = None,
+    tickers: Sequence[str] = (),
+    missing: list[UUID] | None = None,
 ) -> list[Security]:
     """Every resolved basket member of every non-archived thesis (or one thesis) — the nightly's scope
-    (``pipeline.ingest_fundamentals``) — de-duplicated by security; ``tickers`` narrows it."""
+    (``pipeline.ingest_fundamentals``) — de-duplicated by security; ``tickers`` narrows it.
+    ``missing`` collects each member whose company has no entry in the company list."""
     if thesis_id is not None:
         one = thesis_repo.get(conn, thesis_id, workspace=WORKSPACE_ANY)
         if one is None:
@@ -152,8 +161,12 @@ def active_securities(
                 continue  # quiet: the basket member names no company yet, or another basket already listed it
             seen.add(m.security_id)
             sec = master.get(conn, m.security_id, tenant_id=DATA_TENANT_ID)  # DATA (domain.scopes)
-            if sec is None or (wanted and (sec.ticker or "").upper() not in wanted):
+            if sec is None:
+                if missing is not None:
+                    missing.append(m.security_id)
                 continue
+            if wanted and (sec.ticker or "").upper() not in wanted:
+                continue  # quiet: not a company the operator named
             out.append(sec)
     return out
 
@@ -268,7 +281,10 @@ def reingest_fundamentals(
     result = ReingestResult(applied=apply, started_at=started)
     # cache-first whatever the age (an infinite TTL): this CLI never refreshes a cached document
     client = client or EdgarClient(allow_live=fetch, cache_ttl_s=math.inf)
-    secs = active_securities(conn, thesis_id=thesis_id, tickers=tickers)
+    secs = active_securities(conn, thesis_id=thesis_id, tickers=tickers, missing=result.missing)
+    result.unmatched = sorted(
+        {t.upper() for t in tickers} - {(s.ticker or "").upper() for s in secs}
+    )
     # each successor issuer's confirmed predecessors: their documents join its own (as the nightly)
     preds = cik_lineage.predecessor_ciks(conn, [s.id for s in secs if s.cik])
     conn.rollback()  # no transaction stays open across the document loads
@@ -458,6 +474,16 @@ def report(result: ReingestResult, *, verbose: bool = False) -> None:
                 f"      screened {x.reason}: quarter ending {_iso(x.period_end)} filed "
                 f"{_iso(x.filed)} value {x.value:,.0f} vs {x.reference:,.0f} ({x.accession})"
             )
+    if result.missing:
+        print(
+            f"  NOT PLANNED: {len(result.missing)} basket member(s) with no entry in the company list: "
+            + ", ".join(str(s) for s in result.missing)
+        )
+    if result.unmatched:
+        print(
+            f"  NOT PLANNED: {len(result.unmatched)} named ticker(s) match no company in the baskets read: "
+            + ", ".join(result.unmatched)
+        )
     touched = [c for c in result.companies if c.planned]
     screened = sum(len(c.screened) for c in result.companies)
     by_source: dict[str, int] = {}

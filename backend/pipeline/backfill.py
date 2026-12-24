@@ -321,6 +321,8 @@ def main(argv: list[str] | None = None) -> None:
         raise SystemExit(EXIT_ALREADY_RUNNING) from None
     if outcome.log_path is not None:
         print(f"provenance: {outcome.log_path}")
+    elif not outcome.dry_run:
+        print("provenance: NOT SAVED (this run has no record file; the rows below are unaffected)")
     if _report(outcome.results, dry_run=args.dry_run):
         raise SystemExit(1)  # surface partial failure non-silently (the daily discipline)
 

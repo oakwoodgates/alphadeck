@@ -4,26 +4,16 @@ import {
   useFundAttach,
   useRadarFunds,
   useRadarSendToInbox,
-  type FundAttachOut,
   type FundFilingOut,
   type FundMatchOut,
   type FundOut,
 } from "../api/hooks";
 import { errText } from "../workbench/format";
+import { loadLine } from "./loadLine";
 import { MatchLine, StageChips } from "./fundParts";
 import { ExternalLink } from "../components/ExternalLink";
 
 const NOT_IN_LIST = "This fund is not in the company list yet. A steward can add it.";
-const LOADING_NOW = "Added. Its prices and filings are loading now; the price appears in a few minutes.";
-const LOADING_LATER =
-  "Added. Its prices and filings load in the background outside the nightly window; until then it shows no price.";
-
-function loadLine(r: FundAttachOut): string | null {
-  if (!r.added) return null;
-  if (r.ingest) return LOADING_NOW;
-  if (r.onboarding) return LOADING_LATER;
-  return null;
-}
 
 function filterFilingByPlaybook(
   f: FundFilingOut,

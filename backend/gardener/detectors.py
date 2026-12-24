@@ -34,11 +34,19 @@ from ingest.edgar.submissions import (
 )
 from radar import fund_match, matcher
 from radar.fund_stage import FundLaunch
+from skips.tally import Skip, SkipTally
 
 EVENT_BANKRUPTCY_8K = "bankruptcy_8k"
 EVENT_DELISTING_FORM25 = "delisting_form25"
 EVENT_DEREGISTRATION_FORM15 = "deregistration_form15"
 EVENT_MERGER_CLOSE_8K = "merger_close_8k"
+
+# the 8-K items ``detect_lifecycle_events`` reads
+_LIFECYCLE_ITEMS = frozenset({"1.03", "2.01", "5.01"})
+
+# why a filing was left out unread (``detect_lifecycle_events``' ``unread``)
+UNREAD_FILING = "filing"
+UNREAD_FORM25 = "form25"
 
 _IPO_FORMS = frozenset({"S-1", "S-1/A", "F-1", "F-1/A"})
 
@@ -151,31 +159,31 @@ def make_form25_checker(
     submissions: dict[str, Any],
     *,
     label: str = "",
-) -> Callable[[str], bool]:
+) -> Callable[[str], bool | None]:
     """Build a ``form25_is_other(accession)`` callback backed by ``form25.delisted_class_is_other``.
 
     Fetches each Form 25 / 25-NSE document at most once (immutable ``forms/`` cache); ``True``
     when the filing removes a non-common class (warrants, units, preferred, debt). Unknown is
     ``False`` (fail-safe), except on a cache-only client for a company EDGAR still lists tickers
-    for: there an uncached Form 25 is ``True``.
+    for: there an uncached Form 25 is ``None``, left out unread.
     """
     by_accn = {df.accession: df for df in delisting_filings(submissions) if df.form in FORM_25}
     tag = label or str(submissions.get("cik") or "")
     has_active_tickers = bool(edgar_tickers(submissions))
 
-    def _is_other(accession: str) -> bool:
+    def _is_other(accession: str) -> bool | None:
         filing = by_accn.get(accession)
         if filing is None:
             return False
         # In cache-only mode (`allow_live=False`), actively-listed issuers (e.g. AAPL, GM) often
-        # have uncached Form 25-NSE filings for maturing debt/warrants. Suppress uncached Form 25s
+        # have uncached Form 25-NSE filings for maturing debt/warrants. Leave uncached Form 25s out
         # when EDGAR still lists an active exchange ticker; keep fail-safe when delisted or live.
         if has_active_tickers and not getattr(client, "allow_live", True):
             reading = fetch_form25_class(client, filing)
             if reading.kind == FORM25_OTHER:
                 return True
             if reading.kind is None and "not cached" in (reading.why or ""):
-                return True
+                return None
             return False
         return delisted_class_is_other(client, tag, filing)
 
@@ -185,16 +193,18 @@ def make_form25_checker(
 def detect_lifecycle_events(
     submissions: dict[str, Any],
     *,
-    form25_is_other: Callable[[str], bool] | None = None,
+    form25_is_other: Callable[[str], bool | None] | None = None,
     since: date | None = None,
+    unread: set[str] | None = None,
 ) -> list[LifecycleSignal]:
     """Deterministically detect corporate lifecycle events from an EDGAR submissions JSON.
 
-    8-K item 1.03 is ``bankruptcy_8k``; item 5.01, or item 2.01 with no active ticker, is
-    ``merger_close_8k``; Form 25 is ``delisting_form25`` unless ``form25_is_other`` says another
-    class was removed; Form 15 is ``deregistration_form15`` unless the company still has active
-    tickers.
+    A merger close is item 5.01, or 2.01 with no active ticker; Form 25 counts unless
+    ``form25_is_other`` is true, Form 15 unless tickers are active. ``unread`` collects why a filing was
+    left out: ``UNREAD_FILING`` (no readable date or item codes) or ``UNREAD_FORM25`` (answered ``None``).
     """
+    unread = unread if unread is not None else set()
+    undated: SkipTally[Skip] = SkipTally()
     raw_cik = str(submissions.get("cik") or "").strip()
     cik10 = raw_cik.zfill(10) if raw_cik.isdigit() else raw_cik
     active_tickers = edgar_tickers(submissions)
@@ -214,13 +224,17 @@ def detect_lifecycle_events(
     # 1. 8-K bankruptcy (Item 1.03) and merger / change-of-control close (Item 2.01 / 5.01).
     for row in form8k_filings(submissions):
         items = set(row.get("items") or ())
-        if not items:
-            continue
+        if items and not items & _LIFECYCLE_ITEMS:
+            continue  # quiet: its item codes name no lifecycle event
         filed = parse_filing_date(row.get("filed"))
         if filed is None:
-            continue  # quiet: the nightly's filing index reports a row with no readable date
+            unread.add(UNREAD_FILING)
+            continue
         if since is not None and filed < since:
             continue  # quiet: filed before the window this run was asked for
+        if not items:
+            unread.add(UNREAD_FILING)
+            continue
         accession = str(row.get("accession") or "")
         form = str(row.get("form") or "8-K")
         accepted = resolve_public_acceptance(row.get("accepted"), filed).at
@@ -261,13 +275,18 @@ def detect_lifecycle_events(
             )
 
     # 2. Form 25 / 25-NSE delistings (suppress warrant/preferred/unit/note removals).
-    for df in delisting_filings(submissions):
+    dates = undated.reporter(security_id=None, ticker=None, cik=cik10)
+    for df in delisting_filings(submissions, dates):
         if df.form not in FORM_25:
             continue  # quiet: a Form 15, read in part 3 below
         if since is not None and df.filed < since:
             continue  # quiet: delisted before the window this run was asked for
-        if form25_is_other is not None and form25_is_other(df.accession):
+        is_other = form25_is_other(df.accession) if form25_is_other is not None else False
+        if is_other is None:
+            unread.add(UNREAD_FORM25)
             continue
+        if is_other:
+            continue  # quiet: it removed another class (warrants, debt), not this security
         df_cik = df.cik.zfill(10) if df.cik.isdigit() else (df.cik or cik10)
         accepted = resolve_public_acceptance(accepts_by_accn.get(df.accession), df.filed).at
         _add(
@@ -284,7 +303,9 @@ def detect_lifecycle_events(
         )
 
     # 3. Form 15 / 15F deregistration (suppressed when EDGAR still lists active tickers).
-    dereg = deregistration(submissions)
+    dereg = deregistration(submissions, dates)
+    if undated:
+        unread.add(UNREAD_FILING)
     if dereg is not None and not active_tickers:
         d_cik = dereg.cik.zfill(10) if dereg.cik.isdigit() else (dereg.cik or cik10)
         accepted = resolve_public_acceptance(accepts_by_accn.get(dereg.accession), dereg.filed).at
@@ -585,6 +606,8 @@ __all__ = [
     "ProfileSnapshot",
     "RadarInboxSignal",
     "ScopedTerm",
+    "UNREAD_FILING",
+    "UNREAD_FORM25",
     "detect_lifecycle_events",
     "detect_mention_drop",
     "detect_new_entrants_from_profiles",

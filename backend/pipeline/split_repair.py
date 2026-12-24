@@ -672,6 +672,10 @@ class GateResult:
     spot_fail: list[str]
     spot_checked: int = 0
     spot_near: list[str] = field(default_factory=list)
+    # not judged, so neither passed nor failed: the dates of steps ``k_sized_steps`` could not read and of
+    # raw prints with no stored close to compare
+    k_steps_unread: list[str] = field(default_factory=list)
+    spot_unread: list[str] = field(default_factory=list)
 
     @property
     def ok(self) -> bool:
@@ -701,12 +705,16 @@ def t4_labels(tape: Sequence[Bar], *, asof: date) -> list[str]:
 
 
 def k_sized_steps(
-    before: Sequence[Bar], after: Sequence[Bar], in_force: Sequence[ListedSplit]
+    before: Sequence[Bar],
+    after: Sequence[Bar],
+    in_force: Sequence[ListedSplit],
+    *,
+    unread: list[str] | None = None,
 ) -> list[str]:
     """Split-sized steps left on the repaired tape at a first session or at an edge the repair drew
     (adjacent bars corrected by different factors): the close within ``STEP_BAND`` of a factor
     candidate and the volume moving the other way by at least ``STEP_MIN_VOLUME_SHARE`` of it in log
-    terms."""
+    terms. ``unread`` collects the dates of steps that cannot be judged."""
     b0 = {b.d: b for b in before}
     bars = [b for b in sorted(after, key=lambda b: b.d) if b.close and b.close > 0]
     cands = _factor_candidates(in_force)
@@ -723,6 +731,8 @@ def k_sized_steps(
         if not (at_first or edge):
             continue  # quiet: neither a first session nor an edge the repair drew
         if p.close < MIN_CLOSE or q.close < MIN_CLOSE or not (p.volume and q.volume):  # type: ignore[operator]
+            if unread is not None:
+                unread.append(q.d.isoformat())
             continue
         step = _log(q.close / p.close)  # type: ignore[operator]
         vstep = _log(q.volume / p.volume)
@@ -747,13 +757,17 @@ def plan_gates(
 ) -> GateResult:
     """The three gates on the repaired tape: the monitor's findings, ``k_sized_steps`` and the raw
     prints. A raw print within 1% or one tick of the repaired close / its factor passes; within
-    ``SPOT_NOISE_TOL`` it is NEAR (reported); beyond, it fails."""
+    ``SPOT_NOISE_TOL`` it is NEAR (reported); beyond, it fails. What could not be judged is on the
+    ``*_unread`` lists and moves no gate."""
     spot_fail, spot_near = [], []
+    spot_unread: list[str] = []
+    k_steps_unread: list[str] = []
     checked = 0
     by_d = {b.d: b for b in after}
     for d, raw in sorted((spot or {}).items()):
         b = by_d.get(d)
         if b is None or not b.close:
+            spot_unread.append(d.isoformat())
             continue
         checked += 1
         k = math.prod(float(s.factor) for s in in_force if d < s.effective_date)
@@ -768,8 +782,10 @@ def plan_gates(
     return GateResult(
         t4_before=t4_labels(before, asof=asof),
         t4_after=t4_labels(after, asof=asof),
-        k_steps_after=k_sized_steps(before, after, in_force),
+        k_steps_after=k_sized_steps(before, after, in_force, unread=k_steps_unread),
         spot_fail=spot_fail,
         spot_checked=checked,
         spot_near=spot_near,
+        k_steps_unread=k_steps_unread,
+        spot_unread=spot_unread,
     )

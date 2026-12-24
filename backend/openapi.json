@@ -39057,6 +39057,17 @@
             "title": "Skipped Cache Miss",
             "default": 0
           },
+          "finished": {
+            "type": "boolean",
+            "title": "Finished"
+          },
+          "not_checked": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Not Checked"
+          },
           "summary": {
             "type": "string",
             "title": "Summary",
@@ -39064,6 +39075,10 @@
           }
         },
         "type": "object",
+        "required": [
+          "finished",
+          "not_checked"
+        ],
         "title": "GardenerCheckOut"
       },
       "Grade": {
@@ -52856,6 +52871,11 @@
             "title": "Etf Count",
             "default": 0
           },
+          "unmatched_count": {
+            "type": "integer",
+            "title": "Unmatched Count",
+            "default": 0
+          },
           "inbox_count": {
             "type": "integer",
             "title": "Inbox Count",
@@ -52887,6 +52907,16 @@
               }
             ],
             "title": "Return 1M"
+          },
+          "unpriced_1w_count": {
+            "type": "integer",
+            "title": "Unpriced 1W Count",
+            "default": 0
+          },
+          "unpriced_1m_count": {
+            "type": "integer",
+            "title": "Unpriced 1M Count",
+            "default": 0
           },
           "armed_count": {
             "type": "integer",
@@ -53120,6 +53150,13 @@
             },
             "type": "array",
             "title": "Catalysts"
+          },
+          "left_out": {
+            "items": {
+              "$ref": "#/components/schemas/PlaybookLeftOutOut"
+            },
+            "type": "array",
+            "title": "Left Out"
           }
         },
         "type": "object",
@@ -53195,6 +53232,31 @@
           "ticker"
         ],
         "title": "PlaybookEtfSleeveOut"
+      },
+      "PlaybookLeftOutOut": {
+        "properties": {
+          "thesis_id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Thesis Id"
+          },
+          "thesis_name": {
+            "type": "string",
+            "title": "Thesis Name"
+          },
+          "ticker": {
+            "type": "string",
+            "title": "Ticker"
+          }
+        },
+        "type": "object",
+        "required": [
+          "thesis_id",
+          "thesis_name",
+          "ticker"
+        ],
+        "title": "PlaybookLeftOutOut",
+        "description": "A card's member that is in neither the universe nor the ETF sleeves: it is matched to no company in\nthe company list, so nothing can be read for it."
       },
       "PlaybookListItemOut": {
         "properties": {
@@ -53807,6 +53869,11 @@
           "reason": {
             "type": "string",
             "title": "Reason"
+          },
+          "not_started": {
+            "type": "boolean",
+            "title": "Not Started",
+            "default": false
           }
         },
         "type": "object",
@@ -53816,7 +53883,7 @@
           "reason"
         ],
         "title": "PromoteOnboardingRef",
-        "description": "A basket write added COLD names (no other live basket holds them) that were QUEUED for the staged\nonboarding job instead of ingested at once: more of them than the fast lane takes\n(``Settings.onboard_fast_lane_max``), or the write landed inside the nightly window. ``queued`` = this\nwrite's cold names now waiting (including any already queued), ``new_members`` = its newly-added count,\n``reason`` = why they were queued. ``GET /workbench/theses/{id}/onboarding`` reads their progress."
+        "description": "A basket write added COLD names (no other live basket holds them) that were QUEUED for the staged\nonboarding job instead of ingested at once: more of them than the fast lane takes\n(``Settings.onboard_fast_lane_max``), or the write landed inside the nightly window. ``queued`` = this\nwrite's cold names now waiting (including any already queued), ``new_members`` = its newly-added count,\n``reason`` = why they were queued, or with ``not_started`` why nothing loads now: the load was due at once\nand could not be started. ``GET /workbench/theses/{id}/onboarding`` reads their progress."
       },
       "ProvenanceOut": {
         "properties": {

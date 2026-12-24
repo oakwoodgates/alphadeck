@@ -14,12 +14,6 @@
  "backend/app/routers/build_studio.py": {
   "continue": 4
  },
- "backend/app/routers/playbooks.py": {
-  "continue": 3
- },
- "backend/app/routers/workbench.py": {
-  "except": 1
- },
  "backend/corpus/embedder.py": {
   "continue": 1,
   "except": 2
@@ -36,9 +30,6 @@
  },
  "backend/domain/splits.py": {
   "continue": 1
- },
- "backend/gardener/detectors.py": {
-  "continue": 2
  },
  "backend/ingest/doe/feed.py": {
   "continue": 2,
@@ -112,21 +103,11 @@
  "backend/notify/logsafe.py": {
   "except": 1
  },
- "backend/pipeline/audit_identity.py": {
-  "except": 1
- },
  "backend/pipeline/backfill_fund_shares.py": {
   "continue": 1
  },
- "backend/pipeline/backfill_log.py": {
-  "except": 1
- },
  "backend/pipeline/backup.py": {
   "except": 1
- },
- "backend/pipeline/business_corpus.py": {
-  "continue": 2,
-  "except": 2
  },
  "backend/pipeline/daily.py": {
   "except": 1
@@ -137,34 +118,20 @@
  "backend/pipeline/fundamentals_lag.py": {
   "continue": 1
  },
- "backend/pipeline/gardener.py": {
-  "continue": 1,
-  "except": 2
- },
  "backend/pipeline/ingest_fundamentals.py": {
   "except": 1
  },
  "backend/pipeline/push_policy.py": {
   "except": 1
  },
- "backend/pipeline/reingest_fundamentals.py": {
-  "continue": 1
- },
  "backend/pipeline/repair_benchmark_bars.py": {
   "continue": 1
- },
- "backend/pipeline/repair_split_basis.py": {
-  "continue": 1,
-  "except": 1
  },
  "backend/pipeline/run_lock.py": {
   "except": 1
  },
  "backend/pipeline/split_basis.py": {
   "continue": 3
- },
- "backend/pipeline/split_repair.py": {
-  "continue": 2
  },
  "backend/pipeline/v2_move.py": {
   "except": 1

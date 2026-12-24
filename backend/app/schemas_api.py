@@ -676,12 +676,14 @@ class PromoteOnboardingRef(BaseModel):
     onboarding job instead of ingested at once: more of them than the fast lane takes
     (``Settings.onboard_fast_lane_max``), or the write landed inside the nightly window. ``queued`` = this
     write's cold names now waiting (including any already queued), ``new_members`` = its newly-added count,
-    ``reason`` = why they were queued. ``GET /workbench/theses/{id}/onboarding`` reads their progress.
+    ``reason`` = why they were queued, or with ``not_started`` why nothing loads now: the load was due at once
+    and could not be started. ``GET /workbench/theses/{id}/onboarding`` reads their progress.
     """
 
     queued: int
     new_members: int
     reason: str
+    not_started: bool = False
 
 
 class OnboardingNameOut(BaseModel):
@@ -3635,7 +3637,7 @@ class SpacAttachOut(BaseModel):
     removed: bool = False
     # An attach that ADDED the company starts its data load the way every basket write does
     # (``app.routers.workbench.start_member_load``): the fast-lane job, or the onboarding queue and why. Both null on
-    # an idempotent attach, a detach, or when the kick failed open.
+    # an idempotent attach or a detach.
     ingest: PromoteIngestRef | None = None
     onboarding: PromoteOnboardingRef | None = None
 
@@ -3777,7 +3779,7 @@ class FundAttachOut(BaseModel):
     removed: bool = False
     # An attach that ADDED the company starts its data load the way every basket write does
     # (``app.routers.workbench.start_member_load``): the fast-lane job, or the onboarding queue and why. Both null on
-    # an idempotent attach, a detach, or when the kick failed open.
+    # an idempotent attach or a detach.
     ingest: PromoteIngestRef | None = None
     onboarding: PromoteOnboardingRef | None = None
 

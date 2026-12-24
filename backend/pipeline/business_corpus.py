@@ -12,7 +12,6 @@ Dry-run by default; ``--apply`` persists. Writes under ``DATA_TENANT_ID``.
 from __future__ import annotations
 
 import argparse
-import logging
 import sys
 from dataclasses import dataclass, field
 from datetime import date, timedelta
@@ -34,8 +33,6 @@ from ingest.edgar.dailyindex import fetch_daily_index
 from securities import master
 from skips.tally import Skip, SkipTally
 
-_log = logging.getLogger("alphadeck.pipeline.business_corpus")
-
 
 @dataclass
 class CorpusRunResult:
@@ -51,6 +48,11 @@ class CorpusRunResult:
     chunks_written: int = 0
     chunks_embedded: int = 0
     skipped_cache_miss: int = 0
+    # --daily: the window's days, by what became of each one's index (a failed fetch is in ``errors``)
+    days_read: int = 0
+    days_no_index: int = 0
+    days_not_cached: int = 0
+    no_embedder: bool = False  # --embed-only with no embedding provider set: nothing was tried
     errors: list[str] = field(default_factory=list)
     edgar_fetches: int = 0
 
@@ -71,6 +73,13 @@ class CorpusRunResult:
             parts.append(f"{self.profiles_section_not_found} section_not_found")
         if self.skipped_cache_miss:
             parts.append(f"{self.skipped_cache_miss} cache_miss")
+        if self.mode == "daily":
+            parts.append(
+                f"index days: {self.days_read} read, {self.days_no_index} with none posted, "
+                f"{self.days_not_cached} not cached"
+            )
+        if self.no_embedder:
+            parts.append("no embedding provider set: nothing embedded")
         if self.errors:
             parts.append(f"{len(self.errors)} ERRORS")
         return " · ".join(parts)
@@ -249,10 +258,11 @@ def _collect_daily_ciks(
     *,
     until: date,
     days: int,
-    errors: list[str],
+    result: CorpusRunResult,
 ) -> list[str]:
-    """Scan EDGAR daily index for newly filed 10-K / 20-F / 40-F / S-1 / F-1 CIKs. A filing whose
-    date could not be read is an entry in ``errors``."""
+    """Scan EDGAR daily index for newly filed 10-K / 20-F / 40-F / S-1 / F-1 CIKs. Each day is counted
+    on ``result``; a failed fetch, or a filing whose date could not be read, is an entry in its
+    ``errors``."""
     ciks: set[str] = set()
     undated: SkipTally[Skip] = SkipTally()
     for offset in range(max(1, days) - 1, -1, -1):
@@ -262,15 +272,19 @@ def _collect_daily_ciks(
                 client, day, tally=undated, wanted=lambda _cik, _company, form: form in CORPUS_FORMS
             )
         except CacheMiss:
+            result.days_not_cached += 1
             continue
         except Exception as exc:  # noqa: BLE001 — per-day isolation
-            if not _is_no_index_day(exc):
-                errors.append(f"{day}: daily index fetch: {exc}")
+            if _is_no_index_day(exc):
+                result.days_no_index += 1
+            else:
+                result.errors.append(f"{day}: daily index fetch: {exc}")
             continue
+        result.days_read += 1
         for row in rows:
             if row.form in CORPUS_FORMS:
                 ciks.add(row.cik.zfill(10))
-    errors.extend(s.line().strip() for s in undated)
+    result.errors.extend(s.line().strip() for s in undated)
     return sorted(ciks)
 
 
@@ -305,7 +319,7 @@ def run_corpus_ingest(
 
     if mode == "daily":
         target_day = until or market_today()
-        daily_ciks = _collect_daily_ciks(client, until=target_day, days=days, errors=result.errors)
+        daily_ciks = _collect_daily_ciks(client, until=target_day, days=days, result=result)
         cik_to_sid = master.ids_for_ciks(conn, daily_ciks, tenant_id=DATA_TENANT_ID)
     else:
         cik_to_sid = master.all_cik_primary_ids(conn, tenant_id=DATA_TENANT_ID)
@@ -384,7 +398,7 @@ def _run_embed_only(
 ) -> CorpusRunResult:
     """Backfill embeddings on existing chunks where ``embedding IS NULL`` or model changed."""
     if embedder.model_name == "none":
-        _log.info("embed-only: active embedder is NoOpEmbedder; nothing to embed")
+        result.no_embedder = True
         return result
 
     limit_clause = ""
@@ -416,6 +430,7 @@ def _run_embed_only(
     sids = {r["security_id"] if isinstance(r, dict) else r[1] for r in rows}
     result.ciks_considered = len(sids)
 
+    not_embedded = 0
     batch_size = 64
     for start in range(0, len(rows), batch_size):
         batch = rows[start : start + batch_size]
@@ -423,9 +438,11 @@ def _run_embed_only(
         texts = [r["chunk_text"] if isinstance(r, dict) else r[2] for r in batch]
         blobs = embedder.embed_documents(texts)
         if not blobs:
+            not_embedded += len(ids)
             continue
         for cid, blob in zip(ids, blobs):
             if not blob:
+                not_embedded += 1
                 continue
             result.chunks_embedded += 1
             if apply:
@@ -441,6 +458,10 @@ def _run_embed_only(
         if apply:
             conn.commit()
 
+    if not_embedded:
+        result.errors.append(
+            f"{not_embedded} chunk(s) not embedded: the embedding provider gave no vector for them"
+        )
     return result
 
 

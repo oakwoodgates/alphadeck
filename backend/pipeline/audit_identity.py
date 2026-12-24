@@ -5,7 +5,7 @@ basket members whose bound ``security_id`` is not coherent (``securities.coheren
 ``--draft-runs DIR``, placements in the draft-run logs, with label drift sorted against the SEC
 tickers file.
 
-Exit code 1 when anything needs a person; 0 on a clean audit, so a wrapper can gate on it.
+Exit code 1 when anything needs a person or could not be read; 0 on a clean audit.
 
     python -m pipeline.audit_identity --draft-runs data/draft_runs --live
 """
@@ -107,13 +107,16 @@ def audit_spine(conn) -> int:
 
 def audit_draft_runs(conn, root: Path, *, allow_live: bool) -> int:
     """Sweep 3 — classify every draft-run placement; sub-classify LABEL_DRIFT via the SEC file + a
-    bound-name match. Returns the count needing a human (cross-company + unresolved labels)."""
+    bound-name match. Returns the count needing a human (cross-company + unresolved labels, and each file or
+    placement that could not be read, so was not checked)."""
     files = sorted(root.rglob("*.json"))
+    unreadable_files = unreadable_ids = 0
     placements: list[dict] = []
     for f in files:
         try:
             _walk_placements(json.loads(f.read_text(encoding="utf-8")), placements)
-        except (OSError, json.JSONDecodeError) as e:  # quiet: printed by file name
+        except (OSError, json.JSONDecodeError) as e:
+            unreadable_files += 1
             print(f"  draft-runs: unreadable {f.name}: {e}")
     bound: list[dict] = []
     pairs: list[tuple[str | None, UUID | None]] = []
@@ -124,6 +127,7 @@ def audit_draft_runs(conn, root: Path, *, allow_live: bool) -> int:
         try:
             sid = UUID(str(raw))  # the JSON log stores ids as strings
         except ValueError:
+            unreadable_ids += 1
             continue
         bound.append(p)
         pairs.append((p.get("ticker"), sid))
@@ -181,7 +185,12 @@ def audit_draft_runs(conn, root: Path, *, allow_live: bool) -> int:
         f"(= {stale_master} stale-master + {benign_line} same-issuer line + "
         f"{len(unresolved)} distinct UNRESOLVED) / {counts[CoherenceKind.MISSING_ROW]} missing-row"
     )
-    return len(cross) + len(unresolved)
+    if unreadable_files or unreadable_ids:
+        print(
+            f"draft-runs: NOT CHECKED -- {unreadable_files} unreadable file(s), "
+            f"{unreadable_ids} placement(s) with an unreadable security id"
+        )
+    return len(cross) + len(unresolved) + unreadable_files + unreadable_ids
 
 
 def main(argv: list[str] | None = None) -> None:

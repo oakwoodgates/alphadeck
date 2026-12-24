@@ -26,9 +26,11 @@ from skips.kinds import (
     FORM4_OTHER_ISSUER,
     FORM4_UNPARSEABLE,
     FUND_SHARES_BACKUP,
+    GARDENER_UNFINISHED,
     INDEX_DATE_UNREADABLE,
     KINDS,
     LOSS,
+    MEMBER_LOAD_NOT_STARTED,
     NIGHTLY_ISSUES,
     OPS_ISSUE,
     RUN_FILE_UNREAD,
@@ -92,6 +94,8 @@ def test_each_kind_is_classed_a_loss_or_a_correct_skip():
         DISCOVERY_NO_ENTRY: LOSS,
         **{k.key: LOSS for k in FLAG_KINDS},
         RUN_FILE_UNREAD: LOSS,
+        GARDENER_UNFINISHED: LOSS,
+        MEMBER_LOAD_NOT_STARTED: LOSS,
         FORM4_OTHER_ISSUER: CORRECT,
         SCHEDULE13_OUTBOUND: CORRECT,
     }
@@ -195,7 +199,7 @@ def test_report_skips_writes_one_event_per_routed_kind_never_a_filing(monkeypatc
     )
 
 
-def test_no_kind_reports_to_the_issue_log_yet(ops_issue_sink):
+def test_a_kind_not_routed_to_the_issue_log_is_ignored(ops_issue_sink):
     ops_issue.report_skips([Skip(FORM4_UNPARSEABLE, "A-1", uuid.uuid4(), None, "x")])
     assert ops_issue_sink.reports == []
 
