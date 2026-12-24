@@ -243,11 +243,11 @@ def test_reading_an_absent_manifest_is_absence_not_an_error(tmp_path):
     assert mf.read_manifest(tmp_path) is None
 
 
-def test_reading_a_corrupt_manifest_is_absence_not_an_error(tmp_path):
-    """A half-written run directory is a run that did not finish; the registry and the route both need to
-    skip it quietly rather than fail the whole listing."""
+def test_reading_a_corrupt_manifest_is_named_not_an_error(tmp_path):
+    unread: list[str] = []
+    assert mf.read_manifest(tmp_path, unread) is None and unread == []  # absent
     (tmp_path / mf.MANIFEST_NAME).write_text("{ not json", encoding="utf-8")
-    assert mf.read_manifest(tmp_path) is None
+    assert mf.read_manifest(tmp_path, unread) is None and unread == [mf.MANIFEST_NAME]
 
 
 def test_code_sha_is_a_sha_or_none():

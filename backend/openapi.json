@@ -11978,7 +11978,7 @@
           "backtest"
         ],
         "summary": "List Runs",
-        "description": "The run registry, newest first, plus how many runs have touched each dial.\n\n`available: false` when this stack has no backtest store \u2014 the normal state on prod.",
+        "description": "The run registry, newest first, plus how many runs have touched each dial.\n\n`available: false` when this stack has no backtest store \u2014 the normal state on prod. `unreadable`\nmeans the registry is there and could not be read, so an empty list says nothing about the runs.",
         "operationId": "list_runs_backtest_runs_get",
         "responses": {
           "200": {
@@ -12000,7 +12000,7 @@
           "backtest"
         ],
         "summary": "Read Run",
-        "description": "One run: its manifest, its pooled view, its episodes and its per-thesis ledger.\n\nAn unknown run id returns `available: false` rather than a 404, so the page degrades exactly as it\ndoes when the whole store is absent \u2014 one code path on the front end, and a stale bookmark reads as\n\"not here\" rather than as an error. A run written before the ledger existed simply has none, and the\ndrill-down says so rather than rendering an empty table.",
+        "description": "One run: its manifest, its pooled view, its episodes and its per-thesis ledger.\n\nAn unknown run id returns `available: false` rather than a 404, so the page degrades exactly as it\ndoes when the whole store is absent \u2014 one code path on the front end, and a stale bookmark reads as\n\"not here\" rather than as an error. A run written before the ledger existed simply has none, and the\ndrill-down says so rather than rendering an empty table. `unread` names each part that is there and could\nnot be read.",
         "operationId": "read_run_backtest_runs__run_id__get",
         "parameters": [
           {
@@ -12043,7 +12043,7 @@
           "backtest"
         ],
         "summary": "List Sweeps",
-        "description": "Every KEPT curve as a header, newest pass first \u2014 what a curve switcher is built from.\n\nA pass writes one curve per dial and `sweep.json` holds only the last of them, so before this the\nother five were unreachable from the surface the moment the sixth was written. Headers only: the\npoints stay behind `/backtest/sweep`, because a listing that parsed every point of every curve would\nmake the page's cost grow with the store's history.",
+        "description": "Every KEPT curve as a header, newest pass first \u2014 what a curve switcher is built from.\n\nA pass writes one curve per dial and `sweep.json` holds only the last of them, so before this the\nother five were unreachable from the surface the moment the sixth was written. Headers only: the\npoints stay behind `/backtest/sweep`, because a listing that parsed every point of every curve would\nmake the page's cost grow with the store's history. `unreadable` counts the curve files left out because\nthey could not be read.",
         "operationId": "list_sweeps_backtest_sweeps_get",
         "responses": {
           "200": {
@@ -12065,7 +12065,7 @@
           "backtest"
         ],
         "summary": "Read Sweep",
-        "description": "One sweep curve: the LATEST by default, or a named one from the pass's kept copies.\n\nUnselected, this is `sweep.json` at the store root \u2014 latest-only, unchanged, so a link made before\nthe curves became addressable still resolves to what it always did. Selected, it is the kept copy\nunder `sweeps/`, and the selection takes THREE parts because one pass may carry the same dial twice \u2014\nread pooled and read on one family \u2014 and those are two different measurements.\n\nA selection that matches nothing returns `available: false` rather than a 404, the same way an unknown\nrun does: one code path on the front end, and a stale link reads as \"not here\" rather than as an\nerror. Each point cites its own run_id either way, so the runs behind any curve stay addressable\nthrough `/backtest/runs/{id}`.",
+        "description": "One sweep curve: the LATEST by default, or a named one from the pass's kept copies.\n\nUnselected, this is `sweep.json` at the store root \u2014 latest-only, unchanged, so a link made before\nthe curves became addressable still resolves to what it always did. Selected, it is the kept copy\nunder `sweeps/`, and the selection takes THREE parts because one pass may carry the same dial twice \u2014\nread pooled and read on one family \u2014 and those are two different measurements.\n\nA selection that matches nothing returns `available: false` rather than a 404, the same way an unknown\nrun does: one code path on the front end, and a stale link reads as \"not here\" rather than as an\nerror. Each point cites its own run_id either way, so the runs behind any curve stay addressable\nthrough `/backtest/runs/{id}`. When nothing is served, `unreadable` counts the files that could not be\nread and may hold the curve.",
         "operationId": "read_sweep_backtest_sweep_get",
         "parameters": [
           {
@@ -23267,6 +23267,19 @@
               }
             ]
           },
+          "unread": {
+            "items": {
+              "type": "string",
+              "enum": [
+                "manifest",
+                "pooled",
+                "episodes",
+                "ledger"
+              ]
+            },
+            "type": "array",
+            "title": "Unread"
+          },
           "labels": {
             "items": {
               "type": "string"
@@ -23405,6 +23418,11 @@
             },
             "type": "object",
             "title": "Dial Trials"
+          },
+          "unreadable": {
+            "type": "boolean",
+            "title": "Unreadable",
+            "default": false
           }
         },
         "type": "object",
@@ -23557,6 +23575,11 @@
             ],
             "title": "Metric Slice"
           },
+          "unreadable": {
+            "type": "integer",
+            "title": "Unreadable",
+            "default": 0
+          },
           "labels": {
             "items": {
               "type": "string"
@@ -23584,6 +23607,11 @@
             },
             "type": "array",
             "title": "Sweeps"
+          },
+          "unreadable": {
+            "type": "integer",
+            "title": "Unreadable",
+            "default": 0
           },
           "labels": {
             "items": {

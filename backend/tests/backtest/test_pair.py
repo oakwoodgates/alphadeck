@@ -255,6 +255,19 @@ def test_the_table_is_ascii_only(store_with):
     assert "shared dmed" in text and "d|moved" in text
 
 
+def test_episodes_with_no_return_are_counted_on_each_side(store_with):
+    from backtest.pair import render
+
+    write, curve, root = store_with
+    write("b-w1", {_k(1, 5): -0.10, _k(2, 6): None, _k(3, 7): None})
+    write("p-w1", {_k(1, 5): 0.05, _k(2, 6): None})
+    c = curve("d", [(60, False, ["p-w1"]), (180, True, ["b-w1"])])
+    rep = pair_point(c, 60, root)
+    assert (rep.n_unscored_point, rep.n_unscored_baseline) == (1, 2)
+    assert rep.pooled.n_shared == 1 and rep.pooled.n_only_baseline == 0
+    assert "1 of the point's episodes, 2 of the baseline's" in render(rep)
+
+
 def test_an_empty_split_reports_nothing_rather_than_zero():
     s = _split({}, {})
     assert s == Split()

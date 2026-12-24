@@ -309,6 +309,36 @@ def test_resume_relaunches_ONLY_the_pairs_that_are_missing(pass_fixture, db):
     assert kept <= {rid for p in again.points for rid in p.run_ids}
 
 
+def test_a_resume_says_when_it_cannot_see_or_check_what_the_pass_finished(pass_fixture, db, capsys):
+    sweep_mod, root, launched, _, _ = pass_fixture
+    lads = [_ladder("insider_core_alpha_liveness_days", [_DEFAULT])]
+    common = dict(
+        windows=[_W1, _W2],
+        pin=_PIN,
+        clock="public",
+        hypothesis="H5",
+        decision_rule="plateau, not argmax",
+        root=root,
+        now=_NOW,
+    )
+    first = sweep_mod.run_pass(db, ladders=lads, **common)[0]
+    launched.clear()
+    capsys.readouterr()
+
+    sweep_mod.run_pass(db, ladders=lads, resume=first.pass_id, **common)
+    assert launched == [] and "WARNING" not in capsys.readouterr().err
+
+    d = store.run_dir(first.points[0].run_ids[0], root)
+    (d / mf.MANIFEST_NAME).write_text("{ not json", encoding="utf-8")
+    sweep_mod.run_pass(db, ladders=lads, resume=first.pass_id, **common)
+    assert "the manifest of 1 completed run(s)" in capsys.readouterr().err
+
+    store.index_path(root).write_text("{ not json", encoding="utf-8")
+    sweep_mod.run_pass(db, ladders=lads, resume=first.pass_id, **common)
+    assert len(launched) == 2  # every window again
+    assert "this resume cannot see" in capsys.readouterr().err
+
+
 def test_a_registered_run_with_no_outcomes_does_not_count_as_done(pass_fixture, db):
     """A job killed mid-write can leave a directory and a row. Reusing it would pool a point over a
     truncated run, so readable outcomes -- not registration alone -- is what "done" means."""

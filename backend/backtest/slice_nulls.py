@@ -515,7 +515,8 @@ def main(argv: list[str] | None = None) -> int:
         return 2
 
     root = Path(args.root or store.DEFAULT_ROOT)
-    rows = store.list_runs(root)
+    unread: list[str] = []
+    rows = store.list_runs(root, unread)
     pass_id: str | None = None
     if args.run_id:
         wanted = [r for r in rows if r.run_id in set(args.run_id)]
@@ -536,10 +537,19 @@ def main(argv: list[str] | None = None) -> int:
         print("ERROR: pass --pass-id or --run-id", file=sys.stderr)
         return 2
     if not wanted:
-        print("ERROR: no runs matched", file=sys.stderr)
+        print(
+            (
+                "ERROR: the run list (index.json) could not be read, so no run can be matched"
+                if unread
+                else "ERROR: no runs matched"
+            ),
+            file=sys.stderr,
+        )
         return 2
 
     dirs = [d for r in wanted if (d := store.run_dir(r.run_id, root)) is not None]
+    if note := store.left_out_note(args.run_id, wanted, dirs):
+        print(note, file=sys.stderr)
     if not dirs:
         print("ERROR: matched runs have no directories in the store", file=sys.stderr)
         return 2

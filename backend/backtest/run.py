@@ -294,9 +294,11 @@ def execute(
         timings["ledger_s"] = round(time.perf_counter() - t0, 2)
 
         entries: list[mf.ThesisEntry] = []
+        n_not_in_manifest = 0
         for tid, source in result.roster_sources.items():
             thesis = theses.get(tid)
-            if thesis is None:  # archived between list_all and now — skip rather than invent a name
+            if thesis is None:  # it joined after this function listed the theses: no name to record
+                n_not_in_manifest += 1
                 continue
             # ONE list, hashed and recorded -- so the fingerprint and the roster it fingerprints can
             # never describe different baskets.
@@ -362,6 +364,7 @@ def execute(
             n_theses=len(entries),
         )
         mf.write_manifest(out, manifest)
+        unread: list[str] = []
         store.register_run(
             store.RunSummary(
                 run_id=run_id,
@@ -382,7 +385,21 @@ def execute(
                 dial_values={k: v["run"] for k, v in manifest.overlay_diff.items()},
             ),
             root,
+            unread,
         )
+        if unread:
+            print(
+                "WARNING: the run list (index.json) could not be read, so it was REPLACED by a list "
+                "holding only this run. The earlier runs' folders are untouched, but /backtest no longer "
+                "lists them and their trials are no longer counted. Put back a copy of index.json.",
+                file=sys.stderr,
+            )
+        if n_not_in_manifest:
+            print(
+                f"WARNING: {n_not_in_manifest} replayed thesis/theses joined while the run was starting "
+                f"and are missing from its manifest, its ledger and its thesis count",
+                file=sys.stderr,
+            )
         # The roster caveat is printed; silence means every thesis replayed on a point-in-time
         # roster.
         note = result.note()

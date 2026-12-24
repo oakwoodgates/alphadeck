@@ -254,8 +254,15 @@ folder (`backtest/manifest.py`).
 - A run directory never changes after it is written.
 - The five labels are backend-authored (`manifest.LABELS`), ride every `/backtest` response and render
   verbatim (`BacktestLabels.tsx`); the page composes no caveat of its own.
-- A missing store, a missing run, a half-written directory, an unreadable file and a selection that matches
-  nothing all answer `available: false` with a 200, never a 404 or a 500.
+- A missing store, a missing run, a half-written directory and a selection that matches nothing all answer
+  `available: false` with a 200, never a 404 or a 500.
+- A file that is there and could not be read is never shown as absence. The route still answers 200, with
+  `unreadable` (the run list, the curve files) or `unread` (the parts of a run), and the page says so in
+  words. The CLIs print it: `rebench` and `slice_nulls` when the run list cannot be read or a run asked for
+  is not in the store, `backtest.sweep --resume` when it cannot see what the pass finished or check a run's
+  mirror.
+- A run that finishes while `index.json` cannot be read replaces it with a list holding only that run, and
+  prints a warning. The earlier run directories stay, unlisted, and their trials are no longer counted.
 - The router writes nothing and imports no writer
   (`tests/app/test_backtest_routes.py::test_the_backtest_router_never_writes`), and it imports without the
   replay extra (`test_the_backtest_serving_path_imports_without_the_replay_extra`).

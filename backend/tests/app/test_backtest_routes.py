@@ -146,7 +146,12 @@ def test_the_registry_reports_unavailable_when_there_is_no_store(client, store_r
     """Prod's normal state. A 200 with `available: false`, never a 500 and never an empty 404 page."""
     r = client.get("/backtest/runs")
     assert r.status_code == 200
-    assert r.json() == {"available": False, "runs": [], "dial_trials": {}}
+    assert r.json() == {
+        "available": False,
+        "runs": [],
+        "dial_trials": {},
+        "unreadable": False,
+    }
 
 
 def test_an_unknown_run_is_unavailable_rather_than_a_404(client, store_root):
@@ -161,10 +166,39 @@ def test_a_run_directory_with_no_manifest_is_not_a_run(client, store_root):
     assert client.get("/backtest/runs/half-written").json()["available"] is False
 
 
-def test_a_corrupt_manifest_is_absence_not_an_outage(client, store_root):
+def test_a_corrupt_manifest_is_named_not_an_outage(client, store_root):
     d = store.create_run_dir("corrupt", store_root)
     (d / "manifest.json").write_text("{ not json", encoding="utf-8")
-    assert client.get("/backtest/runs/corrupt").json()["available"] is False
+    body = client.get("/backtest/runs/corrupt").json()
+    assert body["available"] is False and body["unread"] == ["manifest"]
+    # a directory with no manifest, and no directory at all, have nothing unreadable
+    store.create_run_dir("half", store_root)
+    for run_id in ("half", "nope"):
+        assert client.get(f"/backtest/runs/{run_id}").json()["unread"] == []
+
+
+def test_an_unreadable_registry_is_not_an_empty_one(client, store_root):
+    _write_run(store_root, "run-a")
+    assert client.get("/backtest/runs").json()["unreadable"] is False
+    store.index_path(store_root).write_text("{ not json", encoding="utf-8")
+    body = client.get("/backtest/runs").json()
+    assert body["available"] is True and body["runs"] == [] and body["unreadable"] is True
+
+
+@pytest.mark.parametrize(
+    "damage", [b"{ not json", b"\xff\xfe\x00", b"[]", b'{"episodes": [1], "n_episodes": "x"}']
+)
+def test_each_unreadable_part_of_a_run_is_named(client, store_root, damage):
+    """Bad JSON, bad UTF-8 and the wrong shape alike; the parts that read are still served."""
+    _write_run(store_root, "run-a", episodes=[{"co_arm_count": 1}])
+    clean = client.get("/backtest/runs/run-a").json()
+    assert clean["unread"] == [] and clean["pooled"] is None  # never written is not unreadable
+    d = store.run_dir("run-a", store_root)
+    for name in ("pooled.json", "episodes.json", "ledger.json"):
+        (d / name).write_bytes(damage)
+    body = client.get("/backtest/runs/run-a").json()
+    assert body["available"] is True and body["episodes"] == []
+    assert sorted(body["unread"]) == ["episodes", "ledger", "pooled"]
 
 
 def test_a_run_id_cannot_walk_out_of_the_store(client, store_root):
@@ -193,6 +227,7 @@ def test_the_sweep_is_unavailable_until_one_has_run(client, store_root):
         "pass_id": None,
         "dial": None,
         "metric_slice": None,
+        "unreadable": 0,
         "labels": [],
     }
 
@@ -455,13 +490,29 @@ def test_a_selection_that_matches_nothing_is_UNAVAILABLE_not_a_404(client, store
     assert body["pass_id"] == "no-such-pass" and body["dial"] == "whatever"
 
 
-def test_a_corrupt_curve_is_SKIPPED_rather_than_failing_the_listing(client, store_root):
+def test_a_curve_that_is_not_found_says_how_many_files_could_not_be_read(client, store_root):
+    store_root.mkdir(parents=True, exist_ok=True)
+    _write_curve(store_root, "good")
+    (store_root / "sweeps" / "broken.json").write_text("{not json", encoding="utf-8")
+    (store_root / "sweep.json").write_text("{not json", encoding="utf-8")
+    assert client.get("/backtest/sweep").json()["unreadable"] == 1  # the latest-only file
+    missing = client.get("/backtest/sweep", params={"pass_id": "gone"}).json()
+    assert missing["available"] is False and missing["unreadable"] == 1
+    # a curve that was found is whole: the damaged file beside it is the listing's to report
+    found = client.get("/backtest/sweep", params={"pass_id": "20260918T000000Z-public-h5"}).json()
+    assert found["available"] is True and found["unreadable"] == 0
+
+
+def test_a_corrupt_curve_is_COUNTED_rather_than_failing_the_listing(client, store_root):
     """A half-written curve is a pass that did not finish; it must not take the switcher down with it."""
     store_root.mkdir(parents=True, exist_ok=True)
     _write_curve(store_root, "good")
     (store_root / "sweeps" / "broken.json").write_text("{not json", encoding="utf-8")
-    listed = client.get("/backtest/sweeps").json()["sweeps"]
+    (store_root / "sweeps" / "binary.json").write_bytes(b"\xff\xfe\x00")
+    body = client.get("/backtest/sweeps").json()
+    listed = body["sweeps"]
     assert len(listed) == 1 and listed[0]["dial"] == "insider_core_alpha_liveness_days"
+    assert body["unreadable"] == 2
 
 
 def test_a_curve_written_before_the_band_had_a_RULE_reads_as_the_pre_registered_one(
@@ -551,6 +602,7 @@ def test_a_corrupt_ledger_is_absence_not_an_outage(client, store_root):
     _write_run(store_root, "run-a", ledger={"snapshot": {"nope": True}})
     body = client.get("/backtest/runs/run-a").json()
     assert body["available"] is True and body["ledger"] is None
+    assert body["unread"] == ["ledger"]
 
 
 def test_the_ledger_is_ordered_by_name_never_by_outcome(client, store_root):

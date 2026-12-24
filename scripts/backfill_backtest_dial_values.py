@@ -85,6 +85,11 @@ def main() -> int:
             f"checkout root where data/backtest/index.json lives."
         )
         return 1
+    unread: list[str] = []
+    store.read_index(root, unread)
+    if unread:
+        print("FAIL: the run list (index.json) could not be read; nothing was changed.")
+        return 1
     enriched, skipped, total = backfill_dial_values(root)
     print(f"enriched {enriched} / skipped {skipped} / total {total}")
     print(f"OK: dial_values backfilled at {Path(root).resolve()}")

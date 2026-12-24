@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import logging
 import subprocess
 from datetime import date, datetime, timezone
 from pathlib import Path
@@ -19,6 +20,8 @@ from pydantic import BaseModel, Field
 
 from domain.config import CallConfig, _canonical_config, config_hash, short_hash
 from domain.settings import get_settings
+
+_log = logging.getLogger("alphadeck.backtest")
 
 SCHEMA_VERSION = 1
 MANIFEST_NAME = "manifest.json"
@@ -265,16 +268,19 @@ def write_manifest(run_dir: str | Path, manifest: BacktestManifest) -> Path:
     return path
 
 
-def read_manifest(run_dir: str | Path) -> BacktestManifest | None:
+def read_manifest(run_dir: str | Path, unread: list[str] | None = None) -> BacktestManifest | None:
     """Read a run's manifest, or ``None`` when it is absent or unreadable.
 
-    A half-written run directory is a run that did not finish; callers skip it quietly."""
+    Absent means the run did not finish. An unreadable one is logged and named in ``unread``."""
     path = Path(run_dir) / MANIFEST_NAME
     if not path.is_file():
         return None
     try:
         return BacktestManifest.model_validate_json(path.read_text(encoding="utf-8"))
-    except Exception:  # noqa: BLE001 — an unreadable manifest is absence, not an outage
+    except Exception as exc:  # noqa: BLE001 - any fault: the caller is told, never failed
+        _log.warning("a backtest run's manifest could not be read (%s)", type(exc).__name__)
+        if unread is not None:
+            unread.append(MANIFEST_NAME)
         return None
 
 

@@ -460,7 +460,15 @@ def _resume_state(pass_id: str, root: Path) -> _ResumeState:
 
     Read from the registry, which ``execute`` writes last. A row without readable outcomes is not
     done, but still counts in ``rows`` as evidence of what the pass ran under."""
-    rows = [r for r in store.list_runs(root) if r.pass_id == pass_id]
+    unread: list[str] = []
+    rows = [r for r in store.list_runs(root, unread) if r.pass_id == pass_id]
+    if unread:
+        print(
+            "WARNING: the run list (index.json) could not be read, so this resume cannot see what the "
+            "pass already finished: every window runs again, and the first run to finish replaces the "
+            "list. To keep it, stop now and put back a copy of index.json.",
+            file=sys.stderr,
+        )
     done: dict[tuple[str, str, str], str] = {}
     for r in rows:
         d = store.run_dir(r.run_id, root)
@@ -513,14 +521,23 @@ def _resume_mirror(state: _ResumeState, *, pass_id: str, mirror: Path, root: Pat
             )
         return None  # nothing measured yet: a fresh pass wearing an old id
     here = mirror_hash(mirror)
+    n_unchecked = 0
     for key, run_id in sorted(state.done.items()):
         m = mf.read_manifest(store.run_dir(run_id, root) or Path())
-        if m is not None and m.mirror.hash != here:
+        if m is None:
+            n_unchecked += 1
+        elif m.mirror.hash != here:
             raise ResumeMismatch(
                 f"completed run {run_id!r} of pass {pass_id!r} cites mirror {m.mirror.hash[:12]}… but "
                 f"the mirror at {mirror} now hashes to {here[:12]}…. The tape changed under the pass; "
                 f"resuming would pool two different snapshots into one curve. Start a new pass."
             )
+    if n_unchecked:
+        print(
+            f"WARNING: the manifest of {n_unchecked} completed run(s) is missing or could not be read, so "
+            f"nothing confirms they swept this mirror",
+            file=sys.stderr,
+        )
     return here
 
 

@@ -15,9 +15,10 @@ A run directory is never reused; the registry is rewritten atomically under a lo
 from __future__ import annotations
 
 import json
+import logging
 import os
 import time
-from collections.abc import Iterator
+from collections.abc import Collection, Iterator, Sequence
 from contextlib import contextmanager
 from pathlib import Path
 from typing import Any
@@ -25,6 +26,8 @@ from typing import Any
 from pydantic import BaseModel, Field
 
 from backtest import manifest as mf
+
+_log = logging.getLogger("alphadeck.backtest")
 
 # The store's home: the repo's gitignored ``data/backtest`` (``/data/backtest`` in a container).
 DEFAULT_ROOT = Path(__file__).resolve().parents[2] / "data" / "backtest"
@@ -95,16 +98,20 @@ def create_run_dir(run_id: str, root: str | Path | None = None) -> Path:
     return path
 
 
-def read_index(root: str | Path | None = None) -> RunIndex:
+def read_index(root: str | Path | None = None, unread: list[str] | None = None) -> RunIndex:
     """The registry, or an EMPTY one when it is absent or unreadable.
 
-    A missing registry means "no runs on this stack", a legitimate state, not an outage."""
+    A missing registry means "no runs on this stack". An unreadable one is logged and named in
+    ``unread``, so a caller that reports on the list can tell the two apart."""
     path = index_path(root)
     if not path.is_file():
         return RunIndex()
     try:
         return RunIndex.model_validate_json(path.read_text(encoding="utf-8"))
-    except Exception:  # noqa: BLE001 — an unreadable registry is absence, not an outage
+    except Exception as exc:  # noqa: BLE001 - any fault: the caller is told, never failed
+        _log.warning("the backtest run list could not be read (%s)", type(exc).__name__)
+        if unread is not None:
+            unread.append(INDEX_NAME)
         return RunIndex()
 
 
@@ -155,22 +162,39 @@ def _index_lock(root: str | Path | None = None, *, timeout_s: float = 30.0) -> I
         path.unlink(missing_ok=True)
 
 
-def register_run(summary: RunSummary, root: str | Path | None = None) -> Path:
+def register_run(
+    summary: RunSummary, root: str | Path | None = None, unread: list[str] | None = None
+) -> Path:
     """Add (or replace) this run's row and rewrite the registry, newest first.
 
     Replaces by run_id, so re-registering a run never duplicates a trial. Runs under
-    ``_index_lock``."""
+    ``_index_lock``. An unreadable registry is REPLACED by one holding only this row; ``unread``
+    then names it, and the caller must say so."""
     with _index_lock(root):
-        index = read_index(root)
+        index = read_index(root, unread)
         rows = [r for r in index.runs if r.run_id != summary.run_id]
         rows.append(summary)
         rows.sort(key=lambda r: (r.created_at, r.run_id), reverse=True)
         return _write_index(RunIndex(runs=rows), root)
 
 
-def list_runs(root: str | Path | None = None) -> list[RunSummary]:
-    """Every registered run, newest first."""
-    return list(read_index(root).runs)
+def list_runs(root: str | Path | None = None, unread: list[str] | None = None) -> list[RunSummary]:
+    """Every registered run, newest first; ``unread`` as in ``read_index``."""
+    return list(read_index(root, unread).runs)
+
+
+def left_out_note(
+    run_ids: Collection[str], matched: Sequence[RunSummary], found: Sequence[Path]
+) -> str | None:
+    """What a re-read tool prints when it reads fewer runs than it was asked for; ``None`` when it reads
+    them all. ``run_ids`` are the ids asked for by name, empty when a whole pass was asked for."""
+    asked = len(set(run_ids)) or len(matched)
+    if asked == len(found):
+        return None
+    return (
+        f"WARNING: {asked - len(found)} of {asked} runs asked for are not in the run list or have no "
+        f"folder in the store, and were left out"
+    )
 
 
 def run_dir(run_id: str, root: str | Path | None = None) -> Path | None:

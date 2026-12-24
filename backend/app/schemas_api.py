@@ -3938,6 +3938,8 @@ class BacktestRunsResponse(BaseModel):
     # "count your trials", per DIAL: how many runs in the registry have moved each one. Derived on read,
     # so it can never fall out of date with the registry it summarizes.
     dial_trials: dict[str, int] = Field(default_factory=dict)
+    # The registry is there and could not be read: `runs` and `dial_trials` are empty for that reason.
+    unreadable: bool = False
 
 
 class BacktestLedgerOut(BaseModel):
@@ -3986,6 +3988,9 @@ class BacktestRunResponse(BaseModel):
     pooled: PooledReport | None = None
     episodes: list[dict[str, Any]] = Field(default_factory=list)
     ledger: BacktestLedgerOut | None = None
+    # The parts whose file is there and could not be read; a part missing for any other reason was never
+    # written. With `manifest` here, `available` is false.
+    unread: list[Literal["manifest", "pooled", "episodes", "ledger"]] = Field(default_factory=list)
     # BACKEND-AUTHORED, rendered verbatim (the `ingest_note` precedent): the front end must not compose
     # or edit these, so the caveat cannot drift between the artifact and the page.
     labels: list[str] = Field(default_factory=list)
@@ -4011,6 +4016,8 @@ class BacktestSweepResponse(BaseModel):
     pass_id: str | None = None
     dial: str | None = None
     metric_slice: str | None = None
+    #: when `available` is false: how many curve files could not be read, any of which may be this one
+    unreadable: int = 0
     labels: list[str] = Field(default_factory=list)
 
 
@@ -4051,6 +4058,8 @@ class BacktestSweepsResponse(BaseModel):
 
     available: bool
     sweeps: list[BacktestSweepRefOut] = Field(default_factory=list)
+    #: curve files left out of `sweeps` because they could not be read
+    unreadable: int = 0
     labels: list[str] = Field(default_factory=list)
 
 

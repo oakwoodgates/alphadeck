@@ -92,6 +92,10 @@ class RunRebench:
     #: episodes the run's own null pass never benched -- no horizon, or a non-positive one. Counted
     #: rather than dropped quietly: they are the difference between this population and the file's.
     n_no_horizon: int = 0
+    #: episodes stored with no exit date, so there is no window to price
+    n_no_exit_date: int = 0
+    #: episodes the mirror holds no usable price for
+    n_unpriced: int = 0
     #: episodes whose re-derived return or exit date did NOT match the stored outcome
     n_return_mismatch: int = 0
     n_exit_mismatch: int = 0
@@ -177,6 +181,7 @@ def rebench_run(
         stored = _outcomes(run_dir)
         for ep in _episodes(run_dir):
             if ep.arm_date is None or ep.exit_by is None:
+                out.n_no_exit_date += 1
                 continue
             # The run's own population rule: `draw_nulls` skips an episode with no positive horizon,
             # so it has no stored excess, and including it would compare two different populations.
@@ -186,6 +191,7 @@ def rebench_run(
             out.n_episodes += 1
             w = score_window(realized, ep.security_id, ep.arm_date, ep.exit_by)
             if w is None:
+                out.n_unpriced += 1
                 continue
             out.n_scored += 1
             key = (str(ep.thesis_id), str(ep.security_id), ep.arm_date.isoformat())
@@ -227,6 +233,8 @@ class PassRebench:
     n_return_mismatch: int
     n_exit_mismatch: int
     stored_vs_recomputed: list[tuple[str, float | None, float | None]]
+    n_no_exit_date: int = 0
+    n_unpriced: int = 0
 
     def render(self) -> str:
         """ASCII only -- this goes to a cp1252 console."""
@@ -236,6 +244,8 @@ class PassRebench:
             "",
             f"runs read: {len(self.run_ids)}   refused: {len(self.refused)}   episodes scored: "
             f"{self.n_scored}   skipped (no horizon, as the run itself skipped them): {self.n_no_horizon}",
+            f"left out: {self.n_no_exit_date} with no exit date, {self.n_unpriced} the mirror has no "
+            f"price for",
         ]
         for rid, why in sorted(self.refused.items()):
             lines.append(f"  REFUSED {rid}: {why}")
@@ -289,6 +299,8 @@ def rebench(
         stored_vs_recomputed=[
             (r.run_id, r.stored_excess_median_of, r.recomputed_excess_median_of) for r in kept
         ],
+        n_no_exit_date=sum(r.n_no_exit_date for r in kept),
+        n_unpriced=sum(r.n_unpriced for r in kept),
     )
 
 
@@ -363,7 +375,8 @@ def main(argv: list[str] | None = None) -> int:
     args = build_parser().parse_args(argv)
     root = Path(args.root or store.DEFAULT_ROOT)
 
-    rows = store.list_runs(root)
+    unread: list[str] = []
+    rows = store.list_runs(root, unread)
     if args.run_id:
         wanted = [r for r in rows if r.run_id in set(args.run_id)]
     elif args.pass_id:
@@ -382,10 +395,19 @@ def main(argv: list[str] | None = None) -> int:
         print("ERROR: pass --pass-id or --run-id", file=sys.stderr)
         return 2
     if not wanted:
-        print("ERROR: no runs matched", file=sys.stderr)
+        print(
+            (
+                "ERROR: the run list (index.json) could not be read, so no run can be matched"
+                if unread
+                else "ERROR: no runs matched"
+            ),
+            file=sys.stderr,
+        )
         return 2
 
     dirs = [d for r in wanted if (d := store.run_dir(r.run_id, root)) is not None]
+    if note := store.left_out_note(args.run_id, wanted, dirs):
+        print(note, file=sys.stderr)
     first = mf.BacktestManifest.model_validate_json((dirs[0] / mf.MANIFEST_NAME).read_text("utf-8"))
     mirror = Path(args.mirror_dir) if args.mirror_dir else _find_mirror(root, first.mirror.hash)
     if mirror is None:

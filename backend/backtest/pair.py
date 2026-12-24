@@ -58,20 +58,27 @@ class PairReport:
     windows: list[tuple[str, str]] = field(default_factory=list)
     per_window: list[Split] = field(default_factory=list)
     pooled: Split = field(default_factory=Split)
+    #: episodes with no forward return, which neither side can be compared on, over every window
+    n_unscored_point: int = 0
+    n_unscored_baseline: int = 0
 
 
-def _returns(run_dir: Path) -> dict[Key, float]:
-    """One run's scored episodes, keyed by identity. Rows with no forward return are omitted — they are
-    not comparable on either side, and including them as zeros would invent measurements."""
+def _returns(run_dir: Path) -> tuple[dict[Key, float], int]:
+    """One run's scored episodes, keyed by identity, and how many had no forward return. Those are left
+    out: including them as zeros would invent measurements."""
     import pyarrow.parquet as pq
 
     out: dict[Key, float] = {}
+    n_unscored = 0
     for r in pq.read_table(run_dir / "outcomes.parquet").to_pylist():
+        if not r.get("arm_date"):
+            continue  # quiet: every stored episode has an arm date, so this row is no episode
         fr = r.get("forward_return")
-        if fr is None or not r.get("arm_date"):
+        if fr is None:
+            n_unscored += 1
             continue
         out[(str(r["thesis_id"]), str(r["security_id"]), str(r["arm_date"]))] = float(fr)
-    return out
+    return out, n_unscored
 
 
 def _med(values: list[float]) -> float | None:
@@ -132,7 +139,9 @@ def pair_point(curve: dict[str, Any], value: Any, root: Path) -> PairReport:
         pdir, bdir = store.run_dir(pid, root), store.run_dir(bid, root)
         if pdir is None or bdir is None:
             raise SystemExit(f"missing run directory for {pid!r} or {bid!r} under {root}")
-        pr, br = _returns(pdir), _returns(bdir)
+        (pr, p_unscored), (br, b_unscored) = _returns(pdir), _returns(bdir)
+        rep.n_unscored_point += p_unscored
+        rep.n_unscored_baseline += b_unscored
         rep.per_window.append(_split(pr, br))
         # the windows are disjoint, so pooling is a union and no key can collide across them
         all_p.update(pr)
@@ -169,6 +178,8 @@ def render(rep: PairReport) -> str:
         f"{_pct(s.median_change_when_changed):>9} "
         f"{_pct(s.median_only_baseline):>13} {_pct(s.median_only_point):>11}",
         "",
+        f"left out, no forward return: {rep.n_unscored_point} of the point's episodes, "
+        f"{rep.n_unscored_baseline} of the baseline's",
         "shared dmed = median(point) - median(baseline) over the episodes BOTH armed (built like the "
         "curve's own delta).",
         "paired d    = median of the PER-EPISODE differences over that same set -- the same decisions, "
@@ -226,6 +237,8 @@ def main(argv: list[str] | None = None) -> int:
                         "windows": r.windows,
                         "per_window": [vars(s) for s in r.per_window],
                         "pooled": vars(r.pooled),
+                        "n_unscored_point": r.n_unscored_point,
+                        "n_unscored_baseline": r.n_unscored_baseline,
                     }
                     for r in reports
                 ],

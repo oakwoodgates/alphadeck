@@ -51,6 +51,15 @@ def _write(root, run_id, *, dials_moved, overlay_diff, write_manifest: bool = Tr
     )
 
 
+def test_backfill_fails_on_an_unreadable_registry(tmp_path, monkeypatch, capsys):
+    mod = _load()
+    store.index_path(tmp_path).write_text("{ not json", encoding="utf-8")
+    monkeypatch.setattr(mod.sys, "argv", ["backfill", str(tmp_path)])
+    assert mod.main() == 1
+    assert "could not be read" in capsys.readouterr().out
+    assert store.index_path(tmp_path).read_text(encoding="utf-8") == "{ not json"
+
+
 def test_backfill_enriches_value_less_rows_and_is_idempotent(tmp_path):
     mod = _load()
     _write(
