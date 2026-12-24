@@ -43,12 +43,22 @@ def test_list_is_empty_for_a_missing_dir(tmp_path):
     assert list_build_runs(uuid4(), base_dir=tmp_path) == []
 
 
-def test_list_skips_a_corrupt_file(tmp_path):
+def test_a_file_that_cannot_be_read_is_listed_as_such_only_on_request(tmp_path):
     tid = uuid4()
     _write_v1(tmp_path, tid, "20260706T100000Z-a")
-    (tmp_path / str(tid) / "20260706T110000Z-bad.json").write_text("{not json", encoding="utf-8")
-    runs = list_build_runs(tid, base_dir=tmp_path)
-    assert [r["run_id"] for r in runs] == ["20260706T100000Z-a"]  # corrupt skipped, not fatal
+    damaged = {
+        "20260706T110000Z-bad": "{not json",
+        "20260706T120000Z-list": "[]",
+        "20260706T130000Z-other": '{"format": "something else"}',
+    }
+    for run_id, text in damaged.items():
+        (tmp_path / str(tid) / f"{run_id}.json").write_text(text, encoding="utf-8")
+    readable = list_build_runs(tid, base_dir=tmp_path)
+    assert [r["run_id"] for r in readable] == ["20260706T100000Z-a"]  # skipped, not fatal
+    runs = list_build_runs(tid, base_dir=tmp_path, include_unreadable=True)
+    assert [r["run_id"] for r in runs] == [*sorted(damaged, reverse=True), "20260706T100000Z-a"]
+    assert {r["format"] for r in runs[:3]} == {"unreadable"} and runs[3] == readable[0]
+    assert all(read_build_run(tid, run_id, base_dir=tmp_path) is None for run_id in damaged)
 
 
 def test_read_returns_a_v1_run_with_its_draft(tmp_path):

@@ -263,7 +263,7 @@ def ingest_schedule13(
             skips.skip(
                 SCHEDULE13_STAKE_UNREAD,
                 f["accession"],
-                f"the percent of class reads {unread[0][:60]!r}",
+                "the percent of class on the cover is not a number",
                 form=f["form"],
                 filed=filed,
             )

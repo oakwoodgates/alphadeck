@@ -134,6 +134,11 @@ export function BlueprintWizard({
   const qc = useQueryClient();
   const generate = useGenerateBlueprint();
   const commit = useCommitBlueprint();
+  // the card is saved but some typed anchors are not on it: said once, before the page moves on to the card
+  const [savedWithout, setSavedWithout] = useState<{
+    anchors: string[];
+    result: { primaryThesisId: string; playbookId: string | null };
+  } | null>(null);
   // Quick Create is a single-card commit with nothing but the name and narrative: its own mutation, so its
   // pending and error states stay apart from the full Blueprint commit's.
   const quickCreate = useCommitBlueprint();
@@ -335,7 +340,10 @@ export function BlueprintWizard({
         }
       }
 
-      onCreated({ primaryThesisId, playbookId: out.playbook_id ?? null });
+      const result = { primaryThesisId, playbookId: out.playbook_id ?? null };
+      const anchors = (out.cards ?? []).flatMap((c) => c.anchors_not_added ?? []);
+      if (anchors.length > 0) setSavedWithout({ anchors, result });
+      else onCreated(result);
     } catch {
       // Error surfaced via commit.error.
     }
@@ -394,7 +402,26 @@ export function BlueprintWizard({
 
   const wizardBody = (
     <>
-        {step === 1 && (
+        {savedWithout && (
+          <>
+            <div className="bs-job-strip warn" role="status" data-testid="anchors-not-added">
+              <span className="bs-job-stage">⚠ Saved, but not everything was added</span>
+              <span className="bs-job-detail">
+                Not in the company list, so not on the card: {savedWithout.anchors.join(", ")}
+              </span>
+            </div>
+            <div>
+              <button
+                type="button"
+                className="bs-btn primary"
+                onClick={() => onCreated(savedWithout.result)}
+              >
+                Continue to the card
+              </button>
+            </div>
+          </>
+        )}
+        {!savedWithout && step === 1 && (
           <>
             <div style={{ display: "flex", flexDirection: "column", gap: 10 }}>
               <label style={{ display: "flex", flexDirection: "column", gap: 4 }}>
@@ -520,7 +547,7 @@ export function BlueprintWizard({
           </>
         )}
 
-        {step === 2 && blueprint && (
+        {!savedWithout && step === 2 && blueprint && (
           <>
             {/* Neutral workspace overlap notice (Invariant 4: read-only, never blocking) */}
             {(blueprint.workspace_overlaps ?? []).length > 0 && (

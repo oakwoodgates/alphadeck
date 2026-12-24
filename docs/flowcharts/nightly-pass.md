@@ -1,6 +1,6 @@
 # Nightly pass flowchart
 
-> **Verified against code, 2026-12-23.** The 59 backend files this chart cites are unchanged since that check (docstrings, comments and whitespace aside).
+> **Verified against code, 2026-12-24.** The 59 backend files this chart cites are unchanged since that check (docstrings, comments and whitespace aside).
 
 What one night does, in order, traced from the code: what starts it (the cron sidecar, `backend/scripts/daily_cron.sh`, with its retry and catch-ups), the CLI's guards, the call-of-record lock and the run artifact, every step of `run_daily_pass` in the order it runs, what the sidecar runs after the pass and on its other schedules, and where the operator sees each failure. A step that has its own chart links there instead of repeating it.
 

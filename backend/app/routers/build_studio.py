@@ -325,6 +325,8 @@ class CommitBlueprintCardOut(BaseModel):
     name: str
     terms_count: int = 0
     anchors_added: int = 0
+    # typed anchor tickers and ETFs with no company in the company list: not on the card
+    anchors_not_added: list[str] = Field(default_factory=list)
     ingest: PromoteIngestRef | None = None
     onboarding: PromoteOnboardingRef | None = None
 
@@ -630,6 +632,8 @@ class GardenerCheckOut(BaseModel):
 
 
 BuildRunFormat = Literal["v1", "v2"]
+# a listed file may also be one that could not be read: it cannot be opened or loaded
+BuildListedRunFormat = Literal["v1", "v2", "unreadable"]
 LoadRunMode = Literal["replace_inbox", "merge"]
 
 
@@ -637,7 +641,7 @@ class BuildSavedRunOut(BaseModel):
     run_id: str
     written_at: str | None = None
     job_id: str | None = None
-    format: BuildRunFormat
+    format: BuildListedRunFormat
     candidate_count: int
     term_count: int
     scope_segment: str | None = None
@@ -1415,8 +1419,10 @@ def _commit_single_card(
     draft_catalysts: Sequence[CommitBlueprintCatalystIn],
     draft_kill_criteria: Sequence[str],
     user: CurrentUser,
-) -> tuple[Thesis, list[UUID], int]:
-    """Write one card (or upgrade an existing card), its terms, anchors, catalysts, and kill criteria."""
+) -> tuple[Thesis, list[UUID], int, list[str]]:
+    """Write one card (or upgrade an existing card), its terms, anchors, catalysts, and kill criteria. The last
+    item is the typed anchors with no company in the company list, which are not on the card (invariant #11).
+    """
     # Resolve supplied anchors/ETFs strictly against existing DATA security_master (zero master writes).
     lookup_tickers = list(dict.fromkeys([*anchor_tickers, *anchor_etfs]))
     sid_by_ticker = (
@@ -1448,13 +1454,17 @@ def _commit_single_card(
     basket: list[BasketMember] = list(existing_thesis.basket) if existing_thesis is not None else []
     existing_sids = {m.security_id for m in basket if m.security_id is not None}
     added_sids: list[UUID] = []
+    missing_anchors: dict[str, None] = {}  # in typed order, once each
 
     etf_ticker_set = {t.strip().upper() for t in anchor_etfs if t and t.strip()}
     for tkr in lookup_tickers:
         t_up = tkr.strip().upper()
         sid = sid_by_ticker.get(t_up)
-        if sid is None or sid in existing_sids:
-            continue
+        if sid is None:
+            missing_anchors[t_up] = None
+            continue  # quiet: named in the reply (``anchors_not_added``)
+        if sid in existing_sids:
+            continue  # quiet: already on the card
         sec = secs_by_sid.get(sid)
         is_etf = (sec is not None and sec.instrument_kind is InstrumentKind.ETF) or (
             t_up in etf_ticker_set
@@ -1602,7 +1612,7 @@ def _commit_single_card(
             new_kills.append(KillCriterion(id=uuid4(), text=clean))
         thesis_repo.set_kill_criteria(conn, thesis_obj.id, new_kills, tenant_id=workspace)
 
-    return thesis_obj, added_sids, len(stored_terms)
+    return thesis_obj, added_sids, len(stored_terms), list(missing_anchors)
 
 
 @router.post("/commit-blueprint", response_model=CommitBlueprintOut)
@@ -1664,7 +1674,7 @@ def commit_blueprint(
                 )
 
         try:
-            thesis_obj, added_sids, terms_count = _commit_single_card(
+            thesis_obj, added_sids, terms_count, not_added = _commit_single_card(
                 conn,
                 workspace,
                 existing_thesis=existing_thesis,
@@ -1704,6 +1714,7 @@ def commit_blueprint(
                     name=thesis_obj.name,
                     terms_count=terms_count,
                     anchors_added=len(added_sids),
+                    anchors_not_added=not_added,
                     ingest=ingest_ref,
                     onboarding=onboarding_ref,
                 )
@@ -1719,7 +1730,7 @@ def commit_blueprint(
             status_code=422, detail="playbook mode requires at least one value-chain link"
         )
 
-    created_cards: list[tuple[Thesis, list[UUID], int, str | None]] = []
+    created_cards: list[tuple[Thesis, list[UUID], int, list[str], str | None]] = []
     try:
         for idx, lk in enumerate(valid_links):
             card_name = f"{clean_name}: {lk.label.strip()}"
@@ -1744,7 +1755,7 @@ def commit_blueprint(
                         source=ut.source,
                     )
                 )
-            thesis_obj, added_sids, terms_count = _commit_single_card(
+            thesis_obj, added_sids, terms_count, not_added = _commit_single_card(
                 conn,
                 workspace,
                 existing_thesis=None,
@@ -1772,7 +1783,7 @@ def commit_blueprint(
             if card_probe_stats:
                 term_repo.update_probe_stats(conn, thesis_obj.id, workspace, card_probe_stats)
             created_cards.append(
-                (thesis_obj, added_sids, terms_count, lk.role_note or lk.label.strip())
+                (thesis_obj, added_sids, terms_count, not_added, lk.role_note or lk.label.strip())
             )
 
         pb_name = (req.playbook_name or clean_name).strip()
@@ -1783,7 +1794,7 @@ def commit_blueprint(
             narrative=req.narrative.strip(),
             cards=[
                 playbook_repo.PlaybookCardInput(thesis_id=t.id, position=i, role_note=rnote)
-                for i, (t, _, _, rnote) in enumerate(created_cards)
+                for i, (t, _, _, _, rnote) in enumerate(created_cards)
             ],
         )
         conn.commit()
@@ -1792,7 +1803,7 @@ def commit_blueprint(
         raise
 
     card_outs: list[CommitBlueprintCardOut] = []
-    for t, added_sids, terms_count, _ in created_cards:
+    for t, added_sids, terms_count, not_added, _ in created_cards:
         ingest_ref, onboarding_ref = start_member_load(conn, user, t.id, set(added_sids))
         card_outs.append(
             CommitBlueprintCardOut(
@@ -1800,6 +1811,7 @@ def commit_blueprint(
                 name=t.name,
                 terms_count=terms_count,
                 anchors_added=len(added_sids),
+                anchors_not_added=not_added,
                 ingest=ingest_ref,
                 onboarding=onboarding_ref,
             )
@@ -2198,7 +2210,7 @@ def start_discovery(
             ]
             if upserts:
                 candidate_repo.upsert_candidates(own, thesis.id, workspace, upserts)
-            draft_run_log.write_build_discovery_run_log(
+            run_file = draft_run_log.write_build_discovery_run_log(
                 thesis,
                 job_id=job_id,
                 terms=active_terms,
@@ -2213,6 +2225,7 @@ def start_discovery(
                 decompose_llm=decompose_llm,
                 include_tail_sweep=body.include_tail_sweep,
             )
+            res.report.run_not_saved = run_file is None
             draft_job_repo.complete_job(
                 own,
                 job_id,
@@ -2919,10 +2932,14 @@ def _parse_uuid(val: Any) -> UUID | None:
     dependencies=[Depends(get_thesis_or_404)],
 )
 def list_saved_runs(
+    include_unreadable: bool = Query(
+        False, description="also list the saved files that could not be read, as `unreadable`"
+    ),
     thesis: Thesis = Depends(get_thesis_or_404),
 ) -> list[BuildSavedRunOut]:
     """List saved Build Studio (`v2`) and legacy Workbench (`v1`) discovery runs for this thesis."""
-    return [BuildSavedRunOut(**item) for item in run_loader.list_build_runs(thesis.id)]
+    runs = run_loader.list_build_runs(thesis.id, include_unreadable=include_unreadable)
+    return [BuildSavedRunOut(**item) for item in runs]
 
 
 SAVED_RUN_UNREADABLE = "This saved run could not be read in the current format."

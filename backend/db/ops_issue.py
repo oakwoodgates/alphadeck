@@ -1,9 +1,9 @@
 """The steward's issue log (``ops_issue``): "the platform noticed something went wrong".
 
-Every issue the platform notices must show on an Admin page. A caller that catches a failure it will
+Every issue the platform notices shows on an Admin page. A caller that catches a failure it will
 not raise calls ``report``: one row per kind, dedupe key and hour, its ``n`` raised by every repeat.
-``message`` and ``subject`` are a class name, a fixed phrase or a public filing, never ``str(exc)`` or
-user text.
+``message`` and ``subject`` are a class name, a fixed phrase or a filing's accession, never ``str(exc)``,
+filing text or user text.
 ``report`` never raises and only enqueues. With no ``DATABASE_URL`` nothing is written."""
 
 from __future__ import annotations

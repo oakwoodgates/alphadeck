@@ -166,7 +166,8 @@ def test_an_unread_stake_is_reported_for_the_stored_filing(db, security_id):
     assert (res.appended, res.identity_skipped) == (1, 0)
     (s,) = tally.rows()
     assert (s.kind, s.accession, s.form) == (SCHEDULE13_STAKE_UNREAD, _ACC, "SCHEDULE 13D/A")
-    assert "see Item 5" in s.reason
+    # a fixed phrase: the filing's own words never reach the issue log
+    assert s.reason == "the percent of class on the cover is not a number"
 
 
 # --- splits ------------------------------------------------------------------------------------------------------

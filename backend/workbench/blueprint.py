@@ -230,16 +230,18 @@ def _load_anchor_item1_texts(
     anchor_tickers: Sequence[str],
     *,
     tenant_id: UUID,
-) -> list[str]:
-    """Read stored Item 1 / Item 4 texts for ``anchor_tickers`` from Postgres (zero network, fail-open)."""
+) -> list[str] | None:
+    """Read stored Item 1 / Item 4 texts for ``anchor_tickers`` from Postgres (zero network, fail-open).
+    ``None`` when the read failed, which is not the same as no text stored."""
     clean = [t.strip().upper() for t in anchor_tickers if t and t.strip()]
     if conn is None or not clean:
         return []
     try:
         with _savepoint(conn):
             ticker_ids = master.ids_for_tickers(conn, clean, tenant_id=tenant_id)
-    except Exception:  # noqa: BLE001 — fail-open
-        return []
+    except Exception as exc:  # noqa: BLE001  # quiet: the caller adds a note
+        _log.warning("blueprint: anchor Item 1 lookup skipped (%s: %s)", type(exc).__name__, exc)
+        return None
     sids = list(ticker_ids.values())
     if not sids:
         return []
@@ -262,9 +264,9 @@ def _load_anchor_item1_texts(
                     (tenant_id, sids),
                 )
                 rows = cur.fetchall()
-    except Exception as exc:  # noqa: BLE001 — fail-open; never break blueprint creation
+    except Exception as exc:  # noqa: BLE001  # quiet: the caller adds a note
         _log.warning("blueprint: anchor Item 1 lookup skipped (%s: %s)", type(exc).__name__, exc)
-        return []
+        return None
 
     out: list[str] = []
     for r in rows:
@@ -407,7 +409,7 @@ def build_thesis_blueprint(
                 existing_keys.add(lt.term.casefold())
 
     anchor_texts = _load_anchor_item1_texts(conn, anchor_tickers, tenant_id=tenant_id)
-    reverse_phrases = extract_anchor_phrases(anchor_texts, exclude=existing_keys)
+    reverse_phrases = extract_anchor_phrases(anchor_texts or [], exclude=existing_keys)
 
     # Collect every unique term to probe in ONE batched EFTS page-0 pass.
     all_terms: list[str] = []
@@ -422,6 +424,11 @@ def build_thesis_blueprint(
     for s in clean_seeds:
         _queue(s)
     cut_notes: list[str] = list(proposal.cut_notes) if proposal is not None else []
+    if anchor_texts is None:
+        cut_notes.append(
+            "The anchor companies' business descriptions could not be read, so no terms were suggested "
+            "from them."
+        )
     if proposal is not None:
         for ut in proposal.umbrella_terms:
             _queue(ut.term)
