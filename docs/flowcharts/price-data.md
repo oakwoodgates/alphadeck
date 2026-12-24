@@ -158,7 +158,7 @@ How an end-of-day price bar gets into `fact_price_eod` and becomes readable by a
 3. Tonight Yahoo serves today's bar with no close for half the market, and for one name it also serves no bar for a session last week, with no split near either. What does the nightly store for each, and where would I see it?
 4. Yahoo revises the close of a bar from two weeks ago by 3%. What is stored, and does a call replayed as of last week see the new close?
 5. Yahoo returns a 404 for my name every night from tonight. What happens to its tape, and where and when does it show?
-6. Massive.com's grouped day disagrees with a close stored tonight. Does that change the stored close or the call?
+6. Massive.com's grouped day disagrees with the close Yahoo sent tonight for one name, and Yahoo sent no close at all for another. What is each checked against, does either change the stored close or the call, and where is it shown?
 
 ## Related
 
