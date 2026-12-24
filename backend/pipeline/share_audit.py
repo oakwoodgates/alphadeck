@@ -24,7 +24,7 @@ from domain.market_time import market_today
 from domain.settings import get_settings
 from ingest.edgar.client import _DEFAULT_CACHE
 from pipeline.onboarding import pass_holder
-from pipeline.run_lock import EXIT_ALREADY_RUNNING
+from pipeline.run_lock import EXIT_ALREADY_RUNNING, UNKNOWN_HOLDER
 from platform_values import audit as audit_mod
 from platform_values import audit_artifact
 from repositories import platform_value_repo as repo
@@ -46,8 +46,9 @@ def run(
     conn = connect_fn()
     try:
         conn.read_only = True  # structurally a look: the audit cannot write a row
-        holder = pass_holder(conn)
-        if holder is not None:
+        # on a lock it cannot read it goes ahead: it writes no row
+        holder = pass_holder(conn, job=None)
+        if holder is not None and holder != UNKNOWN_HOLDER:
             echo(
                 f"{NAME}: REFUSED: a pass holds the call-of-record lock ({holder}); nothing stored, the next "
                 f"night runs again (exit {EXIT_ALREADY_RUNNING})"

@@ -510,7 +510,7 @@ def test_the_hand_run_is_a_dry_run_by_default_and_cache_only_with_no_live(
 
     monkeypatch.setattr(extraction_run_log, "EXTRACTION_RUNS_DIR", tmp_path / "extraction_runs")
     monkeypatch.setattr(leg, "_outside_the_window", lambda: None)
-    monkeypatch.setattr(leg, "pass_holder", lambda conn: None)
+    monkeypatch.setattr(leg, "pass_holder", lambda conn, *, job: None)
     built: list[bool] = []
     real_client = leg.recurring_client
     monkeypatch.setattr(
@@ -540,11 +540,43 @@ def test_the_hand_run_refuses_inside_the_nightly_window_or_while_a_pass_runs(wor
         leg.main(["--apply", "--no-live"])
     assert exc.value.code == leg.EXIT_REFUSED
     monkeypatch.setattr(leg, "_outside_the_window", lambda: None)
-    monkeypatch.setattr(leg, "pass_holder", lambda conn: "cron")
+    monkeypatch.setattr(leg, "pass_holder", lambda conn, *, job: "cron")
     with pytest.raises(SystemExit) as exc:
         leg.main(["--apply", "--no-live"])
     assert exc.value.code == leg.EXIT_REFUSED
     assert world["fake"].calls == []
+
+
+def test_the_hand_run_refuses_or_stops_when_the_pass_lock_cannot_be_read(
+    db, world, monkeypatch, tmp_path, capsys, unreadable_lock
+):
+    from pipeline import extraction_run_log
+    from pipeline import nightly_extraction as leg
+    from pipeline.run_lock import UNKNOWN_HOLDER
+
+    monkeypatch.setattr(extraction_run_log, "EXTRACTION_RUNS_DIR", tmp_path / "extraction_runs")
+    monkeypatch.setattr(leg, "_outside_the_window", lambda: None)
+    with pytest.raises(SystemExit) as exc:
+        leg.main(["--apply", "--no-live"])
+    assert exc.value.code == leg.EXIT_REFUSED
+    assert f"REFUSED, {UNKNOWN_HOLDER}" in capsys.readouterr().out
+    assert not (tmp_path / "extraction_runs").exists()
+
+    # readable at the start, unreadable before the first company
+    unreadable_lock.broken = False
+    real_client = leg.recurring_client
+
+    def client_then_unreadable(live):
+        unreadable_lock.broken = True
+        return real_client(live)
+
+    monkeypatch.setattr(leg, "recurring_client", client_then_unreadable)
+    leg.main(["--apply", "--no-live"])
+    assert f"STOPPED, {UNKNOWN_HOLDER}" in capsys.readouterr().out
+    (doc,) = [json.loads(p.read_text()) for p in (tmp_path / "extraction_runs").glob("*.json")]
+    assert (doc["attempted"], doc["stopped_by"], doc["deferred"]) == (0, "stop", 1)
+    assert world["fake"].calls == [] and _count(db, "platform_extraction_attempt") == 1
+    assert unreadable_lock.reported() == [("platform extraction by hand", "DivisionByZero")]
 
 
 # --- nothing the step writes is read by the call path ----------------------------------------------------------------

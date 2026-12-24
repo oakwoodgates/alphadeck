@@ -54,7 +54,7 @@ End-to-end processing of SEC EDGAR Full-Text Search (`https://efts.sec.gov/LATES
 | Decision or guard | Condition | Outcome | Node |
 |---|---|---|---|
 | Discovery slot & allowance order | Build Studio `_require_discovery_slot`: active thesis job (409) or global cap (429) | Build Studio rejects both 409 & 429 BEFORE `allowance.charge('chain_draft')` | `T_DISC` |
-| Term mentions lock & window yield | `--apply` inside nightly window, lock 6 held, or call-of-record lock 1 held (probed between terms); or `--weekly` on empty table | Refuse or stop cleanly keeping finished terms (exit 75); `--weekly` no-ops on empty table (exit 0) | `T_TM` |
+| Term mentions lock & window yield | `--apply` inside nightly window, lock 6 held, or call-of-record lock 1 held or unreadable (probed between terms); or `--weekly` on empty table | Refuse or stop cleanly keeping finished terms (exit 75); `--weekly` no-ops on empty table (exit 0) | `T_TM` |
 | Vendor count searchability | Differing vendor count < `MIN_SEARCHED_COUNT`, non-whole number, or company has no master CIK | Skip EFTS (`0` requests) and append `status='not_searched'` with reason | `T_VS` |
 | Cache freshness & TTL class | Key under `efts/`, `efts_month/`, or `efts_phrase/` past TTL (`_DEFAULT_CACHE_TTL_S` / `RECURRING_CACHE_TTL_S`), missing, or poisoned | Live client refetches on miss/stale/poisoned copy; `--no-live` serves stale copies and raises `CacheMiss` (missing) or `InvalidBody` (poisoned) | `CACHE_CHK` |
 | Global SEC budget & throttle | Any live SEC attempt (including retries) or HTTP 429/503 throttle response | Reserve slot in `sec_request_budget` (`LANE_DEPTH` per lane; local half-rate fallback on DB outage); 429/503 penalizes every process globally | `BUDGET` |

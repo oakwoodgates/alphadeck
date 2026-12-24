@@ -828,6 +828,30 @@ def test_a_pass_that_takes_the_call_of_record_lock_before_the_write_costs_the_cu
     assert list((tmp_path / "cut_runs").glob("*-cut")) == []
 
 
+def test_the_automatic_cut_writes_nothing_when_the_lock_cannot_be_read_before_its_write(
+    db, security_id, tmp_path, monkeypatch, unreadable_lock
+):
+    """The whole nightly job refuses, exactly as when a pass took the lock mid-trial: a trial's own failure would
+    page on the current edition instead."""
+    _, _, _, ed = _published(db, security_id, monkeypatch, tmp_path)
+    _new_fingerprint(monkeypatch)
+    _change_the_output(monkeypatch, security_id)
+    unreadable_lock.broken = False
+    before = _counts(db)
+    real = cut.publish_plan
+
+    def then_unreadable(*a, **kw):
+        unreadable_lock.broken = True
+        return real(*a, **kw)
+
+    monkeypatch.setattr(cut, "publish_plan", then_unreadable)
+    with pytest.raises(nightly.NightlyRefused, match="could not tell whether"):
+        _nightly(db, tmp_path)
+    db.rollback()
+    assert _counts(db) == before and _events(db, ed.id, "trial_no_change") == []
+    assert unreadable_lock.reported() == [(nightly.HOLDER, "DivisionByZero")]
+
+
 def test_the_cuts_one_write_closes_and_inks_the_old_edition_or_writes_nothing(
     db, security_id, tmp_path
 ):

@@ -218,7 +218,7 @@ it leads to stay append-only.
   Fail-open; an Admin run and a `--no-live` pass skip it. The constants are in the module, not settings.
 - **The window and the yield.** The job refuses to start inside the nightly window (`onboard_window_before_min`
   and `onboard_window_after_min` around `RUN_AT`) and stops between names and legs when it enters it, when a
-  pass holds the call-of-record lock (probed, never taken), or when its batch budget (`onboard_batch_max_names`,
+  pass holds the call-of-record lock or that lock cannot be read (probed, never taken), or when its batch budget (`onboard_batch_max_names`,
   `onboard_batch_budget_s`) or the daily cap (`onboard_daily_max_names`) is spent. A stopped name keeps its
   checkpoint. It takes its own lock (id 3) and, per name, the gate and company lock like any writer.
 - **The SEC lane.** The job's one EDGAR client is built on the recurring TTL, which puts it in the SEC

@@ -117,6 +117,10 @@ PLATFORM_VALUE_FUND = "This is a fund: its share count comes from the fund's own
 # The share-count audit's "Raise as findings" (``app/routers/admin_share_audit.py``): refused before anything is
 # raised (409). The detail a steward sees names the window or the pass.
 SHARE_AUDIT_REFUSED = "Findings are not raised during the nightly window or while a pass runs. Nothing was raised; try again later."
+SHARE_AUDIT_UNSURE = (
+    "The app could not tell whether a nightly pass, backfill or repair is running, so it raised nothing. "
+    "Try again later."
+)
 SHARE_AUDIT_NO_RUN = (
     "The share-count audit has no stored run to raise findings from. Nothing was raised."
 )

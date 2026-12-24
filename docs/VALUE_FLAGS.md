@@ -144,7 +144,7 @@ audit found. It is never a user's flag, and nothing user-side reads it.
 
 - **The scheduled run.** The cron step `share_audit` ([CRON_SIDECAR](CRON_SIDECAR.md)) runs the audit each session
   night after the pass and its late steps (`python -m pipeline.share_audit`): cache only (its client cannot fetch: a
-  cache miss is listed as could not be checked), report only (no flag, no value changed), refused while a pass holds the call-of-record lock. It stores what
+  cache miss is listed as could not be checked), report only (no flag, no value changed), refused while a pass holds the call-of-record lock (a lock it cannot read does not stop it). It stores what
   it found in `data/share_audit/latest.json` (`audit_artifact`, written atomically; a failed run keeps the last): when
   it ran, the code sha, the counts, and three lists (must see, needs a reader, could not be checked), each row with the
   company, the value and date shown, the reason, the evidence, and the fact id and note a finding needs. Platform data
@@ -162,7 +162,7 @@ audit found. It is never a user's flag, and nothing user-side reads it.
   such company once. **Raise as findings** (`POST /admin/share-audit/raise`) raises one finding per raisable value
   (unchanged, not kept since, on a card) under the signed-in steward from the stored rows (`audit.raise_targets`; the
   audit never runs in a request). It skips a user's flag, an open finding and a changed value and counts each; it
-  refuses (409) in the nightly window, during a pass, and on a run that is stale or made by other code than the
+  refuses (409) in the nightly window, during a pass or when it cannot tell whether one runs, and on a run that is stale or made by other code than the
   server runs. A second click raises nothing. `--apply --must-see-only` is its hand twin.
 
 - **Raising** (`flags.raise_audit_finding`) takes a lock on the company and value with no user

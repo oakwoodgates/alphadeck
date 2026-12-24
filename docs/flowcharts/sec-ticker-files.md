@@ -57,7 +57,7 @@ End-to-end processing of SEC's two published ticker files: `company_tickers_exch
 | Decision or guard | Condition | Outcome | Node |
 |---|---|---|---|
 | Boot catch-up staleness skip | `--if-stale-days` set AND (no applied run on record OR `now - ran < if_stale_days`, where the newest applied run may be a failed one) | Print one line and exit 0 (no lock, no fetch, no write) | `G_LOCK` |
-| Apply window & lock guards | `--apply` inside nightly window, OR lock 5 (`LOCK_ID_MASTER_REFRESH`) busy, OR lock 1 held in `pg_locks` | Refuse with exit 75 (`EXIT_ALREADY_RUNNING`); nothing written; cron retries hourly | `G_LOCK` |
+| Apply window & lock guards | `--apply` inside nightly window, OR lock 5 (`LOCK_ID_MASTER_REFRESH`) busy, OR lock 1 held in `pg_locks` or unreadable | Refuse with exit 75 (`EXIT_ALREADY_RUNNING`); nothing written; cron retries hourly | `G_LOCK` |
 | Canonical primary composite rank | Multi-row CIK in `company_tickers_exchange.json` | Min of `(class_rank, exchange_rank, otc_f_ordinary, file_index)` wins `is_primary = True` | `RANK` |
 | Sticky primacy on file-order tie | Current primary row still in SEC's file AND structural rank `(class, exchange, F-ordinary)` ties or beats file's pick | Keep current row primary; insert any new sibling non-primary (`KIND_NEW_CLASS`) | `D_DIFF` |
 | Ticker-reuse conflict rule | Wanted ticker held by a row of another (or no) CIK or another CIK in SEC's file (rename, new class, new primary); for a new company, a live-basket row of another CIK holding its primary ticker | Leave unapplied, record `Conflict` with `holders[]`; non-basket new-company overlap inserts as `shared` (invariant #9) | `CONF` |

@@ -33,7 +33,7 @@ from ingest.edgar.submissions import filed_on_or_after
 from pipeline import cron_run_log, daily, onboarding
 from pipeline import ingest_thesis as IT
 from pipeline.ingest_fundamentals import NameResult as FundResult
-from pipeline.run_lock import acquire_pass_lock
+from pipeline.run_lock import UNKNOWN_HOLDER, acquire_pass_lock
 
 _NY = ZoneInfo("America/New_York")
 _XML = (Path(__file__).resolve().parents[1] / "fixtures" / "edgar" / "form4_sample.xml").read_text(
@@ -632,6 +632,81 @@ def test_the_job_YIELDS_between_legs_when_a_pass_starts_and_never_takes_its_lock
     assert _row(db, a).legs_done == ("form4", "form8k") and _row(db, b).status == "queued"
     monkeypatch.setattr(IT, "_form8k_leg", real)
     assert [n.outcome for n in _batch().names] == ["done", "done"]  # resumed after the pass
+
+
+def test_the_job_REFUSES_when_it_cannot_tell_whether_a_pass_is_running(
+    db, offline, unreadable_lock
+):
+    a = _add_master(db, ticker="AAA", cik="0001000001")
+    _thesis(db, [("AAA", a)])
+    _queue(db, a)
+
+    out = _batch()
+
+    assert out.refused and (out.stopped, out.detail) == ("pass_unknown", UNKNOWN_HOLDER)
+    assert _row(db, a).status == "queued"
+    assert unreadable_lock.reported() == [("Onboarding job", "DivisionByZero")]
+    unreadable_lock.broken = False
+    assert [n.outcome for n in _batch().names] == ["done"]  # its own lock was released
+
+
+def test_the_job_STOPS_between_legs_when_the_pass_lock_can_no_longer_be_read(
+    db, offline, monkeypatch, unreadable_lock
+):
+    a = _add_master(db, ticker="AAA", cik="0001000001")
+    b = _add_master(db, ticker="BBB", cik="0001000002")
+    _thesis(db, [("AAA", a), ("BBB", b)])
+    _queue(db, a)
+    _queue(db, b)
+    unreadable_lock.broken = False
+    real = IT._form8k_leg
+
+    def then_unreadable(conn, client, sec, **k):
+        unreadable_lock.broken = True
+        return real(conn, client, sec, **k)
+
+    monkeypatch.setattr(IT, "_form8k_leg", then_unreadable)
+    out = _batch()
+
+    assert [(n.ticker, n.outcome) for n in out.names] == [("AAA", "yielded")]
+    assert out.stopped == "pass_unknown" and out.detail == f"pass_unknown: {UNKNOWN_HOLDER}"
+    assert _row(db, a).legs_done == ("form4", "form8k") and _row(db, b).status == "queued"
+    assert len(unreadable_lock.reported()) == 1  # the later steps asked again
+    unreadable_lock.broken = False
+    monkeypatch.setattr(IT, "_form8k_leg", real)
+    assert [n.outcome for n in _batch().names] == ["done", "done"]
+
+
+def test_the_split_history_hand_run_refuses_and_stops_on_an_unread_lock(
+    db, monkeypatch, unreadable_lock
+):
+    from pipeline import split_history
+
+    asked: list = []
+
+    def fill(conn, *, should_stop, **k):
+        asked.append(should_stop())
+        unreadable_lock.broken = True
+        asked.append(should_stop())
+        return split_history.FillOutcome(status="stopped")
+
+    monkeypatch.setattr(split_history, "fill", fill)
+
+    out = onboarding.run_split_history_now(db, allow_live=False)
+    assert (out.status, out.detail) == ("refused", UNKNOWN_HOLDER) and asked == []
+
+    unreadable_lock.broken = False
+    held = acquire_pass_lock(holder="cron")
+    try:
+        out = onboarding.run_split_history_now(db, allow_live=False)
+    finally:
+        held.release()
+    assert out.status == "refused" and asked == []
+    assert out.detail.startswith("a pass holds the call-of-record lock (pid ")
+
+    assert onboarding.run_split_history_now(db, allow_live=False).status == "stopped"
+    assert asked == [None, f"pass_unknown: {UNKNOWN_HOLDER}"]
+    assert len(unreadable_lock.reported()) == 1
 
 
 # --- 5. the budgets ------------------------------------------------------------------------------------------
@@ -1536,3 +1611,18 @@ def test_the_step_is_ONE_line_in_the_jobs_output_and_its_status(
     onboarding.main(["--status"])
     status = [ln for ln in capsys.readouterr().out.splitlines() if ln.startswith("Shared facts")]
     assert len(status) == 1 and status[0].startswith(printed[0])
+
+
+def test_the_step_stops_between_companies_when_the_pass_lock_cannot_be_read(
+    db, extraction, unreadable_lock
+):
+    _world(db, fast=3)
+    unreadable_lock.broken = False
+    fake = extraction(on_call=lambda cik: setattr(unreadable_lock, "broken", True))
+
+    out = _batch(edgar_client=_ExtractClient())
+
+    pe = out.platform_extraction
+    assert len(fake.calls) == 1 and (pe["stopped_by"], pe["deferred"]) == ("stop", 2)
+    assert out.platform_extraction_line.endswith(f"stopped: {UNKNOWN_HOLDER}")
+    assert unreadable_lock.reported() == [("Onboarding job", "DivisionByZero")]

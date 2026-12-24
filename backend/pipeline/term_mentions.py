@@ -42,6 +42,7 @@ from pipeline.run_lock import (
     JobAlreadyRunning,
     JobLock,
     acquire_job_lock,
+    held_words,
 )
 from pipeline.schedule import parse_run_at
 from repositories import tenant_repo
@@ -677,7 +678,7 @@ def _stop_reason(lock: JobLock | None, now: datetime) -> str | None:
         return f"inside the nightly window ({w[0]:%H:%M}-{w[1]:%H:%M})"
     holder = lock.call_of_record_holder()
     if holder is not None:
-        return f"a pass holds the call-of-record lock ({holder}); the job yields to it"
+        return f"{held_words(holder)}; the job yields to it"
     return None
 
 
@@ -737,7 +738,7 @@ def run(
         if holder is not None:
             lock.release()
             print(
-                f"term-mentions: REFUSED — a pass holds the call-of-record lock ({holder}); the job "
+                f"term-mentions: REFUSED — {held_words(holder)}; the job "
                 f"yields to it, nothing written (exit {EXIT_ALREADY_RUNNING})"
             )
             return EXIT_ALREADY_RUNNING

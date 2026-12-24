@@ -34,6 +34,7 @@ from pipeline.onboarding import ONBOARD_LOCK_ID
 from pipeline.run_lock import (
     LOCK_ID_CALL_OF_RECORD,
     LOCK_ID_EDITIONS,
+    UNKNOWN_HOLDER,
     acquire_editions_lock,
     acquire_pass_lock,
 )
@@ -293,6 +294,68 @@ def test_it_refuses_while_the_call_of_record_lock_is_held(db, security_id, tmp_p
     assert _counts(db) == start and _artifacts(tmp_path) == []  # nothing written, no artifact
     # the probe never TOOK lock 1: with the pass gone the job runs at once
     assert run_nightly(db, apply=True, end=END).n_pages == 3
+
+
+def test_it_refuses_when_it_cannot_tell_whether_a_pass_is_running(
+    db, security_id, tmp_path, monkeypatch, unreadable_lock
+):
+    """At the start and again before the pages are written; the CLI exits 75 as for a held lock."""
+    _published(db, security_id, monkeypatch, tmp_path)
+    start = _counts(db)
+    with pytest.raises(NightlyRefused) as exc:
+        run_nightly(db, apply=True, end=END)
+    assert str(exc.value) == UNKNOWN_HOLDER
+    with pytest.raises(SystemExit) as code:
+        main(
+            ["nightly", "--apply", "--end", END.isoformat(), "--workspace", str(DEFAULT_TENANT_ID)]
+        )
+    assert code.value.code == 75
+
+    unreadable_lock.broken = False
+    real_jobs = nightly.run_jobs
+
+    def then_unreadable(*a, **kw):
+        unreadable_lock.broken = True
+        return real_jobs(*a, **kw)
+
+    monkeypatch.setattr(nightly, "run_jobs", then_unreadable)
+    with pytest.raises(NightlyRefused) as exc:
+        run_nightly(db, apply=True, end=END)
+    assert str(exc.value) == f"{UNKNOWN_HOLDER}; nothing written"
+    assert _counts(db) == start and _artifacts(tmp_path) == []
+    assert unreadable_lock.reported() == [(nightly.HOLDER, "DivisionByZero")]
+
+    monkeypatch.setattr(nightly, "run_jobs", real_jobs)
+    unreadable_lock.broken = False
+    assert run_nightly(db, apply=True, end=END).n_pages == 3
+
+
+def test_the_hand_cut_refuses_when_it_cannot_tell_whether_a_pass_is_running(
+    db, tmp_path, monkeypatch, capsys, unreadable_lock
+):
+    from editions import cut as cut_mod
+
+    asked: list = []
+
+    def run_cut(conn, *, lock_probe, **kw):
+        asked.append(lock_probe())
+        unreadable_lock.broken = True
+        cut_mod._guard(lock_probe)
+
+    monkeypatch.setattr(cut_mod, "run_cut", run_cut)
+    monkeypatch.chdir(tmp_path)
+    argv = ["cut", "--apply", "--workspace", str(DEFAULT_TENANT_ID)]
+    with pytest.raises(SystemExit) as exc:
+        main(argv)
+    assert exc.value.code == 75 and asked == []
+    assert f"REFUSED — {UNKNOWN_HOLDER}. Nothing was written" in capsys.readouterr().out
+
+    unreadable_lock.broken = False
+    with pytest.raises(SystemExit) as exc:  # the write's own guard
+        main(argv)
+    assert exc.value.code == 75 and asked == [None]
+    assert f"REFUSED — {UNKNOWN_HOLDER}; nothing written" in capsys.readouterr().out
+    assert unreadable_lock.reported() == [("editions cut", "DivisionByZero")]
 
 
 def test_it_refuses_while_another_editions_job_runs(db, security_id, tmp_path, monkeypatch):

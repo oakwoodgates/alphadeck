@@ -530,7 +530,12 @@ def _main_cut(args: argparse.Namespace) -> None:
     default (read-only connection). Takes the editions lock and exits 75 while it or the
     call-of-record lock is held. Exit 0 = ran (or nothing to try)."""
     from editions import cut
-    from pipeline.run_lock import EXIT_ALREADY_RUNNING, EditionsJobRunning, acquire_editions_lock
+    from pipeline.run_lock import (
+        EXIT_ALREADY_RUNNING,
+        EditionsJobRunning,
+        acquire_editions_lock,
+        held_words,
+    )
 
     try:
         lock = acquire_editions_lock(holder="editions cut")
@@ -543,8 +548,9 @@ def _main_cut(args: argparse.Namespace) -> None:
         holder = lock.call_of_record_holder()
         if holder:
             print(
-                f"editions cut: REFUSED — a daily pass, backfill or repair holds the call-of-record lock "
-                f"({holder}). Nothing was written (exit {EXIT_ALREADY_RUNNING})"
+                "editions cut: REFUSED — "
+                f"{held_words(holder, 'a daily pass, backfill or repair holds the call-of-record lock')}. "
+                f"Nothing was written (exit {EXIT_ALREADY_RUNNING})"
             )
             raise SystemExit(EXIT_ALREADY_RUNNING)
         if not args.apply:

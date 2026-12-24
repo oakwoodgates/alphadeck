@@ -132,6 +132,14 @@ describe("Onboarding (X1)", () => {
     expect(fn(h.retry)).not.toHaveBeenCalled();
   });
 
+  it("says a run stopped because it could not tell whether a pass was running", () => {
+    serve(readout({ last_run: { ...readout({}).last_run!, stopped: "pass_unknown" } }));
+    render(<Onboarding />);
+    expect(screen.getByTestId("adm-onboarding-run")).toHaveTextContent(
+      "stopped: could not tell whether a pass was running",
+    );
+  });
+
   it("is LOUD for a FAILED name, with its Retry beside it", async () => {
     serve(
       readout({

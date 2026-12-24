@@ -13,7 +13,7 @@
 window.FLOWCHART_DATA = {
   verified: {
     date: "2026-12-24",
-    fingerprint: "2397cfcf9952a90a",
+    fingerprint: "c032c637ead0a827",
     files: {
       "backend/app/company_list_conflicts.py": "22af708ba8d3",
       "backend/app/routers/admin.py": "a2b12c7709da",
@@ -29,10 +29,10 @@ window.FLOWCHART_DATA = {
       "backend/pipeline/cron_steps.py": "591582756d54",
       "backend/pipeline/detect_splits.py": "cbd107346f65",
       "backend/pipeline/fund_radar.py": "deaf2d881be6",
-      "backend/pipeline/onboarding.py": "ae29d0a8bd51",
-      "backend/pipeline/populate_master.py": "c7fc9300125a",
+      "backend/pipeline/onboarding.py": "620e0736cbb7",
+      "backend/pipeline/populate_master.py": "522dd6042eb3",
       "backend/pipeline/rename_probe.py": "8a1fef44a48f",
-      "backend/pipeline/run_lock.py": "25b6511cf925",
+      "backend/pipeline/run_lock.py": "3f6c82b1e482",
       "backend/pipeline/split_history.py": "8f34a2041193",
       "backend/pipeline/successor_cik.py": "1e3d818a175d",
       "backend/pipeline/tape_health.py": "e99bd2035003",
@@ -543,7 +543,7 @@ window.FLOWCHART_DATA = {
   ],
   decisionRows: [
     { stage: "1. Fetch", name: "Boot catch-up staleness skip", cond: "`--if-stale-days` set AND (no applied run on record OR `now - ran < if_stale_days`, where the newest applied run may be a failed one)", out: "Print one line and exit 0 (no lock, no fetch, no write)", dial: "--if-stale-days (daily_cron.sh)", node: "G_LOCK" },
-    { stage: "1. Fetch", name: "Apply window & lock guards", cond: "`--apply` inside nightly window, OR lock 5 (`LOCK_ID_MASTER_REFRESH`) busy, OR lock 1 held in `pg_locks`", out: "Refuse with exit 75 (`EXIT_ALREADY_RUNNING`); nothing written; cron retries hourly", dial: "cron_run_at, onboard_window_before_min, onboard_window_after_min", node: "G_LOCK" },
+    { stage: "1. Fetch", name: "Apply window & lock guards", cond: "`--apply` inside nightly window, OR lock 5 (`LOCK_ID_MASTER_REFRESH`) busy, OR lock 1 held in `pg_locks` or unreadable", out: "Refuse with exit 75 (`EXIT_ALREADY_RUNNING`); nothing written; cron retries hourly", dial: "cron_run_at, onboard_window_before_min, onboard_window_after_min", node: "G_LOCK" },
     { stage: "2. Plan", name: "Canonical primary composite rank", cond: "Multi-row CIK in `company_tickers_exchange.json`", out: "Min of `(class_rank, exchange_rank, otc_f_ordinary, file_index)` wins `is_primary = True`", dial: "Fixed (sec_tickers.canonical_sort_key)", node: "RANK" },
     { stage: "2. Plan", name: "Sticky primacy on file-order tie", cond: "Current primary row still in SEC's file AND structural rank `(class, exchange, F-ordinary)` ties or beats file's pick", out: "Keep current row primary; insert any new sibling non-primary (`KIND_NEW_CLASS`)", dial: "Fixed (master_refresh._sticky)", node: "D_DIFF" },
     { stage: "2. Plan", name: "Ticker-reuse conflict rule", cond: "Wanted ticker held by a row of another (or no) CIK or another CIK in SEC's file (rename, new class, new primary); for a new company, a live-basket row of another CIK holding its primary ticker", out: "Leave unapplied, record `Conflict` with `holders[]`; non-basket new-company overlap inserts as `shared` (invariant #9)", dial: "Fixed (master_refresh.plan_refresh)", node: "CONF" },

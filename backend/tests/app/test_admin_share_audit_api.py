@@ -33,6 +33,7 @@ from domain.settings import get_settings
 from ingest.shares import ingest_shares_outstanding
 from pipeline import share_audit as job
 from pipeline import verify_values
+from pipeline.run_lock import UNKNOWN_HOLDER
 from platform_values import audit as au
 from platform_values import audit_artifact as artifact
 from platform_values import flags as value_flags
@@ -295,6 +296,27 @@ def test_the_nightly_window_refuses_and_raises_nothing(client, db, scene, monkey
     r = client.post(RAISE)
     assert r.status_code == 409 and "nightly window" in r.json()["detail"]
     assert _flags(db) == []
+
+
+def test_an_unread_pass_lock_refuses_or_stops_and_raises_nothing(
+    client, db, scene, monkeypatch, unreadable_lock
+):
+    r = client.post(RAISE)
+    assert r.status_code == 409 and "could not tell whether" in r.json()["detail"]
+
+    unreadable_lock.broken = False
+    real = au.raise_targets
+
+    def then_unreadable(*a, **kw):
+        unreadable_lock.broken = True
+        return real(*a, **kw)
+
+    monkeypatch.setattr(au, "raise_targets", then_unreadable)
+    body = client.post(RAISE).json()
+    assert body["raised"] == 0 and body["stopped"] == UNKNOWN_HOLDER
+    assert f"Stopped part way: {UNKNOWN_HOLDER}." in body["summary"]
+    assert _flags(db) == []
+    assert unreadable_lock.reported() == [("share audit findings", "DivisionByZero")]
 
 
 def test_a_run_older_than_four_days_is_said_plainly_and_raises_nothing(client, db, scene):

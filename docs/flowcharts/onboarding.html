@@ -13,7 +13,7 @@
 window.FLOWCHART_DATA = {
   verified: {
     date: "2026-12-24",
-    fingerprint: "e54cefcf3b758552",
+    fingerprint: "ceeef5c788c87e63",
     files: {
       "backend/app/allowance.py": "735240807424",
       "backend/app/routers/admin_onboarding.py": "b7cddd5dae9a",
@@ -23,8 +23,8 @@ window.FLOWCHART_DATA = {
       "backend/app/routers/workbench.py": "ddde2124ae34",
       "backend/domain/data_flags.py": "e9b0c5c28194",
       "backend/domain/onboarding.py": "cbbb7fb88da4",
-      "backend/editions/cut.py": "13b2f0d80437",
-      "backend/editions/nightly.py": "8299dd52a913",
+      "backend/editions/cut.py": "a17154bb1a09",
+      "backend/editions/nightly.py": "a15d63190879",
       "backend/ingest/edgar/client.py": "295e18489286",
       "backend/ingest/edgar/form4a.py": "d9d45f3225bb",
       "backend/ingest/edgar/submissions.py": "c7697efc1c71",
@@ -39,7 +39,7 @@ window.FLOWCHART_DATA = {
       "backend/pipeline/ingest_thesis.py": "6ce450ede13d",
       "backend/pipeline/missing_closes.py": "d6397ec2b767",
       "backend/pipeline/onboard_retry.py": "925727fb59a4",
-      "backend/pipeline/onboarding.py": "ae29d0a8bd51",
+      "backend/pipeline/onboarding.py": "620e0736cbb7",
       "backend/pipeline/split_history.py": "8f34a2041193",
       "backend/pipeline/walk_memo.py": "0b63df6b352d",
       "backend/repositories/calls_repo.py": "df306e0be381",
@@ -587,7 +587,7 @@ window.FLOWCHART_DATA = {
     { stage: "Lane", name: "Fast lane", cond: "No cold name, or at most the limit of cold names and outside the nightly window", out: "Background ingest now, else wait for the job", dial: "Settings.onboard_fast_lane_max, onboard_window_before_min, onboard_window_after_min, cron_run_at", node: "PLAN" },
     { stage: "Lane", name: "Global ingest cap", cond: "Fewer running ingest jobs than the cap, or this card already has one", out: "Kick or merge, else wait for the job", dial: "Settings.ingest_jobs_max_running", node: "LANE" },
     { stage: "Lane", name: "Allowance", cond: "A plain user has one `price_pull` unit left per new name", out: "Units taken and the job kicked, else none taken and wait", dial: "Settings.allowance_price_pull_per_day", node: "LANE" },
-    { stage: "Job", name: "May it run", cond: "Outside the window, no other batch, no pass holding the call-of-record lock", out: "Run, else refused with one line", dial: "Settings.onboard_window_before_min, onboard_window_after_min", node: "GUARD" },
+    { stage: "Job", name: "May it run", cond: "Outside the window, no other batch, no pass holding the call-of-record lock, and that lock readable", out: "Run, else refused with one line", dial: "Settings.onboard_window_before_min, onboard_window_after_min", node: "GUARD" },
     { stage: "Job", name: "Batch bounds", cond: "Names this run, wall time, names attempted today", out: "Stop between names or legs; the rest resume next run", dial: "Settings.onboard_batch_max_names, onboard_batch_budget_s, onboard_daily_max_names", node: "WORK" },
     { stage: "Job", name: "Done", cond: "Form 4, 8-K and 13D/G legs all succeeded", out: "done; else re-queued, failed after the attempts", dial: "Settings.onboard_max_attempts", node: "FINISH" },
     { stage: "Nightly", name: "Try the load again", cond: "On a live card; `failed`, or waiting over 24 h; under 3 nights used; not tried this night; the cron's live pass", out: "Up to 5 names in 900 s, least-tried first; `failed` after the third night", dial: "Fixed (pipeline/onboard_retry.py)", node: "NRETRY" },

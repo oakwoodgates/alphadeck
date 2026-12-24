@@ -279,7 +279,9 @@ by seam), a Slack message that did not go or went without part of itself
 reason, never a card name; [FEED_LOOP](FEED_LOOP.md), "Notifications"), a failed change stamp
 (`change_stamp_failed`, per company), a part of a nightly run's record that could not be written
 (`run_record_not_saved`, by part), a card's Gardener check in which a read or a save failed (`gardener_unfinished`), a
-new company's data load that did not start (`member_load_not_started`), a filing read in part
+new company's data load that did not start (`member_load_not_started`), a job that refused or stopped because it could
+not read whether a pass holds the call-of-record lock (`pass_lock_unread`, by job;
+[FEED_LOOP](FEED_LOOP.md), "Concurrency and locks"), a filing read in part
 (`share_count_part_unread`, `cash_part_unread` and `split_part_unread`, each per filing with its company;
 `form4_rows_undated` and `schedule13_stake_unread`, by count from the nightly and per filing from a company's first load;
 `purity_exhibit_unread`, which never names the company) and sign-in and access events (area `access`, [AUTH](AUTH.md), "Sign-in protections"). The cron sidecar's scheduled

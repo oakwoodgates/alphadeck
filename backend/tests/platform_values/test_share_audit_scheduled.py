@@ -130,7 +130,7 @@ def test_a_refusal_a_live_fetch_or_a_crash_keeps_the_last_stored_run(db, tmp_pat
     assert _run(cache, out)[0] == 0
     last = _stored(out)
 
-    monkeypatch.setattr(job, "pass_holder", lambda conn: "pid 7 (nightly)")
+    monkeypatch.setattr(job, "pass_holder", lambda conn, *, job: "pid 7 (nightly)")
     rc, lines = _run(cache, out)
     assert rc == 75 and "REFUSED" in lines[-1] and _stored(out) == last
     monkeypatch.undo()
@@ -153,6 +153,15 @@ def test_a_refusal_a_live_fetch_or_a_crash_keeps_the_last_stored_run(db, tmp_pat
     with pytest.raises(RuntimeError):
         _run(cache, out)
     assert _stored(out) == last and [p.name for p in out.iterdir()] == [artifact.FILE_NAME]
+
+
+def test_a_pass_lock_it_cannot_read_does_not_hold_the_report_back(db, tmp_path, unreadable_lock):
+    """It writes no row, so it goes ahead, and files no line saying a job was held back."""
+    cache, out = tmp_path / "edgar_cache", tmp_path / "share_audit"
+    _world(db, cache)
+    assert _run(cache, out)[0] == 0
+    assert artifact.read(out).state == artifact.OK
+    assert unreadable_lock.reported() == []
 
 
 def test_the_read_is_fail_open_and_sees_a_new_run_at_once(tmp_path):

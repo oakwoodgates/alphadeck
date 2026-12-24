@@ -140,6 +140,36 @@ def ops_issue_sink(request):
             sink.stop(5.0)
 
 
+class UnreadableLock:
+    """While ``broken``, every read of a run lock's holder fails in Postgres itself, so the session is left as a
+    real failed query leaves it; otherwise the real read answers."""
+
+    def __init__(self, real, sink) -> None:
+        self.broken = True
+        self._real, self._sink = real, sink
+
+    def __call__(self, conn, lock_id):
+        if self.broken:
+            conn.execute("SELECT 1/0")
+        return self._real(conn, lock_id)
+
+    def reported(self) -> list[tuple[str | None, str]]:
+        """``(job, message)`` of every issue line filed for an unread lock."""
+        from pipeline.run_lock import LOCK_UNREAD
+
+        return [(r.subject, r.message) for r in self._sink.reports if r.kind == LOCK_UNREAD]
+
+
+@pytest.fixture
+def unreadable_lock(monkeypatch, ops_issue_sink) -> UnreadableLock:
+    from pipeline import run_lock
+
+    fake = UnreadableLock(run_lock._read_holder, ops_issue_sink)
+    monkeypatch.setattr(run_lock, "_read_holder", fake)
+    monkeypatch.setattr(run_lock, "_reported_at", {})
+    return fake
+
+
 @pytest.fixture(scope="session")
 def _migrated():
     """Apply migrations once; skip every DB-backed test if Postgres isn't reachable. A connection that

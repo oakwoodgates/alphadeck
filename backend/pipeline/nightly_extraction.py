@@ -24,6 +24,7 @@ from domain.market_time import market_now, market_tz
 from domain.settings import get_settings
 from ingest.edgar.client import RECURRING_CACHE_TTL_S, EdgarClient
 from pipeline.onboarding import pass_holder, window_bounds
+from pipeline.run_lock import UNKNOWN_HOLDER, held_words
 from pipeline.schedule import parse_run_at
 from platform_values.extraction import ExtractionRun, WorkList, run_extraction, work_list
 
@@ -218,6 +219,9 @@ def run_nightly_extraction(
 # --- by hand -------------------------------------------------------------------------------------------------------
 
 
+_JOB = "platform extraction by hand"  # its name in the issue log
+
+
 def _outside_the_window() -> str | None:
     """Why a hand run may not start now (inside the nightly window), or None."""
     s = get_settings()
@@ -237,8 +241,8 @@ def _refusal(conn: psycopg.Connection) -> str | None:
     why = _outside_the_window()
     if why is not None:
         return why
-    holder = pass_holder(conn)
-    return f"a nightly pass is running ({holder})" if holder else None
+    holder = pass_holder(conn, job=_JOB)
+    return held_words(holder, "a nightly pass is running") if holder else None
 
 
 def main(argv: list[str] | None = None) -> None:
@@ -279,12 +283,17 @@ def main(argv: list[str] | None = None) -> None:
         print(f"platform extraction: REFUSED, {refusal}. Nothing fetched or written.")
         raise SystemExit(EXIT_REFUSED)
 
+    unread: list[str] = []
+
     def should_stop() -> bool:
         if _outside_the_window() is not None:
             return True
         c = connect()
         try:
-            return pass_holder(c) is not None
+            holder = pass_holder(c, job=_JOB)
+            if holder == UNKNOWN_HOLDER:
+                unread.append(holder)
+            return holder is not None
         finally:
             c.close()
 
@@ -293,6 +302,8 @@ def main(argv: list[str] | None = None) -> None:
     )
     write_extraction_run(block)
     print(block["admin_line"])
+    if unread:
+        print(f"platform extraction: STOPPED, {unread[0]}. The companies already read are kept.")
 
 
 __all__ = [

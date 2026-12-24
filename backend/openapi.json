@@ -8378,7 +8378,7 @@
           "admin"
         ],
         "summary": "Raise Findings",
-        "description": "RAISE AS FINDINGS: one share-count audit finding (``origin='audit'``) per raisable value of the ``must_see``\nlist (unchanged since the audit, not kept since, on a card), under YOUR account (never another's, never a system\naccount), from the stored run's rows: the audit is not run again. Each finding's note is the stored one\n(``Audit: [key ...]`` and the findings), and each is recorded against the value shown now. A value is skipped,\nand counted with why, when a user's flag is open on its share count, when an audit finding is already open on\nthe value shown (another steward's raise included: the raise takes one lock per company and value), or when the\nvalue changed since the audit read it. Values on no card or only in a Discovered pen are listed, never raised.\nOne commit per finding, no allowance charged and no Slack message; it changes no value (a finding is a\nrecommendation: you decide on the company page). A second click raises nothing. **409** inside the nightly\nwindow or while a pass holds the call-of-record lock, with no stored run, with a run older than 4 days, or with a\nrun made by another version of the audit (nothing raised).",
+        "description": "RAISE AS FINDINGS: one share-count audit finding (``origin='audit'``) per raisable value of the ``must_see``\nlist (unchanged since the audit, not kept since, on a card), under YOUR account (never another's, never a system\naccount), from the stored run's rows: the audit is not run again. Each finding's note is the stored one\n(``Audit: [key ...]`` and the findings), and each is recorded against the value shown now. A value is skipped,\nand counted with why, when a user's flag is open on its share count, when an audit finding is already open on\nthe value shown (another steward's raise included: the raise takes one lock per company and value), or when the\nvalue changed since the audit read it. Values on no card or only in a Discovered pen are listed, never raised.\nOne commit per finding, no allowance charged and no Slack message; it changes no value (a finding is a\nrecommendation: you decide on the company page). A second click raises nothing. **409** inside the nightly\nwindow, while a pass holds the call-of-record lock or that lock cannot be read, with no stored run, with a run\nolder than 4 days, or with a run made by another version of the audit (nothing raised).",
         "operationId": "raise_findings_admin_share_audit_raise_post",
         "responses": {
           "200": {
@@ -47998,7 +47998,7 @@
           "status"
         ],
         "title": "OnboardingRunOut",
-        "description": "X1 \u2014 the latest run of the onboarding job (its artifact, ``data/onboard_runs``): ``stopped`` = why it\nended (``done`` / ``window`` / ``pass_running`` / ``budget_names`` / ``budget_time`` / ``daily_cap``),\n``counts`` = names per outcome (``done`` / ``requeued`` / ``failed`` / ``yielded`` / ``busy`` / ...)."
+        "description": "X1 \u2014 the latest run of the onboarding job (its artifact, ``data/onboard_runs``): ``stopped`` = why it\nended (``done`` / ``window`` / ``pass_running`` / ``pass_unknown`` / ``budget_names`` / ``budget_time`` /\n``daily_cap``; ``pass_unknown`` = it could not tell whether a pass was running),\n``counts`` = names per outcome (``done`` / ``requeued`` / ``failed`` / ``yielded`` / ``busy`` / ...)."
       },
       "OperatorSpanOut": {
         "properties": {
@@ -59105,7 +59105,7 @@
           "summary"
         ],
         "title": "ShareAuditRaiseOut",
-        "description": "What \"Raise as findings\" did: ``raised`` findings opened under your account (they are in the findings\nlist); skipped, each with why: ``skipped_user_flag`` a user's flag is open on the share count,\n``skipped_finding`` an audit finding is already open on the value shown, ``skipped_changed`` the value changed\nsince the audit read it; ``not_on_card`` listed values never raised (on no card or only in a Discovered pen);\n``stopped`` the nightly window opened or a pass started part way (the findings already raised stand), else\nNone. ``summary`` says it in plain words."
+        "description": "What \"Raise as findings\" did: ``raised`` findings opened under your account (they are in the findings\nlist); skipped, each with why: ``skipped_user_flag`` a user's flag is open on the share count,\n``skipped_finding`` an audit finding is already open on the value shown, ``skipped_changed`` the value changed\nsince the audit read it; ``not_on_card`` listed values never raised (on no card or only in a Discovered pen);\n``stopped`` the nightly window opened, a pass started or its lock could not be read part way (the findings\nalready raised stand), else None. ``summary`` says it in plain words."
       },
       "ShareAuditRowOut": {
         "properties": {
