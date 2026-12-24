@@ -355,3 +355,49 @@ def test_an_EARLIER_finding_is_listed_with_the_night_it_was_found_beside_tonight
     assert (got["vendor_gap"], got["earlier"]) == (1, 1)  # the class counts stay tonight's
     assert got["earlier_line"].endswith("1 still open from earlier nights: AITX (2026-11-20)")
     assert got["earlier_error"] == "OperationalError: db down"
+
+
+def _filled(n: int, of: int) -> MissingCloses:
+    """A night whose ``of`` companies all have a close, the first ``n`` of them from Massive.com."""
+    walks = _stored(of, WED)
+    theses = [daily.ThesisRunResult(thesis_id=uuid.uuid4(), name="T", ingested=walks)]
+    cands, excluded, stale = candidates_of(theses)
+    return judge(
+        session=WED,
+        candidates=cands,
+        excluded=excluded,
+        stale_ids=stale,
+        previous=[],
+        history=[],
+        facts=Facts(benchmarks=("SPY",), filled=[w.security_id for w in walks[:n]]),
+        now=_at(WED),
+        settled=True,
+    )
+
+
+def test_closes_from_MASSIVE_are_one_quiet_line_and_loud_past_the_same_ten_percent(client):
+    _artifact(WED, _filled(10, 100))  # the limit itself is quiet
+    body = client.get("/admin/status").json()
+    got = body["missing_closes"]
+    assert got["filled_line"] == (
+        "Closing prices from Massive.com · Yahoo had no close for Oct 21 for 10 of 100 companies, so "
+        "Massive.com's was stored: OK0, OK1, OK2, OK3, OK4, OK5, OK6, OK7, +2 more"
+    )
+    assert got["filled_loud"] is False
+    assert (body["nightly_issues"] or {}).get("filled_closes") is None
+
+    _artifact(WED, _filled(56, 100), at=_at(WED) + timedelta(minutes=30))
+    body = client.get("/admin/status").json()
+    assert body["missing_closes"]["filled_loud"] is True
+    assert body["nightly_issues"]["filled_closes"] == (
+        "Yahoo had no close for Oct 21 for 56 of 100 companies at the night's run; Massive.com's was "
+        "stored, and that night's calls used it"
+    )
+    # the calls used that night's close: never a missing close, a run problem or the cron verdict
+    assert body["nightly_issues"]["missing_closes"] is None
+    assert body["last_run"]["healthy"] is True and body["last_run"]["problems"] == []
+
+    _artifact(THU, _judge(THU, _stored(100, THU)))
+    body = client.get("/admin/status").json()
+    assert body["missing_closes"]["filled_line"] is None
+    assert (body["nightly_issues"] or {}).get("filled_closes") is None

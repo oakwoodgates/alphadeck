@@ -574,7 +574,7 @@ def test_the_price_gap_fill_dials_have_the_planned_defaults(monkeypatch):
         monkeypatch.delenv(var, raising=False)
     s = Settings()
     assert (s.price_gap_fill, s.price_gap_fill_split_sessions, s.price_gap_fill_max_names) == (
-        "split",
+        "tonight",
         20,
         10,
     )
@@ -589,7 +589,7 @@ def test_the_price_gap_fill_dials_have_the_planned_defaults(monkeypatch):
     )
     monkeypatch.setenv(
         "ALPHADECK_PRICE_GAP_FILL", "everything"
-    )  # a word outside the three: refused
+    )  # a word outside the scopes: refused
     with pytest.raises(pydantic.ValidationError):
         Settings()
 

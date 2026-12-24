@@ -542,6 +542,7 @@ ARTIFACT_KEYS = {
     "still_missing",
     "arrived",
     "resolved",
+    "filled",
     "carried_unreadable",
     "usual_late_window",
     "duration_s",

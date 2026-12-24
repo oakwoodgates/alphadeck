@@ -370,7 +370,8 @@ function MissingCloseMark({ m }: { m: AdminMissingCloseOut }) {
  *  - LOUD only for an older session's close STILL missing after a later session's pass ("2 companies still
  *    have no close for Oct 21: X, Y"), until the bar arrives or the tape reads stale (the stopped-tape block
  *    takes over). Never paged; never the cron verdict. A failed check says so.
- *  A night short of closes is loud elsewhere: Nightly issues and the cron verdict. */
+ *  A night short of closes is loud elsewhere: Nightly issues and the cron verdict. The closes Massive.com
+ *  supplied because Yahoo had none are one line under it, loud past the same 10%. */
 function MissingClosesBlock({ mc }: { mc: AdminMissingClosesOut }) {
   const loud = (mc.still_missing ?? []).filter((m) => m.loud);
   const waiting = (mc.still_missing ?? []).filter((m) => !m.loud);
@@ -441,6 +442,11 @@ function MissingClosesBlock({ mc }: { mc: AdminMissingClosesOut }) {
       ) : (
         <div className="adm-line adm-quiet" data-testid="adm-missing-closes">
           {mc.line}
+        </div>
+      )}
+      {mc.filled_line && (
+        <div className={`adm-line ${mc.filled_loud ? "adm-loud" : "adm-quiet"}`} data-testid="adm-filled-closes">
+          {mc.filled_line}
         </div>
       )}
     </>

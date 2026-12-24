@@ -175,8 +175,9 @@ KINDS: dict[str, SkipKind] = {
             PRICE_FILL_UNREAD,
             "Missing closes whose backup price could not be read",
             "The price feed gave no close for a session, and Massive.com's row for it could not be read, so "
-            "the session still has no price. It is asked again on later nights while the session is recent; "
-            "after that the company leaves this list whether or not the close was found.",
+            "the session still has no price. Near a split it is asked again on later nights while the session "
+            "is recent; otherwise the next night's price pull usually brings the close. The company then leaves "
+            "this list whether or not the close was found.",
             LOSS,
             RUN_REPORT,
             NIGHTLY_ISSUES,

@@ -564,7 +564,8 @@ class Settings(BaseSettings):
     vendor_share_filing_search_max_names: int = 150
     # THE TAPE CROSS-CHECK (``pipeline/tape_crosscheck.py``): one Massive.com grouped raw-bars read
     # a night (``ingest/massive_bars.py``) compared with the stored closes — a monitor (no tape
-    # write, never paged). ``tape_crosscheck`` = False turns it off (so does no MASSIVE_API_KEY);
+    # write, never paged). ``tape_crosscheck`` = False turns it off (so does no MASSIVE_API_KEY); the read is
+    # still made while ``price_gap_fill`` is on, which fills from the same file;
     # ``tape_crosscheck_tolerance`` is the log-ratio past which a stored close DISAGREES with
     # Massive.com's raw close (and by more than a cent). Agreeing closes differ by far less (an
     # official close vs the last trade), so 0.02 flags only a real difference.
@@ -575,14 +576,16 @@ class Settings(BaseSettings):
     # THE PRICE GAP FILL (``ingest/prices/gap_fill.py``): a session the price vendor served NO
     # close for is filled from Massive.com's raw bar (only where it traded; never over a vendor or a stored bar;
     # never before the newest split in force's first session or on/after a pending split's). ``price_gap_fill``:
-    # ``"split"`` (default) = within ``price_gap_fill_split_sessions`` sessions of a split in force's first session,
-    # or any session while the vendor has served nothing since it; ``"all"`` = every traded gap (the
-    # OTC late closes too); ``"off"``. The nightly looks back the same number of sessions; tonight's session reads
+    # ``"split"`` = within ``price_gap_fill_split_sessions`` sessions of a split in force's first session,
+    # or any session while the vendor has served nothing since it; ``"tonight"`` (default) = that, plus
+    # tonight's session for every company whose tape has not stopped (``tape_stale_days``); ``"all"`` = every
+    # traded gap, older holes included; ``"off"``. The nightly looks back the same number of sessions; tonight's
+    # session reads
     # the grouped day (no request), an older one one range read per name, at most ``price_gap_fill_max_names`` a
     # night (past it: deferred, counted). No MASSIVE_API_KEY = off. ALPHADECK_PRICE_GAP_FILL /
     # ALPHADECK_PRICE_GAP_FILL_SPLIT_SESSIONS / ALPHADECK_PRICE_GAP_FILL_MAX_NAMES, injected into the backend AND
     # the cron by docker-compose at these defaults (pinned by test).
-    price_gap_fill: Literal["off", "split", "all"] = "split"
+    price_gap_fill: Literal["off", "split", "tonight", "all"] = "tonight"
     price_gap_fill_split_sessions: int = 20
     price_gap_fill_max_names: int = 10
     openfigi_url: str = "https://api.openfigi.com/v3/mapping"  # the fixed POST endpoint

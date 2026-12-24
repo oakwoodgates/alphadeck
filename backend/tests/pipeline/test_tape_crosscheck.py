@@ -334,8 +334,12 @@ def test_NO_KEY_is_the_off_switch_and_so_is_the_setting(monkeypatch):
 def test_the_setting_is_read_at_the_pass_and_a_settings_fault_is_a_status(monkeypatch):
     from types import SimpleNamespace
 
-    monkeypatch.setattr(tc, "get_settings", lambda: SimpleNamespace(tape_crosscheck=False))
+    def switches(crosscheck: bool, fill: str):
+        s = SimpleNamespace(tape_crosscheck=crosscheck, price_gap_fill=fill)
+        monkeypatch.setattr(tc, "get_settings", lambda: s)
+
     src = _Source(day=_day(NOV25))
+    switches(False, "off")
     assert tc.fetch_grouped(asof=NOV25, allow_live=True, source=src).status == tc.STATUS_OFF
     monkeypatch.setattr(tc, "get_settings", lambda: SimpleNamespace())  # a stub without the field
     got = tc.fetch_grouped(asof=NOV25, allow_live=True, source=src)
@@ -769,3 +773,41 @@ def test_an_earlier_finding_that_cannot_be_read_is_counted_once_and_said():
         "1 earlier finding could not be read and is no longer followed" in tc.report_lines(out)[-1]
     )
     assert tc.carried_unreadable_line(0) is None
+
+
+def test_the_FILE_is_read_for_the_price_fill_with_the_monitor_off_and_the_monitor_stays_off(
+    monkeypatch,
+):
+    from types import SimpleNamespace
+
+    for crosscheck, fill in ((False, "tonight"), (False, "split"), (True, "off")):
+        s = SimpleNamespace(tape_crosscheck=crosscheck, price_gap_fill=fill)
+        monkeypatch.setattr(tc, "get_settings", lambda s=s: s)
+        src = _Source(day=_day(NOV25))
+        got = tc.fetch_grouped(asof=NOV25, allow_live=True, source=src)
+        assert got.status == tc.STATUS_ON and got.day is not None and len(src.asked) == 1
+
+    def check(grouped):
+        return tc.run_tape_crosscheck(
+            results=[_thesis(Co("ZQ01").walk(NOV25))],
+            asof=NOV25,
+            allow_live=True,
+            grouped=grouped,
+            tenant_id=DEFAULT_TENANT_ID,
+            connect=lambda: (_ for _ in ()).throw(AssertionError("nothing to judge")),
+            payloads=lambda: [],
+            clock=lambda: 0.0,
+            tolerance=TOL,
+            enabled=False,
+        )
+
+    out = check(got)
+    assert (out.evaluated, out.status, out.note) == (
+        False,
+        tc.STATUS_OFF,
+        "ALPHADECK_TAPE_CROSSCHECK=false",
+    )
+    # a read the fill needed that failed is still named
+    failed = check(tc.GroupedFetch(NOV25, tc.STATUS_FAILED, "HTTP 500"))
+    assert failed.status == tc.STATUS_OFF
+    assert failed.note == "ALPHADECK_TAPE_CROSSCHECK=false; the price fill's file: failed, HTTP 500"

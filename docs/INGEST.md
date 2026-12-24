@@ -125,11 +125,16 @@ sits behind `ingest/prices/source.py`'s `PriceSource` ([DATA_SOURCES](DATA_SOURC
 3. **Vendor gaps** (`gap_fill.py`; the nightly and `pipeline.fill_price_gaps` only, never the Workbench pull): a
    session the vendor served no close for joins the pull as Massive.com's raw bar when Massive.com traded it, it
    is on or after the newest split in force's first session (the raw bar is already on the list's scale) and
-   before no pending split's, and it falls within `price_gap_fill_split_sessions` of that first session or the
-   vendor has served nothing since it. Why: Yahoo nulls sessions around some splits (SNDK, SCNI). A vendor or
+   before any pending split's, and the scope allows it. Scope `split`: within `price_gap_fill_split_sessions` of
+   that first session, or while the vendor has served nothing since it. Scope `tonight`, the default: that, plus
+   tonight's session for every company. Scope `all`: every such session. Why: Yahoo nulls sessions around some
+   splits (SNDK, SCNI), and on some nights serves tonight's bar with no close for much of the market. `tonight`
+   leaves a tape already `tape_stale_days` old to the steward: one new bar would clear the stopped-tape flag over
+   a hole. A company whose Yahoo pull fails outright is not filled: the leg fails first. A vendor or
    stored bar is never replaced. Each fill's provenance is a `price_bar_fill` row (migration 0217), never split
    evidence; a later vendor close re-versions it in step 5. Tonight's session reads the nightly's grouped day;
-   an older one is one range read, at most `price_gap_fill_max_names` a night, the rest deferred. A session whose
+   an older one is one range read, at most `price_gap_fill_max_names` a night, the rest deferred. Admin counts
+   tonight's fills ([FEED_MONITORS](FEED_MONITORS.md), "Missing closes"). A session whose
    Massive.com row cannot be read stays empty and is a `price_fill_unread` row on Admin's Skipped filings card.
 4. **Split normalization** (`split_normalize.py`): each vendor bar dated before a split in force is put on the
    split list's scale before storing. A run of bars is rescaled only when the store's own boundary proves the
@@ -280,7 +285,7 @@ it leads to stay append-only.
 | `ALPHADECK_PRICE_SETTLE_TIME`, `ALPHADECK_BENCHMARK_RESTATE_WINDOW` | `domain/settings.py` | No |
 | `ALPHADECK_INGEST_LOCK_WAIT_S` | `domain/settings.py` | No |
 | `ALPHADECK_ONBOARD_*` (fast lane, window, batch, daily cap, attempts, nightly window and cap) | `domain/settings.py` | No |
-| `ALPHADECK_PRICE_GAP_FILL` (`split`, `all`, `off`), `_SPLIT_SESSIONS` (20), `_MAX_NAMES` (10) | `domain/settings.py` | Yes (backend, cron) |
+| `ALPHADECK_PRICE_GAP_FILL` (`tonight`, `split`, `all`, `off`), `_SPLIT_SESSIONS` (20), `_MAX_NAMES` (10) | `domain/settings.py` | Yes (backend, cron) |
 
 ## Known limits
 

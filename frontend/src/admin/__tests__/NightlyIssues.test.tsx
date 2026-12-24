@@ -133,6 +133,12 @@ describe("NightlyIssuesBlock: a night short of closing prices", () => {
     render(<NightlyIssuesBlock issues={{ ...EMPTY, missing_closes: line }} />);
     expect(screen.getByTestId("adm-ni-missing-closes").textContent).toBe(line);
   });
+
+  it("shows a night of closes from Massive.com on its own", () => {
+    const line = "Yahoo had no close for Oct 21 for 56 of 100 companies at the night's run";
+    render(<NightlyIssuesBlock issues={{ ...EMPTY, filled_closes: line }} />);
+    expect(screen.getByTestId("adm-ni-filled-closes").textContent).toBe(line);
+  });
 });
 
 describe("NightlyIssuesBlock: a skipped fundamentals refresh", () => {

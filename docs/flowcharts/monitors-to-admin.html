@@ -13,25 +13,25 @@
 window.FLOWCHART_DATA = {
   verified: {
     date: "2026-12-24",
-    fingerprint: "9e3b89fc31d45f6d",
+    fingerprint: "fcc8fdf45d5093fa",
     files: {
-      "backend/app/routers/admin.py": "a2b12c7709da",
+      "backend/app/routers/admin.py": "870d3c0c8806",
       "backend/app/routers/admin_insider_amendments.py": "7d725291b68f",
       "backend/app/routers/admin_insider_holds.py": "f3a46b0e9b77",
-      "backend/app/routers/admin_issues.py": "5615da261f21",
+      "backend/app/routers/admin_issues.py": "ed5806d79c6b",
       "backend/app/routers/admin_price_feed.py": "1ce77740a7b2",
       "backend/app/routers/admin_skips.py": "04bd97f16d3e",
       "backend/app/routers/admin_splits.py": "4cac06e3cfdf",
       "backend/app/routers/data_flags.py": "3f4d1c156145",
       "backend/domain/trading_days.py": "afc7446b0bfa",
       "backend/pipeline/cron_run_log.py": "0afdc27fe1ea",
-      "backend/pipeline/daily.py": "5aad913aa89c",
+      "backend/pipeline/daily.py": "7656d8155d47",
       "backend/pipeline/data_flags.py": "9f44a91075e6",
       "backend/pipeline/detect_splits.py": "cbd107346f65",
       "backend/pipeline/insider_amendment_scan.py": "5817926fc90d",
       "backend/pipeline/insider_hold_scan.py": "d8fdc53d907d",
       "backend/pipeline/massive_evidence.py": "0422bcde5288",
-      "backend/pipeline/missing_closes.py": "d6397ec2b767",
+      "backend/pipeline/missing_closes.py": "803a1c459426",
       "backend/pipeline/nightly_issues.py": "ef9e75445ad3",
       "backend/pipeline/rename_probe.py": "8a1fef44a48f",
       "backend/pipeline/repair_split_basis.py": "7df32dfaa272",
@@ -41,7 +41,7 @@ window.FLOWCHART_DATA = {
       "backend/pipeline/split_jumps.py": "57ab8ed084f0",
       "backend/pipeline/split_unplaced.py": "4ede0304d95f",
       "backend/pipeline/successor_cik.py": "1e3d818a175d",
-      "backend/pipeline/tape_crosscheck.py": "c9f7149cd12b",
+      "backend/pipeline/tape_crosscheck.py": "ad2a0d914cba",
       "backend/radar/shell_sweep.py": "ae1f64efd47e",
       "backend/repositories/price_feed_repo.py": "23fd0ca796f5",
     }
@@ -416,10 +416,11 @@ window.FLOWCHART_DATA = {
         "Stale, onboarding and tape-less companies are left out. Writes only its `missing_closes` block on the artifact.",
         "A holiday, a weekend or a run before the settle time is not judged. A scheduled session is judged even when SPY and IWM have no close either.",
         "A short night: more than `SHORT_NIGHT_SHARE` (10%) of the judged companies have no close. Loud the same night (`short_night_line`): the cron log, Nightly issues, the run row and the cron verdict.",
+        "Also counts the judged companies whose close for the session Massive.com's file supplied because Yahoo had none (`price_bar_fill`): `filled_line`, and past the same 10% `filled_night_line`, loud in the cron log and Nightly issues.",
         "Never paged, never a call input. A fault is `missing_closes.error`, loud on Admin."
       ],
       invariants: ["#7 Inverse loudness"],
-      code: ["backend/pipeline/missing_closes.py::run_missing_closes", "backend/pipeline/missing_closes.py::judge", "backend/pipeline/missing_closes.py::short_night_line", "backend/domain/trading_days.py::why_not_a_session"]
+      code: ["backend/pipeline/missing_closes.py::run_missing_closes", "backend/pipeline/missing_closes.py::judge", "backend/pipeline/missing_closes.py::short_night_line", "backend/pipeline/missing_closes.py::filled_line", "backend/domain/trading_days.py::why_not_a_session"]
     },
     {
       id: "MC_ADMIN",
@@ -433,9 +434,9 @@ window.FLOWCHART_DATA = {
       title: "Record Freshness: Closes",
       sub: "status.missing_closes · MissingClosesBlock",
       summary: "One quiet, foldable line each night; loud only for an older session's close still missing after a pass for a later session.",
-      details: ["A short night is loud on the Cron health card instead: a Nightly issues line and the verdict `unhealthy`, until a pass judges a later session or a full pass for the same session finds the closes. A catch-up does not clear it.", "OTC names are marked a known issue, chronic latecomers usually late. A newer failed check says so, loud."],
+      details: ["A short night is loud on the Cron health card instead: a Nightly issues line and the verdict `unhealthy`, until a pass judges a later session or a full pass for the same session finds the closes. A catch-up does not clear it.", "Under it, one line for the closes that came from Massive.com, naming the first few companies: quiet, loud past 10% of the companies, when Nightly issues says so too until a later session is judged. It never changes the verdict, because the calls used that night's close.", "OTC names are marked a known issue, chronic latecomers usually late. A newer failed check says so, loud."],
       invariants: ["#7 Inverse loudness"],
-      code: ["backend/app/routers/admin.py::_missing_closes_out", "backend/pipeline/missing_closes.py::standing_short_night", "frontend/src/admin/Admin.tsx::MissingClosesBlock"]
+      code: ["backend/app/routers/admin.py::_missing_closes_out", "backend/pipeline/missing_closes.py::standing_short_night", "backend/pipeline/missing_closes.py::standing_filled_night", "frontend/src/admin/Admin.tsx::MissingClosesBlock"]
     },
     {
       id: "MC_CLICK",
@@ -483,6 +484,7 @@ window.FLOWCHART_DATA = {
       summary: "Tonight's stored close for each company the missing-close check judged, against Massive.com's raw grouped day: disagree, vendor gap, no trade, unmapped.",
       details: [
         "Also each open stale price row whose symbol traded tonight: a vendor gap, not a rename.",
+        "`ALPHADECK_TAPE_CROSSCHECK=false` turns the check off, not the file: the price fill still reads it. A close the fill took from the file agrees by construction.",
         "Writes no bar; never paged, never a call input. Rides the artifact as `tape_crosscheck`, plus a quiet cron-log line and one `disagrees:` line; off, not served yet, uncached or failed is a status.",
         "Then the earlier passes' findings in the artifacts (`open_findings`), re-checked (`recheck`) against the newest stored close for the night each was found: one that agrees with the Massive.com close read that night leaves, the rest ride `carried`. No Massive.com request; it runs even with no grouped day.",
         "A stopped tape is one finding under its first night. No trade and unmapped are not carried. A failed re-check keeps every finding and sets `carried_error`. An earlier finding that cannot be read is no longer carried; the pass counts it (`carried_unreadable`) and Admin says so.",
@@ -1314,7 +1316,7 @@ window.FLOWCHART_DATA = {
     { src: "Split-basis scan", raw: "kind, dates (the newest 12), factor, events per name; settled flaps", col: "`split_defects`, `split_defects_new`, `split_settled`, `split_error`", note: "Diffed by kind and security; read by the Overview.", node: "SB_SCAN" },
     { src: "Called-off check", raw: "the listed split, the filing, its label", col: "`split_detect.called_off`, `called_off_new`, `called_off_error`", note: "The Splits panel matches again on read; the error is a Nightly issues line.", node: "CO_SCAN" },
     { src: "Jump scan", raw: "the step, the bars after it", col: "No store: one cron-log line", note: "The Splits panel runs the same scan live.", node: "JU_SCAN" },
-    { src: "Missing closes", raw: "per company: session, edge, reason, first seen, checks, loud, usually late, OTC", col: "`missing_closes` (missing, still missing, arrived, resolved)", note: "Carried to the next pass, which re-checks each entry.", node: "MC_SCAN" },
+    { src: "Missing closes", raw: "per company: session, edge, reason, first seen, checks, loud, usually late, OTC", col: "`missing_closes` (missing, still missing, arrived, resolved, filled)", note: "Carried to the next pass, which re-checks each entry.", node: "MC_SCAN" },
     { src: "Tape cross-check", raw: "per company: kind, stored and vendor close; stale rows that traded", col: "`tape_crosscheck`", note: "Record freshness draws the newest judged pass's, its `carried` earlier findings included.", node: "XC_SCAN" },
     { src: "Massive.com reference", raw: "listed, active, type, delisted date, traded on", col: "`massive_ref` on each stale row", note: "Later passes carry the read.", node: "MR_SCAN" },
     { src: "Rename probe", raw: "candidates with overlap and ratio, the recommended symbol, class marks", col: "`rename_probe.rows`, `rename_probe.unpriced`", note: "A recommendation only.", node: "RP_SCAN" },
@@ -1331,6 +1333,7 @@ window.FLOWCHART_DATA = {
     { stage: "Splits", name: "Unlisted jump", cond: "Released by the hold, no listed split near, within the window, not dismissed", out: "Loud on Splits; never paged", dial: "WINDOW_DAYS (fixed)", node: "JU_SCAN" },
     { stage: "Closes", name: "Missing close loud", cond: "Still missing after a pass for a later session", out: "Loud on the Overview; never paged", dial: "None", node: "MC_SCAN" },
     { stage: "Closes", name: "Short night", cond: "More than 10% of the judged companies have no close at the run", out: "Loud the same night: Nightly issues, the run row, the cron verdict unhealthy; never paged", dial: "SHORT_NIGHT_SHARE (fixed)", node: "MC_SCAN" },
+    { stage: "Closes", name: "Closes from Massive.com loud", cond: "More than 10% of the judged companies' closes came from Massive.com", out: "A loud line on the Overview and in Nightly issues; never paged, never the verdict", dial: "None", node: "MC_SCAN" },
     { stage: "Closes", name: "Cross-check disagree", cond: "Log ratio past the tolerance and a gap of more than a cent", out: "A `disagree` row on Record freshness until that night's stored close agrees; never paged", dial: "tape_crosscheck, tape_crosscheck_tolerance", node: "XC_SCAN" },
     { stage: "Identity", name: "Rename verified", cond: "Enough shared dates, median ratio near 1", out: "Recommended on Price feed repairs", dial: "VERIFY_MIN_OVERLAP, VERIFY_MAX_DEVIATION (fixed)", node: "RP_SCAN" },
     { stage: "Identity", name: "Auto-adopt", cond: "Pinned by the refresh, 20 or more shared bars at x1.000, no earlier auto-adopt row for the name", out: "Adopted, undoable, no page", dial: "AUTO_ADOPT_MIN_OVERLAP (fixed)", node: "AA_SCAN" },

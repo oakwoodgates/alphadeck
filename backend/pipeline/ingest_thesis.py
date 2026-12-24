@@ -1421,8 +1421,12 @@ def fills_of(results: Iterable[NameResult]) -> dict[str, dict]:
     return out
 
 
+_FILLS_SHOWN = 20
+
+
 def fill_lines(results: Iterable[NameResult]) -> list[str]:
-    """ONE quiet line naming every session filled from Massive.com this pass, and one per name whose
+    """ONE quiet line counting the sessions filled from Massive.com this pass and naming the first
+    ``_FILLS_SHOWN`` companies (the run record's ``price_fills`` holds them all), and one per name whose
     Massive.com read failed; nothing on a night with neither. Never a page: the bars are stored."""
     fills = fills_of(results)
     if not fills:
@@ -1435,6 +1439,8 @@ def fill_lines(results: Iterable[NameResult]) -> list[str]:
         for v in sorted(named, key=lambda v: v["ticker"]):
             days = _session_runs(date.fromisoformat(d) for d in v["dates"])
             parts.append(f"{v['ticker']} {days}" + (f" ({v['split']})" if v["split"] else ""))
+        if len(parts) > _FILLS_SHOWN:
+            parts = [*parts[:_FILLS_SHOWN], f"+{len(parts) - _FILLS_SHOWN} more companies"]
         n = sum(len(v["dates"]) for v in named)
         lines.append(
             f"Massive.com filled {n} close(s) the vendor lacked"

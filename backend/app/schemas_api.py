@@ -3254,7 +3254,9 @@ class AdminMissingClosesOut(BaseModel):
     close for Oct 21: X, Y"); it persists until the bar arrives or the tape goes stale (the stopped-feed list
     takes over). Never paged and never the cron verdict; a night short of closes is
     (``nightly_issues.missing_closes``). ``error`` = the check could not run on that pass. ``unreadable`` counts the
-    rows that could not be read, so a company may be missing from the lists.
+    rows that could not be read, so a company may be missing from the lists. ``filled_line`` = how many companies'
+    closes came from Massive.com because Yahoo had none, naming the first few (null when none did);
+    ``filled_loud`` = more than 10% of the judged companies did (``nightly_issues.filled_closes``).
     """
 
     asof: date
@@ -3267,6 +3269,8 @@ class AdminMissingClosesOut(BaseModel):
     still_missing: list[AdminMissingCloseOut] = []
     loud_lines: list[str] = []
     arrived: list[AdminArrivedCloseOut] = []
+    filled_line: str | None = None
+    filled_loud: bool = False
     error: str | None = None
     unreadable: int = 0
     newer_unreadable: int = 0  # newer checks whose record could not be read
@@ -3393,7 +3397,8 @@ class AdminNightlyIssuesOut(BaseModel):
     non-session date, within the last seven days. ``skipped_filings_new`` = the loss kinds of skipped filing with
     new filings on the newest finished live pass, one line per kind. ``missing_closes`` = the line for a night
     more than 10% of whose judged companies had no close (how many of how many, and the session); it also makes
-    the cron verdict ``unhealthy``. ``read_error`` = some part of this block could
+    the cron verdict ``unhealthy``. ``filled_closes`` = the line for a night more than 10% of whose judged
+    companies' closes came from Massive.com because Yahoo had none; never the verdict. ``read_error`` = some part of this block could
     not be read: that part reads as empty, the rest is shown.
     """
 
@@ -3412,6 +3417,7 @@ class AdminNightlyIssuesOut(BaseModel):
     late_steps_unfinished_asof: date | None = None
     skipped_filings_new: list[AdminNightlySkipOut] = []
     missing_closes: str | None = None
+    filled_closes: str | None = None
     read_error: bool = False
 
 

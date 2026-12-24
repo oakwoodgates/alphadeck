@@ -40,6 +40,7 @@ from ingest.massive_bars import (
     default_bar_source,
     massive_symbol,
 )
+from ingest.prices.gap_fill import SCOPE_OFF
 from pipeline.missing_closes import candidates_of, fmt_day
 
 STATUS_ON = "on"
@@ -60,6 +61,7 @@ PRICE_FLOOR = 0.01
 _SHAPED_STATUSES = (*LIVE_STATUSES, STATUS_NEEDS_REVIEW)
 _SHOWN = 8  # names on one line before "+N more"
 _ERROR_CLIP = 200
+_SWITCHED_OFF = "ALPHADECK_TAPE_CROSSCHECK=false"
 
 
 # --- the inputs -----------------------------------------------------------------------------------------------
@@ -596,18 +598,20 @@ def fetch_grouped(
     source: Any = None,
     clock: Callable[[], float] = perf_counter,
 ) -> GroupedFetch:
-    """The pass's ONE grouped read for session ``asof`` (one request; a cache hit makes none). FAIL-OPEN: off
-    (``enabled`` False — ``Settings.tape_crosscheck`` when None — or no key), not served yet, uncached on a
-    ``--no-live`` pass, or failed is a ``status`` with a ``note``, never an exception into the pass.
+    """The pass's ONE grouped read for session ``asof`` (one request; a cache hit makes none), for the
+    cross-check and the price gap fill: made while either is on (``enabled`` overrides). FAIL-OPEN: off, no
+    key, not served yet, uncached on a ``--no-live`` pass, or failed is a ``status`` with a ``note``, never an
+    exception into the pass.
     """
     t0 = clock()
     try:
         if enabled is None:
-            enabled = get_settings().tape_crosscheck
+            s = get_settings()
+            enabled = s.tape_crosscheck or s.price_gap_fill != SCOPE_OFF
     except Exception as e:  # noqa: BLE001  # quiet: the status is failed, with this error
         return GroupedFetch(asof, STATUS_FAILED, _fault(e))
     if not enabled:
-        return GroupedFetch(asof, STATUS_OFF, "ALPHADECK_TAPE_CROSSCHECK=false")
+        return GroupedFetch(asof, STATUS_OFF, _SWITCHED_OFF)
     try:
         src = source if source is not None else default_bar_source()
         if src is None:
@@ -755,6 +759,15 @@ def _carry(
     out.stale_traded = tuple(replace(s, found=first.get(s.security_id)) for s in out.stale_traded)
 
 
+def _switched_off(grouped: GroupedFetch) -> GroupedFetch:
+    """The read as a switched-off monitor sees it: no day to judge, and a read the price fill needed that
+    brought none still named."""
+    note = _SWITCHED_OFF
+    if grouped.day is None and grouped.status != STATUS_OFF:
+        note += f"; the price fill's file: {grouped.status}, {grouped.note}"
+    return GroupedFetch(grouped.session, STATUS_OFF, note, duration_s=grouped.duration_s)
+
+
 def run_tape_crosscheck(
     *,
     results: Sequence[Any],
@@ -766,10 +779,14 @@ def run_tape_crosscheck(
     payloads: Callable[[], Iterable[Mapping]],
     clock: Callable[[], float],
     tolerance: float,
+    enabled: bool = True,
 ) -> TapeCrossCheck:
     """The nightly unit: judge tonight's session, then re-check the earlier findings in ``payloads`` (the run
-    artifacts, newest-first), which happens even when tonight has no grouped day. A ``--no-live`` pass
-    does neither."""
+    artifacts, newest-first), which happens even when tonight has no grouped day. ``enabled`` False (the
+    switch) judges nothing, though the price fill may have read the file. A ``--no-live`` pass does neither.
+    """
+    if not enabled:
+        grouped = _switched_off(grouped)
     out = _judge_tonight(
         results=results,
         asof=asof,

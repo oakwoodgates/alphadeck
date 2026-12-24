@@ -1645,8 +1645,8 @@ def _run_daily_pass_locked(
         asof=asof, allow_live=allow_live
     )
     # W6-3a — THE TAPE CROSS-CHECK's ONE Massive.com read (`pipeline/tape_crosscheck.py`): tonight's grouped raw
-    # bars, fetched once here, beside the split reference, so a later price-leg fill can share the day. Fail-open:
-    # off (no MASSIVE_API_KEY / ALPHADECK_TAPE_CROSSCHECK=false), not served yet (HTTP 403 before Massive.com's end
+    # bars, fetched once here, beside the split reference, shared with the price fill (either switch alone reads
+    # it). Fail-open: off (no MASSIVE_API_KEY, or both switches off), not served yet (HTTP 403 before Massive.com's end
     # of day), uncached on a --no-live pass or failed is a status on the outcome. Judged after the loop.
     grouped = timed("tape_crosscheck_fetch")(fetch_grouped)(asof=asof, allow_live=allow_live)
     # W6-3b — THE PRICE GAP FILL's context (`ingest/prices/gap_fill.py`), built once: tonight's session reads the
@@ -1812,6 +1812,7 @@ def _run_daily_pass_locked(
         payloads=lambda: runs,
         clock=perf_counter,
         tolerance=settings.tape_crosscheck_tolerance,
+        enabled=settings.tape_crosscheck,
     )
     # W6-4 — MASSIVE.COM'S WORD ON THE STALE PRICE ROWS (`pipeline/massive_evidence.py`): each open stale price row
     # carries what Massive.com says of its symbol (listed, active, type, delisted date) and whether it traded

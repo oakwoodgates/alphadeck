@@ -27,6 +27,7 @@ export function nightlyIssuesEmpty(issues: AdminNightlyIssuesOut | null | undefi
     issues.late_steps_unfinished_asof == null &&
     (issues.skipped_filings_new ?? []).length === 0 &&
     !issues.missing_closes &&
+    !issues.filled_closes &&
     !issues.read_error
   );
 }
@@ -60,6 +61,7 @@ export function NightlyIssuesBlock({ issues }: { issues: AdminNightlyIssuesOut |
       <div className="adm-line adm-loud">Nightly issues</div>
       <ul className="adm-problems">
         {issues.missing_closes && <li data-testid="adm-ni-missing-closes">{issues.missing_closes}</li>}
+        {issues.filled_closes && <li data-testid="adm-ni-filled-closes">{issues.filled_closes}</li>}
         {legs.map((p) => (
           <li key={p.leg} data-testid="adm-ni-leg">
             Passenger leg <b>{p.leg}</b>{" "}

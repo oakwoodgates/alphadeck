@@ -76,7 +76,8 @@ class MassiveBar:
 @dataclass
 class GroupedDay:
     """One session's grouped bars by Massive.com symbol. ``status`` is the body's (``OK`` / ``DELAYED``);
-    ``skipped`` the unreadable rows; ``live`` = read from Massive.com on this call (else the cache).
+    ``skipped`` the unreadable rows, ``unread`` the symbols among them that could be read; ``live`` = read
+    from Massive.com on this call (else the cache).
     """
 
     session: date
@@ -84,6 +85,7 @@ class GroupedDay:
     bars: dict[str, MassiveBar] = field(default_factory=dict)
     skipped: int = 0
     live: bool = False
+    unread: set[str] = field(default_factory=set)
 
     def get(self, symbol: str | None) -> MassiveBar | None:
         return self.bars.get(symbol) if symbol else None
@@ -168,6 +170,8 @@ def parse_grouped(text: str, *, session: date) -> GroupedDay:
         )
         if bar is None:
             out.skipped += 1
+            if isinstance(sym, str) and sym.strip():
+                out.unread.add(sym.strip())
             continue
         out.bars[sym.strip()] = bar  # the vendor's own spelling (a preferred reads ``SCHWpD``)
     return out
@@ -239,8 +243,9 @@ def _status(payload: Mapping[str, Any]) -> str | None:
 
 
 def _compact(day: GroupedDay) -> str:
-    """The cache form: ``{"session", "status", "skipped", "bars": {T: [o, h, l, c, v, otc]}}``, every number
-    written as its exact decimal text (``str(Decimal)`` is valid JSON for every finite value)."""
+    """The cache form: ``{"session", "status", "skipped", "bars": {T: [o, h, l, c, v, otc]}}`` (``unread`` too
+    when a symbol's row could not be read), every number written as its exact decimal text (``str(Decimal)`` is
+    valid JSON for every finite value)."""
 
     def num(d: Decimal | None) -> str:
         return "null" if d is None else str(d)
@@ -250,9 +255,10 @@ def _compact(day: GroupedDay) -> str:
         f"{'true' if b.otc else 'false'}]"
         for sym, b in day.bars.items()
     )
-    head = json.dumps(
-        {"session": day.session.isoformat(), "status": day.status, "skipped": day.skipped}
-    )
+    meta = {"session": day.session.isoformat(), "status": day.status, "skipped": day.skipped}
+    if day.unread:
+        meta["unread"] = sorted(day.unread)
+    head = json.dumps(meta)
     return f'{head[:-1]},"bars":{{{rows}}}}}'
 
 
@@ -265,8 +271,10 @@ def _from_compact(text: str, *, session: date) -> GroupedDay:
         bar = _bar(*row) if isinstance(row, list) and len(row) == 6 else None
         if bar is None:
             out.skipped += 1
+            out.unread.add(sym)
             continue
         out.bars[sym] = bar
+    out.unread.update(str(sym) for sym in payload.get("unread") or [])
     return out
 
 

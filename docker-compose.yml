@@ -139,8 +139,9 @@ services:
       ALPHADECK_TAPE_CROSSCHECK_TOLERANCE: ${ALPHADECK_TAPE_CROSSCHECK_TOLERANCE:-0.02}
       # W6-3b — the price gap fill (backend/domain/settings.py): a session the vendor served no close for, filled
       # from Massive.com's raw bar; the SAME three on the cron sidecar below. Fallbacks equal to the Settings
-      # defaults (pinned by test). ALPHADECK_PRICE_GAP_FILL=off = off (so is no MASSIVE_API_KEY).
-      ALPHADECK_PRICE_GAP_FILL: ${ALPHADECK_PRICE_GAP_FILL:-split}
+      # defaults (pinned by test). tonight = the split rule plus tonight's session for every company; also
+      # split, all, off (no MASSIVE_API_KEY is off too).
+      ALPHADECK_PRICE_GAP_FILL: ${ALPHADECK_PRICE_GAP_FILL:-tonight}
       ALPHADECK_PRICE_GAP_FILL_SPLIT_SESSIONS: ${ALPHADECK_PRICE_GAP_FILL_SPLIT_SESSIONS:-20}
       ALPHADECK_PRICE_GAP_FILL_MAX_NAMES: ${ALPHADECK_PRICE_GAP_FILL_MAX_NAMES:-10}
       # Optional discovery BACKSTOP caps, PER TIER, exposed for tuning: SIGNAL terms enumerate DEEP (a seed hit
@@ -444,7 +445,7 @@ services:
       ALPHADECK_TAPE_CROSSCHECK: ${ALPHADECK_TAPE_CROSSCHECK:-true}
       ALPHADECK_TAPE_CROSSCHECK_TOLERANCE: ${ALPHADECK_TAPE_CROSSCHECK_TOLERANCE:-0.02}
       # W6-3b — the SAME three price gap fill dials as the backend's (see there).
-      ALPHADECK_PRICE_GAP_FILL: ${ALPHADECK_PRICE_GAP_FILL:-split}
+      ALPHADECK_PRICE_GAP_FILL: ${ALPHADECK_PRICE_GAP_FILL:-tonight}
       ALPHADECK_PRICE_GAP_FILL_SPLIT_SESSIONS: ${ALPHADECK_PRICE_GAP_FILL_SPLIT_SESSIONS:-20}
       ALPHADECK_PRICE_GAP_FILL_MAX_NAMES: ${ALPHADECK_PRICE_GAP_FILL_MAX_NAMES:-10}
       # The SAME one host variable the backend reads (see its block above) — the sidecar's shell fires
