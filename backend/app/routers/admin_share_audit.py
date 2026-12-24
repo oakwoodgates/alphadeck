@@ -25,6 +25,7 @@ from app.errors import (
     SHARE_AUDIT_OLD_CODE,
     SHARE_AUDIT_REFUSED,
     SHARE_AUDIT_STALE,
+    SHARE_AUDIT_UNSURE,
     fail,
 )
 from domain.market_time import market_tz
@@ -142,8 +143,8 @@ class ShareAuditRaiseOut(BaseModel):
     list); skipped, each with why: ``skipped_user_flag`` a user's flag is open on the share count,
     ``skipped_finding`` an audit finding is already open on the value shown, ``skipped_changed`` the value changed
     since the audit read it; ``not_on_card`` listed values never raised (on no card or only in a Discovered pen);
-    ``stopped`` the nightly window opened or a pass started part way (the findings already raised stand), else
-    None. ``summary`` says it in plain words."""
+    ``stopped`` the nightly window opened, a pass started or its lock could not be read part way (the findings
+    already raised stand), else None. ``summary`` says it in plain words."""
 
     raised: int = 0
     skipped_user_flag: int = 0
@@ -409,15 +410,17 @@ def raise_findings(
     value changed since the audit read it. Values on no card or only in a Discovered pen are listed, never raised.
     One commit per finding, no allowance charged and no Slack message; it changes no value (a finding is a
     recommendation: you decide on the company page). A second click raises nothing. **409** inside the nightly
-    window or while a pass holds the call-of-record lock, with no stored run, with a run older than 4 days, or with a
-    run made by another version of the audit (nothing raised)."""
+    window, while a pass holds the call-of-record lock or that lock cannot be read, with no stored run, with a run
+    older than 4 days, or with a run made by another version of the audit (nothing raised)."""
+    from pipeline.run_lock import UNKNOWN_HOLDER
     from pipeline.verify_values import _stop_reason
 
     conn.rollback()
     stop = _stop_reason(conn)
     conn.rollback()
     if stop is not None:
-        raise fail(409, SHARE_AUDIT_REFUSED, RuntimeError(stop), user=user)
+        words = SHARE_AUDIT_UNSURE if stop == UNKNOWN_HOLDER else SHARE_AUDIT_REFUSED
+        raise fail(409, words, RuntimeError(stop), user=user)
     stored = artifact.read()
     blocked = _blocked(stored, datetime.now(timezone.utc), get_settings().image_sha)
     if blocked is not None:

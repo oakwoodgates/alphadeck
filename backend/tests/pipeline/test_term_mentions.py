@@ -31,6 +31,7 @@ from pipeline import term_mentions as tm
 from pipeline.run_lock import (
     LOCK_ID_MASTER_REFRESH,
     LOCK_ID_TERM_MENTIONS,
+    UNKNOWN_HOLDER,
     acquire_job_lock,
     acquire_pass_lock,
 )
@@ -574,6 +575,24 @@ def test_the_run_STOPS_between_terms_when_a_pass_starts_and_keeps_what_it_wrote(
         ("psilocybin", "2026-08..2026-10")
     ]
     assert "STOPPED" in capsys.readouterr().out
+
+
+def test_the_run_REFUSES_or_STOPS_when_the_pass_lock_cannot_be_read(
+    db, tmp_path, capsys, unreadable_lock
+):
+    tid = _card(db, "Psychedelics", ["ibogaine", "psilocybin"])
+    fake = FakeEfts({}, default=PSI)
+    assert _run(tmp_path, fake) == 75
+    assert f"REFUSED — {UNKNOWN_HOLDER}" in capsys.readouterr().out
+    assert fake.calls == [] and _count(db) == 0 and not (tmp_path / "runs").exists()
+
+    unreadable_lock.broken = False
+    fake.on_call = lambda: setattr(unreadable_lock, "broken", True)
+    assert _run(tmp_path, fake) == 75
+    assert {k[0] for k in _newest(db, tid)} == {"ibogaine"}  # what it wrote is kept
+    doc = _artifact(tmp_path)
+    assert doc["status"] == "stopped" and doc["stopped"].startswith(UNKNOWN_HOLDER)
+    assert unreadable_lock.reported() == [("term-mentions", "DivisionByZero")]
 
 
 def test_the_boot_catch_up_runs_only_for_a_missed_week(db, tmp_path):

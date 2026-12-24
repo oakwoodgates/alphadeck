@@ -11,12 +11,14 @@ fact-writer gate, then a company lock (``db/write_lock.py``). Imports only ``db`
 from __future__ import annotations
 
 import logging
+import threading
 import time
 from dataclasses import dataclass, field
 
 import psycopg
 from psycopg.rows import dict_row
 
+from db import ops_issue
 from db.session import connect
 from db.write_lock import FACT_GATE_ID, FACT_GATE_NAMESPACE, describe_gate_writers
 
@@ -31,7 +33,7 @@ LOCK_ID_CALL_OF_RECORD = 1
 # The ids taken in the same namespace: 2 = the fact-writer gate (``db.write_lock.FACT_GATE_ID``), 3 = the
 # staged onboarding job (``pipeline.onboarding.ONBOARD_LOCK_ID``), 4 = the Scoreboard editions nightly page job
 # (``editions.nightly``; holder ``editions``). The editions job only ever PROBES id 1
-# (``describe_holder``), never takes it. 5 = the weekly company-list
+# (``call_of_record_holder``), never takes it. 5 = the weekly company-list
 # refresh (``pipeline.populate_master --apply``; holder ``master-refresh``), which likewise only PROBES id 1.
 # 6 = the weekly EDGAR term-mentions count (``pipeline.term_mentions --apply``; holder ``term-mentions``), which
 # likewise only PROBES id 1 and never takes the fact-writer gate (id 2): it writes display data only.
@@ -51,6 +53,16 @@ EXIT_ALREADY_RUNNING = 75
 # What the holder's ``application_name`` starts with, so ``pg_stat_activity`` (and the refusal message)
 # says which kind of pass holds the lock: ``alphadeck-pass:cron`` / ``:manual`` / ``:backfill``.
 _APP_PREFIX = "alphadeck-pass:"
+
+# ``call_of_record_holder``'s answer when the lock could not be read: words, never ``None``, so a caller
+# that only tests for a holder stops.
+UNKNOWN_HOLDER = (
+    "could not tell whether a pass, backfill or repair is running (the lock could not be read)"
+)
+LOCK_UNREAD = "pass_lock_unread"  # the issue-log kind (``db.ops_issue.KINDS``)
+_REPORT_EVERY_S = 3600.0
+_reported_at: dict[str, float] = {}  # job -> when this process last reported an unread lock
+_reported_lock = threading.Lock()
 
 
 class PassAlreadyRunning(RuntimeError):
@@ -124,31 +136,70 @@ class PassLock:
         self.release()
 
 
-def describe_holder(
-    conn: psycopg.Connection, *, lock_id: int = LOCK_ID_CALL_OF_RECORD
-) -> str | None:
-    """Who holds the call-of-record lock (or another lock in this namespace: ``lock_id``) right now, as a
-    plain-English line — or ``None`` when nobody does (or it cannot be read). READ-ONLY (``pg_locks`` ×
-    ``pg_stat_activity``); never raises. The two-int advisory form shows in ``pg_locks`` as ``classid`` = key1,
-    ``objid`` = key2, ``objsubid`` = 2.
+def _read_holder(conn: psycopg.Connection, lock_id: int) -> str | None:
+    """Who holds ``lock_id`` right now as a plain-English line, or ``None`` when nobody does. READ-ONLY
+    (``pg_locks`` × ``pg_stat_activity``); raises when it cannot be read. The two-int advisory form shows in
+    ``pg_locks`` as ``classid`` = key1, ``objid`` = key2, ``objsubid`` = 2.
     """
-    try:
-        row = conn.execute(
-            """SELECT a.pid, a.application_name, a.backend_start
-                 FROM pg_locks l JOIN pg_stat_activity a ON a.pid = l.pid
-                WHERE l.locktype = 'advisory' AND l.granted
-                  AND l.classid = %s AND l.objid = %s AND l.objsubid = 2
-                  AND l.database = (SELECT oid FROM pg_database WHERE datname = current_database())
-                LIMIT 1""",
-            (LOCK_NAMESPACE, lock_id),
-        ).fetchone()
-    except Exception:  # noqa: BLE001 — a descriptive read never changes the refusal
-        return None
+    row = conn.execute(
+        """SELECT a.pid, a.application_name, a.backend_start
+             FROM pg_locks l JOIN pg_stat_activity a ON a.pid = l.pid
+            WHERE l.locktype = 'advisory' AND l.granted
+              AND l.classid = %s AND l.objid = %s AND l.objsubid = 2
+              AND l.database = (SELECT oid FROM pg_database WHERE datname = current_database())
+            LIMIT 1""",
+        (LOCK_NAMESPACE, lock_id),
+    ).fetchone()
     if row is None:
         return None
     app = row["application_name"] or "unnamed session"
     since = row["backend_start"].isoformat() if row["backend_start"] else "unknown"
     return f"pid {row['pid']} ({app}, connected {since})"
+
+
+def describe_holder(
+    conn: psycopg.Connection, *, lock_id: int = LOCK_ID_CALL_OF_RECORD
+) -> str | None:
+    """Who holds ``lock_id``, for the words of a refusal already decided: ``None`` when nobody does OR it
+    cannot be read. Never raises. To decide whether to go ahead, ask ``call_of_record_holder``.
+    """
+    try:
+        return _read_holder(conn, lock_id)
+    except Exception:  # noqa: BLE001 — a descriptive read never changes the refusal
+        return None
+
+
+def call_of_record_holder(conn: psycopg.Connection, *, job: str | None) -> str | None:
+    """Who holds the call-of-record lock: ``None`` = nobody, ``UNKNOWN_HOLDER`` = it could not be read.
+    Never takes the lock, never raises.
+
+    A failed read files one issue-log line an hour per process under ``job``, however often it asks;
+    ``None`` files none, for a caller that goes ahead on unknown.
+    """
+    try:
+        return _read_holder(conn, LOCK_ID_CALL_OF_RECORD)
+    except (
+        Exception
+    ) as exc:  # noqa: BLE001  # quiet: the answer is unknown, and the issue log has it
+        _log.warning("run lock: the call-of-record lock could not be read", exc_info=True)
+        if job is not None:
+            _report_unread(job, exc)
+        return UNKNOWN_HOLDER
+
+
+def _report_unread(job: str, exc: Exception) -> None:
+    now = time.monotonic()
+    with _reported_lock:
+        last = _reported_at.get(job)
+        if last is not None and now - last < _REPORT_EVERY_S:
+            return
+        _reported_at[job] = now
+    ops_issue.report(LOCK_UNREAD, subject=job, message=type(exc).__name__)
+
+
+def held_words(holder: str, held: str = "a pass holds the call-of-record lock") -> str:
+    """Why a job yields: ``held (holder)``, or ``UNKNOWN_HOLDER`` alone, which claims no pass."""
+    return holder if holder == UNKNOWN_HOLDER else f"{held} ({holder})"
 
 
 def acquire_pass_lock(*, holder: str, conninfo: str | None = None) -> PassLock:
@@ -279,10 +330,10 @@ class JobLock:
                 _log.warning("job lock: closing the lock session failed", exc_info=True)
 
     def call_of_record_holder(self) -> str | None:
-        """Who holds the CALL-OF-RECORD lock right now (``None`` = nobody) — a ``pg_locks`` PROBE on this
-        session, never an acquisition: a probe that took lock 1 could make a starting nightly pass exit 75.
+        """``call_of_record_holder`` on this session, reported under this lock's ``holder``: a ``pg_locks``
+        PROBE, never an acquisition (one that took lock 1 could make a starting nightly pass exit 75).
         """
-        return describe_holder(self.conn)
+        return call_of_record_holder(self.conn, job=self.holder)
 
     def __enter__(self) -> JobLock:
         return self

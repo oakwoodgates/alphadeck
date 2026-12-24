@@ -172,7 +172,7 @@ passes only (a `--no-live` pass records `skipped: no-live`) and never raises int
   company waits after repeated failures, or never-extracted companies are held for a backfill.
 - **By hand:** `python -m pipeline.nightly_extraction` shows the work list and the budget; `--apply` runs it;
   `--no-live` makes the client cache-only. It refuses inside the nightly window or while a pass holds the
-  call-of-record lock, stops between companies if either begins, and writes its summary to `data/extraction_runs/`.
+  call-of-record lock (or it cannot be read), stops between companies if either begins, and writes its summary to `data/extraction_runs/`.
 
 ## The onboarding job's step
 
@@ -200,7 +200,7 @@ company gets its values from the next onboarding run or the nightly.
   live and read from the cache by the client's own rules, with byte bounds and the request time at the global SEC
   rate, and prints what it cannot know without fetching (`CANNOT_KNOW`).
 - **`--apply`** takes advisory lock 7 (`pipeline.run_lock.LOCK_ID_EXTRACTION`, one backfill at a time), refuses
-  inside the nightly window (`onboarding.window_bounds`) and while a pass holds the call-of-record lock (a probe,
+  inside the nightly window (`onboarding.window_bounds`) and while a pass holds the call-of-record lock or it cannot be read (a probe,
   never a take), and re-checks both between companies. One recurring `EdgarClient`. Resumable: a finished company
   is no longer due, and a run with nothing due writes nothing. `--max-names` and `--budget-s` bound it; `--ticker`
   scopes it, and a ticker not on a live card (or an ETF) refuses the run. It writes a run file and says whether the

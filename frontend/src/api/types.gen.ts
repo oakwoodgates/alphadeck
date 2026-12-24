@@ -3816,8 +3816,8 @@ export interface paths {
          *     value changed since the audit read it. Values on no card or only in a Discovered pen are listed, never raised.
          *     One commit per finding, no allowance charged and no Slack message; it changes no value (a finding is a
          *     recommendation: you decide on the company page). A second click raises nothing. **409** inside the nightly
-         *     window or while a pass holds the call-of-record lock, with no stored run, with a run older than 4 days, or with a
-         *     run made by another version of the audit (nothing raised).
+         *     window, while a pass holds the call-of-record lock or that lock cannot be read, with no stored run, with a run
+         *     older than 4 days, or with a run made by another version of the audit (nothing raised).
          */
         post: operations["raise_findings_admin_share_audit_raise_post"];
         delete?: never;
@@ -20873,7 +20873,8 @@ export interface components {
         /**
          * OnboardingRunOut
          * @description X1 — the latest run of the onboarding job (its artifact, ``data/onboard_runs``): ``stopped`` = why it
-         *     ended (``done`` / ``window`` / ``pass_running`` / ``budget_names`` / ``budget_time`` / ``daily_cap``),
+         *     ended (``done`` / ``window`` / ``pass_running`` / ``pass_unknown`` / ``budget_names`` / ``budget_time`` /
+         *     ``daily_cap``; ``pass_unknown`` = it could not tell whether a pass was running),
          *     ``counts`` = names per outcome (``done`` / ``requeued`` / ``failed`` / ``yielded`` / ``busy`` / ...).
          */
         OnboardingRunOut: {
@@ -25335,8 +25336,8 @@ export interface components {
          *     list); skipped, each with why: ``skipped_user_flag`` a user's flag is open on the share count,
          *     ``skipped_finding`` an audit finding is already open on the value shown, ``skipped_changed`` the value changed
          *     since the audit read it; ``not_on_card`` listed values never raised (on no card or only in a Discovered pen);
-         *     ``stopped`` the nightly window opened or a pass started part way (the findings already raised stand), else
-         *     None. ``summary`` says it in plain words.
+         *     ``stopped`` the nightly window opened, a pass started or its lock could not be read part way (the findings
+         *     already raised stand), else None. ``summary`` says it in plain words.
          */
         ShareAuditRaiseOut: {
             /**

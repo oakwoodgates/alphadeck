@@ -400,6 +400,39 @@ def test_apply_refuses_in_the_window_and_for_a_non_steward(db, tmp_path, monkeyp
     assert _count(db, "value_flag") == 0
 
 
+def test_apply_refuses_or_stops_when_the_pass_lock_cannot_be_read(
+    db, tmp_path, monkeypatch, unreadable_lock
+):
+    from pipeline.run_lock import UNKNOWN_HOLDER
+
+    monkeypatch.setattr(cli, "_window_now", lambda now: None)
+    cache = tmp_path / "edgar_cache"
+    _world(db, cache)
+    steward = _user(db, "super_admin")
+    db.commit()
+    out: list[str] = []
+
+    def apply() -> int:
+        return cli.run_audit(
+            today=None, out=None, cache_dir=cache, apply=True, as_email=steward, echo=out.append
+        )
+
+    assert apply() == 75 and f"REFUSED: {UNKNOWN_HOLDER}" in out[-1]
+    assert _count(db, "value_flag") == 0
+
+    unreadable_lock.broken = False
+    real = cli.audit_mod.apply_flags
+
+    def then_unreadable(*a, **kw):
+        unreadable_lock.broken = True
+        return real(*a, **kw)
+
+    monkeypatch.setattr(cli.audit_mod, "apply_flags", then_unreadable)
+    assert apply() == 75 and f"STOPPED: {UNKNOWN_HOLDER}" in out[-1]
+    assert _count(db, "value_flag") == 0
+    assert unreadable_lock.reported() == [("share audit findings", "DivisionByZero")]
+
+
 def test_apply_raises_one_flag_per_loud_value_once(db, tmp_path):
     cache = tmp_path / "edgar_cache"
     ids = _world(db, cache)

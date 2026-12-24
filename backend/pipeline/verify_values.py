@@ -24,7 +24,7 @@ from domain.market_time import market_today
 from ingest.edgar.client import _DEFAULT_CACHE
 from pipeline.extract_values import _window_now
 from pipeline.onboarding import pass_holder
-from pipeline.run_lock import EXIT_ALREADY_RUNNING
+from pipeline.run_lock import EXIT_ALREADY_RUNNING, held_words
 from platform_values import audit as audit_mod
 from platform_values import verify
 
@@ -138,14 +138,15 @@ def run_compare(
 
 def _stop_reason(conn: psycopg.Connection) -> str | None:
     """Why a write of audit findings may not run now: inside the nightly window, or while a pass holds the
-    call-of-record lock (``pass_holder`` reads ``pg_locks``; it never takes the lock). None when it may. The Admin's
+    call-of-record lock or that cannot be read, which is ``run_lock.UNKNOWN_HOLDER`` (``pass_holder`` reads
+    ``pg_locks``; it never takes the lock). None when it may. The Admin's
     "Raise as findings" (``app/routers/admin_share_audit.py``) refuses on the same answer."""
     w = _window_now(datetime.now(timezone.utc))
     if w is not None:
         return f"inside the nightly window ({w[0]:%H:%M}-{w[1]:%H:%M})"
-    holder = pass_holder(conn)
+    holder = pass_holder(conn, job="share audit findings")
     if holder is not None:
-        return f"a pass holds the call-of-record lock ({holder})"
+        return held_words(holder)
     return None
 
 

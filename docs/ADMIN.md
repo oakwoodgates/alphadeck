@@ -252,7 +252,8 @@ one line says so, with no count, and points to Skipped filings, which counts and
 The staged cold-ingest queue ([INGEST](INGEST.md), "Cold names (onboarding)"), from `GET /admin/onboarding` and the
 job's newest artifact. Shown once the queue has held a name.
 
-- A quiet summary: counts by state, the nightly window the job yields to, and the latest run and why it stopped.
+- A quiet summary: counts by state, the nightly window the job yields to, and the latest run and why it stopped (one
+  that could not tell whether a pass was running says so).
 - **Failed** (loud, with Retry): a name whose history legs failed every allowed attempt, with the reason. The row
   says whether the nightly tries it again (and the nights used) or has stopped; it stays listed until a load
   succeeds. Retry requeues it with its checkpoint kept and its counts reset (409 not failed, 404 not queued).

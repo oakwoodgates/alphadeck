@@ -159,7 +159,10 @@ backup; `editions/nightly.py` holds the contract.
   bypasses the gate for a manual run.
 - Locks: it holds the editions lock and refuses (exit 75) while another editions job or the call-of-record
   lock (a pass, a backfill, a repair) is held. It only probes the call-of-record lock, again before the
-  write, so it never delays a pass.
+  write, so it never delays a pass. When that lock cannot be read the answer is unknown and the job refuses the same
+  way (exit 75, nothing written), saying it could not tell whether a pass, backfill or repair is running
+  ([FEED_LOOP](FEED_LOOP.md), "Concurrency and locks"). Why: for the automatic cut this read is the only guard against
+  a backfill or repair in flight.
 - Pages: per thesis, every real session after its newest page; tonight's is `nightly`, a missed one
   `catchup`. The roster per night is the latest `basket_snapshot` by that night's cap; an archived thesis
   gets no page. Appends are idempotent: a second run the same night adds no row.
@@ -251,7 +254,7 @@ These rules hold when the operator runs `editions.run cut` or `publish` on produ
 - Run the dry run first and read it: an edition is append-only and its label permanent. Do not apply an
   "unexplained change" until you know why the output moved.
 - It shares the editions lock with the nightly, so whichever comes second exits 75; it refuses (exit 75,
-  nothing written) while the call-of-record lock is held, at the start and again before the write. Stay
+  nothing written) while the call-of-record lock is held or cannot be read, at the start and again before the write. Stay
   outside 21:30 to 23:30 ET, when the nightly pass and its editions job run.
 - `scripts/deploy.sh` checks only the call-of-record lock, not the editions lock, so a cron deploy kills a
   running cut. The store is one transaction and nothing partial lands, but the run is lost: do not deploy

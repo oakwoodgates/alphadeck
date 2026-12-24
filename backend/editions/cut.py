@@ -33,6 +33,7 @@ from editions.fingerprint import FINGERPRINT_VERSION, engine_fingerprint, finger
 from editions.run import finish_run, load_bodies, load_run, publish_plan, store_edition
 from editions.selfcheck import card_differences, cards_match
 from notify import EditionCutEvent, HealthEvent, Notifier, get_notifier
+from pipeline.run_lock import held_words
 from replay.schema import CallSnapshot
 from repositories import data_repair_repo, editions_repo
 from repositories.data_repair_repo import RepairRow
@@ -736,8 +737,9 @@ def run_cut(
 ) -> CutResult:
     """Detect, try, and (with ``apply``) cut or record no change. ``known_by`` is the job's cut;
     ``end`` the night N runs through (``None`` = the latest recorded night). ``lock_probe`` returns
-    the call-of-record lock's holder or ``None`` and is asked before each write; a held lock raises
-    ``CutRefused`` (nothing written). The caller holds the editions lock and owns ``work_dir``."""
+    ``run_lock.call_of_record_holder``'s answer and is asked before each write; a held lock, or one
+    that could not be read, raises ``CutRefused`` (nothing written). The caller holds the editions
+    lock and owns ``work_dir``."""
     mode = "apply" if apply else "dry_run"
     t0 = time.perf_counter()
     edition = editions_repo.current_edition(conn, tenant_id=tenant_id)
@@ -948,7 +950,8 @@ def _guard(lock_probe) -> None:
     holder = lock_probe() if lock_probe is not None else None
     if holder:
         raise CutRefused(
-            f"a daily pass, backfill or repair took the call-of-record lock ({holder}); nothing written"
+            f"{held_words(holder, 'a daily pass, backfill or repair took the call-of-record lock')}; "
+            "nothing written"
         )
 
 

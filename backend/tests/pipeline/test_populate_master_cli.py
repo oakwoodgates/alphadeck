@@ -18,7 +18,12 @@ import pytest
 from db.session import DEFAULT_TENANT_ID
 from domain.settings import get_settings
 from pipeline import populate_master
-from pipeline.run_lock import LOCK_ID_MASTER_REFRESH, acquire_job_lock, acquire_pass_lock
+from pipeline.run_lock import (
+    LOCK_ID_MASTER_REFRESH,
+    UNKNOWN_HOLDER,
+    acquire_job_lock,
+    acquire_pass_lock,
+)
 from securities import sec_tickers
 from tests.shell_support import NO_SHELL_REASON, find_shell, path_with
 
@@ -237,6 +242,19 @@ def test_the_job_YIELDS_to_a_running_pass(db, dirs, capsys):
         lock.release()
     assert "yields to it" in capsys.readouterr().out
     assert _counts(db) == before
+
+
+def test_the_job_REFUSES_when_it_cannot_tell_whether_a_pass_is_running(
+    db, dirs, capsys, unreadable_lock
+):
+    _seed(db)
+    before = _counts(db)
+    assert _run(dirs, apply=True) == 75
+    assert f"REFUSED — {UNKNOWN_HOLDER}" in capsys.readouterr().out
+    assert _counts(db) == before and not dirs["runs_dir"].exists()
+    assert unreadable_lock.reported() == [("master-refresh", "DivisionByZero")]
+    unreadable_lock.broken = False
+    assert _run(dirs, apply=True) == 0  # its own lock was released
 
 
 def test_the_job_REFUSES_inside_the_nightly_window(db, dirs, monkeypatch):

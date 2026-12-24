@@ -41,6 +41,7 @@ from pipeline.run_lock import (
     EditionsJobRunning,
     JobLock,
     acquire_editions_lock,
+    held_words,
 )
 from replay.export import export_snapshot
 from repositories import editions_repo, thesis_repo
@@ -676,7 +677,7 @@ def run_nightly(
         holder = lock.call_of_record_holder()
         if holder:
             raise NightlyRefused(
-                f"a daily pass, backfill or repair holds the call-of-record lock ({holder})"
+                held_words(holder, "a daily pass, backfill or repair holds the call-of-record lock")
             )
         if conn.info.transaction_status != psycopg.pq.TransactionStatus.IDLE:
             conn.commit()
@@ -760,7 +761,8 @@ def run_nightly(
             holder = lock.call_of_record_holder()
             if holder:
                 raise NightlyRefused(
-                    f"a daily pass started while the pages were computed ({holder}); nothing written"
+                    f"{held_words(holder, 'a daily pass started while the pages were computed')}; "
+                    "nothing written"
                 )
             result.n_pages = _write_pages(conn, result, edition, pages, plan, tenant_id=tenant_id)
         else:

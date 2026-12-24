@@ -714,7 +714,8 @@ class OnboardingNameOut(BaseModel):
 
 class OnboardingRunOut(BaseModel):
     """X1 — the latest run of the onboarding job (its artifact, ``data/onboard_runs``): ``stopped`` = why it
-    ended (``done`` / ``window`` / ``pass_running`` / ``budget_names`` / ``budget_time`` / ``daily_cap``),
+    ended (``done`` / ``window`` / ``pass_running`` / ``pass_unknown`` / ``budget_names`` / ``budget_time`` /
+    ``daily_cap``; ``pass_unknown`` = it could not tell whether a pass was running),
     ``counts`` = names per outcome (``done`` / ``requeued`` / ``failed`` / ``yielded`` / ``busy`` / ...).
     """
 

@@ -24,14 +24,22 @@ from pathlib import Path
 from types import SimpleNamespace
 from zoneinfo import ZoneInfo
 
+import psycopg
 import pytest
 
-from db.session import DEFAULT_TENANT_ID
-from pipeline import backfill, cron_run_log, daily, run_lock
+from db import ops_issue
+from db.session import DEFAULT_TENANT_ID, connect
+from pipeline import backfill, cron_run_log, daily, onboarding, run_lock
 from pipeline.run_lock import (
     EXIT_ALREADY_RUNNING,
+    LOCK_ID_EXTRACTION,
+    UNKNOWN_HOLDER,
     PassAlreadyRunning,
+    acquire_job_lock,
     acquire_pass_lock,
+    call_of_record_holder,
+    describe_holder,
+    held_words,
     probe_pass_lock,
 )
 
@@ -318,3 +326,75 @@ def test_the_lock_key_is_the_documented_one():
     """The key is what an operator greps `pg_locks` for (classid 4277323 = 'ADK', objid 1)."""
     assert (run_lock.LOCK_NAMESPACE, run_lock.LOCK_ID_CALL_OF_RECORD) == (0x41444B, 1)
     assert run_lock.LOCK_NAMESPACE == 4277323
+
+
+# --- a lock that cannot be read: unknown, never free --------------------------------------------------------
+
+
+def test_a_failed_read_is_UNKNOWN_to_a_job_and_still_None_to_a_description(db, unreadable_lock):
+    conn = connect()
+    try:
+        conn.autocommit = True
+        assert describe_holder(conn) is None  # it only words a refusal
+        assert unreadable_lock.reported() == []
+        assert call_of_record_holder(conn, job="a job") == UNKNOWN_HOLDER
+        with acquire_job_lock(
+            lock_id=LOCK_ID_EXTRACTION, holder="extract-values", what="x"
+        ) as lock:
+            assert lock.call_of_record_holder() == UNKNOWN_HOLDER
+        assert unreadable_lock.reported() == [
+            ("a job", "DivisionByZero"),
+            ("extract-values", "DivisionByZero"),
+        ]
+        unreadable_lock.broken = False
+        assert call_of_record_holder(conn, job="a job") is None  # read again, and free
+        with acquire_pass_lock(holder="cron"):
+            held = call_of_record_holder(conn, job="a job")
+            assert "alphadeck-pass:cron" in held and held == describe_holder(conn)
+    finally:
+        conn.close()
+    # a session that is gone cannot be read either
+    assert call_of_record_holder(conn, job="another") == UNKNOWN_HOLDER
+    assert unreadable_lock.reported()[-1] == ("another", "OperationalError")
+
+
+def test_the_words_of_an_unread_lock_never_claim_a_pass():
+    assert held_words("pid 7 (x)") == "a pass holds the call-of-record lock (pid 7 (x))"
+    assert held_words("pid 7 (x)", "a pass started") == "a pass started (pid 7 (x))"
+    assert held_words(UNKNOWN_HOLDER, "a pass started") == UNKNOWN_HOLDER
+    assert UNKNOWN_HOLDER.startswith("could not tell whether")
+
+
+def test_pass_holder_leaves_an_idle_connection_idle_when_the_read_fails(db, unreadable_lock):
+    db.rollback()
+    assert onboarding.pass_holder(db, job="a job") == UNKNOWN_HOLDER
+    assert db.info.transaction_status == psycopg.pq.TransactionStatus.IDLE
+    assert db.execute("SELECT 1 AS one").fetchone()["one"] == 1  # still usable
+    db.rollback()
+    # a caller that goes ahead on unknown files nothing
+    assert onboarding.pass_holder(db, job=None) == UNKNOWN_HOLDER
+    assert len(unreadable_lock.reported()) == 1
+
+
+@pytest.mark.ops_issue_db
+def test_a_job_that_polls_an_unread_lock_files_ONE_line(db, unreadable_lock, monkeypatch):
+    def lines() -> list[tuple]:
+        assert ops_issue.flush(30)
+        db.rollback()
+        rows = db.execute(
+            "SELECT subject, area, last_message, sum(n) AS n FROM ops_issue WHERE kind = %s "
+            "GROUP BY 1, 2, 3",
+            (run_lock.LOCK_UNREAD,),
+        ).fetchall()
+        db.rollback()
+        return [tuple(r.values()) for r in rows]
+
+    for _ in range(10):
+        assert onboarding.pass_holder(db, job="Onboarding job") == UNKNOWN_HOLDER
+    assert lines() == [("Onboarding job", "jobs", "DivisionByZero", 1)]
+    # a long-lived process says it again an hour on
+    later = _time.monotonic() + run_lock._REPORT_EVERY_S + 1
+    monkeypatch.setattr(run_lock, "time", SimpleNamespace(monotonic=lambda: later))
+    for _ in range(10):
+        onboarding.pass_holder(db, job="Onboarding job")
+    assert lines() == [("Onboarding job", "jobs", "DivisionByZero", 2)]

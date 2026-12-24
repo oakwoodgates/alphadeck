@@ -44,6 +44,7 @@ from pipeline.run_lock import (
     JobAlreadyRunning,
     JobLock,
     acquire_job_lock,
+    held_words,
 )
 from pipeline.schedule import parse_run_at
 from platform_values.extraction import (
@@ -491,7 +492,7 @@ def _stop_reason(lock: JobLock, now: datetime) -> str | None:
         return f"entered the nightly window ({w[0]:%H:%M}-{w[1]:%H:%M})"
     holder = lock.call_of_record_holder()
     if holder is not None:
-        return f"a pass holds the call-of-record lock ({holder}); the backfill yields to it"
+        return f"{held_words(holder)}; the backfill yields to it"
     return None
 
 
@@ -646,7 +647,7 @@ def run(
         if holder is not None:
             lock.release()
             out(
-                f"{NAME}: REFUSED: a pass holds the call-of-record lock ({holder}); the backfill yields to it, "
+                f"{NAME}: REFUSED: {held_words(holder)}; the backfill yields to it, "
                 f"nothing written (exit {EXIT_ALREADY_RUNNING})"
             )
             return EXIT_ALREADY_RUNNING

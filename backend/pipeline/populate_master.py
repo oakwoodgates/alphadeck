@@ -32,6 +32,7 @@ from pipeline.run_lock import (
     LOCK_ID_MASTER_REFRESH,
     JobAlreadyRunning,
     acquire_job_lock,
+    held_words,
 )
 from pipeline.schedule import parse_run_at
 from securities import fund_tickers, master_refresh, sec_tickers
@@ -211,7 +212,7 @@ def run(
         if holder is not None:
             lock.release()
             print(
-                f"company-list: REFUSED — a pass holds the call-of-record lock ({holder}); the refresh "
+                f"company-list: REFUSED — {held_words(holder)}; the refresh "
                 f"yields to it, nothing written (exit {EXIT_ALREADY_RUNNING})"
             )
             return EXIT_ALREADY_RUNNING

@@ -32,7 +32,7 @@ reasons.
 
 The four background schedules start after the boot block, so a boot catch-up never shares the box with them,
 and the nightly loop never waits for them. Each job refuses inside the nightly window and yields to a running
-pass on its own; the loop only fires it, bounds it with `timeout` and logs its exit. A company-list or
+pass on its own (the first three also when they cannot read whether one is running); the loop only fires it, bounds it with `timeout` and logs its exit. A company-list or
 term-mentions run that succeeds is followed by the dashboard cache warm-up (`warm_dashboards` for the last
 expected night). A company-list or term-mentions run refused with exit 75 is retried hourly a few times, then waits for the next week. The
 term-mentions count is a no-op until someone runs its first backfill by hand.
@@ -71,8 +71,8 @@ On a session, or a wake whose catch-up covered a session:
    [DASHBOARDS](DASHBOARDS.md) rule 7).
 9. The share-count audit (`pipeline.share_audit`, bounded by `SHARE_AUDIT_TIMEOUT_S`; owner:
    [VALUE_FLAGS](VALUE_FLAGS.md#audit-findings)): every share count shown, checked from the EDGAR cache alone,
-   report only, stored for Admin (`data/share_audit/latest.json`). Exit 75 (a pass holds the call-of-record lock)
-   is a refusal; exit 1 (a crash, or the live-fetch backstop: its client cannot
+   report only, stored for Admin (`data/share_audit/latest.json`). Exit 75 (a pass holds the call-of-record lock;
+   a lock it cannot read does not stop it) is a refusal; exit 1 (a crash, or the live-fetch backstop: its client cannot
    fetch, so a cache miss is listed as could not be checked) a failure; neither stores anything. The pass before it
    caches the filings stewards cited that the audit could not read ([FEED_LOOP](FEED_LOOP.md), leg j).
 

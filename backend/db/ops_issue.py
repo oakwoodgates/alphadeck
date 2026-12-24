@@ -93,6 +93,10 @@ KINDS: dict[str, IssueKind] = {
     ),
     # by job (``pipeline/run_files.py``): Admin then shows the run before it
     "run_file_not_saved": IssueKind("jobs", False, "A job could not save its run record"),
+    # by job (``pipeline/run_lock.py``): the job refused or stopped rather than guess that no pass was running
+    "pass_lock_unread": IssueKind(
+        "jobs", False, "A job held back because it could not tell whether a pass was running"
+    ),
     "change_stamp_failed": IssueKind("values", False, "A company's change stamp failed"),
     # sign-in and access (``app/access_issues.py``): events, never standing conditions; never typed text, never
     # an address, a token or a URL. A subject is a fixed phrase; the user is the account the attempt named.

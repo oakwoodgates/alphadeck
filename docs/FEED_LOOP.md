@@ -311,8 +311,12 @@ The company lock is `(0x414443, the first 32 bits of security_id)`, exclusive, t
 reverse, never two companies at once. Every acquisition is a try or a bounded poll of tries, so no session
 blocks inside Postgres. Pinned by `tests/db/test_write_lock.py` and `tests/pipeline/test_ingest_write_lock.py`.
 
-Locks 3 to 7 only probe lock 1 (`run_lock.describe_holder`) and never take it, so they can never make a pass
-exit 75. The Workbench and CLI ingests write facts, never `calls`: they take the gate and a company lock only.
+Locks 3 to 7 only probe lock 1 (`run_lock.call_of_record_holder`) and never take it, so they can never make a pass
+exit 75. A probe that fails answers unknown (`UNKNOWN_HOLDER`), never free: onboarding, the hand-run extraction, the
+value backfill, the audit findings' raise, the company-list refresh, the term mentions and the editions jobs refuse or
+stop as if a pass held it, say they could not tell, and file one issue-log line (`pass_lock_unread`, by job, at most one
+an hour per process). The scheduled share audit and the dashboard warm-up write no row and go ahead.
+`describe_holder` only words a refusal. The Workbench and CLI ingests write facts, never `calls`: they take the gate and a company lock only.
 A batch writer waits `ingest_lock_wait_s` for a held company, the Workbench price pull waits
 `ingest_lock_request_wait_s` then answers 409, and a repair waits `repair_lock_wait_s` for writers to drain then
 exits 75. Every pass connection carries `cron_statement_timeout_s`.

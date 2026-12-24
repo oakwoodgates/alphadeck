@@ -46,6 +46,7 @@ from pipeline import extract_values as xv
 from pipeline.run_lock import (
     LOCK_ID_EXTRACTION,
     LOCK_ID_TERM_MENTIONS,
+    UNKNOWN_HOLDER,
     acquire_job_lock,
     acquire_pass_lock,
 )
@@ -721,6 +722,26 @@ def test_apply_stops_between_companies_when_a_pass_starts_and_the_rest_stays_due
     # resumable: the next run takes the two left
     assert _apply(tmp_path, client) == 0
     assert [a["ticker"] for a in _attempts(db)] == ["AAA", "BBB", "CCC"]
+    assert ids
+
+
+def test_apply_refuses_or_stops_when_the_pass_lock_cannot_be_read(
+    db, tmp_path, monkeypatch, capsys, unreadable_lock
+):
+    ids, client, fake = _three(db, tmp_path, monkeypatch)
+    before = _counts(db)
+    assert _apply(tmp_path, client) == 75
+    assert f"REFUSED: {UNKNOWN_HOLDER}" in capsys.readouterr().out
+    assert fake.calls == [] and _counts(db) == before and not _artifacts(tmp_path)
+
+    unreadable_lock.broken = False
+    fake.on_call = lambda: setattr(unreadable_lock, "broken", True)
+    assert _apply(tmp_path, client) == 75
+    assert [a["ticker"] for a in _attempts(db)] == ["AAA"]
+    (doc,) = _artifacts(tmp_path)
+    assert (doc["stopped_by"], doc["deferred"]) == ("stop", 2)
+    assert doc["stop_detail"].startswith(UNKNOWN_HOLDER)
+    assert unreadable_lock.reported() == [(xv.NAME, "DivisionByZero")]
     assert ids
 
 

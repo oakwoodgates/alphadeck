@@ -38,7 +38,12 @@ from pipeline import pass_timings, run_files
 from pipeline.ingest_fundamentals import ingest_fundamentals_for_securities
 from pipeline.pass_timings import timed
 from pipeline.run_files import UnreadFile
-from pipeline.run_lock import LOCK_NAMESPACE, describe_holder
+from pipeline.run_lock import (
+    LOCK_NAMESPACE,
+    UNKNOWN_HOLDER,
+    call_of_record_holder,
+    held_words,
+)
 from pipeline.schedule import parse_run_at
 from securities import master
 from skips.tally import SkipTally
@@ -67,7 +72,7 @@ ONBOARD_LOCK_ID = 3
 
 # Runtime artifacts beside the nightly's (the repo's gitignored data/ == the container's /data); tests redirect.
 _DEFAULT_RUNS_DIR = Path(__file__).resolve().parents[2] / "data" / "onboard_runs"
-JOB = "Onboarding job"  # the name an unsaved run is reported under
+JOB = "Onboarding job"  # its name in the issue log
 
 _STATUS_RUNNING = "running"
 _STATUS_FINISHED = "finished"
@@ -532,17 +537,26 @@ def _window_label(start: datetime, end: datetime) -> str:
     return f"{start:%H:%M}-{end:%H:%M} {start.tzname() or ''}".strip()
 
 
-def pass_holder(conn: psycopg.Connection) -> str | None:
-    """Who holds the call-of-record lock right now (a nightly, its retry, an Admin "Run daily now", a backfill, a
-    repair) — or ``None``. READ-ONLY: it reads ``pg_locks`` and NEVER takes the lock (a momentary take could make
+def pass_holder(conn: psycopg.Connection, *, job: str | None) -> str | None:
+    """``run_lock.call_of_record_holder`` on a working connection: the holder, ``None`` = nobody, or
+    ``UNKNOWN_HOLDER``. READ-ONLY: it reads ``pg_locks`` and NEVER takes the lock (a momentary take could make
     the nightly's own acquire fail and exit 75). Ends the read's transaction on an idle connection.
     """
     was_idle = not conn.autocommit and conn.info.transaction_status == TransactionStatus.IDLE
     try:
-        return describe_holder(conn)
+        return call_of_record_holder(conn, job=job)
     finally:
         if was_idle and not conn.closed:
             conn.rollback()
+
+
+def _pass_stop(conn: psycopg.Connection) -> tuple[str, str] | None:
+    """``(stopped, detail)`` when the job must yield: ``pass_running``, or ``pass_unknown`` when the lock could
+    not be read. ``None`` when it may go on."""
+    holder = pass_holder(conn, job=JOB)
+    if holder is None:
+        return None
+    return ("pass_unknown" if holder == UNKNOWN_HOLDER else "pass_running"), held_words(holder)
 
 
 def try_job_lock(conn: psycopg.Connection) -> bool:
@@ -769,9 +783,9 @@ def onboard_one(
 @dataclass
 class BatchOutcome:
     """One run of the job. ``refused`` = it did not start (``stopped`` says why: ``window`` / ``pass_running``
-    / ``already_running`` / ``nothing_queued`` / ``daily_cap``); otherwise ``stopped`` is why the batch ended
-    (``done`` = the work list ran out, ``window``, ``pass_running``, ``budget_names``, ``budget_time``,
-    ``daily_cap``)."""
+    / ``pass_unknown`` / ``already_running`` / ``nothing_queued`` / ``daily_cap``); otherwise ``stopped`` is why
+    the batch ended (``done`` = the work list ran out, ``window``, ``pass_running``, ``pass_unknown``,
+    ``budget_names``, ``budget_time``, ``daily_cap``)."""
 
     started_at: datetime
     run_kind: str
@@ -918,19 +932,29 @@ def _extraction_step(
             set_statement_timeout(c, get_settings().cron_statement_timeout_s)
             return c
 
+        unread: list[str] = []
+
+        def yields() -> bool:
+            why = should_stop()
+            if why is not None and why.endswith(UNKNOWN_HOLDER):
+                unread.append(UNKNOWN_HOLDER)
+            return why is not None
+
         run = px.run_extraction(
             step_connect,
             never,
             client=client,
             run_kind="onboarding",
-            should_stop=lambda: should_stop() is not None,
+            should_stop=yields,
             budget_s=left,
             clock=clock,
         )
         payload = run.to_json()
         payload["withheld_never"] = wl.withheld_never
         payload["left_for_nightly"] = others
-        payload["admin_line"] = _extraction_line(run, wl.withheld_never)
+        payload["admin_line"] = " · stopped: ".join(
+            [_extraction_line(run, wl.withheld_never), *unread]
+        )
         outcome.platform_extraction = payload
         outcome.platform_extraction_line = payload["admin_line"]
         if run.attempted or run.status == "error":
@@ -993,17 +1017,19 @@ def run_split_history_now(conn: psycopg.Connection, *, allow_live: bool = True) 
     if not try_job_lock(conn):
         return refused("an onboarding batch is running (it fills split history itself)")
     try:
-        holder = pass_holder(conn)
+        holder = pass_holder(conn, job=JOB)
         if holder is not None:
-            return refused(f"a pass holds the call-of-record lock ({holder})")
+            return refused(held_words(holder))
         client = EdgarClient(allow_live=allow_live, cache_ttl_s=RECURRING_CACHE_TTL_S)
 
         def should_stop() -> str | None:
             ww = window_now()
             if ww is not None:
                 return f"window: entered the nightly window ({_window_label(*ww)})"
-            h = pass_holder(conn)
-            return None if h is None else f"pass_running: {h}"
+            h = pass_holder(conn, job=JOB)
+            if h is None:
+                return None
+            return f"pass_unknown: {h}" if h == UNKNOWN_HOLDER else f"pass_running: {h}"
 
         return split_history.fill(
             conn,
@@ -1093,21 +1119,17 @@ def run_batch(
         if not try_job_lock(conn):
             return refuse("already_running", "another onboarding batch is running")
         try:
-            holder = pass_holder(conn)
-            if holder is not None:
-                return refuse("pass_running", f"a pass holds the call-of-record lock ({holder})")
+            held = _pass_stop(conn)
+            if held is not None:
+                return refuse(*held)
             client = edgar_client or _edgar_client()
 
             def fill_should_stop() -> str | None:
                 w = window_now()
                 if w is not None:
                     return f"window: entered the nightly window ({_window_label(*w)})"
-                h = pass_holder(conn)
-                return (
-                    None
-                    if h is None
-                    else f"pass_running: a pass holds the call-of-record lock ({h})"
-                )
+                held = _pass_stop(conn)
+                return None if held is None else ": ".join(held)
 
             _split_history_step(
                 conn, outcome, client=client, source=split_source, should_stop=fill_should_stop
@@ -1225,10 +1247,8 @@ def _run_work(
             return f"window: entered the nightly window ({_window_label(*w)})"
         if budget_s > 0 and clock() - t0 >= budget_s:
             return f"budget_time: the run's {budget_s:.0f}s budget is spent"
-        holder = pass_holder(conn)
-        if holder is not None:
-            return f"pass_running: a pass holds the call-of-record lock ({holder})"
-        return None
+        held = _pass_stop(conn)
+        return None if held is None else ": ".join(held)
 
     def checks(attempted: int) -> tuple[str, str] | None:
         if max_names > 0 and attempted >= max_names:

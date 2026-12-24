@@ -17,6 +17,7 @@ const STOP_WORD: Record<string, string> = {
   done: "the queue ran out",
   window: "entered the nightly window",
   pass_running: "yielded to a running pass",
+  pass_unknown: "could not tell whether a pass was running",
   budget_names: "the run's name budget",
   budget_time: "the run's time budget",
   daily_cap: "the daily cap",
