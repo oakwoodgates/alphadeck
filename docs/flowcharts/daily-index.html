@@ -13,7 +13,7 @@
 window.FLOWCHART_DATA = {
   verified: {
     date: "2026-12-23",
-    fingerprint: "667d5f44ff6cde6a",
+    fingerprint: "e7e579548ca5ce4e",
     files: {
       "backend/app/routers/fund_radar.py": "5c77c1eccdab",
       "backend/app/routers/radar.py": "08781e8f02f1",
@@ -26,7 +26,7 @@ window.FLOWCHART_DATA = {
       "backend/ingest/edgar/client.py": "295e18489286",
       "backend/ingest/edgar/dailyindex.py": "98de57c30d67",
       "backend/ingest/sec_budget.py": "8ee5d084cde8",
-      "backend/pipeline/business_corpus.py": "aaf7b291e2f2",
+      "backend/pipeline/business_corpus.py": "22d7fd60adc6",
       "backend/pipeline/daily.py": "3ef45a7d3611",
       "backend/pipeline/fund_radar.py": "deaf2d881be6",
       "backend/pipeline/gardener.py": "aeef761b42f4",
@@ -163,8 +163,8 @@ window.FLOWCHART_DATA = {
       kicker: "NO-INDEX DAY / FAULT", title: "No-Index Skip / Error", sub: "403/404 weekend skip | CacheMiss | errors[]",
       summary: "Handles dates without an EDGAR daily index quietly while surfacing real fetch errors loudly per day so other days in the window still scan.",
       details: [
-        "Weekends and market holidays: EDGAR's edge returns HTTP **403 Forbidden** (not 404) for an absent `master.YYYYMMDD.idx`. `_is_no_index_day` treats both 403 and 404 as a quiet `dates_skipped` entry (never an error; invariant #7).",
-        "Offline `--no-live` cache miss (`CacheMiss`): appends `<date> (not cached)` to `dates_skipped` (SPAC and Fund radars) or skips silently (Corpus daily).",
+        "Weekends and market holidays: EDGAR's edge returns HTTP **403 Forbidden** (not 404) for an absent `master.YYYYMMDD.idx`. `_is_no_index_day` treats both 403 and 404 as a quiet `dates_skipped` entry (never an error; invariant #7); the corpus counts the day on its printed summary.",
+        "Offline `--no-live` cache miss (`CacheMiss`): appends `<date> (not cached)` to `dates_skipped` (SPAC and Fund radars) or counts the day on the printed summary (Corpus daily).",
         "Any other HTTP/network/parse exception (5xx, timeout, `InvalidBody`, missing User-Agent) is appended to `result.errors` (fail-visible, invariant #9; CLIs exit 1 when errors are non-empty)."
       ],
       invariants: ["#7 Inverse loudness", "#9 Recall is sacred"],

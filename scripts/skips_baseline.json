@@ -122,21 +122,11 @@
  "backend/notify/logsafe.py": {
   "except": 1
  },
- "backend/pipeline/audit_identity.py": {
-  "except": 1
- },
  "backend/pipeline/backfill_fund_shares.py": {
   "continue": 1
  },
- "backend/pipeline/backfill_log.py": {
-  "except": 1
- },
  "backend/pipeline/backup.py": {
   "except": 1
- },
- "backend/pipeline/business_corpus.py": {
-  "continue": 2,
-  "except": 2
  },
  "backend/pipeline/daily.py": {
   "except": 1
@@ -153,24 +143,14 @@
  "backend/pipeline/push_policy.py": {
   "except": 1
  },
- "backend/pipeline/reingest_fundamentals.py": {
-  "continue": 1
- },
  "backend/pipeline/repair_benchmark_bars.py": {
   "continue": 1
- },
- "backend/pipeline/repair_split_basis.py": {
-  "continue": 1,
-  "except": 1
  },
  "backend/pipeline/run_lock.py": {
   "except": 1
  },
  "backend/pipeline/split_basis.py": {
   "continue": 3
- },
- "backend/pipeline/split_repair.py": {
-  "continue": 2
  },
  "backend/pipeline/v2_move.py": {
   "except": 1

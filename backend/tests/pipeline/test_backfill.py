@@ -355,12 +355,16 @@ def test_main_threads_the_night_and_prints_the_public_cap_in_both_clocks(monkeyp
     assert "public clock, capped at 2026-09-09T09:59:59.999999+00:00 (UTC)" in out  # the instant...
     assert "2026-09-09T05:59:59.999999-04:00 (market)" in out  # ...and in market time (EDT, F6)
     assert "DRY-RUN" in out
+    assert "NOT SAVED" not in out  # a dry run saves no record by design
 
 
 def test_main_defaults_to_every_live_thesis(monkeypatch, capsys):
     seen = _stub_pass(monkeypatch)
     backfill.main(["--asof", "2026-09-08"])
     assert seen["thesis_id"] is None and seen["dry_run"] is False
+    assert (
+        "provenance: NOT SAVED" in capsys.readouterr().out
+    )  # a real run with no record file says so
 
 
 def test_main_exits_1_when_a_thesis_errored(monkeypatch, capsys):

@@ -63,6 +63,9 @@ WAITING = (
     "waiting"  # only splits that still need review (or are announced ahead): nothing in force yet
 )
 NOTHING = "nothing"  # no stored bars before any split in force
+UNKNOWN = (
+    "unknown"  # not in the company list: a named ticker no company has, or a listed split's company
+)
 
 
 @dataclass
@@ -129,6 +132,36 @@ def _master_rows(conn: psycopg.Connection, ids: Iterable[UUID], *, tenant_id: UU
             (tenant_id, list(ids)),
         )
         return {r["id"]: r for r in cur.fetchall()}
+
+
+def _known_tickers(
+    conn: psycopg.Connection, tickers: Iterable[str], *, tenant_id: UUID
+) -> set[str]:
+    """Which of ``tickers`` (upper case) are some company's ticker or price symbol."""
+    want = list(tickers)
+    with conn.cursor() as cur:
+        cur.execute(
+            "SELECT upper(ticker) AS ticker, upper(price_symbol) AS price_symbol FROM security_master "
+            "WHERE tenant_id = %s AND (upper(ticker) = ANY(%s) OR upper(price_symbol) = ANY(%s))",
+            (tenant_id, want, want),
+        )
+        return {n for r in cur.fetchall() for n in (r["ticker"], r["price_symbol"]) if n in want}
+
+
+def _unplanned(
+    status: str, why: str, *, sid: UUID | None = None, ticker: str | None = None
+) -> CompanyPlan:
+    """The report's line for a company or ticker nothing could be planned for."""
+    return CompanyPlan(
+        security_id=sid or UUID(int=0),
+        ticker=ticker,
+        price_symbol=None,
+        name=None,
+        in_force=[],
+        waiting=[],
+        status=status,
+        refusals=[why],
+    )
 
 
 def load_spots(path: Path | None) -> dict[str, dict[date, float]]:
@@ -349,7 +382,8 @@ def plan_all(
     tenant_id: UUID = DEFAULT_TENANT_ID,
     cache_dir: Path | None = None,
 ) -> list[CompanyPlan]:
-    """Every listed company (or the named ``tickers``, matched on ticker or price symbol), planned."""
+    """Every listed company (or the named ``tickers``, matched on ticker or price symbol), planned.
+    A name nothing could be planned for is listed with the reason, never left out."""
     today = today or market_today()
     versions = split_repo.latest_versions(conn, tenant_id=tenant_id)
     by_sid: dict[UUID, list[ListedSplit]] = {}
@@ -361,7 +395,10 @@ def plan_all(
     for sid in sorted(by_sid, key=lambda s: ((master.get(s) or {}).get("ticker") or "", str(s))):
         sec = master.get(sid)
         if sec is None:
-            continue
+            if want is None:
+                why = "it has splits on the list but no entry in the company list"
+                plans.append(_unplanned(UNKNOWN, why, sid=sid))
+            continue  # quiet: listed just above; with --ticker, a company with no ticker was not named
         names = {(sec["ticker"] or "").upper(), (sec["price_symbol"] or "").upper()}
         if want is not None and not (names & want):
             continue  # quiet: not a company the operator named
@@ -384,19 +421,13 @@ def plan_all(
         found = {
             n for p in plans for n in ((p.ticker or "").upper(), (p.price_symbol or "").upper())
         }
-        for t in sorted(want - found):
-            plans.append(
-                CompanyPlan(
-                    security_id=UUID(int=0),
-                    ticker=t,
-                    price_symbol=None,
-                    name=None,
-                    in_force=[],
-                    waiting=[],
-                    status=NOTHING,
-                    refusals=["no split on the list for this ticker"],
-                )
-            )
+        left = sorted(want - found)
+        known = _known_tickers(conn, left, tenant_id=tenant_id) if left else set()
+        for t in left:
+            if t in known:
+                plans.append(_unplanned(NOTHING, "no split on the list for this ticker", ticker=t))
+            else:
+                plans.append(_unplanned(UNKNOWN, "this ticker matched no company", ticker=t))
     return plans
 
 
@@ -560,18 +591,24 @@ class RevokeRefused(ValueError):
 
 def find_provenance(stamp: str, base_dir: Path | None = None) -> tuple[Path, dict[str, Any]]:
     """The apply's provenance file for ``stamp`` (its ``recorded_at``, compared as instants) — an apply of this
-    tool, or a nightly first night (``KIND_FIRST_NIGHT``)."""
+    tool, or a nightly first night (``KIND_FIRST_NIGHT``). When none matches, the refusal counts the files
+    that could not be read: the one asked for may be among them."""
     want = datetime.fromisoformat(stamp)
     run_dir = base_dir or _DEFAULT_LOG_DIR
+    unreadable = 0
     for path in sorted(run_dir.glob("*-split-basis.json")):
         try:
             blob = json.loads(path.read_text(encoding="utf-8"))
         except (OSError, json.JSONDecodeError):
+            unreadable += 1
             continue
         if blob.get("kind") in (KIND, KIND_FIRST_NIGHT) and blob.get("recorded_at"):
             if datetime.fromisoformat(blob["recorded_at"]) == want:
                 return path, blob
-    raise RevokeRefused(f"no {KIND} provenance file under {run_dir} for recorded_at {stamp}")
+    raise RevokeRefused(
+        f"no {KIND} provenance file under {run_dir} for recorded_at {stamp}"
+        + (f" ({unreadable} file(s) there could not be read)" if unreadable else "")
+    )
 
 
 def revoke(
@@ -709,6 +746,16 @@ def report(plans: Sequence[CompanyPlan], *, verbose: bool = True) -> None:
             print(f"  T4 before: {g.t4_before or 'clean'} | after: {g.t4_after or 'clean'}")
             if g.k_steps_after:
                 print(f"  split-sized steps left: {g.k_steps_after}")
+            if g.k_steps_unread:
+                print(
+                    f"  steps NOT CHECKED: {len(g.k_steps_unread)} (a close under ${sr.MIN_CLOSE:g} or no "
+                    f"volume on one side): {', '.join(g.k_steps_unread[:10])}"
+                )
+            if g.spot_unread:
+                print(
+                    f"  raw prints NOT COMPARED: {len(g.spot_unread)} (no stored close that day): "
+                    f"{', '.join(g.spot_unread[:10])}"
+                )
             if g.spot_checked:
                 print(
                     f"  raw prints: {g.spot_checked} checked, {len(g.spot_near)} within vendor noise, "
@@ -729,7 +776,7 @@ def report(plans: Sequence[CompanyPlan], *, verbose: bool = True) -> None:
         + " · ".join(f"{k} {len(v)}" for k, v in sorted(by.items()))
         + f" · bars to rescale {sum(len(p.changes) for p in plans if p.status == REPAIR)}"
     )
-    for k in (REPAIR, REFUSED, WAITING):
+    for k in (REPAIR, REFUSED, WAITING, UNKNOWN):
         if by.get(k):
             print(f"  {k}: {', '.join(by[k])}")
 
