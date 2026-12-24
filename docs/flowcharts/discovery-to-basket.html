@@ -12,10 +12,10 @@
 <script>
 window.FLOWCHART_DATA = {
   verified: {
-    date: "2026-12-23",
-    fingerprint: "c96b38f477369d70",
+    date: "2026-12-24",
+    fingerprint: "2c14a3a7840a23fc",
     files: {
-      "backend/app/routers/build_studio.py": "f177dbe05755",
+      "backend/app/routers/build_studio.py": "6a8306b643f5",
       "backend/app/routers/fund_radar.py": "5c77c1eccdab",
       "backend/app/routers/radar.py": "08781e8f02f1",
       "backend/app/routers/workbench.py": "71f1ccce15d1",
@@ -23,7 +23,7 @@ window.FLOWCHART_DATA = {
       "backend/domain/thesis.py": "dcff19db5da9",
       "backend/ingest/edgar/extract.py": "86d4cfd051a0",
       "backend/ingest/edgar/fulltext.py": "e19616aff175",
-      "backend/llm/blueprint.py": "b785ddfc3ee2",
+      "backend/llm/blueprint.py": "e881b2e9b48d",
       "backend/llm/chain_decomposition.py": "74dd88982e73",
       "backend/llm/purity_estimate.py": "4553542deaf9",
       "backend/pipeline/gardener.py": "aeef761b42f4",
@@ -33,15 +33,15 @@ window.FLOWCHART_DATA = {
       "backend/repositories/term_repo.py": "fb2c49c7c830",
       "backend/securities/business_type/__init__.py": "3f1a74cd588a",
       "backend/securities/master.py": "7d250c0bf9f3",
-      "backend/workbench/blueprint.py": "4dfc7fcfa2bf",
-      "backend/workbench/discovery_issues.py": "2de1f2b29a60",
+      "backend/workbench/blueprint.py": "a24af0fd774b",
+      "backend/workbench/discovery_issues.py": "069e262c1481",
       "backend/workbench/discovery_skip_log.py": "d15bc936b97a",
-      "backend/workbench/discovery_v2.py": "ca1cd9b54e71",
-      "backend/workbench/draft_run_log.py": "58812e1c0af0",
+      "backend/workbench/discovery_v2.py": "953575a66ede",
+      "backend/workbench/draft_run_log.py": "3b1e6b716908",
       "backend/workbench/enrichment.py": "898caceeb2db",
       "backend/workbench/etf_overlap.py": "fd0a14268976",
       "backend/workbench/research_runner.py": "949dd6ced122",
-      "backend/workbench/run_loader.py": "3e6ec9ee286e",
+      "backend/workbench/run_loader.py": "8a3ae3cf7170",
       "backend/workbench/term_probe.py": "d29a9528c59b",
     }
   },
@@ -72,7 +72,7 @@ window.FLOWCHART_DATA = {
   stats: [
     { label: "Five nets, in run order", value: "EFTS (`efts`), business corpus (`corpus_fts`, `corpus_semantic`), ETF holdings (`etf_holdings`), radars, one net with two sources (`spac_radar`, `fund_radar`), tail-sweep (`tail_sweep`); the Gardener writes `gardener` rows outside the job" },
     { label: "Bounds in the job", value: "`_MAX_ENRICH_CIKS` 200 identity fetches, `_MAX_GROUND_CANDIDATES` 250 names screened, batches of 10 on 4 workers; EFTS caps per term (`discovery_hit_cap`, `discovery_broad_hit_cap`)" },
-    { label: "Where a left-out name is counted", value: "The run report: EFTS filers, SPAC matches and fund-radar tickers with no `security_master` row; attached ETFs the net cannot read, with the reason; nameless holdings; corpus hits with no security id; failed nets. The Blueprint's `cut_notes`: typed anchors not in the master and boilerplate model terms" },
+    { label: "Where a left-out name is counted", value: "The run report: EFTS filers, SPAC matches and fund-radar tickers with no `security_master` row; attached ETFs the net cannot read, with the reason; nameless holdings; corpus hits with no security id; failed nets, a business-text search that got no vector included; tail-sweep lines that name a company outside the bullet format. The Blueprint's `cut_notes`: typed anchors not in the master, boilerplate model terms and entries of the model's draft that could not be read. The commit's reply: typed anchors not in the master (`anchors_not_added`)" },
     { label: "Candidate states", value: "`inbox`, `unresolved` (machine) · `voting`, `silent`, `excluded`, `retired` (human, never overwritten by a later run)" }
   ],
   stages: [
@@ -350,7 +350,7 @@ window.FLOWCHART_DATA = {
       summary: "A line with no ticker, a non-US listing, a ticker not in the master, or a line the parser could not read becomes an `unresolved` row with its role, listing and raw line. Unread lines are counted in `tail_unparsed_count`.",
       details: [
         "Deduplicated by name against the ETF net's unresolved rows: a sweep name that matches one adds nothing to that row, so its role, line and `tail_sweep` source are not kept.",
-        "`tail_unparsed_count` counts bullets that did not parse; a line that is not a bullet is not read at all and is not counted."
+        "`tail_unparsed_count` counts bullets that did not parse; a line that is not a bullet is never made a row; when it names a company the run does not already hold, it is counted in `tail_left_out_count` and quoted on the strip."
       ],
       invariants: ["#9 Recall is sacred", "#11 Exact allowlist"],
       code: ["backend/workbench/discovery_v2.py::run_multinet_discovery", "backend/workbench/discovery_v2.py::_parse_tail_sweep_lines"]
@@ -358,7 +358,7 @@ window.FLOWCHART_DATA = {
     {
       id: "D_TAIL", stage: "S3", kind: "decision", x: 1020, y: 1480, w: 440, h: 84,
       kicker: "DECISION · EXACT US TICKER", title: "Does the Line's Ticker Bind?", sub: "_parse_tail_sweep_lines · master.ids_for_tickers",
-      summary: "Each bullet is parsed tolerantly into name, ticker and role; a line that is not a bullet is never read and never counted. Only a bare or US-exchange ticker binds, by exact match against the master; a bound name joins the pool with source `tail_sweep` and its role.",
+      summary: "Each bullet is parsed tolerantly into name, ticker and role; a line that is not a bullet is never made a row; one that names a company the run does not already hold is counted on the run report (`tail_left_out_count`). Only a bare or US-exchange ticker binds, by exact match against the master; a bound name joins the pool with source `tail_sweep` and its role.",
       details: [
         "A non-US symbol (an exchange prefix outside the US list) never binds to a US row of the same symbol.",
         "A name bound here is never enriched: the enrichment queue was fixed before the sweep ran."
@@ -438,7 +438,7 @@ window.FLOWCHART_DATA = {
     {
       id: "RUNLOG", stage: "S4", kind: "process", x: 1020, y: 1960, w: 440, h: 84,
       kicker: "THE RUN'S RECORD", title: "Report, Run Log, Issue Log", sub: "complete_job · write_build_discovery_run_log · report_degraded",
-      summary: "The job row stores `MultiNetRunReport` (tier counts, unresolved, EFTS pages, failed, capped and empty terms, per-net hits, names left out with no master row, ETFs not read, nameless holdings, id-less corpus hits, failed nets, sweep status and unread lines, failed ticker lookups, company details read of attempted and the names left out, grounded of attempted). A run log file is written with every row the run found, each with its CIK (what the recall re-score scores); a run with any gap is one steward issue-log event with counts only.",
+      summary: "The job row stores `MultiNetRunReport` (tier counts, unresolved, EFTS pages, failed, capped and empty terms, per-net hits, names left out with no master row, ETFs not read, nameless holdings, id-less corpus hits, failed nets, sweep status and unread lines, sweep lines that name a company outside the bullet format, names screened without their stored business text, failed ticker lookups, company details read of attempted and the names left out, grounded of attempted). A run log file is written with every row the run found, each with its CIK (what the recall re-score scores); when that file cannot be written the report says the run was not saved. A run with any gap is one steward issue-log event with counts only.",
       details: [
         "The names left out with no master row ride the strip's quiet line and are not an issue-log gap: most runs have some. The job writes the companies once to `data/discovery_skips/`, with no card, user or term, for Admin's Skipped filings card, which lists those SEC's ticker file has by exact CIK and counts the rest. A failed net, an unread ETF, a failed ticker lookup, company details not read or not looked up, a nameless holding or an id-less hit makes the strip loud and is a gap.",
         "What the report does not count: filers past a capped term's hit cap (the term is named in `capped_terms`; the names it would have found are not counted), a fund series with no symbol or flagged private-to-public, and a tail-sweep line that is not a bullet. Anchors are resolved by the commit, not the run.",
@@ -475,7 +475,7 @@ window.FLOWCHART_DATA = {
     {
       id: "SAVED_RUN", stage: "S5", kind: "process", x: 1020, y: 2160, w: 440, h: 84,
       kicker: "REPLAY A PAST RUN", title: "Load a Saved Run", sub: "POST .../runs/{run_id}/load · replace_inbox or merge",
-      summary: "A saved run file is loaded back as `inbox` rows. `replace_inbox` first deletes the card's current `inbox` rows; `merge` keeps them. Human-state names are kept as they are. The reply and the strip above the Inbox count every row of the file: loaded, kept as decided, or left out by reason.",
+      summary: "A saved run file is loaded back as `inbox` rows. `replace_inbox` first deletes the card's current `inbox` rows; `merge` keeps them. Human-state names are kept as they are. The reply and the strip above the Inbox count every row of the file: loaded, kept as decided, or left out by reason. The past-runs list also names a saved file that could not be read; it cannot be chosen.",
       details: [
         "Never touches `voting`, `silent`, `excluded`, `retired` or `unresolved` rows.",
         "Left out, each with its count: a damaged row or company id, a name the run never matched to a company, a company not in the master, a repeat of a company.",
@@ -791,7 +791,7 @@ window.FLOWCHART_DATA = {
   ],
   decisionRows: [
     { stage: "Blueprint", name: "Term gate", cond: "Boilerplate; bare short acronym; SIGNAL over 300 hits or capped", out: "Dropped; demoted to BROAD; demoted to BROAD", dial: "`BLUEPRINT_SIGNAL_MAX_HITS`, `MAX_PROBED_TERMS_PER_LINK`", node: "BP_GATE" },
-    { stage: "Commit", name: "Anchor resolution", cond: "Exact ticker in the master", out: "Member and manual candidate; else skipped (named in the Blueprint's cut_notes)", dial: "Fixed", node: "D_ANCHOR" },
+    { stage: "Commit", name: "Anchor resolution", cond: "Exact ticker in the master", out: "Member and manual candidate; else skipped (named in the Blueprint's cut_notes and in the commit's reply)", dial: "Fixed", node: "D_ANCHOR" },
     { stage: "Job", name: "Start", cond: "Discovery already running on the card; running jobs at the cap", out: "409; 429; else 202 and one chain_draft unit", dial: "`draft_jobs_max_running`, `draft_job_running_ttl_s`, `allowance_chain_draft_per_day`", node: "DISC_START" },
     { stage: "Job", name: "Term source", cond: "Any thesis_term rows; a link scope", out: "thesis_term else term_set; scoped terms else card-wide", dial: "Fixed", node: "TERM_SRC" },
     { stage: "Nets", name: "CIK bind", cond: "EFTS filer CIK has a master row", out: "Bound; else dropped, counted (`efts_unbound_count`) and shown on Admin", dial: "Fixed (invariant 11)", node: "D_CIK" },
@@ -822,7 +822,7 @@ window.FLOWCHART_DATA = {
     lead: [
       "How a thesis becomes a placed basket in Build Studio, traced from the code: the Blueprint and the commit that create a card and its term set, the discovery job (`run_multinet_discovery`) with its five nets, entity resolution, tiers and the model's screen, how a name lands in the Inbox and in which state, the per-name reads, and triage through every candidate state into the basket. It ends where a basket add starts the member load, which the `onboarding` chart draws. Read this companion beside the interactive chart, [discovery-to-basket.html](./discovery-to-basket.html); the owning docs are `docs/BUILD_STUDIO.md` and `docs/DISCOVERY.md`.",
       "In one line: the nets only find, exact CIK or ticker binds, the matrix tiers every bound name without dropping it, the model may write a fit summary, an off-thesis flag, a proposed link and an unverified purity estimate and nothing else, every result lands `inbox` or `unresolved`, and only a person's action writes the basket (a transition, manual add, commit, link edit, spin-out or radar attach).",
-      "Where a name leaves, it is counted (invariant 9), with the few exceptions listed in the limits: an EFTS filer, SPAC match or fund-radar ticker with no `security_master` row, an attached ETF the net cannot read, a nameless holding and a corpus hit with no security id are skipped and counted on the run report; a typed anchor not in the master is named in the Blueprint's `cut_notes`. Every other name a net finds is kept as an `inbox` or `unresolved` row. The uncounted gaps left are in the limits below. The SEC sources underneath are [sec-efts.md](./sec-efts.md), [form-nport.md](./form-nport.md) and [daily-index.md](./daily-index.md)."
+      "Where a name leaves, it is counted (invariant 9), with the few exceptions listed in the limits: an EFTS filer, SPAC match or fund-radar ticker with no `security_master` row, an attached ETF the net cannot read, a nameless holding and a corpus hit with no security id are skipped and counted on the run report; a typed anchor not in the master is named in the Blueprint's `cut_notes` and in the commit's reply. Every other name a net finds is kept as an `inbox` or `unresolved` row. The uncounted gaps left are in the limits below. The SEC sources underneath are [sec-efts.md](./sec-efts.md), [form-nport.md](./form-nport.md) and [daily-index.md](./daily-index.md)."
     ],
     dataColumn: "Stored field or output",
     access: {
@@ -851,8 +851,8 @@ window.FLOWCHART_DATA = {
       ]
     },
     limits: [
-      "A typed anchor not in the master is named in the Blueprint's `cut_notes`, but the commit's response gives only a count of anchors added, so an anchor typed into a request that skipped the Blueprint is skipped with no message.",
-      "Still uncounted: a fund launch whose series matches the terms but has no symbol on file, or whose series is flagged private-to-public, is skipped with no count; a tail-sweep line that is not a bullet is never read.",
+      "A typed anchor not in the master is named in the Blueprint's `cut_notes` and in the commit's reply (`anchors_not_added`); the wizard shows the names before it opens the card.",
+      "Still uncounted: a fund launch whose series matches the terms but has no symbol on file, or whose series is flagged private-to-public, is skipped with no count. A tail-sweep line outside the bullet format is recognized by its shape (a short `Name (TICKER)` or a table row with a symbol), so an unusual format can still be missed.",
       "Unresolved holdings with one name and no ticker share one Inbox row even when their CUSIPs differ (the Inbox keys an unbound row on ticker and name); every weight is kept on the row with its CUSIP and ISIN.",
       "A later run never re-binds an `unresolved` row: once the company binds, it gets a second row and the unresolved one stays. A manual add of it does the same.",
       "The corpus net builds one query per link, the three fixed silent links included, and never adds the card-wide terms to a query when the card has links.",

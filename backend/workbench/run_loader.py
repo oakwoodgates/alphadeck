@@ -52,9 +52,7 @@ def _run_summary(f: Path) -> dict[str, Any]:
                 "scope_segment": None,
             }
         _log.warning("build-run artifact %s is in no known format", f)
-    except (
-        Exception
-    ):  # noqa: BLE001  # quiet: the file is listed below as one that could not be read
+    except Exception:  # noqa: BLE001  # quiet: listed below as a file that could not be read
         _log.warning("unreadable build-run artifact %s", f, exc_info=True)
     return {
         "run_id": f.stem,
@@ -98,9 +96,7 @@ def read_build_run(
         return None
     try:
         payload = json.loads((d / f"{run_id}.json").read_text(encoding="utf-8"))
-    except (
-        Exception
-    ):  # noqa: BLE001  # quiet: the reply is a 404, and the list says it is unreadable
+    except Exception:  # noqa: BLE001  # quiet: a 404; the list says it is unreadable
         _log.warning("unreadable build-run artifact %s/%s", thesis_id, run_id, exc_info=True)
         return None
     if not isinstance(payload, dict):
