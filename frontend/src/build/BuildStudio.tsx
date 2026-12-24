@@ -19,6 +19,7 @@ import {
   type CandidateOut,
   type CandidateTransitionRequest,
   type GardenerCheckOut,
+  type PromoteOnboardingRef,
   type LoadRunMode,
   type LoadSavedRunOut,
   type TermProbeOut,
@@ -102,6 +103,12 @@ function leftOutText(leftOut: LoadSavedRunOut["left_out"]): string {
   ].filter(Boolean);
   const total = unresolved + not_listed + repeated + damaged;
   return total > 0 ? `${total} left out: ${parts.join(", ")}` : "";
+}
+
+/** A write added companies whose prices and filings are not loading now: how many, and why. */
+function loadWaitText(r: { onboarding?: PromoteOnboardingRef | null } | undefined): string | null {
+  const o = r?.onboarding;
+  return o ? `${o.new_members} new ${o.new_members === 1 ? "name" : "names"}: ${o.reason}` : null;
 }
 
 function formatRunLabel(r: BuildSavedRunOut): string {
@@ -188,6 +195,7 @@ export function BuildStudio({
   const [upgradeOpen, setUpgradeOpen] = useState(false);
   const [trackedJobId, setTrackedJobId] = useState<string | null>(null);
   const [gardenerNote, setGardenerNote] = useState<GardenerCheckOut | null>(null);
+  const [loadWaitNote, setLoadWaitNote] = useState<string | null>(null);
 
   // Terms editor state
   const [termDrafts, setTermDrafts] = useState<TermWriteIn[]>([]);
@@ -230,6 +238,7 @@ export function BuildStudio({
     setSegmentFilter(null);
     setTrackedJobId(null);
     setGardenerNote(null);
+    setLoadWaitNote(null);
     setLoadRunNote(null);
     setLoadConfirmOpen(false);
     setSelectedRunId("");
@@ -237,6 +246,20 @@ export function BuildStudio({
     setTermsDirty(false);
     setProbeMap({});
   }, [thesisId]);
+
+  // The newest write that added companies without starting their data load, from whichever control made it.
+  const transitionWait = loadWaitText(transitionMut.data);
+  const bulkWait = loadWaitText(bulkTransition.data);
+  const addWait = loadWaitText(addManual.data);
+  useEffect(() => {
+    if (transitionWait) setLoadWaitNote(transitionWait);
+  }, [transitionWait]);
+  useEffect(() => {
+    if (bulkWait) setLoadWaitNote(bulkWait);
+  }, [bulkWait]);
+  useEffect(() => {
+    if (addWait) setLoadWaitNote(addWait);
+  }, [addWait]);
 
   useEffect(() => {
     if (!studio || termsDirty) return;
@@ -1307,8 +1330,13 @@ export function BuildStudio({
 
       {/* Gardener quiet feedback */}
       {gardenerNote && (
-        <div className="bs-job-strip" data-testid="gardener-result">
-          <span className="bs-job-stage">Gardener check</span>
+        <div
+          className={`bs-job-strip${gardenerNote.finished ? "" : " warn"}`}
+          data-testid="gardener-result"
+        >
+          <span className="bs-job-stage">
+            {gardenerNote.finished ? "Gardener check" : "Gardener check did not finish"}
+          </span>
           <span className="bs-job-detail">
             {gardenerNote.summary ||
               `${gardenerNote.entrants_written} entrants · ${gardenerNote.radar_matches_written} radar · ${gardenerNote.lifecycle_alerts_written} lifecycle alerts · ${gardenerNote.mention_drops_written} mention drops`}
@@ -1318,6 +1346,29 @@ export function BuildStudio({
             className="bs-btn ghost sm"
             style={{ marginLeft: "auto" }}
             onClick={() => setGardenerNote(null)}
+          >
+            Dismiss
+          </button>
+          {gardenerNote.not_checked.length > 0 && (
+            <ul className="bs-job-detail" style={{ flexBasis: "100%", margin: 0, paddingLeft: 18 }}>
+              {gardenerNote.not_checked.map((s) => (
+                <li key={s}>{s}</li>
+              ))}
+            </ul>
+          )}
+        </div>
+      )}
+
+      {/* New companies whose data load did not start */}
+      {loadWaitNote && (
+        <div className="bs-job-strip quiet" data-testid="load-wait">
+          <span className="bs-job-stage">Data not loading yet</span>
+          <span className="bs-job-detail">{loadWaitNote}</span>
+          <button
+            type="button"
+            className="bs-btn ghost sm"
+            style={{ marginLeft: "auto" }}
+            onClick={() => setLoadWaitNote(null)}
           >
             Dismiss
           </button>

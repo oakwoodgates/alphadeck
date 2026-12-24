@@ -15,6 +15,7 @@ import { ExternalLink } from "../components/ExternalLink";
 import { FundLaunches } from "./FundLaunches";
 import { TermBadges } from "./fundParts";
 import { LifecycleAlerts } from "./LifecycleAlerts";
+import { loadLine } from "./loadLine";
 import { NewIpos } from "./NewIpos";
 
 interface Props {
@@ -254,6 +255,9 @@ function SpacTape({ allowedThesisIds }: { allowedThesisIds: Set<string> | null }
                 ? "No SPAC filing in the window hit a SIGNAL term."
                 : "No transition filings in the window yet — the tape fills as the nightly scan runs."}
           </div>
+        )}
+        {attach.data?.onboarding?.not_started && (
+          <div className="note">{loadLine(attach.data)}</div>
         )}
         {attach.error != null && (
           <div className="note err">add/remove failed: {errText(attach.error)}</div>

@@ -19,6 +19,7 @@ const h = vi.hoisted(() => ({
   bulkTransitionMutateAsync: vi.fn(),
   markSeenMutate: vi.fn(),
   addManualMutateAsync: vi.fn(),
+  addManualData: undefined as unknown,
   mutateLinksMutate: vi.fn(),
   mutateLinksMutateAsync: vi.fn(),
   spinOutMutateAsync: vi.fn(),
@@ -74,6 +75,7 @@ vi.mock("../../api/buildHooks", () => ({
   }),
   useAddManualCandidate: () => ({
     mutateAsync: h.addManualMutateAsync,
+    data: h.addManualData,
     isPending: false,
     isError: false,
     error: null,
@@ -391,6 +393,39 @@ describe("BuildStudio — 3-tier Inbox, keyboard triage, purity, and basket", ()
     h.ratifyPurityMutateAsync.mockResolvedValue({});
     h.bulkTransitionMutateAsync.mockResolvedValue({ updated: [], skipped: [] });
     h.apiPost.mockResolvedValue({ data: { job_id: "j-1" }, error: undefined });
+  });
+
+  it("says when the Gardener check did not finish and what it left out", async () => {
+    const user = userEvent.setup();
+    const sentence = "AAAA: SEC's filing list is not stored yet, so filings were not checked.";
+    h.gardenerMutateAsync.mockResolvedValueOnce({ finished: false, not_checked: [sentence], summary: "gardener" });
+    render(<BuildStudio thesisId="thesis-1" asof="2026-05-10" />);
+    await user.click(screen.getByRole("button", { name: "Check Gardener" }));
+    const strip = await screen.findByTestId("gardener-result");
+    expect(strip).toHaveTextContent("Gardener check did not finish");
+    expect(strip).toHaveClass("warn");
+    expect(strip).toHaveTextContent(sentence);
+
+    h.gardenerMutateAsync.mockResolvedValueOnce({ finished: true, not_checked: [], summary: "gardener" });
+    await user.click(screen.getByRole("button", { name: "Check Gardener" }));
+    await waitFor(() => expect(screen.getByTestId("gardener-result")).not.toHaveClass("warn"));
+    expect(screen.getByTestId("gardener-result")).not.toHaveTextContent("did not finish");
+  });
+
+  it("says why an added company's data is not loading", async () => {
+    const user = userEvent.setup();
+    h.addManualData = {
+      onboarding: { queued: 1, new_members: 1, reason: "the load could not be started", not_started: true },
+    };
+    try {
+      render(<BuildStudio thesisId="thesis-1" asof="2026-05-10" />);
+      const strip = screen.getByTestId("load-wait");
+      expect(strip).toHaveTextContent("1 new name: the load could not be started");
+      await user.click(within(strip).getByRole("button", { name: "Dismiss" }));
+      expect(screen.queryByTestId("load-wait")).not.toBeInTheDocument();
+    } finally {
+      h.addManualData = undefined;
+    }
   });
 
   it("renders 3-tier Inbox funnel with Tier 1/2 open, Tier 3 & Excluded/Retired collapsed, and bulk controls", async () => {

@@ -71,6 +71,7 @@ export type SpinOutRequest = components["schemas"]["SpinOutRequest"];
 export type SpinOutResponseOut = components["schemas"]["SpinOutResponseOut"];
 export type CandidatePurityExtractOut = components["schemas"]["CandidatePurityExtractOut"];
 export type GardenerCheckOut = components["schemas"]["GardenerCheckOut"];
+export type PromoteOnboardingRef = components["schemas"]["PromoteOnboardingRef"];
 
 export type PlaybookSummaryOut = components["schemas"]["PlaybookSummaryOut"];
 export type PlaybookListItemOut = components["schemas"]["PlaybookListItemOut"];

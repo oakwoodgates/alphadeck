@@ -24,7 +24,9 @@ from db.session import connect
 from domain.enums import TermTier
 from domain.market_time import market_today
 from domain.scopes import DATA_TENANT_ID, WORKSPACE_ANY
+from gardener import gaps
 from gardener.detectors import (
+    UNREAD_FORM25,
     EntrantSignal,
     LifecycleSignal,
     MentionDropSignal,
@@ -50,7 +52,8 @@ _log = logging.getLogger("alphadeck.pipeline.gardener")
 
 @dataclass
 class GardenerRunResult:
-    """Structured summary of one quiet Thesis Gardener pass."""
+    """Structured summary of one quiet Thesis Gardener pass. ``skips`` is what it did not check, in words a
+    user may read; ``errors`` is the raw error text, for the operator's shell only."""
 
     applied: bool
     theses_scanned: int = 0
@@ -65,19 +68,32 @@ class GardenerRunResult:
     radar_matches_written: int = 0
     skipped_cache_miss: int = 0
     errors: list[str] = field(default_factory=list)
+    skips: gaps.GapSkips = field(default_factory=gaps.GapSkips)
     edgar_fetches: int = 0
 
     @property
     def summary(self) -> str:
         verb = "applied" if self.applied else "dry-run"
+        short = self.skips.unfinished_parts
+
+        def written(part: str, words: str) -> str:
+            return f"({words}, not fully checked)" if part in short else f"({words})"
+
         parts = [
             f"gardener ({verb})",
             f"{self.theses_scanned} theses",
-            f"lifecycle={self.lifecycle_events_detected} ({self.lifecycle_alerts_written} written,"
-            f" {self.lifecycle_facts_recorded} facts recorded)",
-            f"mention_drops={self.mention_drops_detected} ({self.mention_drops_written} written)",
-            f"entrants={self.entrants_detected} ({self.entrants_written} written)",
-            f"radar={self.radar_matches_detected} ({self.radar_matches_written} written)",
+            f"lifecycle={self.lifecycle_events_detected} "
+            + written(
+                gaps.LIFECYCLE,
+                f"{self.lifecycle_alerts_written} written,"
+                f" {self.lifecycle_facts_recorded} facts recorded",
+            ),
+            f"mention_drops={self.mention_drops_detected} "
+            + written(gaps.MENTION_DROPS, f"{self.mention_drops_written} written"),
+            f"entrants={self.entrants_detected} "
+            + written(gaps.ENTRANTS, f"{self.entrants_written} written"),
+            f"radar={self.radar_matches_detected} "
+            + written(gaps.RADAR, f"{self.radar_matches_written} written"),
             f"{self.edgar_fetches} EDGAR fetches",
         ]
         if self.skipped_cache_miss:
@@ -398,6 +414,8 @@ def run_gardener(
         recent_profiles = _load_recent_profiles(conn, cutoff)
     except Exception as exc:  # noqa: BLE001 — tolerate absent corpus table during staged rollout
         _log.warning("gardener: skipping corpus entrant scan (%s)", exc)
+        result.errors.append(f"business profile read: {exc}")
+        result.skips.add("profiles_unread")
         conn.rollback()
         recent_profiles = []
 
@@ -409,6 +427,7 @@ def run_gardener(
         ]
     except Exception as exc:  # noqa: BLE001 — fail-visible
         result.errors.append(f"fund radar read: {exc}")
+        result.skips.add("funds_unread")
         conn.rollback()
         recent_funds = []
 
@@ -425,6 +444,7 @@ def run_gardener(
         spac_events = spac_repo.list_events(conn, days=days, tenant_id=DATA_TENANT_ID)
     except Exception as exc:  # noqa: BLE001
         result.errors.append(f"spac radar read: {exc}")
+        result.skips.add("spacs_unread")
         conn.rollback()
         spac_events = []
 
@@ -454,6 +474,7 @@ def run_gardener(
                 spac_matches_by_ws[ws_id] = enriched
             except Exception as exc:  # noqa: BLE001
                 result.errors.append(f"spac radar read {ws_id}: {exc}")
+                result.skips.add("spacs_unread")
                 conn.rollback()
                 spac_matches_by_ws[ws_id] = []
 
@@ -468,12 +489,18 @@ def run_gardener(
     for thesis in theses:
         result.theses_scanned += 1
         ws_id = thesis.tenant_id or DATA_TENANT_ID
-        member_sids = sorted({m.security_id for m in thesis.basket if m.security_id is not None})
+        names = {m.security_id: m.ticker for m in thesis.basket if m.security_id is not None}
+        member_sids = sorted(names)
+        for m in thesis.basket:
+            if m.security_id is None:
+                result.skips.add("no_company", m.ticker)
         ciks_by_sid = (
             master.ciks_for(conn, member_sids, tenant_id=DATA_TENANT_ID) if member_sids else {}
         )
         scoped_terms = _load_scoped_signal_terms(conn, thesis)
         signal_term_strings = [st.term for st in scoped_terms]
+        if not scoped_terms:
+            result.skips.add("no_terms")
         existing_sids = _load_existing_candidate_sids(conn, thesis)
         # Release the read transaction before outbound EDGAR HTTP requests.
         conn.rollback()
@@ -482,20 +509,27 @@ def run_gardener(
         for sid in member_sids:
             cik = ciks_by_sid.get(sid)
             if not cik:
+                result.skips.add("no_cik", names[sid])
                 continue
             if cik not in lifecycle_by_cik:
+                unread: set[str] = set()
                 try:
                     subs = fetch_submissions(client, cik)
                     checker = make_form25_checker(client, subs, label=f"CIK {cik}")
                     lifecycle_by_cik[cik] = detect_lifecycle_events(
-                        subs, form25_is_other=checker, since=lifecycle_cutoff
+                        subs, form25_is_other=checker, since=lifecycle_cutoff, unread=unread
                     )
+                    for why in unread:
+                        kind = "form25_unread" if why == UNREAD_FORM25 else "filing_unread"
+                        result.skips.add(kind, names[sid])
                 except CacheMiss:
                     result.skipped_cache_miss += 1
+                    result.skips.add("list_not_stored", names[sid])
                     lifecycle_by_cik[cik] = []
                     continue
                 except Exception as exc:  # noqa: BLE001 — per-CIK isolation
                     result.errors.append(f"lifecycle CIK {cik}: {exc}")
+                    result.skips.add("list_unread", names[sid])
                     lifecycle_by_cik[cik] = []
                     continue
 
@@ -520,14 +554,18 @@ def run_gardener(
                 except Exception as exc:  # noqa: BLE001
                     conn.rollback()
                     result.errors.append(f"lifecycle write {thesis.id}/{sid}: {exc}")
+                    result.skips.add("lifecycle_unsaved", names[sid])
 
         # 2. Mention drops on existing basket members with >=2 annual profiles.
         if signal_term_strings:
-            for sid in member_sids:
+            for i, sid in enumerate(member_sids):
                 try:
                     annual = _load_two_latest_annual_item1s(conn, sid)
-                except Exception:  # noqa: BLE001
+                except Exception as exc:  # noqa: BLE001 — one failed read ends this check
                     conn.rollback()
+                    result.errors.append(f"annual report read {thesis.id}/{sid}: {exc}")
+                    for left in member_sids[i:]:
+                        result.skips.add("annual_unread", names[left])
                     break
                 if annual is None:
                     continue  # quiet: fewer than two annual profiles, so there is no earlier one to compare
@@ -553,6 +591,7 @@ def run_gardener(
                     except Exception as exc:  # noqa: BLE001
                         conn.rollback()
                         result.errors.append(f"mention_drop write {thesis.id}/{sid}: {exc}")
+                        result.skips.add("mention_drop_unsaved", names[sid])
 
         # 3. New entrants / IPOs from recent SEC business profiles.
         entrants = detect_new_entrants_from_profiles(recent_profiles, scoped_terms, existing_sids)
@@ -566,6 +605,7 @@ def run_gardener(
                 except Exception as exc:  # noqa: BLE001
                     conn.rollback()
                     result.errors.append(f"entrant write {thesis.id}/{ent.security_id}: {exc}")
+                    result.skips.add("entrant_unsaved", f"CIK {ent.cik}")
 
         # 4. Radar matches (Fund Launch Radar + SPAC Radar).
         radar_signals = detect_radar_matches(
@@ -590,6 +630,7 @@ def run_gardener(
                 except Exception as exc:  # noqa: BLE001
                     conn.rollback()
                     result.errors.append(f"radar write {thesis.id}/{sig.accession}: {exc}")
+                    result.skips.add("radar_unsaved", sig.title)
 
     result.edgar_fetches = client.live_fetches
     return result
@@ -639,6 +680,8 @@ def main(argv: list[str] | None = None) -> int:
         conn.close()
 
     print(result.summary)
+    for sentence in result.skips.sentences():
+        print(f"  not checked: {sentence}")
     for err in result.errors:
         print(f"  ERROR: {err}")
     return 1 if result.errors else 0

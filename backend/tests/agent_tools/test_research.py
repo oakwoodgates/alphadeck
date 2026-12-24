@@ -1388,3 +1388,26 @@ def test_playbooks_output_too_large_when_budget_is_tiny(monkeypatch):
     monkeypatch.setattr(playbooks_view, "BUDGET", 250)
     err = failure("get_playbooks", playbook=rfx.PLAYBOOK_ID, asof=rfx.ASOF)
     assert err["code"] == "output_too_large" and "cursor" in err["message"]
+
+
+def test_playbooks_say_what_they_leave_out_only_when_there_is_something():
+    clean = call("get_playbooks", playbook=rfx.PLAYBOOK_ID, asof=rfx.ASOF)
+    assert "left_out" not in clean and "unmatched_count" not in clean["cards"][0]
+
+    payload = rfx.playbook_detail()
+    card = payload["cards"][0]
+    card.update(unmatched_count=1, unpriced_1w_count=0, unpriced_1m_count=2)
+    member = {"thesis_id": card["thesis_id"], "thesis_name": card["name"], "ticker": "NOID"}
+    payload["left_out"] = [member]
+    api = FakeApi(playbook_details={rfx.PLAYBOOK_ID: payload})
+
+    async def body(session):
+        args = {"playbook": rfx.PLAYBOOK_ID, "asof": rfx.ASOF}
+        return await session.call_tool("get_playbooks", args)
+
+    reply = run(api, body).structured_content
+    assert reply["left_out"] == [member] and reply["left_out_count"] == 1
+    assert "matched to no company" in reply["left_out_why"]
+    row = reply["cards"][0]
+    assert (row["unmatched_count"], row["unpriced_1m_count"]) == (1, 2)
+    assert "unpriced_1w_count" not in row

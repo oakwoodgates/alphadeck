@@ -41,6 +41,8 @@ FLAG_FEED_STOP_UNREAD = "flag_feed_stop_unread"
 FLAG_SPLIT_FIX_UNREAD = "flag_split_fix_unread"
 FLAG_RUN_RECORD_UNREAD = "flag_run_record_unread"
 RUN_FILE_UNREAD = "run_file_unread"
+GARDENER_UNFINISHED = "gardener_unfinished"
+MEMBER_LOAD_NOT_STARTED = "member_load_not_started"
 
 # the kinds the SPAC and fund radars report: their filings belong to no thesis
 RADAR_KINDS = (INDEX_DATE_UNREADABLE, SPAC_ITEMS_UNREAD)
@@ -193,6 +195,22 @@ KINDS: dict[str, SkipKind] = {
             "dashboard shows the run before it and says so. It leaves this list once a later run saves a good one.",
             LOSS,
             RUN_FILES,
+        ),
+        _kind(
+            GARDENER_UNFINISHED,
+            "A card's Gardener check did not finish",
+            "A read or a save failed while someone ran a card's Gardener check, so its counts may be short. The "
+            "card says what was not checked; running the check again tries it again.",
+            LOSS,
+            OPS_ISSUE,
+        ),
+        _kind(
+            MEMBER_LOAD_NOT_STARTED,
+            "The data load for a card's new companies did not start",
+            "The companies were added, but the load of their prices and filings could not be started. They load "
+            "in the background or with the next nightly run.",
+            LOSS,
+            OPS_ISSUE,
         ),
         _kind(
             FORM4_OTHER_ISSUER,

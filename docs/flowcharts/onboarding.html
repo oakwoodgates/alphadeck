@@ -13,14 +13,14 @@
 window.FLOWCHART_DATA = {
   verified: {
     date: "2026-12-23",
-    fingerprint: "52eb99312c1a9e39",
+    fingerprint: "904c136ad0131dae",
     files: {
       "backend/app/allowance.py": "735240807424",
       "backend/app/routers/admin_onboarding.py": "b7cddd5dae9a",
-      "backend/app/routers/build_studio.py": "1e6d29dd4297",
+      "backend/app/routers/build_studio.py": "f177dbe05755",
       "backend/app/routers/fund_radar.py": "5c77c1eccdab",
       "backend/app/routers/radar.py": "08781e8f02f1",
-      "backend/app/routers/workbench.py": "f9b7fa9b559a",
+      "backend/app/routers/workbench.py": "71f1ccce15d1",
       "backend/domain/data_flags.py": "e9b0c5c28194",
       "backend/domain/onboarding.py": "cbbb7fb88da4",
       "backend/editions/cut.py": "13b2f0d80437",
@@ -92,7 +92,7 @@ window.FLOWCHART_DATA = {
       summary: "Every basket writer that adds companies calls `start_member_load` with the ids it added, after its own commit, so the job's connection sees the new basket rows. A write that adds nothing starts nothing.",
       details: [
         "Callers: Build Studio's commit and its add paths, the fund radar attach and the SPAC radar attach.",
-        "The load never fails the write: every fault inside it is logged and the write stands; `(None, None)` is returned when nothing was added or the kick failed open."
+        "The load never fails the write: every fault inside it is logged and the write stands; `(None, None)` is returned when nothing was added."
       ],
       invariants: ["#9 Recall is sacred", "WB#1 Reversibility"],
       code: ["backend/app/routers/workbench.py::start_member_load", "backend/app/routers/build_studio.py", "backend/app/routers/fund_radar.py", "backend/app/routers/radar.py"]
@@ -138,7 +138,7 @@ window.FLOWCHART_DATA = {
       details: [
         "The allowance is all or nothing: when today's units cannot cover every new name, none is taken and the lane closes.",
         "The units are committed before the kick. If the last slot goes between the check and the kick (`IngestCapReached`), the names go to the queue and the units stay spent.",
-        "An unexpected kick fault is logged and swallowed: no job, no onboarding note; the cold rows stay queued for the job."
+        "An unexpected kick fault never fails the write: no job, the answer's onboarding note says the load did not start (`not_started`), the steward's issue log counts it, and the cold rows stay queued for the job."
       ],
       invariants: ["#9 Recall is sacred"],
       code: ["backend/workbench/ingest_jobs.py::has_room", "backend/workbench/ingest_jobs.py::IngestCapReached", "backend/app/allowance.py::consume", "backend/app/allowance.py::exempt", "backend/app/routers/workbench.py::_kick_member_ingest"]
@@ -146,7 +146,7 @@ window.FLOWCHART_DATA = {
     {
       id: "WAITQ", stage: "S1", kind: "skip", x: 796, y: 210, w: 300, h: 88,
       kicker: "QUEUED · SAID WHY", title: "Names Wait for the Job", sub: "PromoteOnboardingRef · queued, new_members, reason",
-      summary: "No fast-lane job starts. The response carries `onboarding` (how many were queued and the reason in plain words: inside the nightly window, more than the fast lane takes, too many loads running, or today's limit used up).",
+      summary: "No fast-lane job starts. The response carries `onboarding` (how many were queued and the reason in plain words: inside the nightly window, more than the fast lane takes, too many loads running, today's limit used up, or the load could not be started, marked `not_started`).",
       details: [
         "Only cold names are queued. A warm new name in a closed lane gets no load now; the nightly walks it like any member.",
         "The write itself never fails over the lane."
