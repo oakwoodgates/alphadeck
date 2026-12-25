@@ -140,6 +140,17 @@ def ops_issue_sink(request):
             sink.stop(5.0)
 
 
+@pytest.fixture(autouse=True)
+def _empty_dashboard_cache():
+    """Every test leaves the process-wide dashboard cache (``dashboards.cache.CACHE``) empty: any test that asks
+    the app for a dashboard page, from any folder, stores that page and its company pieces there. Autouse and
+    apart from ``db``, because a test with a fake connection can fill it too."""
+    yield
+    from dashboards.cache import CACHE
+
+    CACHE.clear()
+
+
 class UnreadableLock:
     """While ``broken``, every read of a run lock's holder fails in Postgres itself, so the session is left as a
     real failed query leaves it; otherwise the real read answers."""
