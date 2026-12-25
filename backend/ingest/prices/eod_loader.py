@@ -89,7 +89,7 @@ class LastPrice:
 class YahooBars(list[dict]):
     """The bars of one chart answer, with the answer's last price: evidence for the tape cross-check,
     never a bar. ``last_price_unreadable`` = the answer carried one that could not be read;
-    ``refused_closes`` = the days, ascending, it gave a close of zero or less for."""
+    ``refused_closes`` = the days, ascending, left with no bar by a close of zero or less."""
 
     def __init__(
         self,
@@ -126,7 +126,7 @@ def _last_price(meta: object) -> tuple[LastPrice | None, bool]:
 
 def parse_yahoo_chart(payload: dict) -> YahooBars:
     """Parse a Yahoo Finance chart JSON payload into ascending EOD bar rows. A bar with no close, or a close
-    of zero or less, is left out. The refused days and the answer's last price ride the result
+    of zero or less, is left out. The days a refusal left with no bar and the answer's last price ride the result
     (``YahooBars``)."""
     results = payload.get("chart", {}).get("result") or []
     if not results:
@@ -173,7 +173,7 @@ def parse_yahoo_chart(payload: dict) -> YahooBars:
         (by_date[d] for d in sorted(by_date)),
         last_price=last,
         last_price_unreadable=unreadable,
-        refused_closes=sorted(refused),
+        refused_closes=sorted(refused - by_date.keys()),
     )
 
 

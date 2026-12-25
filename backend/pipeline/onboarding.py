@@ -664,8 +664,10 @@ def _run_leg(
             force_refresh=True,
             source=source,
         )
+        # a first history's split scale is judged once, so no later pass repeats it; a refused close is
+        # reported again by the nightly while Yahoo serves it
         for s in IT.price_skips(bars, sec):
-            print(s.line())  # a first history is judged once, so no later pass repeats it
+            print(s.line())
         return bars.appended + bars.reversioned
     if leg == "fund_shares":
         shares = timed("fund_shares")(ingest_fund_shares_for_security)(

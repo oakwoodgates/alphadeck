@@ -16,8 +16,9 @@ from domain.security import Security
 from ingest.prices.eod_loader import stored_bars
 from ingest.prices.gap_fill import SCOPE_TONIGHT, GapSource
 from ingest.prices.source import YahooPriceSource
-from pipeline import cron_run_log, daily, onboarding, skip_list
+from pipeline import cron_run_log, daily, fill_price_gaps, onboarding, skip_list
 from pipeline import ingest_thesis as IT
+from pipeline.backfill_splits import Member
 from pipeline.ingest_benchmarks import BenchmarkResult, ingest_benchmarks
 from skips.kinds import PRICE_CLOSE_REFUSED
 from skips.tally import Skip
@@ -160,6 +161,29 @@ def test_onboarding_refuses_and_prints_the_close(db, tmp_path, basket, capsys): 
     assert n == _count(db, "fact_price_eod") == 2 and _at_most_zero(db) == 0
     out = capsys.readouterr().out
     assert f"close of {tk} on 2026-12-15: {REASON}" in out and "2026-12-12" not in out
+
+
+@pytest.mark.parametrize("apply", [False, True])
+def test_the_gap_fill_tool_prints_a_refused_close(
+    db, tmp_path, basket, capsys, apply  # noqa: F811
+):
+    _, cos = basket
+    tk, sid = cos[0]
+    _cache(tmp_path, tk, {TUE: 10.0, WED: 10.0, THU: 0.0})
+    rows = fill_price_gaps.run(
+        db,
+        [Member(DATA_TENANT_ID, sid, tk, None, None)],
+        gap=_gap([tk]),
+        source=YahooPriceSource(cache_dir=tmp_path),
+        now=_night(THU),
+        allow_live=False,
+        apply=apply,
+    )
+    assert _count(db, "fact_price_eod") == (3 if apply else 0) and _at_most_zero(db) == 0
+    fill_price_gaps.report(rows, apply=apply)
+    out = capsys.readouterr().out
+    assert out.count(f"close of {tk} on 2026-12-17: {REASON}") == 1
+    assert ("filled 1 (2026-12-17)" if apply else "FILL 2026-12-17") in out
 
 
 def test_an_unsettled_zero_is_not_counted_until_its_session_settles(tmp_path):

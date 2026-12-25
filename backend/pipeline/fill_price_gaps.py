@@ -28,11 +28,13 @@ from ingest.massive_bars import default_bar_source
 from ingest.prices.eod_loader import latest_bar_date, stored_bars
 from ingest.prices.gap_fill import SCOPE_OFF, SCOPES, FillPlan, GapSource
 from ingest.prices.ingest_security import BarsResult, ingest_bars_for_security, listed_splits
+from ingest.prices.refused_close import refused_sessions, report_refused
 from ingest.prices.settle import withhold_closed_days, withhold_unsettled
 from ingest.prices.source import PriceSource, YahooPriceSource
 from pipeline.backfill_splits import Member, member_of, union_members
 from pipeline.onboarding import window_bounds
 from pipeline.schedule import parse_run_at
+from skips.tally import Skip, SkipTally
 
 EXIT_REFUSED = 2
 EXIT_BUSY = 75
@@ -45,6 +47,7 @@ class NamePlan:
     member: Member
     plan: FillPlan | None = None
     written: BarsResult | None = None
+    refused_closes: tuple[date, ...] = ()  # the sessions Yahoo gave a close of zero or less for
     error: str | None = None
 
 
@@ -76,17 +79,19 @@ def plan_one(
     source: PriceSource,
     now: datetime,
     allow_live: bool,
-) -> FillPlan:
+) -> tuple[FillPlan, tuple[date, ...]]:
     """A dry run for one company: the price leg's own inputs (the vendor's settled, session-dated pull; the
-    store; the split list) through the fill rule. SELECTs only."""
+    store; the split list) through the fill rule, and the sessions whose close was refused. SELECTs only.
+    """
     symbol = m.price_symbol or m.ticker
-    fresh, _ = withhold_unsettled(source.get_bars(symbol, allow_live=allow_live), now=now)
+    pulled = source.get_bars(symbol, allow_live=allow_live)
+    fresh, _ = withhold_unsettled(pulled, now=now)
     fresh, _ = withhold_closed_days(fresh)
     last = latest_bar_date(conn, m.security_id, tenant_id=m.tenant_id)
     stored = stored_bars(conn, m.security_id, tenant_id=m.tenant_id) if last is not None else {}
     listed = listed_splits(conn, m.security_id, tenant_id=m.tenant_id)
     day = now.astimezone(market_tz()).date()
-    return gap.plan(
+    plan = gap.plan(
         fresh,
         stored,
         applicable(listed, on=day),
@@ -94,6 +99,7 @@ def plan_one(
         now=now,
         pending=pending_splits(listed, on=day),
     )
+    return plan, refused_sessions(pulled, now=now)
 
 
 def apply_one(
@@ -156,8 +162,11 @@ def run(
                 row.written = apply_one(
                     conn, m, gap=gap, source=source, now=now, allow_live=allow_live
                 )
+                row.refused_closes = row.written.refused_closes
             else:
-                row.plan = plan_one(conn, m, gap=gap, source=source, now=now, allow_live=allow_live)
+                row.plan, row.refused_closes = plan_one(
+                    conn, m, gap=gap, source=source, now=now, allow_live=allow_live
+                )
                 conn.rollback()
         except Exception as e:  # noqa: BLE001 — one company's fault is its own line
             conn.rollback()  # quiet: the next line puts the error on the company's report line
@@ -174,6 +183,13 @@ def _unreadable(days: Iterable[date]) -> str:
     return f"its answer had rows that could not be read; no close for {', '.join(map(str, days))}"
 
 
+def _refused_lines(r: NamePlan) -> list[str]:
+    tally: SkipTally[Skip] = SkipTally()
+    m = r.member
+    report_refused(tally.reporter(security_id=m.security_id, ticker=m.ticker), r.refused_closes)
+    return [s.line() for s in tally]
+
+
 def report(rows: list[NamePlan], *, apply: bool, out: Any = None) -> list[str]:
     """The printed plan (or what was written), one block per company with anything to say, then a totals line."""
     lines: list[str] = []
@@ -184,6 +200,7 @@ def report(rows: list[NamePlan], *, apply: bool, out: Any = None) -> list[str]:
             errors += 1
             lines.append(f"  {label}: ERROR {r.error}")
             continue
+        lines.extend(_refused_lines(r))
         if apply and r.written is not None:
             w = r.written
             if w.filled or w.fill_deferred or w.fill_error or w.fill_unreadable:

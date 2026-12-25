@@ -1,7 +1,8 @@
 """Yahoo closes of zero or less: which sessions they cost, and their rows on the skip tally.
 
 The reader refuses such a close (``eod_loader.parse_yahoo_chart``), so the session reads as blank everywhere
-after it. Every leg that stores Yahoo's bars reports the refusals through here.
+after it. The nightly's two price legs put each refusal on Admin's skip list. Onboarding, the member load
+and a by-hand run of ``ingest_thesis``, ``ingest_benchmarks`` or ``fill_price_gaps`` only print it.
 """
 
 from __future__ import annotations
