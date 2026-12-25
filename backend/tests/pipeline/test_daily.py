@@ -1297,6 +1297,7 @@ def test_pass_counts_INDIVIDUAL_benchmark_errors_without_failing_the_leg(monkeyp
         lambda conn, **k: [
             # the BenchmarkResult shape the leg reads (F5 added ``bars_closed_day``)
             SimpleNamespace(
+                security_id=uuid.uuid4(),
                 bars_appended=3,
                 error=None,
                 bars_restated=0,
@@ -1308,6 +1309,7 @@ def test_pass_counts_INDIVIDUAL_benchmark_errors_without_failing_the_leg(monkeyp
                 why=None,
             ),
             SimpleNamespace(
+                security_id=uuid.uuid4(),
                 bars_appended=0,
                 error="yahoo 502",
                 bars_restated=0,
@@ -4004,6 +4006,10 @@ def test_pass_BUILDS_the_gap_fill_ONCE_and_hands_it_to_the_benchmarks_and_the_lo
     reads: list[dict] = []
     monkeypatch.setattr(daily, "fetch_grouped", lambda **kw: reads.append(kw) or grouped)
     built: list[dict] = []
+    before = tc.previous_session(_ASOF)
+    reread = tc.GroupedFetch(session=before, status=tc.STATUS_ON, day=_grouped_fixture(before))
+    again: list[dict] = []
+    monkeypatch.setattr(daily, "fetch_reread", lambda **kw: again.append(kw) or reread)
     gap = gf.GapSource(None, tonight=grouped.day)
 
     def _build(**kw):
@@ -4018,12 +4024,14 @@ def test_pass_BUILDS_the_gap_fill_ONCE_and_hands_it_to_the_benchmarks_and_the_lo
         return []
 
     monkeypatch.setattr(daily, "run_daily", _run_daily)
-    daily.run_daily_pass(asof=_ASOF, allow_live=True, notifier=_Silent())
+    out = daily.run_daily_pass(asof=_ASOF, allow_live=True, notifier=_Silent())
     assert built == [
-        {"tonight": grouped.day, "allow_live": True}
+        {"tonight": grouped.day, "allow_live": True, "reread": reread.day}
     ]  # once, over the day already read
     assert seen["gap_source"] is gap and legs["benchmarks"]["gap_source"] is gap
-    assert len(reads) == 1
+    assert len(reads) == 1 and again == [{"asof": _ASOF, "allow_live": True}]
+    assert (out.massive_reread.status, out.massive_reread.session) == (tc.STATUS_ON, before)
+    assert out.payload_kwargs()["massive_reread"] is out.massive_reread
 
 
 @pytest.mark.parametrize("fault", ["off", "settings"])

@@ -53,6 +53,7 @@ def reused_copy(r: NameResult) -> NameResult:
         price_split_provenance=None,
         price_bars_filled=(),
         price_fill_split=None,
+        price_reread=None,
         fund_shares_appended=0,
         fund_shares_reversioned=0,
         form8k_appended=0,

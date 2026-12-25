@@ -1733,6 +1733,15 @@ describe("Admin — missing closing prices (2026-10-23)", () => {
     h.status = { ...h.status, data: { ...STATUS_CURRENT, missing_closes: QUIET } };
     renderAdmin();
     expect(screen.queryByTestId("adm-filled-closes")).toBeNull();
+    expect(screen.queryByTestId("adm-reread-closes")).toBeNull();
+  });
+
+  it("says what the second read of the previous session's file changed, always quiet", () => {
+    const line = "Massive.com re-read · the file for Oct 20 was read again: 3 stored bar(s) updated";
+    h.status = { ...h.status, data: { ...STATUS_CURRENT, missing_closes: { ...QUIET, reread_line: line } } };
+    renderAdmin();
+    expect(screen.getByTestId("adm-reread-closes").textContent).toBe(line);
+    expect(screen.getByTestId("adm-reread-closes").className).toContain("adm-quiet");
   });
 
   it("renders the night's line QUIETLY, expanding to each company with its marker and the arrivals", () => {

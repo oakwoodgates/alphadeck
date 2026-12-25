@@ -13,9 +13,9 @@
 window.FLOWCHART_DATA = {
   verified: {
     date: "2026-12-25",
-    fingerprint: "415b1bdced8bef5c",
+    fingerprint: "adb02e0a863682b1",
     files: {
-      "backend/app/routers/admin.py": "9d4a5c2a4766",
+      "backend/app/routers/admin.py": "152f878b9305",
       "backend/app/routers/admin_price_feed.py": "1ce77740a7b2",
       "backend/app/routers/admin_splits.py": "4cac06e3cfdf",
       "backend/app/routers/workbench.py": "ddde2124ae34",
@@ -27,11 +27,11 @@ window.FLOWCHART_DATA = {
       "backend/domain/trading_days.py": "afc7446b0bfa",
       "backend/ingest/edgar/split_filing.py": "ffdb6a6e8875",
       "backend/ingest/http.py": "ff2b8ff9f963",
-      "backend/ingest/massive_bars.py": "e4d2dbabf4e9",
+      "backend/ingest/massive_bars.py": "3784f310a1d0",
       "backend/ingest/polygon_splits.py": "8fa3891e7f38",
-      "backend/ingest/prices/eod_loader.py": "fb80c7c905d4",
-      "backend/ingest/prices/gap_fill.py": "bd47090fd811",
-      "backend/ingest/prices/ingest_security.py": "0bc00b6e5934",
+      "backend/ingest/prices/eod_loader.py": "ed39db74ed19",
+      "backend/ingest/prices/gap_fill.py": "3f4fc19f2067",
+      "backend/ingest/prices/ingest_security.py": "3ca8f64740fb",
       "backend/ingest/prices/protected_scale.py": "4a1e29de0713",
       "backend/ingest/prices/resolve_symbol.py": "6c3174ff571d",
       "backend/ingest/prices/restatement.py": "222c5b4a21de",
@@ -40,15 +40,16 @@ window.FLOWCHART_DATA = {
       "backend/ingest/prices/split_guard.py": "1a26b295574d",
       "backend/ingest/prices/split_normalize.py": "ea5374535a60",
       "backend/ingest/prices/symbol_search.py": "9bb621c2afc6",
-      "backend/ingest/prices/vendor_read.py": "93dfaffa74ad",
+      "backend/ingest/prices/vendor_read.py": "63e1b6aa124a",
       "backend/pipeline/backfill_splits.py": "32be1f757517",
-      "backend/pipeline/daily.py": "89312847843e",
+      "backend/pipeline/daily.py": "e6db2192c6ac",
       "backend/pipeline/data_flags.py": "5ca97bc046ba",
       "backend/pipeline/detect_splits.py": "40edc3bc1a4e",
       "backend/pipeline/fill_price_gaps.py": "947a8e070e74",
-      "backend/pipeline/ingest_benchmarks.py": "f7ec2b62df9d",
-      "backend/pipeline/ingest_thesis.py": "9c61c432ba12",
-      "backend/pipeline/missing_closes.py": "3ef4125806b7",
+      "backend/pipeline/ingest_benchmarks.py": "4e5ee339662f",
+      "backend/pipeline/ingest_thesis.py": "fe77e83dfb77",
+      "backend/pipeline/massive_reread.py": "bd5affb89834",
+      "backend/pipeline/missing_closes.py": "af13ff21ec4a",
       "backend/pipeline/onboarding.py": "620e0736cbb7",
       "backend/pipeline/price_feed.py": "f5464810e3da",
       "backend/pipeline/rename_probe.py": "8a1fef44a48f",
@@ -58,7 +59,7 @@ window.FLOWCHART_DATA = {
       "backend/pipeline/split_basis.py": "55b14068dd31",
       "backend/pipeline/split_history.py": "8f34a2041193",
       "backend/pipeline/split_jumps.py": "57ab8ed084f0",
-      "backend/pipeline/tape_crosscheck.py": "abeefbcceb7a",
+      "backend/pipeline/tape_crosscheck.py": "3482e7110318",
       "backend/pipeline/tape_health.py": "e99bd2035003",
       "backend/replay/pit.py": "a4c8a4e6ba33",
       "backend/repositories/price_feed_repo.py": "23fd0ca796f5",
@@ -155,11 +156,11 @@ window.FLOWCHART_DATA = {
       summary: "Seeds the two benchmark master rows, pulls each tape from Yahoo (five years, forced re-pull) and runs its own planner: the settle and no-session guards, the tail and in-window holes, and an exact compare over the newest `benchmark_restate_window` sessions.",
       details: [
         "Own connection, after the grouped day is read and before the loop, each benchmark under its company write lock; the stamp is the database clock read after the pull.",
-        "A blank close tonight is filled from the grouped day by the companies' own rule (`plan_fills`), refusals included, with a `price_bar_fill` row at the bar's stamp. Only tonight's session and never a range read (`GapSource.tonight_only`). With no file the close stays missing; Admin's closing-price line names it either way, with the reason a missing one was not filled. The by-hand CLI passes no gap source.",
+        "A blank close tonight is filled from the grouped day by the companies' own rule (`plan_fills`), refusals included, with a `price_bar_fill` row at the bar's stamp. Only tonight's session and the previous one, from their two files, never a range read (`GapSource.files_only`); the previous session's re-read also updates a stored Massive.com bar here. With no file the close stays missing; Admin's closing-price line names it either way, with the reason a missing one was not filled. The by-hand CLI passes no gap source.",
         "The split list is read only for the fill's refusals: no split scaling, no revert hold, no all-or-nothing gate. An older benchmark bar is never re-versioned by a pass. A failed pull counts in `benchmark_errors`, the leg raising sets `benchmark_leg_failed`; both reach the health page."
       ],
       invariants: ["#1 No lookahead", "#7 Inverse loudness"],
-      code: ["backend/pipeline/ingest_benchmarks.py::ingest_benchmarks", "backend/pipeline/ingest_benchmarks.py::plan_benchmark_bars", "backend/ingest/prices/gap_fill.py::tonight_only", "backend/securities/benchmarks.py::BENCHMARKS"]
+      code: ["backend/pipeline/ingest_benchmarks.py::ingest_benchmarks", "backend/pipeline/ingest_benchmarks.py::plan_benchmark_bars", "backend/ingest/prices/gap_fill.py::files_only", "backend/securities/benchmarks.py::BENCHMARKS"]
     },
 
     // STAGE 2
@@ -344,7 +345,8 @@ window.FLOWCHART_DATA = {
       details: [
         "Refused with a reason: before the newest split's first session (`before_split`), on or after a pending split's (`pending_split`), an older session with no split in force (`no_split`), an older session past the window while the vendor serves again (`outside_window`), a tape already `tape_stale_days` old whose restart is the steward's (`stopped_tape`, scope `tonight`), Massive.com has no bar or zero volume (`no_trade`), not read (`not_read`). The nightly keeps no record of a refusal; only `pipeline.fill_price_gaps` (dry run by default) lists them. The hole itself shows as a missing close if it was caught on its own session's night (`MON`), and, when Massive.com traded that session that night, a cross-check `vendor_gap`.",
         "Yahoo's own re-pull also fills a hole: the nightly re-pulls the series, and a bar Yahoo later serves for a session the store lacks is appended as new information, not a restatement.",
-        "Scope `split` drops tonight's rule; scope `all` fills any such session, older holes by range read; `off` or no `MASSIVE_API_KEY` means no fill. The fast lane and the onboarding job pass no gap source."
+        "The previous session's hole is filled from its file read again tonight (`fetch_reread`), under scopes `tonight` and `all` and the same refusals, with reason `reread`: a symbol that was late in Massive.com's first file.",
+        "Scope `split` drops tonight's rule and the previous session's; scope `all` fills any such session, older holes by range read; `off` or no `MASSIVE_API_KEY` means no fill. The fast lane and the onboarding job pass no gap source."
       ],
       invariants: ["#9 Recall is sacred", "#6 Explainability"],
       code: ["backend/ingest/prices/gap_fill.py::wanted", "backend/ingest/prices/gap_fill.py::plan_fill", "backend/ingest/prices/gap_fill.py::default_gap_source"]
@@ -386,12 +388,13 @@ window.FLOWCHART_DATA = {
       kicker: "MASSIVE.COM · RAW BAR", title: "Massive.com Fills the Hole", sub: "massive_bars · grouped day or one range read",
       summary: "Tonight's session comes from the grouped day already fetched (no request); an older one costs one range read per company, at most 10 companies a night, the rest deferred. The raw bar joins the pull after the settle guards and before the normalizer, which treats it as post-split and never rescales it.",
       details: [
-        "Each fill writes a `price_bar_fill` row naming the exact bar version it explains: source `massive`, vendor symbol, raw close and volume, factor (1 when filled; a rescaled bar's row is copied with the split's factor) and reason (`split_window`, `vendor_silent`, `tonight`, `all`).",
+        "Each fill writes a `price_bar_fill` row naming the exact bar version it explains: source `massive`, vendor symbol, raw close and volume, factor (1 when filled; a rescaled bar's row is copied with the split's factor) and reason (`split_window`, `vendor_silent`, `tonight`, `reread`, `all`).",
+        "The previous session's file is read once more a night (`fetch_reread`, one request). A stored Massive.com bar of that session whose price or volume differs gets one new version with its own `price_bar_fill` row, and stays protected (`plan_reread`). A bar that is Yahoo's is never touched.",
         "Fail-open: a Massive.com fault costs only the fill (`fill_error`); the vendor's bars still land. A stored bar is never replaced by a fill.",
         "With `price_protect_massive` off, Yahoo's next close for the session replaces the fill. On, the bar stays, Yahoo's answers are appended to `price_bar_vendor_read`, and split evidence reads its first print there. A listed split rescales a protected bar with its history and its fill row is copied to the new version."
       ],
       invariants: ["#6 Explainability", "#9 Recall is sacred"],
-      code: ["backend/ingest/prices/gap_fill.py::GapSource", "backend/ingest/massive_bars.py::MassiveBarSource", "backend/ingest/prices/ingest_security.py::plan_fills", "backend/ingest/prices/ingest_security.py::record_fills", "backend/ingest/prices/vendor_read.py::record_vendor_reads"]
+      code: ["backend/ingest/prices/gap_fill.py::GapSource", "backend/ingest/massive_bars.py::MassiveBarSource", "backend/ingest/prices/ingest_security.py::plan_fills", "backend/ingest/prices/ingest_security.py::plan_reread", "backend/ingest/prices/ingest_security.py::record_fills", "backend/pipeline/tape_crosscheck.py::fetch_reread", "backend/ingest/prices/vendor_read.py::record_vendor_reads"]
     },
     {
       id: "FIRSTN", stage: "S4", kind: "process", x: 796, y: 1160, w: 300, h: 88,
@@ -453,12 +456,13 @@ window.FLOWCHART_DATA = {
       summary: "Four monitors read what tonight's legs stored; none writes a bar. Missing closes, the Massive.com cross-check, the split-basis scan and unlisted split-shaped jumps.",
       details: [
         "Missing closes (`run_missing_closes`): every live basket company with no close for tonight's session, judged on every scheduled session settled at the run. Quiet count nightly; loud on Admin once still missing after a later session's pass, and the same night when more than 10% of the judged companies have no close; never paged. Stale, onboarding and tape-less companies are left out. Only tonight's session is judged for a new entry: an entry is carried forward until the bar arrives, the tape reads stale or the name leaves the basket, and a hole not caught on its own night never enters the list. Beside it, the companies whose close for the session came from Massive.com are counted and the first few named, loud past the same 10% (never the cron verdict). A name whose leg failed (a 404 included) is listed with reason `fetch_error`.",
-        "Cross-check (`run_tape_crosscheck`): what Yahoo itself answered for tonight against Massive.com's raw grouped day. Its close agrees, or `disagree` (log ratio past `tape_crosscheck_tolerance`, default 0.02, and more than a cent apart); with no close, its last price that day is compared instead (`by_quote`); with neither, `one_source`. Also `no_trade`, `unmapped`, and `vendor_gap` (Massive.com traded, nothing stored). A close the fill took from that file is never read as Yahoo's word. A stale price row whose symbol traded tonight is a vendor gap, not a rename. An earlier night's finding is carried until Yahoo's stored close for that night agrees, or its newest recorded one beside a protected bar.",
+        "Cross-check (`run_tape_crosscheck`): what Yahoo itself answered for tonight against Massive.com's raw grouped day. Its close agrees, or `disagree` (log ratio past `tape_crosscheck_tolerance`, default 0.02, and more than a cent apart); with no close, its last price that day is compared instead (`by_quote`); with neither, `one_source`. Also `no_trade`, `unmapped`, and `vendor_gap` (Massive.com traded, nothing stored). A close the fill took from that file is never read as Yahoo's word. A stale price row whose symbol traded tonight is a vendor gap, not a rename. An earlier night's finding is carried until Yahoo's stored close for that night agrees, or its newest recorded one beside a protected bar. A finding of the previous session is judged on that session's file read again (`on_reread`), and names Massive.com's first close when it changed; a finding on a bar that is Massive.com's own stays open, unless Yahoo's own close is recorded beside it.",
+        "What the second read changed is one quiet line in Admin's Record freshness block, under the missing closes (`massive_reread`): bars updated, late closes filled, bars left alone or skipped, or that the read failed.",
         "Split basis (`run_split_scan`): a stored tape mixing two split bases (an island, a cliff, a flap); flag only; a new defect is named on the run's health lines.",
         "Jumps (`run_jump_scan`): a split-shaped step the split-night hold released after 3 sessions with no split listed near it goes to Admin Splits and one quiet line, never a page."
       ],
       invariants: ["#7 Inverse loudness", "#9 Recall is sacred", "WB#3 Honest loudness"],
-      code: ["backend/pipeline/missing_closes.py::run_missing_closes", "backend/pipeline/tape_crosscheck.py::run_tape_crosscheck", "backend/pipeline/split_basis.py::run_split_scan", "backend/pipeline/split_jumps.py::run_jump_scan"]
+      code: ["backend/pipeline/missing_closes.py::run_missing_closes", "backend/pipeline/tape_crosscheck.py::run_tape_crosscheck", "backend/pipeline/tape_crosscheck.py::on_reread", "backend/pipeline/massive_reread.py::reread_run", "backend/pipeline/split_basis.py::run_split_scan", "backend/pipeline/split_jumps.py::run_jump_scan"]
     },
     {
       id: "ADMIN", stage: "S5", kind: "ui", x: 796, y: 1510, w: 300, h: 88,
@@ -686,6 +690,11 @@ window.FLOWCHART_DATA = {
     { stage: "Split list", name: "Distribution set-aside", cond: "Forward, under the factor, Massive.com only, no filing about a split", out: "Set aside automatically, listed grayed", dial: "Settings.split_distribution_auto_set_aside, split_distribution_max_factor", node: "SDEC" },
     { stage: "Split list", name: "In force", cond: "`confirmed`, or `announced` with the first session on or before the market day", out: "Applied by every reader; anything else rescales nothing", dial: "Fixed", node: "SLIST" },
     { stage: "Fill", name: "Gap-fill scope", cond: "A settled hole after the first bar; scope `tonight`: tonight's session, or within the window of the newest split, or vendor silent since", out: "Massive.com's raw bar fills it, or the refusal is listed", dial: "Settings.price_gap_fill, price_gap_fill_split_sessions, price_gap_fill_max_names", node: "DGAP" },
+    { stage: "Fill", name: "Previous session read again", cond: "`price_gap_fill` not `off`; the session before the as-of on the market calendar (Monday reads Friday's). One request; a failed or empty read changes nothing, keeps nothing and never pages", out: "The re-read is kept beside the first read, and one function (`MassiveBarSource`) picks the copy: the re-read when there is one, else the first. So tonight's cross-check gets tonight's first read (the only copy yet); a carried finding of the previous session, its hole and its stored Massive.com bar get the re-read", dial: "Settings.price_gap_fill", node: "GFILL" },
+    { stage: "Fill", name: "Update a stored Massive.com bar", cond: "The previous session's newest version is a Massive.com fill Yahoo does not replace tonight; the re-read traded it and its close or volume differs at all (by 0.5% of the close or 5% of the volume when Yahoo returned no bars; open, high and low alone never write a version); no split in force after the session, no split factor on the fill row; with `price_protect_massive` on, no unlisted move counted tonight for any protected bar of the company", out: "One new version, its `price_bar_fill` row holding the re-read's raw values, factor 1 and the fill's own reason; still protected. Otherwise nothing is written, and the pass counts why, a company whose price step failed as skipped", dial: "Under every fill scope", node: "GFILL" },
+    { stage: "Fill", name: "The recorded Yahoo pair after an update", cond: "`price_protect_massive` on, and the re-read updated the bar", out: "A new pair is recorded only when either close moved 0.5% or Yahoo's volume 5%; otherwise the older pair stays, and its Massive.com close can be the first read's", dial: "Fixed (CLOSE_TOL, VOLUME_TOL)", node: "GFILL" },
+    { stage: "Fill", name: "Late symbol", cond: "The previous session is a hole, the re-read traded it, scope `tonight` or `all`, and no refusal holds (a split in force after it, a pending split on or before it, a stopped tape, no earlier price, no trade in the file). An unlisted move does not block it", out: "Filled from the re-read with reason `reread`, counted apart from tonight's fills; no range request", dial: "Settings.price_gap_fill", node: "DGAP" },
+    { stage: "Fill", name: "When a re-read bar counts from", cond: "The public clock (`db/public_clock.py`)", out: "An updated version counts from when it was stored; a late first version from its session's settle. A replay as of the first night sees the first volume. A recorded call never changes; later nights read the new volume", dial: "Fixed", node: "STORE" },
     { stage: "Scale", name: "Normalize a run", cond: "Store continuous at a local edge, boundary agrees, 90% of the run matches", out: "Run rescaled or divided back; else passes as served", dial: "Fixed (RUN_MATCH_SHARE, BOUNDARY_MIN_FACTOR)", node: "NORM" },
     { stage: "Scale", name: "First night", cond: "No stored bar on or after the split, store RAW across it, factor x3 or more", out: "Whole pre-split history rescaled, guarded", dial: "Fixed (FIRST_NIGHT_MIN_FACTOR)", node: "FIRSTN" },
     { stage: "Restate", name: "Restatement compare", cond: "Newest 3 sessions exact; older past 0.5% close or 5% volume", out: "New version; a revert set is held whole", dial: "Fixed (RECENT_SESSIONS, CLOSE_TOL, VOLUME_TOL)", node: "DOVER" },
@@ -693,6 +702,7 @@ window.FLOWCHART_DATA = {
     { stage: "Restate", name: "Protected bar", cond: "`price_protect_massive` on (off by default) and the session's newest stored version is a Massive.com fill", out: "Yahoo's bar for that session leaves the pull before the compare and is kept in `price_bar_vendor_read`; the stored bar stays. Off: Yahoo's next differing close or volume replaces the fill as a new version", dial: "Settings.price_protect_massive", node: "DOVER" },
     { stage: "Guard", name: "All or nothing", cond: "Pre-split writes leave one scale, no split-sized step, the split-basis rules clean, provenance written", out: "One stamp, or none of tonight's pre-split writes", dial: "Fixed", node: "DGUARD" },
     { stage: "Monitor", name: "Cross-check disagreement", cond: "Log ratio of Yahoo's close (or its last price that day) to Massive.com's raw close past the tolerance", out: "`disagree` row, display only", dial: "Settings.tape_crosscheck, tape_crosscheck_tolerance", node: "MON" },
+    { stage: "Monitor", name: "A finding and the re-read", cond: "An open finding of the previous session whose Massive.com close the re-read changed", out: "Judged on the new close; the row names the first one, and the run counts those judged again and closed. Yahoo's own close, stored or recorded, is what is judged; its last price counts only while the session has no stored close. On a bar that is itself Massive.com's, with no Yahoo close recorded, the finding stays open and shows the updated close beside Yahoo's last price: Massive.com never settles its own finding", dial: "Settings.tape_crosscheck_tolerance", node: "MON" },
     { stage: "Benchmark", name: "Benchmark restatement window", cond: "Exact compare over the newest settled sessions", out: "Revised bars re-versioned; older ones never", dial: "Settings.benchmark_restate_window", node: "T_BENCH" }
   ],
   codeRows: [
@@ -746,11 +756,18 @@ window.FLOWCHART_DATA = {
       ]
     },
     limits: [
-      "Every stored bar except a filled hole comes from one free, unofficial, uncontracted vendor (Yahoo). Massive.com reads are fail-open and capped: one split-reference request a pass, at most `price_gap_fill_max_names` range reads a night for fills.",
+      "Every stored bar except a filled hole comes from one free, unofficial, uncontracted vendor (Yahoo). Massive.com reads are fail-open and capped: one split-reference request and two whole-market files a pass (tonight's, and the previous session's again), at most `price_gap_fill_max_names` range reads a night for fills.",
       "The nightly fill reaches tonight's session and holes inside its window around a split (scope `tonight`); an older hole with no split nearby stays a hole until `pipeline.fill_price_gaps --since` or scope `all`.",
       "The fast lane and the onboarding job run no split detection and no gap fill. A joining name's split list comes from the onboarding batch's split-history step or the next nightly.",
       "A first night moves only splits of x3 or more. A smaller split depends on the vendor's own re-base being normalized; the split-basis monitor and `pipeline.repair_split_basis` catch a store left off scale.",
-      "Benchmarks skip split scaling, the revert hold and the guard, and are filled for tonight's session only.",
+      "Benchmarks skip split scaling, the revert hold and the guard, and are filled for tonight's session and the previous one only, from the two files.",
+      "The previous session's file is read again once, on the next session's pass. A revision Massive.com makes later is never picked up, nor is one for a company no thesis walked that night. A session that agreed in the cross-check is not judged again when its close changes.",
+      "What the second read changed shows in Admin's Record freshness block, one quiet line under the missing closes and the closes filled from Massive.com.",
+      "After several missed nights only the latest previous session is read again. A pass run again for an older session takes that session's re-read copy as its own file.",
+      "With `price_protect_massive` off, a later Yahoo close that matches the first read but not the update can be held one night as a revert, once the session is older than the newest 3.",
+      "A file never read on its own night (Massive.com down, or no pass) is read for the first time by the next pass. It fills holes and updates only a bar a range read stored near a split, and the Admin line says it was the first read.",
+      "A bar the re-read may not update because the history made an unlisted move or a split is in force after its session keeps the first read's volume for good: no later pass reads that file again. The unlisted-move rule applies each night while that count stands, to updates only, never to a late fill.",
+      "Every stored version of a bar dated before a later listed split counts from its session's settle, so a replay from before that split then sees the updated volume on the first night too.",
       "`price_protected_scale` on Admin's Skipped filings card counts, per company, four kinds of protected session: unlisted (at least three different sessions share one move, within 3% and four in five agreeing, of about 5% or more that is no listed factor), unclear (the bar lacks a listed split and no observed move says to follow it), revised (its fill factor is no longer a product of listed splits), and Yahoo's answers not recorded (the scale it answered on is not settled).",
       "Unclear includes a bar that is only waiting for Yahoo to re-base, a session filled after its neighbors were re-based, one Yahoo first priced after its re-base, and a tape where fewer than three sessions can be compared. The first clears itself; no nightly pass clears the others. The operator's `pipeline.repair_split_basis` does, unless it refuses the company: a split as small as 3-for-2 can be too close to call for it, and the bar then stays as it is and counted.",
       "With `price_protect_massive` on, a split no source has listed leaves a step at a protected bar until it is listed: Yahoo's re-based bars land around it and it stays on the old scale, because only a listed split's factor is ever applied. Meanwhile it is counted as unlisted when three sessions moved together. With fewer, or a smaller move, there is no such row, and Yahoo's answer for the session, once it gives one, shows as a cross-check disagreement of the split's size. When Yahoo's own answers for three or more protected sessions made the move, tonight's are not recorded, so it stays readable. A step of x1.8 or more on inverse volume can also reach the split-basis monitor, and one of x3 or more the Splits panel's unlisted jumps. The first pass after the split is listed rescales the bar, if its neighbors' move is on record or Yahoo's was left unrecorded.",
@@ -774,7 +791,10 @@ window.FLOWCHART_DATA = {
       "Yahoo revises the close of a bar from two weeks ago by 3%. What is stored, and does a call replayed as of last week see the new close?",
       "Yahoo returns a 404 for my name every night from tonight. What happens to its tape, and where and when does it show?",
       "With `price_protect_massive` on, Yahoo answers tonight for a session whose stored bar came from Massive.com, 4% away from it. What is stored, where is Yahoo's answer kept, where does the disagreement show and until when, and what would a 1-for-2 reverse split next week do to that bar?",
-      "Massive.com's grouped day disagrees with the close Yahoo sent tonight for one name, and Yahoo sent no close at all for another. What is each checked against, does either change the stored close or the call, and where is it shown?"
+      "Massive.com's grouped day disagrees with the close Yahoo sent tonight for one name, and Yahoo sent no close at all for another. What is each checked against, does either change the stored close or the call, and where is it shown?",
+      "Last night's close for a name was stored from Massive.com, and tonight Massive.com's file for that session has 12% less volume. What is stored, what does a replay as of last night see, does last night's recorded call change, and what does tonight's call read?",
+      "Friday's file was never read because Massive.com was down. What does Monday's pass ask for, what can it store for Friday, and what does Admin say?",
+      "Last night Yahoo's last price disagreed with the Massive.com close that was stored, and tonight's second read of that file moves the close to Yahoo's price. Does the disagreement close, and why?"
     ],
     related: [
       "- Interactive flowchart: [price-data.html](./price-data.html)",

@@ -84,6 +84,14 @@ describe("TapeCrossCheck", () => {
     expect(sent.textContent).not.toContain("sent no close");
   });
 
+  it("names Massive.com's first close when a later read of that night's file changed it", () => {
+    const rows = [row("REREAD", "disagree", { ours: 12, massive: 11, first_massive: 10 }), row("SAME", "disagree", { ours: 12, massive: 10 })];
+    render(<TapeCrossCheck cc={cc({ disagree: 2, rows })} />);
+    const [reread, same] = screen.getAllByTestId("adm-xc-row");
+    expect(reread.textContent).toContain("Massive.com first said");
+    expect(same.textContent).not.toContain("first said");
+  });
+
   it("puts the counts first when it found something, never loud", () => {
     render(<TapeCrossCheck cc={FOUND} />);
     const el = screen.getByTestId("adm-crosscheck");

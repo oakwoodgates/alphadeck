@@ -549,6 +549,8 @@ def test_the_judged_set_is_the_missing_close_checks_and_stale_rows_are_the_open_
 
 
 ARTIFACT_KEYS = {
+    "reread_changed",
+    "reread_closed",
     "evaluated",
     "status",
     "note",

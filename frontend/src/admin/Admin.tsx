@@ -449,6 +449,11 @@ function MissingClosesBlock({ mc }: { mc: AdminMissingClosesOut }) {
           {mc.filled_line}
         </div>
       )}
+      {mc.reread_line && (
+        <div className="adm-line adm-quiet" data-testid="adm-reread-closes">
+          {mc.reread_line}
+        </div>
+      )}
     </>
   );
 }

@@ -135,7 +135,8 @@ sits behind `ingest/prices/source.py`'s `PriceSource` ([DATA_SOURCES](DATA_SOURC
    evidence; a later vendor close re-versions it in step 5, unless it is protected
    ([below](#protecting-a-massivecom-bar)). Tonight's session reads the nightly's grouped day;
    an older one is one range read, at most `price_gap_fill_max_names` a night, the rest deferred. Admin counts
-   tonight's fills ([FEED_MONITORS](FEED_MONITORS.md), "Missing closes"). A session whose
+   tonight's fills ([FEED_MONITORS](FEED_MONITORS.md), "Missing closes"). The previous session's hole is filled too,
+   from its file read again ([below](#reading-the-previous-session-again)). A session whose
    Massive.com row cannot be read stays empty and is a `price_fill_unread` row on Admin's Skipped filings card.
 4. **Split normalization** (`split_normalize.py`): each vendor bar dated before a split in force is put on the
    split list's scale before storing. A run of bars is rescaled only when the store's own boundary proves the
@@ -182,6 +183,42 @@ Scoreboard's IWM comparison and the dashboards, never a call.
 Fundamentals are stamped at the database clock once per company batch and dated by their filing; the table's
 natural key is one version per filing plus re-parses (migrations 0057, 0060), and
 `db/bitemporal.first_knowable_versions` picks the latest filing. Rules: [DATA_SOURCES](DATA_SOURCES.md).
+
+### Reading the previous session again
+
+Massive.com revises a session's file after the nightly's read, mostly the volume. So each pass asks once more for the
+previous session's file (`tape_crosscheck.fetch_reread`, one request, while `price_gap_fill` is not `off`; the
+session before the as-of on the market calendar, so Monday reads Friday's) and brings what was stored from it up to
+date (`ingest_security.plan_reread`, reason and counts in `gap_fill.py`):
+
+- **A stored Massive.com bar** whose close or volume differs at all gets one new version (by 0.5% or 5% when Yahoo
+  returned no bars; open, high and low alone never write one) and its own
+  `price_bar_fill` row: the re-read's raw values, factor 1, the fill's own reason. This holds under every fill scope.
+  The bar stays protected. A new Yahoo pair is recorded beside it only when either close moved 0.5% or Yahoo's volume
+  5%; otherwise the older pair stays, and its Massive.com close can be the first read's. A bar whose newest version is Yahoo's, or that Yahoo's replaces tonight, is never touched.
+- **A hole** (a symbol that was not in the first read) is filled under scopes `tonight` and `all`, from this file only
+  and under step 3's refusals, with reason `reread`. It is not counted among tonight's fills.
+- **Left alone:** a session with a split in force after it, a bar whose fill row carries a split factor, and a company
+  with an unlisted move counted tonight on any protected bar (`split`: the raw file may be on another scale, and a
+  new version would hide the move; protection on only, and only updates, not late fills); a symbol with no trade in the
+  re-read (`no_bar`); a stored Massive.com bar whose company's price step failed (`skipped`).
+
+The re-read is kept beside the first read (`<session>.reread.json`), so what the first night saw stays on disk.
+`MassiveBarSource` alone chooses: every reader of a session's file gets the re-read when there is one, else the first
+read. A pass run again the same night reads that copy, makes no request and appends nothing, and a pass
+run again for that older session takes the re-read copy as its own file. A read that fails, or
+comes back empty, changes nothing, keeps nothing and never pages. A file never read on its own night is read for the
+first time here: it fills holes, updates only a bar a range read stored near a split, and the line says so.
+
+An updated bar is a correction: it counts from when it was stored, so a replay as of the first night still sees the
+first volume (except for a bar dated before a later listed split, whose every version counts from its session's
+settle). A late fill is a first version and counts from its session's settle. A recorded call never changes; a later
+night's call reads the new volume.
+
+Counts are on the run record (`massive_reread`, `pipeline/massive_reread.py`) and one quiet line on Admin
+([ADMIN](ADMIN.md)). Not covered: a revision Massive.com makes after this second read, a company no thesis walked
+tonight, and, after several missed nights, any session but the latest previous one. With protection off, a later Yahoo
+close that matches the first read but not the update reads as a revert, and step 5 can hold it one night.
 
 ### Protecting a Massive.com bar
 
@@ -240,12 +277,13 @@ row; prod had none on 2026-12-25.
   `backfill_splits.tapes_at`). The tape cross-check judges the newest row's two closes and carries a disagreement until it agrees
   ([FEED_MONITORS](FEED_MONITORS.md), "The tape cross-check").
 - **Where it is enforced.** `eod_loader.ingest_prices`, the one writer of `fact_price_eod`, raises `ProtectedBar` for
-  a row that would replace a protected bar, unless the caller passes `rescale`. The callers:
+  a row that would replace a protected bar, unless the caller passes `rescale` or `reread` (the
+  [re-read](#reading-the-previous-session-again), Massive.com's own newer bar). The callers:
 
 | Writer | A protected bar |
 |---|---|
-| The price leg: nightly, `pipeline.ingest_thesis`, onboarding and the fast lane, the Workbench pull, `pipeline.fill_price_gaps` | Kept; only a live re-pull records Yahoo's answer. A split rescales it |
-| The benchmark leg (`pipeline.ingest_benchmarks`) | Kept, Yahoo's answer recorded. Never rescaled: this leg applies no split |
+| The price leg: nightly, `pipeline.ingest_thesis`, onboarding and the fast lane, the Workbench pull, `pipeline.fill_price_gaps` | Kept; only a live re-pull records Yahoo's answer. A split rescales it; the nightly's re-read updates it |
+| The benchmark leg (`pipeline.ingest_benchmarks`) | Kept, Yahoo's answer recorded; the re-read updates it. Never rescaled: this leg applies no split |
 | `pipeline.repair_benchmark_bars` | Kept, reported `protected` |
 | `pipeline.seed` | Never reached: it adds only dates with no bar |
 | `pipeline.repair_split_basis`, its `--revoke` included | Rescaled, or put back on its prior values, never replaced by Yahoo's; still protected. A `--revoke` of a write that had replaced a fill makes the bar Massive.com's again |

@@ -15,8 +15,10 @@ from datetime import date, datetime, timedelta, timezone
 import pytest
 
 from pipeline import daily
+from pipeline import tape_crosscheck as tc
 from pipeline.cron_run_log import write_cron_run_log
 from pipeline.ingest_thesis import NameResult
+from pipeline.massive_reread import RereadRun
 from pipeline.missing_closes import (
     BENCHMARK_WHY,
     Facts,
@@ -34,7 +36,7 @@ def _at(d: date) -> datetime:
     return datetime(d.year, d.month, d.day, 22, 30, tzinfo=timezone.utc) + timedelta(hours=4)
 
 
-def _artifact(d: date, mc: MissingCloses, *, at: datetime | None = None):
+def _artifact(d: date, mc: MissingCloses, *, at: datetime | None = None, **kw):
     at = at or _at(d)
     path = write_cron_run_log(
         [daily.ThesisRunResult(thesis_id=uuid.uuid4(), name="T", recorded=True, edgar_fetches=88)],
@@ -43,6 +45,7 @@ def _artifact(d: date, mc: MissingCloses, *, at: datetime | None = None):
         started_at=at,
         finished_at=at + timedelta(minutes=2),
         missing_closes=mc,
+        **kw,
     )
     assert path is not None
 
@@ -463,3 +466,36 @@ def test_two_reasons_are_each_named_and_an_unknown_code_is_not_shown(client):
         .json()["missing_closes"]["line"]
         .endswith(" run · SPY had none (Massive.com's file shows no trade) · IWM had none")
     )
+
+
+def test_the_second_read_of_the_last_sessions_file_is_one_quiet_line(client):
+    _artifact(WED, _filled(0, 100))
+    assert (
+        client.get("/admin/status").json()["missing_closes"]["reread_line"] is None
+    )  # it did not run
+    tue = WED - timedelta(days=1)
+    row = tc.OpenFinding(
+        uuid.uuid4(),
+        "ZQAA",
+        "ZQAA",
+        14.0,
+        11.0,
+        kind="disagree",
+        session=tue,
+        raw=11.0,
+        first_raw=10.5,
+    )
+    _artifact(
+        WED,
+        _filled(0, 100),
+        at=_at(WED) + timedelta(minutes=30),
+        massive_reread=RereadRun(tc.STATUS_ON, tue, counts={"updated": 3, "filled": 1}),
+        tape_crosscheck=tc.TapeCrossCheck(session=WED, carried=(row,), carried_ok=True),
+    )
+    body = client.get("/admin/status").json()
+    got = body["missing_closes"]
+    assert got["reread_line"] == (
+        "Massive.com re-read · the file for Oct 20 was read again: 3 stored bar(s) updated, 1 late close(s) filled"
+    )
+    assert [r["first_massive"] for r in got["crosscheck"]["rows"]] == [10.5]
+    assert body["last_run"]["healthy"] is True

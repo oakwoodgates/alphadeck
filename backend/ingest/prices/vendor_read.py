@@ -73,6 +73,22 @@ def protected_closes(
     }
 
 
+def stored_fill(
+    conn: psycopg.Connection, security_id: UUID, d: date, *, tenant_id: UUID
+) -> dict[str, Any] | None:
+    """The fill row (``vendor_symbol``, ``factor``, ``reason``) of the session's newest stored version;
+    ``None`` when that version is not Massive.com's."""
+    with conn.cursor() as cur:
+        cur.execute(
+            "SELECT f.vendor_symbol, f.factor, f.reason FROM price_bar_fill f "
+            "WHERE f.tenant_id = %(t)s AND f.security_id = %(s)s AND f.d = %(d)s AND f.bar_recorded_at = ("
+            "SELECT max(p.recorded_at) FROM fact_price_eod p "
+            "WHERE p.tenant_id = %(t)s AND p.security_id = %(s)s AND p.d = %(d)s)",
+            {"t": tenant_id, "s": security_id, "d": d},
+        )
+        return cur.fetchone()
+
+
 def carry_fills(
     conn: psycopg.Connection,
     security_id: UUID,

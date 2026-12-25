@@ -156,7 +156,7 @@ After the per-thesis loop, the nightly pass runs its scans (the order is the `ni
 ## Known limits
 
 - The short-night share counts only judged companies. A vendor outage long enough to age tapes past `tape_stale_days` moves them onto the stale-feed page and out of the count.
-- The tape cross-check re-checks an earlier finding against the Massive.com close read on its own night: a close Massive.com revises later is not read again, no click closes a finding, and one on a company that left every basket stays listed.
+- The tape cross-check re-checks an earlier finding against the Massive.com close read on its own night, or read again by the next pass (on a bar that is Massive.com's own the finding stays open and shows the updated close): a close Massive.com revises after that is not read. What that second read changed is one quiet line in Record freshness, under the missing closes. No click closes a finding, and one on a company that left every basket stays listed.
 - Massive.com's reference (`massive_ref`) is drawn only on renamed and never-priced rows of Price feed repairs; a plain stopped tape on the Overview carries it on the API with no component to draw it, and a closed tape carries none.
 - A failed auto-adopt (`rename_probe.auto_adopt_error`, or a per-name error) is in the artifact and the cron log only; the renamed row stays loud, so the name is still visible, but not the failure.
 - Faults of the called-off check, the jump scan, the Form 4/A scan, the held-row scan and the Massive.com reference read reach the cron log (and some the artifact) only. Their items stay visible because those panels read live; the failed check is not.

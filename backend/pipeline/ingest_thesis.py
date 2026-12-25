@@ -73,7 +73,7 @@ from ingest.funds.ingest_security import (
 from ingest.funds.source import FundSharesSource
 from ingest.prices.eod_loader import latest_bar_date
 from ingest.prices.gap_fill import GapSource
-from ingest.prices.ingest_security import BarsResult, ingest_bars_for_security
+from ingest.prices.ingest_security import BarsResult, ingest_bars_for_security, reread_skipped
 from ingest.prices.source import PriceSource, VendorAnswer, YahooPriceSource
 from ingest.prices.split_normalize import (
     DIVIDE_BACK_REASONS,
@@ -164,6 +164,9 @@ class NameResult:
     price_fill_split: str | None = None
     price_fill_deferred: bool = False
     price_fill_error: str | None = None
+    # what the previous session's re-read did to its bar (``BarsResult.reread``), counted for the pass
+    # (``massive_reread``)
+    price_reread: str | None = None
     # what the price vendor itself answered, before any fill (``BarsResult.answer``), for the tape cross-check;
     # None = the leg did not run or failed. Never stored, never on the run artifact
     price_answer: VendorAnswer | None = None
@@ -1099,6 +1102,7 @@ def _ingest_one(
     px_fill_deferred = False
     px_fill_error: str | None = None
     px_answer: VendorAnswer | None = None
+    px_reread: str | None = None
     px_not_found = False
     try:
         bars = timed("price")(ingest_bars_for_security)(  # the price leg's wall time
@@ -1129,12 +1133,14 @@ def _ingest_one(
         px_fill_deferred, px_fill_error = bars.fill_deferred, bars.fill_error
         px_answer = bars.answer
         conn.commit()
+        px_reread = bars.reread
         skips.extend(price_skips(bars, sec))
     except Exception as e:  # noqa: BLE001
         conn.rollback()
         errs.append(f"price: {e}")
         leg_errs.append(("price", str(e)))
         px_not_found = _is_not_found(e)  # a FACT (the vendor 404'd), judged in pipeline.daily
+        px_reread = reread_skipped(conn, sec.id, gap_source, tenant_id=tenant_id)
     # THE TAPE EDGE: read AFTER the price leg so an appended tail counts, and OUTSIDE its
     # try/except so a name whose price leg FAILED still reports where its stored tape actually ends (a
     # failing name and a dead tape are different facts; the monitor must see both). See `_tape_edge`.
@@ -1193,6 +1199,7 @@ def _ingest_one(
         price_fill_deferred=px_fill_deferred,
         price_fill_error=px_fill_error,
         price_answer=px_answer,
+        price_reread=px_reread,
         fund_shares_appended=fs_appended,
         fund_shares_reversioned=fs_reversioned,
         form8k_appended=f8k_appended,

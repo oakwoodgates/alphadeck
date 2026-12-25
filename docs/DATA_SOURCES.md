@@ -152,7 +152,7 @@ The live source is Yahoo's chart API: free, no key, unofficial and uncontracted.
 `PriceSource` seam (`ingest/prices/source.py`), so a new vendor is a new adapter; `YahooPriceSource` is the
 default and `StooqPriceSource` a fallback whose live endpoint is now gated. Massive.com's raw bars are a nightly
 cross-check ([FEED_MONITORS](FEED_MONITORS.md)) and fill tonight's session, or one around a split, that Yahoo served no
-close for ([INGEST](INGEST.md)).
+close for ([INGEST](INGEST.md)). The previous session's file is read once more each night, because Massive.com revises it.
 
 - The stored close is Yahoo's `quote.close`: split-adjusted, not dividend-adjusted. Yahoo re-bases a history on
   a split, but not always stably, so the price leg puts every bar on the scale of Alpha Deck's own split list

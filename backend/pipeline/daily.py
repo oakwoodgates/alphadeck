@@ -117,6 +117,8 @@ from pipeline.insider_hold_scan import HoldScan, previous_hold_keys, run_hold_sc
 from pipeline.insider_hold_scan import report_lines as hold_report_lines
 from pipeline.massive_evidence import ReferenceRun, run_massive_reference
 from pipeline.massive_evidence import report_lines as massive_reference_report_lines
+from pipeline.massive_reread import KEY as MASSIVE_REREAD_KEY
+from pipeline.massive_reread import RereadRun, reread_line, reread_run
 from pipeline.missing_closes import MissingCloses, benchmark_reasons, run_missing_closes
 from pipeline.missing_closes import report_lines as missing_close_report_lines
 from pipeline.name_errors import NameIngestError, dedup_name_errors, name_errors_of
@@ -151,10 +153,12 @@ from pipeline.split_jumps import JumpScan, run_jump_scan
 from pipeline.split_jumps import report_lines as jump_report_lines
 from pipeline.successor_cik import SuccessorScan, previous_successor_keys, run_successor_scan
 from pipeline.successor_cik import report_lines as successor_report_lines
+from pipeline.tape_crosscheck import STATUS_OFF as TAPE_FETCH_OFF
 from pipeline.tape_crosscheck import (
     GroupedFetch,
     TapeCrossCheck,
     fetch_grouped,
+    fetch_reread,
     run_tape_crosscheck,
 )
 from pipeline.tape_crosscheck import report_lines as tape_crosscheck_report_lines
@@ -1317,6 +1321,8 @@ class DailyPassOutcome:
     # raw grouped day (a count per class, the disagreements, closes we lack, stale rows that traded tonight) —
     # computed ONCE in the pass, so the artifact, the printed report and the Admin poll agree. Never paged.
     tape_crosscheck: TapeCrossCheck = field(default_factory=TapeCrossCheck)
+    # the previous session's Massive.com file read once more (``pipeline/massive_reread.py``): what it changed
+    massive_reread: RereadRun = field(default_factory=RereadRun)
     # the pass's own steps that failed while it carried on (``pipeline/failed_steps.py``): step -> what failed
     failed_steps: dict[str, str] = field(default_factory=dict)
     # the fundamentals refresh's per-company outcome and what it pages (``pipeline/fundamentals_failures.py``),
@@ -1376,18 +1382,23 @@ class DailyPassOutcome:
             "split_detect": self.split_detect,
             "missing_closes": self.missing_closes,
             "tape_crosscheck": self.tape_crosscheck,
+            "massive_reread": self.massive_reread,
             "fundamentals": self.fundamentals,
             "failed_steps": self.failed_steps,
         }
 
 
-def build_gap_source(grouped: GroupedFetch | None, *, allow_live: bool) -> GapSource | None:
-    """W6-3b — the pass's price gap fill context (``gap_fill.default_gap_source``) over tonight's grouped day, or
-    ``None`` (off, no key, or a fault reading the settings: printed, never raised — the pass fills nothing).
+def build_gap_source(
+    grouped: GroupedFetch | None, *, allow_live: bool, reread: GroupedFetch | None = None
+) -> GapSource | None:
+    """W6-3b — the pass's price gap fill context (``gap_fill.default_gap_source``) over tonight's grouped day and
+    the previous session's ``reread``, or ``None`` (off, no key, or a fault reading the settings: printed, never raised — the pass fills nothing).
     """
     try:
         return default_gap_source(
-            tonight=grouped.day if grouped is not None else None, allow_live=allow_live
+            tonight=grouped.day if grouped is not None else None,
+            allow_live=allow_live,
+            reread=reread.day if reread is not None else None,
         )
     except Exception as e:  # noqa: BLE001 — a fill that cannot start never costs the pass
         print(f"WARNING: price gap fill off for this pass: {type(e).__name__}: {e}")
@@ -1609,10 +1620,18 @@ def _run_daily_pass_locked(
     # it). Fail-open: off (no MASSIVE_API_KEY, or both switches off), not served yet (HTTP 403 before Massive.com's end
     # of day), uncached on a --no-live pass or failed is a status on the outcome. Judged after the loop.
     grouped = timed("tape_crosscheck_fetch")(fetch_grouped)(asof=asof, allow_live=allow_live)
+    # THE PREVIOUS SESSION'S FILE, READ ONCE MORE (one request): Massive.com revises a file after the night that
+    # first read it. The price legs bring the bars stored from it up to date and fill a late symbol. Fail-open:
+    # a failed read changes nothing, is counted (`pipeline/massive_reread.py`) and never pages.
+    reread = timed("massive_reread_fetch")(fetch_reread)(asof=asof, allow_live=allow_live)
+    if allow_live and reread.day is None and reread.status != TAPE_FETCH_OFF:
+        print(f"Massive.com re-read of {reread.session}: {reread.status}, {reread.note}")
     # W6-3b — THE PRICE GAP FILL's context (`ingest/prices/gap_fill.py`), built once: tonight's session reads the
     # grouped day above (no request), an older one costs one range read per name, capped per night. Fail-open:
     # off (`price_gap_fill = "off"`, no MASSIVE_API_KEY) or a fault building it is no fill, never a failed pass.
-    gap_source = timed("price_gap_fill_start")(build_gap_source)(grouped, allow_live=allow_live)
+    gap_source = timed("price_gap_fill_start")(build_gap_source)(
+        grouped, allow_live=allow_live, reread=reread
+    )
     # THE BENCHMARK TAPE (SPY, IWM), before the loop so every read of tonight sees it, and after the grouped
     # day above so a close Yahoo lacks is filled from it. Own connection, fail-open: a fault is counted and
     # paged, never the pass's. Skipped on --no-live (`python -m pipeline.ingest_benchmarks` is the manual path).
@@ -1821,7 +1840,9 @@ def _run_daily_pass_locked(
         tolerance=settings.tape_crosscheck_tolerance,
         enabled=settings.tape_crosscheck,
         protecting=settings.price_protect_massive,
+        reread=reread.day,
     )
+    massive_reread = reread_run(reread, results, bench_results, tape_crosscheck)
     # W6-4 — MASSIVE.COM'S WORD ON THE STALE PRICE ROWS (`pipeline/massive_evidence.py`): each open stale price row
     # carries what Massive.com says of its symbol (listed, active, type, delisted date) and whether it traded
     # tonight (off the grouped day above: no request). EVIDENCE, never a class. The overview is read only for a row
@@ -1987,6 +2008,7 @@ def _run_daily_pass_locked(
         jumps=jumps,
         missing_closes=missing_closes,
         tape_crosscheck=tape_crosscheck,
+        massive_reread=massive_reread,
         massive_reference=massive_reference,
         fundamentals=fundamentals,
         failed_steps=failed_steps,
@@ -3088,6 +3110,8 @@ def main(argv: list[str] | None = None) -> None:
     # W6-3a — the Massive.com cross-check: one quiet line, the disagreements named, one line per stale row that
     # traded tonight (a vendor gap, not a rename); a failed check loud. Never paged.
     for line in tape_crosscheck_report_lines(outcome.tape_crosscheck):
+        print(line)
+    if line := reread_line(outcome.massive_reread.payload()[MASSIVE_REREAD_KEY]):
         print(line)
     # W6-4 — the Massive.com reference reads for the stale rows: one quiet line when any was read, failed or left
     # for a later pass (the evidence itself is on each stale row's line above)

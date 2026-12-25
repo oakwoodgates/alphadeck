@@ -67,7 +67,7 @@ SCALARS = (
 )
 LINES = {
     "editions_nightly": ("line", "attention"),
-    "missing_closes": ("line", "loud_lines", "filled_line", "filled_loud"),
+    "missing_closes": ("line", "loud_lines", "filled_line", "filled_loud", "reread_line"),
     "editions_cut": ("line", "attention"),
     "master_refresh": ("line", "attention"),
 }
@@ -588,6 +588,7 @@ def view(payload: dict[str, Any], req: ResearchRequest) -> dict[str, Any]:
                     "loud_lines",
                     "filled_line",
                     "filled_loud",
+                    "reread_line",
                     "error",
                 ),
             )

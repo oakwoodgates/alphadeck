@@ -208,12 +208,13 @@ def ingest_prices(
     tenant_id: UUID = DEFAULT_TENANT_ID,
     recorded_at=None,
     rescale: bool = False,
+    reread: bool = False,
 ) -> int:
     """Append EOD bars to ``fact_price_eod`` (append-only), the one way in; the caller owns the
     transaction (no commit here). Returns the count appended. Raises ``ProtectedBar`` when a row would
     replace a protected Massive.com bar, unless the rows are the store's own bars put on another scale
-    (``rescale``)."""
-    if not rescale:
+    (``rescale``) or Massive.com's own newer read of them (``reread``)."""
+    if not (rescale or reread):
         refuse_protected(conn, security_id, {r["d"] for r in rows}, tenant_id=tenant_id)
     count = 0
     for r in rows:

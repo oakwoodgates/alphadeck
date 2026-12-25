@@ -94,7 +94,7 @@ window.FLOWCHART_STAMPS = {
   "price-data": {
     "state": "verified",
     "date": "2026-12-25",
-    "count": 53,
+    "count": 54,
     "changed": []
   },
   "product-map": {
@@ -153,7 +153,7 @@ window.FLOWCHART_STAMPS = {
   },
   "views-and-decisions": {
     "state": "verified",
-    "date": "2026-12-24",
+    "date": "2026-12-25",
     "count": 27,
     "changed": []
   }

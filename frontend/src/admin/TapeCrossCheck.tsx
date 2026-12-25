@@ -173,6 +173,7 @@ function CrossTable({ rows }: { rows: Row[] }) {
                   {[
                     r.by_quote ? "Yahoo sent no close: its last price that day" : null,
                     r.split_shaped ? `near the size of a listed split: ${r.split ?? "unnamed"}` : null,
+                    r.first_massive != null ? `Massive.com first said ${price(r.first_massive)}` : null,
                     r.otc ? "OTC" : null,
                   ]
                     .filter(Boolean)
@@ -257,7 +258,7 @@ export function TapeCrossCheck({ cc }: { cc: AdminTapeCrosscheckOut | null | und
         {found && (
           <div className="adm-sub">
             The check changes no price. A finding stays until Yahoo's stored close for its night agrees with the
-            Massive.com close read that night; each pass re-checks it.
+            Massive.com close read that night, or read again the next night; each pass re-checks it.
           </div>
         )}
         {stale.length > 0 && (

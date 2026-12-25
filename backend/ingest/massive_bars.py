@@ -1,10 +1,10 @@
 """Massive.com raw (as-traded) daily bars: the grouped day behind the tape cross-check, and the
-per-ticker range the price leg uses to fill sessions another vendor left without a close.
+per-ticker range the price leg uses to fill sessions Yahoo left empty.
 
-No ``MASSIVE_API_KEY`` means no source. Live reads share the Massive.com limiter; the key never
+No ``MASSIVE_API_KEY``, no source. Live reads share the Massive.com limiter; the key never
 reaches a cached or raised URL. A session not served yet raises ``NotServedYet``, a status, never
-cached. Values parse as exact decimals; an unreadable row is skipped and reported. Cache files are
-pruned after ``CACHE_KEEP_DAYS``.
+cached. Values parse as exact decimals; an unreadable row is skipped and reported. A re-read has
+its own cache file. Files are pruned after ``CACHE_KEEP_DAYS``.
 """
 
 from __future__ import annotations
@@ -44,7 +44,7 @@ _STATUS_HINTS = {
     401: " — bad MASSIVE_API_KEY",
     403: " — the key's plan does not cover this endpoint",
 }
-_CACHE_NAME = re.compile(r"^(\d{4}-\d{2}-\d{2})\.json$")
+_CACHE_NAME = re.compile(r"^(\d{4}-\d{2}-\d{2})(?:\.reread)?\.json$")
 # a range's cache file: ``<market day>__<symbol>__<start>__<end>.json`` (the day it was read names it first)
 _RANGE_NAME = re.compile(
     r"^(\d{4}-\d{2}-\d{2})__[A-Za-z0-9.]+__\d{4}-\d{2}-\d{2}__\d{4}-\d{2}-\d{2}\.json$"
@@ -77,7 +77,8 @@ class MassiveBar:
 class GroupedDay:
     """One session's grouped bars by Massive.com symbol. ``status`` is the body's (``OK`` / ``DELAYED``);
     ``skipped`` the unreadable rows, ``unread`` the symbols among them that could be read; ``live`` = read
-    from Massive.com on this call (else the cache).
+    from Massive.com on this call (else the cache). ``first_read``: a re-read of a session with no earlier
+    copy on disk.
     """
 
     session: date
@@ -86,6 +87,7 @@ class GroupedDay:
     skipped: int = 0
     live: bool = False
     unread: set[str] = field(default_factory=set)
+    first_read: bool = False
 
     def get(self, symbol: str | None) -> MassiveBar | None:
         return self.bars.get(symbol) if symbol else None
@@ -355,21 +357,57 @@ class MassiveBarSource:
         return resp.text
 
     def day(self, session: date, *, allow_live: bool) -> GroupedDay:
-        """One session's grouped bars — cache-first. Raises ``CacheMiss`` (cache-only and not cached),
-        ``NotServedYet`` (a status) or ``MassiveBarsError``."""
-        path = self._cache_dir / f"{session.isoformat()}.json"
-        if path.exists():
+        """One session's grouped bars — cache-first (``_cached``). Raises ``CacheMiss`` (cache-only and not
+        cached), ``NotServedYet`` (a status) or ``MassiveBarsError``."""
+        if (got := self._cached(session, allow_live=allow_live)) is not None:
+            return got
+        day = self._read_day(session)
+        self._keep(day, self._copy(session))
+        return day
+
+    def reread(self, session: date, *, allow_live: bool) -> GroupedDay:
+        """A past session's grouped bars read once more: one request, then its own cached copy, beside the
+        first read. A day with no bars is not kept. Raises as ``day`` does."""
+        if (got := self._cached(session, allow_live=allow_live, reread_only=True)) is not None:
+            day = got
+        else:
+            day = self._read_day(session)
+            if day.bars:
+                self._keep(day, self._copy(session, reread=True))
+        day.first_read = not self._copy(session).exists()
+        return day
+
+    def _copy(self, session: date, *, reread: bool = False) -> Path:
+        return self._cache_dir / f"{session.isoformat()}{'.reread' if reread else ''}.json"
+
+    def _cached(
+        self, session: date, *, allow_live: bool, reread_only: bool = False
+    ) -> GroupedDay | None:
+        """The one choice between a session's two copies on disk: the re-read when there is one that can be
+        read, else the first read (never under ``reread_only``). ``None`` = read it live; cache-only raises
+        ``CacheMiss`` instead."""
+        found = False
+        for path in [self._copy(session, reread=True)] + (
+            [] if reread_only else [self._copy(session)]
+        ):
+            if not path.exists():
+                continue  # quiet: the other copy, a live read or the raise below answers
+            found = True
             try:
                 return _from_compact(path.read_text(encoding="utf-8"), session=session)
-            except (ValueError, TypeError, AttributeError):  # quiet: read live below, or raised
-                if not allow_live:
-                    raise CacheMiss(
-                        f"the cached Massive.com grouped day {session.isoformat()} is unreadable"
-                    ) from None
-        if not allow_live:
+            except (ValueError, TypeError, AttributeError):  # quiet: as above
+                continue
+        if allow_live:
+            return None
+        if found:
             raise CacheMiss(
-                f"no cached Massive.com grouped day for {session.isoformat()} (live pulls disabled)"
+                f"the cached Massive.com grouped day {session.isoformat()} is unreadable"
             )
+        raise CacheMiss(
+            f"no cached Massive.com grouped day for {session.isoformat()} (live pulls disabled)"
+        )
+
+    def _read_day(self, session: date) -> GroupedDay:
         clean = grouped_url(session)
         text = self._fetch(clean)
         try:
@@ -379,10 +417,12 @@ class MassiveBarSource:
                 f"Massive.com grouped bars: unreadable body for {clean}: {self._scrub(str(e))}"
             ) from None
         day.live = True
+        return day
+
+    def _keep(self, day: GroupedDay, path: Path) -> None:
         self._cache_dir.mkdir(parents=True, exist_ok=True)
         path.write_text(_compact(day), encoding="utf-8")
         self._prune()
-        return day
 
     def bars(self, symbol: str, start: date, end: date, *, allow_live: bool) -> RangeBars:
         """One symbol's raw bars ``start..end``, cache-first per (symbol, start, end, market day): a
@@ -425,7 +465,7 @@ class MassiveBarSource:
 
     def _prune(self, directory: Path | None = None, pattern: re.Pattern[str] = _CACHE_NAME) -> None:
         """Remove the cached files of days more than ``keep_days`` before today (only names ``pattern`` reads:
-        ``<date>.json`` for a grouped day, ``<day>__<symbol>__<start>__<end>.json`` for a range)."""
+        a grouped day's two copies, ``<day>__<symbol>__<start>__<end>.json`` for a range)."""
         cutoff = self._today() - timedelta(days=self._keep_days)
         for p in (directory or self._cache_dir).iterdir():
             m = pattern.match(p.name)

@@ -13,9 +13,9 @@
 window.FLOWCHART_DATA = {
   verified: {
     date: "2026-12-25",
-    fingerprint: "78ef3fc5a72a0424",
+    fingerprint: "85419feb32ebd328",
     files: {
-      "backend/app/routers/admin.py": "9d4a5c2a4766",
+      "backend/app/routers/admin.py": "152f878b9305",
       "backend/app/routers/admin_issues.py": "ed5806d79c6b",
       "backend/db/change_stamp.py": "d255a169cd92",
       "backend/db/housekeeping.py": "341323abf3ed",
@@ -23,29 +23,29 @@ window.FLOWCHART_DATA = {
       "backend/domain/trading_days.py": "afc7446b0bfa",
       "backend/editions/nightly.py": "a15d63190879",
       "backend/ingest/edgar/client.py": "295e18489286",
-      "backend/ingest/prices/gap_fill.py": "bd47090fd811",
+      "backend/ingest/prices/gap_fill.py": "3f4fc19f2067",
       "backend/notify/__init__.py": "4cbdd060d400",
       "backend/notify/page.py": "079021d91c0c",
       "backend/pipeline/audit_submissions.py": "b31d9b347f58",
       "backend/pipeline/backup.py": "5b706e94b410",
       "backend/pipeline/bounded_pass.py": "a0243eb211b9",
       "backend/pipeline/call_for_thesis.py": "51e2e51e173d",
-      "backend/pipeline/cron_run_log.py": "0afdc27fe1ea",
+      "backend/pipeline/cron_run_log.py": "a9236571d816",
       "backend/pipeline/cron_steps.py": "591582756d54",
-      "backend/pipeline/daily.py": "89312847843e",
+      "backend/pipeline/daily.py": "e6db2192c6ac",
       "backend/pipeline/daily_job.py": "d428a1e584e0",
       "backend/pipeline/detect_splits.py": "40edc3bc1a4e",
       "backend/pipeline/edgar_coverage.py": "c97aa05a3232",
       "backend/pipeline/flag_inputs.py": "f0bab71aeb18",
       "backend/pipeline/fund_shares_ahead.py": "a7ea737a2e5e",
-      "backend/pipeline/ingest_benchmarks.py": "f7ec2b62df9d",
+      "backend/pipeline/ingest_benchmarks.py": "4e5ee339662f",
       "backend/pipeline/ingest_fundamentals.py": "cb647e90f6b4",
       "backend/pipeline/ingest_skips.py": "451daf68b855",
-      "backend/pipeline/ingest_thesis.py": "9c61c432ba12",
+      "backend/pipeline/ingest_thesis.py": "fe77e83dfb77",
       "backend/pipeline/insider_amendment_scan.py": "5817926fc90d",
       "backend/pipeline/insider_hold_scan.py": "d8fdc53d907d",
       "backend/pipeline/massive_evidence.py": "0422bcde5288",
-      "backend/pipeline/missing_closes.py": "3ef4125806b7",
+      "backend/pipeline/missing_closes.py": "af13ff21ec4a",
       "backend/pipeline/nightly_extraction.py": "ed2ab006e6e3",
       "backend/pipeline/nightly_issues.py": "ef9e75445ad3",
       "backend/pipeline/onboard_retry.py": "925727fb59a4",
@@ -61,12 +61,12 @@ window.FLOWCHART_DATA = {
       "backend/pipeline/split_basis.py": "55b14068dd31",
       "backend/pipeline/split_jumps.py": "57ab8ed084f0",
       "backend/pipeline/successor_cik.py": "1e3d818a175d",
-      "backend/pipeline/tape_crosscheck.py": "abeefbcceb7a",
+      "backend/pipeline/tape_crosscheck.py": "3482e7110318",
       "backend/pipeline/tape_health.py": "e99bd2035003",
       "backend/pipeline/term_mentions.py": "5cc8064343ef",
       "backend/pipeline/vendor_share_check.py": "89406ad360a6",
       "backend/pipeline/vendor_share_evidence.py": "08a665f1b1fa",
-      "backend/pipeline/walk_memo.py": "0b63df6b352d",
+      "backend/pipeline/walk_memo.py": "cd534b468ede",
       "backend/pipeline/warm_dashboards.py": "df218693e589",
       "backend/radar/funds.py": "fa0f50e4a142",
       "backend/radar/shell_sweep.py": "ae1f64efd47e",
@@ -493,10 +493,11 @@ window.FLOWCHART_DATA = {
       sub: "fetch_grouped",
       summary: "Tonight's grouped raw bars, fetched once for the tape cross-check, the stale-row evidence and the price gap fill, the benchmarks' included.",
       details: [
-        "Read while the cross-check or the price fill is on. Fail-open: off (no `MASSIVE_API_KEY`, or both switched off), not served yet (HTTP 403 before the vendor's end of day), uncached or failed is a status."
+        "Read while the cross-check or the price fill is on. Fail-open: off (no `MASSIVE_API_KEY`, or both switched off), not served yet (HTTP 403 before the vendor's end of day), uncached or failed is a status.",
+        "Then the previous session's file is read once more (`fetch_reread`, one request, while the price fill is on), because Massive.com revises it. A failed read changes nothing and never pages."
       ],
       invariants: [],
-      code: ["backend/pipeline/tape_crosscheck.py::fetch_grouped"]
+      code: ["backend/pipeline/tape_crosscheck.py::fetch_grouped", "backend/pipeline/tape_crosscheck.py::fetch_reread"]
     },
     {
       id: "GAPSRC",
@@ -509,7 +510,7 @@ window.FLOWCHART_DATA = {
       kicker: "SETUP · GAP FILL",
       title: "Gap Fill Context",
       sub: "build_gap_source",
-      summary: "Builds the price gap fill's source once: tonight's session reads the grouped day, an older one costs one range read per name, capped a night.",
+      summary: "Builds the price gap fill's source once: tonight's session reads the grouped day, the previous one its re-read file, an older one costs one range read per name, capped a night.",
       details: [
         "Off, or a fault building it, means no fill, never a failed pass.",
         "Detail: the `price-data` chart, stage 4."
@@ -806,7 +807,7 @@ window.FLOWCHART_DATA = {
       summary: "What Yahoo answered for tonight against Massive.com's raw bars, and each stale price row whose symbol traded tonight.",
       details: [
         "Agree, checked by Yahoo's last price, disagree, one source, no trade; and what Massive.com traded that we lack. No tape write, never paged.",
-        "Then the earlier passes' findings, from the artifacts: each is re-checked against its own night's stored close (for a protected Massive.com bar, Yahoo's newest recorded one), with no request, and carried until the two agree."
+        "Then the earlier passes' findings, from the artifacts: each is re-checked against its own night's stored close (for a protected Massive.com bar, Yahoo's newest recorded one), with no request, and carried until the two agree. One of the previous session is judged on that session's file read again, where Yahoo's own close, stored or recorded, outranks its last price; on a bar that is Massive.com's own with no such close it stays open."
       ],
       invariants: [],
       code: ["backend/pipeline/tape_crosscheck.py::run_tape_crosscheck"]
@@ -1862,6 +1863,7 @@ window.FLOWCHART_DATA = {
       "Only the external heartbeat can tell that the whole box is down: every other signal here needs the box running.",
       "A catch-up never reaches a night older than the last expected one plus the nights a sleep skipped; an older hole is the operator's, with `pipeline.backfill`.",
       "The health page is sent before the late steps, so a late step's failure never pages on its first night; it shows on Nightly issues and the run-history row, and a leg that failed whole on two finished live passes running sends one Slack line.",
+      "The previous session's Massive.com file is read again once, right after tonight's; the benchmarks and the per-thesis loop then update the bars stored from it and fill its late symbols, and one quiet line on the run record and in Admin's Record freshness block counts them, a company whose price step failed as skipped. After several missed nights only the latest previous session is read again. A failed second read is that line, never a page, and is not tried again on a later night.",
       "The Admin Run daily now pass runs every late step but none of the sidecar's post-pass steps: no backup, no editions page, no prunes, no audit; the API asks for its own dashboard warm-up after it.",
       "The shell runs the nightly dump with no `timeout` around it, unlike every other post-pass step."
     ],
@@ -1871,7 +1873,8 @@ window.FLOWCHART_DATA = {
       "The SPAC radar raises tonight. Is the call of record affected, does the health page mention it, and where does the steward see it?",
       "The host was off at `RUN_AT` and boots the next morning before that day's `RUN_AT`. Which night does the boot catch-up run, what stops it re-running a night that already has a live pass, and is the boot backup age-gated?",
       "Which steps run when a steward presses Run daily now, and which ones never do?",
-      "Tonight Yahoo sends no close for SPY and IWM. Where in the pass are the benchmarks pulled, relative to Massive.com's grouped day and the per-thesis loop, what is stored for them, and what changes if the grouped day was not served?"
+      "Tonight Yahoo sends no close for SPY and IWM. Where in the pass are the benchmarks pulled, relative to Massive.com's grouped day and the per-thesis loop, what is stored for them, and what changes if the grouped day was not served?",
+      "Which Massive.com whole-market files does Monday's pass ask for, in what order, and what happens to the night if the second one fails?"
     ],
     related: [
       "- Interactive flowchart: [nightly-pass.html](./nightly-pass.html)",
