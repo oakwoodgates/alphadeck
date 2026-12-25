@@ -18,6 +18,7 @@ from domain.coerce import to_float
 from domain.settings import get_settings
 from ingest import CacheMiss, write_atomic
 from ingest.http import polite_get, yahoo_limiter
+from ingest.prices.vendor_read import refuse_protected
 
 # Free EOD source. Stooq's free CSV is now apikey/captcha-gated, so the live default is Yahoo Finance
 # (free, no key); the loader stays swappable (the PriceSource seam, docs/DATA_SOURCES.md §Prices (Yahoo)).
@@ -206,9 +207,14 @@ def ingest_prices(
     *,
     tenant_id: UUID = DEFAULT_TENANT_ID,
     recorded_at=None,
+    rescale: bool = False,
 ) -> int:
-    """Append EOD bars to ``fact_price_eod`` (append-only); the caller owns the transaction (no
-    commit here). Returns the count appended."""
+    """Append EOD bars to ``fact_price_eod`` (append-only), the one way in; the caller owns the
+    transaction (no commit here). Returns the count appended. Raises ``ProtectedBar`` when a row would
+    replace a protected Massive.com bar, unless the rows are the store's own bars put on another scale
+    (``rescale``)."""
+    if not rescale:
+        refuse_protected(conn, security_id, {r["d"] for r in rows}, tenant_id=tenant_id)
     count = 0
     for r in rows:
         values = {

@@ -37,6 +37,7 @@ from ingest.prices.ingest_security import (
 )
 from ingest.prices.settle import withhold_closed_days, withhold_unsettled
 from ingest.prices.source import PriceSource, YahooPriceSource
+from ingest.prices.vendor_read import protected_closes, record_vendor_reads
 from securities.benchmarks import seed_benchmarks
 
 # a deep-but-bounded default for the lab: a broad-market ETF has liquid history well past this, and
@@ -198,9 +199,11 @@ def ingest_benchmarks(
             record_fills(conn, sid, fill.fills, tenant_id=tenant_id, recorded_at=stamp)
             # a restatement is news learned NOW — never backdated (a backdated correction would also
             # collide with a backdated original on the (security, d, recorded_at) key)
-            restated = ingest_prices(
-                conn, sid, plan.restated, tenant_id=tenant_id, recorded_at=stamp
-            )
+            kept = protected_closes(conn, sid, tenant_id=tenant_id)
+            revised = [r for r in plan.restated if r["d"] not in kept]
+            restated = ingest_prices(conn, sid, revised, tenant_id=tenant_id, recorded_at=stamp)
+            if force_refresh and allow_live:  # a cached answer is not a new one
+                record_vendor_reads(conn, sid, plan.settled, tenant_id=tenant_id, recorded_at=stamp)
             conn.commit()
             results.append(
                 BenchmarkResult(

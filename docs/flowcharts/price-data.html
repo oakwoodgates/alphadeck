@@ -12,8 +12,8 @@
 <script>
 window.FLOWCHART_DATA = {
   verified: {
-    date: "2026-12-24",
-    fingerprint: "2c73945d3e9ba67b",
+    date: "2026-12-25",
+    fingerprint: "d06bea9f0761c0a7",
     files: {
       "backend/app/routers/admin.py": "9d4a5c2a4766",
       "backend/app/routers/admin_price_feed.py": "1ce77740a7b2",
@@ -29,9 +29,9 @@ window.FLOWCHART_DATA = {
       "backend/ingest/http.py": "ff2b8ff9f963",
       "backend/ingest/massive_bars.py": "e4d2dbabf4e9",
       "backend/ingest/polygon_splits.py": "8fa3891e7f38",
-      "backend/ingest/prices/eod_loader.py": "c0751150a2c8",
+      "backend/ingest/prices/eod_loader.py": "5a168004e4a7",
       "backend/ingest/prices/gap_fill.py": "bd47090fd811",
-      "backend/ingest/prices/ingest_security.py": "0fba6c635d8d",
+      "backend/ingest/prices/ingest_security.py": "73dd0539a25b",
       "backend/ingest/prices/resolve_symbol.py": "6c3174ff571d",
       "backend/ingest/prices/restatement.py": "222c5b4a21de",
       "backend/ingest/prices/settle.py": "6ae80e4b86ef",
@@ -39,24 +39,25 @@ window.FLOWCHART_DATA = {
       "backend/ingest/prices/split_guard.py": "1a26b295574d",
       "backend/ingest/prices/split_normalize.py": "5ab1d76ac190",
       "backend/ingest/prices/symbol_search.py": "9bb621c2afc6",
-      "backend/pipeline/backfill_splits.py": "09fbb2d64c8c",
-      "backend/pipeline/daily.py": "9fbc752dc205",
+      "backend/ingest/prices/vendor_read.py": "aefff09663d3",
+      "backend/pipeline/backfill_splits.py": "32be1f757517",
+      "backend/pipeline/daily.py": "89312847843e",
       "backend/pipeline/data_flags.py": "5ca97bc046ba",
-      "backend/pipeline/detect_splits.py": "cbd107346f65",
+      "backend/pipeline/detect_splits.py": "7c5199f1dfa5",
       "backend/pipeline/fill_price_gaps.py": "947a8e070e74",
-      "backend/pipeline/ingest_benchmarks.py": "f2ede912ee49",
+      "backend/pipeline/ingest_benchmarks.py": "f7ec2b62df9d",
       "backend/pipeline/ingest_thesis.py": "bcb5ab79eaac",
       "backend/pipeline/missing_closes.py": "3ef4125806b7",
       "backend/pipeline/onboarding.py": "620e0736cbb7",
       "backend/pipeline/price_feed.py": "f5464810e3da",
       "backend/pipeline/rename_probe.py": "8a1fef44a48f",
-      "backend/pipeline/repair_benchmark_bars.py": "d09542e3d670",
-      "backend/pipeline/repair_split_basis.py": "7df32dfaa272",
+      "backend/pipeline/repair_benchmark_bars.py": "9e55f24a50e8",
+      "backend/pipeline/repair_split_basis.py": "a09b37f2f230",
       "backend/pipeline/resolve_price_symbols.py": "96749da5bb09",
       "backend/pipeline/split_basis.py": "55b14068dd31",
       "backend/pipeline/split_history.py": "8f34a2041193",
       "backend/pipeline/split_jumps.py": "57ab8ed084f0",
-      "backend/pipeline/tape_crosscheck.py": "e0553657aaac",
+      "backend/pipeline/tape_crosscheck.py": "e5773beb6587",
       "backend/pipeline/tape_health.py": "e99bd2035003",
       "backend/replay/pit.py": "a4c8a4e6ba33",
       "backend/repositories/price_feed_repo.py": "23fd0ca796f5",
@@ -90,7 +91,7 @@ window.FLOWCHART_DATA = {
       "WB#2 Keep it visible"
     ],
     outputs: [
-      "`fact_price_eod` (DATA, append-only versions), `price_bar_fill` (each filled bar's provenance), `price_restatement_hold` (a held revert, operational).",
+      "`fact_price_eod` (DATA, append-only versions), `price_bar_fill` (each filled bar's provenance), `price_bar_vendor_read` (Yahoo's answers beside a protected bar), `price_restatement_hold` (a held revert, operational).",
       "`security_split`, the split list (DATA, append-only versions): what the price leg, the history views, the split-night hold and the market cap scale by.",
       "Run artifact blocks and Admin readouts: missing closes, split-basis defects, unlisted split jumps, stopped tapes, the Massive.com cross-check; Cockpit data flags on read."
     ]
@@ -365,7 +366,8 @@ window.FLOWCHART_DATA = {
       summary: "The overlap with the store splits three ways: holes (dates never stored) always land; bars in the newest 3 sessions re-version on an exact compare, so late volume lands; an older bar re-versions only past 0.5% on the close or 5% on the volume.",
       details: [
         "The older set is a revert when every bar returns to a value the store held and replaced. A revert set is held whole until a re-pull on a later market date agrees; a first-time set applies now.",
-        "Only a real re-fetch (`force_refresh` with `allow_live`) may start, confirm or clear a hold."
+        "Only a real re-fetch (`force_refresh` with `allow_live`) may start, confirm or clear a hold.",
+        "With `price_protect_massive` on (off by default), Yahoo's bar for a session stored from Massive.com left the pull before this compare: it is kept in `price_bar_vendor_read` and never replaces the stored bar."
       ],
       invariants: ["#1 No lookahead", "#6 Explainability"],
       code: ["backend/ingest/prices/ingest_security.py::plan_overlap", "backend/ingest/prices/restatement.py::classify", "backend/ingest/prices/restatement.py::decide"]
@@ -384,10 +386,11 @@ window.FLOWCHART_DATA = {
       summary: "Tonight's session comes from the grouped day already fetched (no request); an older one costs one range read per company, at most 10 companies a night, the rest deferred. The raw bar joins the pull after the settle guards and before the normalizer, which treats it as post-split and never rescales it.",
       details: [
         "Each fill writes a `price_bar_fill` row naming the exact bar version it explains: source `massive`, vendor symbol, raw close and volume, factor (1 by construction) and reason (`split_window`, `vendor_silent`, `tonight`, `all`).",
-        "Fail-open: a Massive.com fault costs only the fill (`fill_error`); the vendor's bars still land. A stored bar is never replaced by a fill."
+        "Fail-open: a Massive.com fault costs only the fill (`fill_error`); the vendor's bars still land. A stored bar is never replaced by a fill.",
+        "With `price_protect_massive` off, Yahoo's next close for the session replaces the fill. On, the bar stays, Yahoo's answers are appended to `price_bar_vendor_read`, and split evidence reads its first print there. It stays off until protected bars are rescaled with a split."
       ],
       invariants: ["#6 Explainability", "#9 Recall is sacred"],
-      code: ["backend/ingest/prices/gap_fill.py::GapSource", "backend/ingest/massive_bars.py::MassiveBarSource", "backend/ingest/prices/ingest_security.py::plan_fills", "backend/ingest/prices/ingest_security.py::record_fills"]
+      code: ["backend/ingest/prices/gap_fill.py::GapSource", "backend/ingest/massive_bars.py::MassiveBarSource", "backend/ingest/prices/ingest_security.py::plan_fills", "backend/ingest/prices/ingest_security.py::record_fills", "backend/ingest/prices/vendor_read.py::record_vendor_reads"]
     },
     {
       id: "FIRSTN", stage: "S4", kind: "process", x: 796, y: 1160, w: 300, h: 88,
@@ -424,6 +427,7 @@ window.FLOWCHART_DATA = {
       kicker: "STORE · DATA · INSERT-ONLY", title: "Append Versions to fact_price_eod", sub: "eod_loader.ingest_prices · append_fact · recorded_at = now",
       summary: "Tail bars, holes, fills and accepted restatements append as new versions (`valid_from` = d, `recorded_at` stamped now, never backdated); guarded pre-split bars share one stamp of their own. The leg commits once, under the company write lock.",
       details: [
+        "A row that would replace a protected Massive.com bar is refused here (`ProtectedBar`) unless it is a rescale.",
         "A correction is a new version; the as-of read takes the newest version per date. A re-run of a current name appends nothing.",
         "`ingest_prices_backfill` (a backdated stamp) is for test fixtures only; a test pins that no production module calls it."
       ],
@@ -448,7 +452,7 @@ window.FLOWCHART_DATA = {
       summary: "Four monitors read what tonight's legs stored; none writes a bar. Missing closes, the Massive.com cross-check, the split-basis scan and unlisted split-shaped jumps.",
       details: [
         "Missing closes (`run_missing_closes`): every live basket company with no close for tonight's session, judged on every scheduled session settled at the run. Quiet count nightly; loud on Admin once still missing after a later session's pass, and the same night when more than 10% of the judged companies have no close; never paged. Stale, onboarding and tape-less companies are left out. Only tonight's session is judged for a new entry: an entry is carried forward until the bar arrives, the tape reads stale or the name leaves the basket, and a hole not caught on its own night never enters the list. Beside it, the companies whose close for the session came from Massive.com are counted and the first few named, loud past the same 10% (never the cron verdict). A name whose leg failed (a 404 included) is listed with reason `fetch_error`.",
-        "Cross-check (`run_tape_crosscheck`): what Yahoo itself answered for tonight against Massive.com's raw grouped day. Its close agrees, or `disagree` (log ratio past `tape_crosscheck_tolerance`, default 0.02, and more than a cent apart); with no close, its last price that day is compared instead (`by_quote`); with neither, `one_source`. Also `no_trade`, `unmapped`, and `vendor_gap` (Massive.com traded, nothing stored). A close the fill took from that file is never read as Yahoo's word. A stale price row whose symbol traded tonight is a vendor gap, not a rename. An earlier night's finding is carried until Yahoo's stored close for that night agrees.",
+        "Cross-check (`run_tape_crosscheck`): what Yahoo itself answered for tonight against Massive.com's raw grouped day. Its close agrees, or `disagree` (log ratio past `tape_crosscheck_tolerance`, default 0.02, and more than a cent apart); with no close, its last price that day is compared instead (`by_quote`); with neither, `one_source`. Also `no_trade`, `unmapped`, and `vendor_gap` (Massive.com traded, nothing stored). A close the fill took from that file is never read as Yahoo's word. A stale price row whose symbol traded tonight is a vendor gap, not a rename. An earlier night's finding is carried until Yahoo's stored close for that night agrees, or its newest recorded one beside a protected bar.",
         "Split basis (`run_split_scan`): a stored tape mixing two split bases (an island, a cliff, a flap); flag only; a new defect is named on the run's health lines.",
         "Jumps (`run_jump_scan`): a split-shaped step the split-night hold released after 3 sessions with no split listed near it goes to Admin Splits and one quiet line, never a page."
       ],
@@ -699,7 +703,7 @@ window.FLOWCHART_DATA = {
     { resp: "Steward split review", mod: "backend/app/routers/admin_splits.py", sym: "confirm_split, confirm_split_values, add_split, reject_split, revoke_split, restore_split", node: "SSTEW" },
     { resp: "Symbol resolution", mod: "backend/ingest/prices/resolve_symbol.py, symbol_search.py, backend/securities/price_symbol.py", sym: "resolve_price_symbol, search_quotes, propose_price_symbol", node: "SYM" },
     { resp: "Fetch and settle", mod: "backend/ingest/prices/source.py, eod_loader.py, settle.py", sym: "YahooPriceSource, fetch_eod, parse_yahoo_chart, withhold_unsettled, withhold_closed_days", node: "FETCH" },
-    { resp: "The price write path", mod: "backend/ingest/prices/ingest_security.py, gap_fill.py, split_normalize.py, restatement.py, split_guard.py", sym: "ingest_bars_for_security, plan_overlap, plan_fill, normalize, decide, judge", node: "STORE" },
+    { resp: "The price write path", mod: "backend/ingest/prices/ingest_security.py, gap_fill.py, split_normalize.py, restatement.py, split_guard.py, vendor_read.py", sym: "ingest_bars_for_security, plan_overlap, plan_fill, normalize, decide, judge, protected_closes", node: "STORE" },
     { resp: "Monitors", mod: "backend/pipeline/missing_closes.py, tape_crosscheck.py, split_basis.py, split_jumps.py", sym: "run_missing_closes, run_tape_crosscheck, run_split_scan, run_jump_scan", node: "MON" },
     { resp: "Feed repairs and lineage", mod: "backend/app/routers/admin_price_feed.py, backend/pipeline/rename_probe.py", sym: "adopt_successor, set_symbol, acknowledge_unpriceable, link_predecessor, run_auto_adopt", node: "ADMACT" },
     { resp: "Public clock and the read", mod: "backend/db/public_clock.py, backend/signals/base.py", sym: "public_versions_sql, public_time_sql, PointInTimeData, price_history", node: "PUBCLK" }
@@ -731,6 +735,7 @@ window.FLOWCHART_DATA = {
         ["`ALPHADECK_YAHOO_RATE_PER_SEC`", "`backend/domain/settings.py`", "Yes (backend, cron)"],
         ["`MASSIVE_API_KEY`", "`backend/domain/settings.py` (`polygon_api_key`)", "Yes (backend, cron)"],
         ["`ALPHADECK_PRICE_GAP_FILL`, `ALPHADECK_PRICE_GAP_FILL_SPLIT_SESSIONS`, `ALPHADECK_PRICE_GAP_FILL_MAX_NAMES`", "`backend/domain/settings.py`", "Yes (backend, cron)"],
+        ["`ALPHADECK_PRICE_PROTECT_MASSIVE`", "`backend/domain/settings.py`", "Yes (backend, cron)"],
         ["`ALPHADECK_TAPE_CROSSCHECK`, `ALPHADECK_TAPE_CROSSCHECK_TOLERANCE`", "`backend/domain/settings.py`", "Yes (backend, cron)"],
         ["`ALPHADECK_SPLIT_DISTRIBUTION_*`, `ALPHADECK_SPLIT_SEC_RESTATE_DAYS`, `ALPHADECK_SPLIT_LEGAL_DATE_NEXT_SESSION`, `ALPHADECK_SPLIT_CALLOFF_*`", "`backend/domain/settings.py`", "Yes (backend, cron)"],
         ["`ALPHADECK_POLYGON_SPLITS_PATH`, `ALPHADECK_MASSIVE_REFERENCE_MAX_NAMES`", "`backend/domain/settings.py`", "Yes (backend, cron)"],

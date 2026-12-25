@@ -1,6 +1,6 @@
 # Price data flowchart
 
-> **Verified against code, 2026-12-24.** The 51 backend files this chart cites are unchanged since that check (docstrings, comments and whitespace aside).
+> **Verified against code, 2026-12-25.** The 52 backend files this chart cites are unchanged since that check (docstrings, comments and whitespace aside).
 
 How an end-of-day price bar gets into Alpha Deck and becomes readable by a detector, traced from the code. Bars come from Yahoo's chart API. Massive.com is not the bar source: it supplies the split reference, fills tonight's session (and an older one near a split) where Yahoo served no close, and cross-checks tonight's closes. The nightly pass updates the split list before each company's price leg; the price leg then stores only settled session bars, on the split list's scale, as append-only versions. The chart ends where the bars are readable on the public clock; the `breakout-to-call` chart starts there.
 
@@ -12,7 +12,7 @@ This is the overview. Each step's full detail, the fields extracted and every br
 
 How an end-of-day price bar gets into `fact_price_eod` and becomes readable by a detector. Bars come from Yahoo's chart API through the `PriceSource` seam; Massive.com is not the bar source: it lists splits, fills tonight's session (and an older one near a split) where Yahoo served no close, and cross-checks tonight's closes. Before each company's price leg the nightly updates the split list (Massive.com's split reference and the company's SEC filings must agree, or the steward decides). The price leg then withholds unsettled and no-session bars, fills holes, puts pre-split bars on the list's scale, re-versions restated bars (holding a revert), lets a split's pre-split writes land all at once or not at all, and appends. Monitors and Admin show what is missing, held or off scale. On the public clock a bar counts from its session's settle instant, on the scale of the view's day.
 
-- `fact_price_eod` (DATA, append-only versions), `price_bar_fill` (each filled bar's provenance), `price_restatement_hold` (a held revert, operational).
+- `fact_price_eod` (DATA, append-only versions), `price_bar_fill` (each filled bar's provenance), `price_bar_vendor_read` (Yahoo's answers beside a protected bar), `price_restatement_hold` (a held revert, operational).
 - `security_split`, the split list (DATA, append-only versions): what the price leg, the history views, the split-night hold and the market cap scale by.
 - Run artifact blocks and Admin readouts: missing closes, split-basis defects, unlisted split jumps, stopped tapes, the Massive.com cross-check; Cockpit data flags on read.
 - Bar source: Yahoo chart API (`YahooPriceSource`, 2y range; benchmarks 5y), cache-first under `data/price_cache`
@@ -109,7 +109,7 @@ How an end-of-day price bar gets into `fact_price_eod` and becomes readable by a
 | Steward split review | `backend/app/routers/admin_splits.py` | `confirm_split, confirm_split_values, add_split, reject_split, revoke_split, restore_split` | `SSTEW` |
 | Symbol resolution | `backend/ingest/prices/resolve_symbol.py, symbol_search.py, backend/securities/price_symbol.py` | `resolve_price_symbol, search_quotes, propose_price_symbol` | `SYM` |
 | Fetch and settle | `backend/ingest/prices/source.py, eod_loader.py, settle.py` | `YahooPriceSource, fetch_eod, parse_yahoo_chart, withhold_unsettled, withhold_closed_days` | `FETCH` |
-| The price write path | `backend/ingest/prices/ingest_security.py, gap_fill.py, split_normalize.py, restatement.py, split_guard.py` | `ingest_bars_for_security, plan_overlap, plan_fill, normalize, decide, judge` | `STORE` |
+| The price write path | `backend/ingest/prices/ingest_security.py, gap_fill.py, split_normalize.py, restatement.py, split_guard.py, vendor_read.py` | `ingest_bars_for_security, plan_overlap, plan_fill, normalize, decide, judge, protected_closes` | `STORE` |
 | Monitors | `backend/pipeline/missing_closes.py, tape_crosscheck.py, split_basis.py, split_jumps.py` | `run_missing_closes, run_tape_crosscheck, run_split_scan, run_jump_scan` | `MON` |
 | Feed repairs and lineage | `backend/app/routers/admin_price_feed.py, backend/pipeline/rename_probe.py` | `adopt_successor, set_symbol, acknowledge_unpriceable, link_predecessor, run_auto_adopt` | `ADMACT` |
 | Public clock and the read | `backend/db/public_clock.py, backend/signals/base.py` | `public_versions_sql, public_time_sql, PointInTimeData, price_history` | `PUBCLK` |
@@ -135,6 +135,7 @@ How an end-of-day price bar gets into `fact_price_eod` and becomes readable by a
 | `ALPHADECK_YAHOO_RATE_PER_SEC` | `backend/domain/settings.py` | Yes (backend, cron) |
 | `MASSIVE_API_KEY` | `backend/domain/settings.py` (`polygon_api_key`) | Yes (backend, cron) |
 | `ALPHADECK_PRICE_GAP_FILL`, `ALPHADECK_PRICE_GAP_FILL_SPLIT_SESSIONS`, `ALPHADECK_PRICE_GAP_FILL_MAX_NAMES` | `backend/domain/settings.py` | Yes (backend, cron) |
+| `ALPHADECK_PRICE_PROTECT_MASSIVE` | `backend/domain/settings.py` | Yes (backend, cron) |
 | `ALPHADECK_TAPE_CROSSCHECK`, `ALPHADECK_TAPE_CROSSCHECK_TOLERANCE` | `backend/domain/settings.py` | Yes (backend, cron) |
 | `ALPHADECK_SPLIT_DISTRIBUTION_*`, `ALPHADECK_SPLIT_SEC_RESTATE_DAYS`, `ALPHADECK_SPLIT_LEGAL_DATE_NEXT_SESSION`, `ALPHADECK_SPLIT_CALLOFF_*` | `backend/domain/settings.py` | Yes (backend, cron) |
 | `ALPHADECK_POLYGON_SPLITS_PATH`, `ALPHADECK_MASSIVE_REFERENCE_MAX_NAMES` | `backend/domain/settings.py` | Yes (backend, cron) |

@@ -1820,6 +1820,7 @@ def _run_daily_pass_locked(
         clock=perf_counter,
         tolerance=settings.tape_crosscheck_tolerance,
         enabled=settings.tape_crosscheck,
+        protecting=settings.price_protect_massive,
     )
     # W6-4 — MASSIVE.COM'S WORD ON THE STALE PRICE ROWS (`pipeline/massive_evidence.py`): each open stale price row
     # carries what Massive.com says of its symbol (listed, active, type, delisted date) and whether it traded

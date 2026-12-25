@@ -144,12 +144,17 @@ UNPLACED_PASSAGE_MAX = 600
 # --- the tape ----------------------------------------------------------------------------------------------
 
 
+# Yahoo's own prints: the stored versions Massive.com did not fill, and the answers kept beside a protected
+# Massive.com bar (``ingest/prices/vendor_read.py``)
 _FIRST_SERVED_SQL = (
-    "SELECT DISTINCT ON (p.d) p.d, p.close, p.volume, p.recorded_at FROM fact_price_eod p "
-    "WHERE p.tenant_id = %s AND p.security_id = %s AND p.d BETWEEN %s AND %s "
+    "SELECT DISTINCT ON (v.d) v.d, v.close, v.volume, v.recorded_at FROM ("
+    "SELECT p.d, p.close, p.volume, p.recorded_at, p.id FROM fact_price_eod p "
+    "WHERE p.tenant_id = %(t)s AND p.security_id = %(s)s AND p.d BETWEEN %(lo)s AND %(hi)s "
     "AND NOT EXISTS (SELECT 1 FROM price_bar_fill f WHERE f.tenant_id = p.tenant_id "
     "AND f.security_id = p.security_id AND f.d = p.d AND f.bar_recorded_at = p.recorded_at) "
-    "ORDER BY p.d, p.recorded_at, p.id"
+    "UNION ALL SELECT r.d, r.close, r.volume, r.recorded_at, r.id FROM price_bar_vendor_read r "
+    "WHERE r.tenant_id = %(t)s AND r.security_id = %(s)s AND r.d BETWEEN %(lo)s AND %(hi)s "
+    "AND r.close IS NOT NULL) v ORDER BY v.d, v.recorded_at, v.id"
 )
 
 
@@ -158,7 +163,7 @@ def _first_served(
 ) -> dict[date, Any]:
     """Each stored date in ``[lo, hi]``: its FIRST-SERVED version, a Massive.com fill skipped (``tape_at``)."""
     with conn.cursor() as cur:
-        cur.execute(_FIRST_SERVED_SQL, (tenant_id, security_id, lo, hi))
+        cur.execute(_FIRST_SERVED_SQL, {"t": tenant_id, "s": security_id, "lo": lo, "hi": hi})
         return {r["d"]: r for r in cur.fetchall()}
 
 
@@ -190,10 +195,9 @@ def _tape_from(rows: Mapping[date, Any], session: date) -> TapeEvidence | None:
 def tape_at(
     conn: psycopg.Connection, *, tenant_id: UUID, security_id: UUID, session: date
 ) -> TapeEvidence | None:
-    """The stored tape at ``session``: that bar and the stored bar before it (within
-    ``TAPE_PRIOR_MAX_DAYS``), each its FIRST-SERVED version (the vendor's as-traded print). A
-    version Massive.com FILLED (``price_bar_fill``) is never split evidence: it is skipped, so a
-    date only a fill holds reads as no bar. ``None`` when either bar is missing or carries no
+    """The stored tape at ``session``: that bar and the bar before it (within ``TAPE_PRIOR_MAX_DAYS``), each
+    Yahoo's FIRST print. A version Massive.com filled is never split evidence; a protected one is read from
+    Yahoo's answer kept beside it (``price_bar_vendor_read``). ``None`` when either is missing or carries no
     positive close.
     """
     rows = _first_served(
@@ -269,12 +273,14 @@ class TapeBar:
     volume: float | None
     newest_close: float | None
     filled: bool = False
+    newest_filled: bool = False  # the newest version is Massive.com's own bar
 
     @property
     def restated(self) -> bool:
         """The newest close differs from the first-served one (re-based later: by the vendor, or by the split
-        list's own rescale of the stored tape)."""
-        return self.newest_close != self.close
+        list's own rescale of the stored tape). Massive.com's bar beside Yahoo's print is another source, not
+        a re-base."""
+        return not self.newest_filled and self.newest_close != self.close
 
 
 def tape_window(
@@ -291,16 +297,19 @@ def tape_window(
             "AND d < %(a)s ORDER BY d DESC LIMIT %(n)s) UNION ALL "
             "(SELECT DISTINCT d FROM fact_price_eod WHERE tenant_id = %(t)s AND security_id = %(s)s "
             "AND d >= %(a)s ORDER BY d LIMIT %(n)s)), "
-            "versions AS (SELECT p.d, p.close, p.volume, (b.id IS NOT NULL) AS filled, "
-            "row_number() OVER (PARTITION BY p.d ORDER BY (b.id IS NOT NULL), p.recorded_at, p.id) "
-            "AS first_rank, "
-            "row_number() OVER (PARTITION BY p.d ORDER BY p.recorded_at DESC, p.id DESC) AS newest_rank "
+            "stored AS (SELECT p.d, p.close, p.volume, (b.id IS NOT NULL) AS filled, p.recorded_at, p.id "
             "FROM fact_price_eod p JOIN days ON days.d = p.d "
             "LEFT JOIN price_bar_fill b ON b.tenant_id = p.tenant_id AND b.security_id = p.security_id "
             "AND b.d = p.d AND b.bar_recorded_at = p.recorded_at "
-            "WHERE p.tenant_id = %(t)s AND p.security_id = %(s)s) "
-            "SELECT f.d, f.close, f.volume, f.filled, n.close AS newest_close FROM versions f "
-            "JOIN versions n ON n.d = f.d AND n.newest_rank = 1 WHERE f.first_rank = 1 ORDER BY f.d",
+            "WHERE p.tenant_id = %(t)s AND p.security_id = %(s)s), "
+            "served AS (SELECT * FROM stored UNION ALL "
+            "SELECT r.d, r.close, r.volume, false, r.recorded_at, r.id FROM price_bar_vendor_read r "
+            "JOIN days ON days.d = r.d WHERE r.tenant_id = %(t)s AND r.security_id = %(s)s "
+            "AND r.close IS NOT NULL), "
+            "first AS (SELECT DISTINCT ON (d) * FROM served ORDER BY d, filled, recorded_at, id), "
+            "newest AS (SELECT DISTINCT ON (d) * FROM stored ORDER BY d, recorded_at DESC, id DESC) "
+            "SELECT f.d, f.close, f.volume, f.filled, n.close AS newest_close, n.filled AS newest_filled "
+            "FROM first f JOIN newest n ON n.d = f.d ORDER BY f.d",
             {"t": tenant_id, "s": security_id, "a": around, "n": sessions},
         )
         rows = cur.fetchall()
@@ -315,6 +324,7 @@ def tape_window(
             volume=_f(r["volume"]),
             newest_close=_f(r["newest_close"]),
             filled=bool(r["filled"]),
+            newest_filled=bool(r["newest_filled"]),
         )
         for r in rows
     ]
