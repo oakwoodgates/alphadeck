@@ -122,7 +122,9 @@ The first card, from `GET /admin/status`.
   pass; never a page. A night short of closes is loud on Cron health instead: a Nightly issues line and the verdict
   ([FEED_MONITORS](FEED_MONITORS.md), "Missing closes"). The line ends with SPY or IWM when either has no close or
   has Massive.com's. Under it, one line for the closes that came from Massive.com
-  because Yahoo had none (`filled_line`), loud here and in Nightly issues past 10% of the companies.
+  because Yahoo had none (`filled_line`), loud here and in Nightly issues past 10% of the companies. Then, always quiet, what reading the
+  previous session's Massive.com file again changed (`reread_line`): bars updated, late closes filled, bars left alone, or
+  that the read failed ([INGEST](INGEST.md), "Reading the previous session again").
 - **The Massive.com cross-check** (`missing_closes.crosscheck`, `TapeCrossCheck.tsx`), under the missing closes: how
   many Yahoo prices disagree with Massive.com's, how many companies traded with no stored close and how many stopped
   tapes still trade, opening to a table that sorts, filters by finding and pages. One quiet line gives the count per

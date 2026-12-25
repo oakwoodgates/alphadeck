@@ -28,6 +28,7 @@ from pipeline.fundamentals_failures import FundamentalsPage, assess, flat_error
 from pipeline.ingest_skips import SkipDiff, stored_accessions, thesis_skips
 from pipeline.insider_amendment_scan import AmendmentScan
 from pipeline.insider_hold_scan import HoldScan
+from pipeline.massive_reread import RereadRun
 from pipeline.missing_closes import MissingCloses
 from pipeline.name_errors import NameIngestError, name_errors_of
 from pipeline.rename_probe import RenameProbe
@@ -342,6 +343,7 @@ def build_run_payload(
     split_detect: Any = None,
     missing_closes: MissingCloses | None = None,
     tape_crosscheck: TapeCrossCheck | None = None,
+    massive_reread: RereadRun | None = None,
     fundamentals: FundamentalsPage | None = None,
     failed_steps: Mapping[str, str] | None = None,
 ) -> dict:
@@ -427,6 +429,8 @@ def build_run_payload(
         # Massive.com shows traded tonight), and ``carried``, the earlier passes' findings still open (the next
         # pass's baseline when ``carried_ok``; ``carried_error``). ``None`` writes the not-run block.
         **(tape_crosscheck or TapeCrossCheck()).payload(),
+        # the previous session's Massive.com file read once more (``pipeline/massive_reread.RereadRun``): counts
+        **(massive_reread or RereadRun()).payload(),
         # the pass's own steps that failed while it carried on (``pipeline/failed_steps.py``): step -> what failed
         FAILED_STEPS_KEY: dict(failed_steps or {}),
         # EDGAR network pulls this run ATTEMPTED (a pull that then failed counts too) — "times we reached out".
@@ -754,6 +758,7 @@ def write_cron_run_log(
     split_detect: Any = None,
     missing_closes: MissingCloses | None = None,
     tape_crosscheck: TapeCrossCheck | None = None,
+    massive_reread: RereadRun | None = None,
     fundamentals: FundamentalsPage | None = None,
     failed_steps: Mapping[str, str] | None = None,
 ) -> Path | None:
@@ -793,6 +798,7 @@ def write_cron_run_log(
             split_detect=split_detect,
             missing_closes=missing_closes,
             tape_crosscheck=tape_crosscheck,
+            massive_reread=massive_reread,
             fundamentals=fundamentals,
             failed_steps=failed_steps,
         )

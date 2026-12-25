@@ -493,10 +493,11 @@ window.FLOWCHART_DATA = {
       sub: "fetch_grouped",
       summary: "Tonight's grouped raw bars, fetched once for the tape cross-check, the stale-row evidence and the price gap fill, the benchmarks' included.",
       details: [
-        "Read while the cross-check or the price fill is on. Fail-open: off (no `MASSIVE_API_KEY`, or both switched off), not served yet (HTTP 403 before the vendor's end of day), uncached or failed is a status."
+        "Read while the cross-check or the price fill is on. Fail-open: off (no `MASSIVE_API_KEY`, or both switched off), not served yet (HTTP 403 before the vendor's end of day), uncached or failed is a status.",
+        "Then the previous session's file is read once more (`fetch_reread`, one request, while the price fill is on), because Massive.com revises it. A failed read changes nothing and never pages."
       ],
       invariants: [],
-      code: ["backend/pipeline/tape_crosscheck.py::fetch_grouped"]
+      code: ["backend/pipeline/tape_crosscheck.py::fetch_grouped", "backend/pipeline/tape_crosscheck.py::fetch_reread"]
     },
     {
       id: "GAPSRC",
@@ -509,7 +510,7 @@ window.FLOWCHART_DATA = {
       kicker: "SETUP · GAP FILL",
       title: "Gap Fill Context",
       sub: "build_gap_source",
-      summary: "Builds the price gap fill's source once: tonight's session reads the grouped day, an older one costs one range read per name, capped a night.",
+      summary: "Builds the price gap fill's source once: tonight's session reads the grouped day, the previous one its re-read file, an older one costs one range read per name, capped a night.",
       details: [
         "Off, or a fault building it, means no fill, never a failed pass.",
         "Detail: the `price-data` chart, stage 4."
@@ -806,7 +807,7 @@ window.FLOWCHART_DATA = {
       summary: "What Yahoo answered for tonight against Massive.com's raw bars, and each stale price row whose symbol traded tonight.",
       details: [
         "Agree, checked by Yahoo's last price, disagree, one source, no trade; and what Massive.com traded that we lack. No tape write, never paged.",
-        "Then the earlier passes' findings, from the artifacts: each is re-checked against its own night's stored close (for a protected Massive.com bar, Yahoo's newest recorded one), with no request, and carried until the two agree."
+        "Then the earlier passes' findings, from the artifacts: each is re-checked against its own night's stored close (for a protected Massive.com bar, Yahoo's newest recorded one), with no request, and carried until the two agree. One of the previous session is judged on that session's file read again, unless the stored bar is Massive.com's own."
       ],
       invariants: [],
       code: ["backend/pipeline/tape_crosscheck.py::run_tape_crosscheck"]
@@ -1862,6 +1863,7 @@ window.FLOWCHART_DATA = {
       "Only the external heartbeat can tell that the whole box is down: every other signal here needs the box running.",
       "A catch-up never reaches a night older than the last expected one plus the nights a sleep skipped; an older hole is the operator's, with `pipeline.backfill`.",
       "The health page is sent before the late steps, so a late step's failure never pages on its first night; it shows on Nightly issues and the run-history row, and a leg that failed whole on two finished live passes running sends one Slack line.",
+      "The previous session's Massive.com file is read again once, right after tonight's; the benchmarks and the per-thesis loop then update the bars stored from it and fill its late symbols, and one quiet line on the run record and Admin counts them. A failed second read is that line, never a page, and is not tried again on a later night.",
       "The Admin Run daily now pass runs every late step but none of the sidecar's post-pass steps: no backup, no editions page, no prunes, no audit; the API asks for its own dashboard warm-up after it.",
       "The shell runs the nightly dump with no `timeout` around it, unlike every other post-pass step."
     ],
@@ -1871,7 +1873,8 @@ window.FLOWCHART_DATA = {
       "The SPAC radar raises tonight. Is the call of record affected, does the health page mention it, and where does the steward see it?",
       "The host was off at `RUN_AT` and boots the next morning before that day's `RUN_AT`. Which night does the boot catch-up run, what stops it re-running a night that already has a live pass, and is the boot backup age-gated?",
       "Which steps run when a steward presses Run daily now, and which ones never do?",
-      "Tonight Yahoo sends no close for SPY and IWM. Where in the pass are the benchmarks pulled, relative to Massive.com's grouped day and the per-thesis loop, what is stored for them, and what changes if the grouped day was not served?"
+      "Tonight Yahoo sends no close for SPY and IWM. Where in the pass are the benchmarks pulled, relative to Massive.com's grouped day and the per-thesis loop, what is stored for them, and what changes if the grouped day was not served?",
+      "Which Massive.com whole-market files does Monday's pass ask for, in what order, and what happens to the night if the second one fails?"
     ],
     related: [
       "- Interactive flowchart: [nightly-pass.html](./nightly-pass.html)",

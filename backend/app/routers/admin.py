@@ -118,6 +118,8 @@ from pipeline.insider_amendment_scan import new_labels_of as amendment_new_label
 from pipeline.insider_amendment_scan import new_more_of as amendment_new_more
 from pipeline.insider_hold_scan import new_labels_of as hold_new_labels
 from pipeline.insider_hold_scan import new_more_of as hold_new_more
+from pipeline.massive_reread import KEY as MASSIVE_REREAD_KEY
+from pipeline.massive_reread import reread_line
 from pipeline.missing_closes import (
     filled_line,
     filled_night_line,
@@ -643,6 +645,7 @@ def _crosscheck_row(
         symbol=r.get("symbol") if isinstance(r.get("symbol"), str) else None,
         ours=num(r.get("ours")),
         massive=num(r.get("massive")),
+        first_massive=num(r.get("first_raw")),
         volume=num(r.get("volume")),
         ratio=num(r.get("ratio")),
         split_shaped=bool(r.get("split_shaped")),
@@ -875,6 +878,7 @@ def _missing_closes_out(payloads: list[dict]) -> AdminMissingClosesOut | None:
                 arrived=arrived,
                 filled_line=filled_line(block),
                 filled_loud=filled_night_line(block) is not None,
+                reread_line=reread_line(doc.get(MASSIVE_REREAD_KEY)),
                 error=error,
                 unreadable=missing_unread
                 + still_unread

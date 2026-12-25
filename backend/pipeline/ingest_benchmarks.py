@@ -3,7 +3,7 @@
 Seeds the master rows and pulls each tape through the ``PriceSource`` seam, from the nightly or
 this CLI. Every version is stamped now, from the database clock. Only settled, session-dated bars
 are stored; inside a trailing window a revised bar gets a new version. The nightly fills a close
-the vendor lacks tonight from Massive.com's file. One benchmark's error never aborts another.
+the vendor lacks from Massive.com's files. One benchmark's error never aborts another.
 
     python -m pipeline.ingest_benchmarks [--range 10y] [--no-live]
 """
@@ -20,9 +20,13 @@ import psycopg
 from db.clock import db_now
 from db.session import DEFAULT_TENANT_ID, connect
 from db.write_lock import CompanyLockBusy, acquire_company_lock
+from domain.market_time import market_tz
 from domain.settings import get_settings
+from domain.splits import applicable
 from ingest.prices.eod_loader import ingest_prices, stored_bars
 from ingest.prices.gap_fill import (
+    REASON_REREAD,
+    REREAD_FILLED,
     WHY_FAULT,
     WHY_NO_TAPE,
     WHY_UNREADABLE,
@@ -33,6 +37,7 @@ from ingest.prices.ingest_security import (
     _restated,
     listed_splits,
     plan_fills,
+    plan_reread,
     record_fills,
 )
 from ingest.prices.settle import withhold_closed_days, withhold_unsettled
@@ -69,6 +74,8 @@ class BenchmarkResult:
     filled_dates: tuple[date, ...] = ()
     fill_error: str | None = None
     why: str | None = None
+    # what the previous session's re-read did (``gap_fill.REREAD_*``); its fill is not in ``filled_dates``
+    reread: str | None = None
 
 
 @dataclass(frozen=True)
@@ -150,12 +157,12 @@ def ingest_benchmarks(
     stamped ``recorded_at = now``. An identical re-run appends zero. Each commits
     alone, under its company write lock. ``now`` (aware) is both the settle guard's clock and
     the stamp; it defaults to the database clock, read after each pull. ``gap_source`` fills from
-    tonight's file alone; ``None`` means no fill."""
+    its files alone; ``None`` means no fill."""
     window = get_settings().benchmark_restate_window if window_sessions is None else window_sessions
     ids = seed_benchmarks(conn, tenant_id=tenant_id)
     conn.commit()
     src = source or YahooPriceSource(range_=range_)
-    tonight = gap_source.tonight_only() if gap_source is not None else None
+    files = gap_source.files_only() if gap_source is not None else None
     results: list[BenchmarkResult] = []
     for ticker, sid in ids.items():
         # The per-company write lock (`db/write_lock.py`): SPY / IWM are ordinary securities (a thesis can
@@ -176,19 +183,20 @@ def ingest_benchmarks(
             stamp = now or db_now(conn)
             stored = stored_bars(conn, sid, tenant_id=tenant_id)
             plan = plan_benchmark_bars(fresh, stored, now=stamp, window_sessions=window)
+            listed = listed_splits(conn, sid, tenant_id=tenant_id) if files is not None else []
             fill, fill_error = plan_fills(
-                tonight,
+                files,
                 plan.settled,
                 stored,
-                listed_splits(conn, sid, tenant_id=tenant_id) if tonight is not None else [],
+                listed,
                 symbol=ticker,
                 now=stamp,
             )
             why = None
-            if tonight is not None and tonight.tonight is not None:
+            if files is not None and files.tonight is not None:
                 why = _why_no_fill(
                     fill,
-                    tonight.tonight.session,
+                    files.tonight.session,
                     fault=fill_error is not None,
                     has_tape=bool(stored or plan.settled),
                 )
@@ -197,11 +205,27 @@ def ingest_benchmarks(
             rows = plan.tail + plan.holes + [f.bar() for f in fill.fills]
             appended = ingest_prices(conn, sid, rows, tenant_id=tenant_id, recorded_at=stamp)
             record_fills(conn, sid, fill.fills, tenant_id=tenant_id, recorded_at=stamp)
+            kept = protected_closes(conn, sid, tenant_id=tenant_id)
+            reread, newer = plan_reread(
+                conn,
+                sid,
+                files,
+                plan.settled,
+                stored,
+                applicable(listed, on=stamp.astimezone(market_tz()).date()),
+                kept=kept,
+                tenant_id=tenant_id,
+            )
             # a restatement is news learned NOW — never backdated (a backdated correction would also
             # collide with a backdated original on the (security, d, recorded_at) key)
-            kept = protected_closes(conn, sid, tenant_id=tenant_id)
             revised = [r for r in plan.restated if r["d"] not in kept]
             restated = ingest_prices(conn, sid, revised, tenant_id=tenant_id, recorded_at=stamp)
+            if newer is not None:
+                restated += ingest_prices(
+                    conn, sid, [newer.bar()], tenant_id=tenant_id, recorded_at=stamp, reread=True
+                )
+                record_fills(conn, sid, [newer], tenant_id=tenant_id, recorded_at=stamp)
+            late = {f.d for f in fill.fills if f.reason == REASON_REREAD}
             if force_refresh and allow_live:  # a cached answer is not a new one
                 record_vendor_reads(conn, sid, plan.settled, tenant_id=tenant_id, recorded_at=stamp)
             conn.commit()
@@ -213,9 +237,10 @@ def ingest_benchmarks(
                     bars_restated=restated,
                     bars_withheld=plan.withheld,
                     bars_closed_day=plan.closed_day,
-                    filled_dates=fill.dates,
+                    filled_dates=tuple(d for d in fill.dates if d not in late),
                     fill_error=fill_error,
                     why=why,
+                    reread=REREAD_FILLED if late else reread,
                 )
             )
         except Exception as e:  # noqa: BLE001  # quiet: its result carries the error

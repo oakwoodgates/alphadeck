@@ -3188,7 +3188,8 @@ class AdminTapeCrosscheckRowOut(BaseModel):
     (a stopped price tape that traded, still with no close for that session). ``session`` = the night it was found;
     ``earlier`` = carried from an earlier pass and still true at this one. ``ours`` = Yahoo's close for the session, or
     with ``by_quote`` (it sent no close) its last price that day, ``massive`` = Massive.com's raw close on our tape's scale, ``ratio`` = ours / massive, ``symbol`` = the Massive.com symbol
-    read, ``otc`` = Massive.com's venue flag."""
+    read, ``otc`` = Massive.com's venue flag. ``first_massive`` = Massive.com's as-traded close as first read, when
+    the next night's re-read of the file changed it."""
 
     security_id: UUID
     ticker: str | None = None
@@ -3198,6 +3199,7 @@ class AdminTapeCrosscheckRowOut(BaseModel):
     massive: float | None = None
     volume: float | None = None
     ratio: float | None = None
+    first_massive: float | None = None
     split_shaped: bool = False
     split: str | None = None
     otc: bool = False
@@ -3219,7 +3221,7 @@ class AdminTapeCrosscheckOut(BaseModel):
     (the company's row in the file could not be read); together they are ``judged``. ``compared`` is the first three.
     ``vendor_gap`` and ``quote_unreadable`` (Yahoo's last price could not be read) count companies already in one of
     them. ``rows`` carry every named company with its ``kind``. ``earlier`` counts the findings of earlier nights still open (in ``rows`` too, each until the stored
-    close for its session agrees with the Massive.com close read that night), ``earlier_line`` names them, and
+    close for its session agrees with the Massive.com close read that night, or with its re-read's when that differs), ``earlier_line`` names them, and
     ``earlier_error`` says they could not be re-checked on this pass. ``status`` ``unreadable`` (with an ``error``) =
     the pass's stored result could not be read. ``unreadable`` counts the named companies whose row could not be read
     (missing from ``rows``); ``carried_unreadable`` the earlier findings this pass could not read and so lost.
@@ -3267,7 +3269,9 @@ class AdminMissingClosesOut(BaseModel):
     (``nightly_issues.missing_closes``). ``error`` = the check could not run on that pass. ``unreadable`` counts the
     rows that could not be read, so a company may be missing from the lists. ``filled_line`` = how many companies'
     closes came from Massive.com because Yahoo had none, naming the first few (null when none did);
-    ``filled_loud`` = more than 10% of the judged companies did (``nightly_issues.filled_closes``).
+    ``filled_loud`` = more than 10% of the judged companies did (``nightly_issues.filled_closes``). ``reread_line`` =
+    what the same pass's second read of the PREVIOUS session's Massive.com file changed: bars updated, late closes
+    filled, bars left alone, or that it could not be read (null when it did not run).
     """
 
     asof: date
@@ -3282,6 +3286,7 @@ class AdminMissingClosesOut(BaseModel):
     arrived: list[AdminArrivedCloseOut] = []
     filled_line: str | None = None
     filled_loud: bool = False
+    reread_line: str | None = None
     error: str | None = None
     unreadable: int = 0
     newer_unreadable: int = 0  # newer checks whose record could not be read

@@ -674,10 +674,12 @@ _EDGES_SQL = """
      WHERE security_id = ANY(%(ids)s) GROUP BY security_id
 """
 
-# any fill for the session counts, whether or not a later vendor close has since re-versioned the bar
+# any fill of the session's own night counts, whether or not a later vendor close has since re-versioned the
+# bar; one made from the next night's re-read is counted there (``massive_reread``)
 _FILLED_SQL = """
     SELECT DISTINCT security_id FROM price_bar_fill
      WHERE tenant_id = %(tenant_id)s AND security_id = ANY(%(ids)s) AND d = %(d)s
+       AND reason <> %(late)s
 """
 
 _EXCHANGE_SQL = "SELECT id, exchange FROM security_master WHERE id = ANY(%(ids)s)"
@@ -728,7 +730,10 @@ def read_facts(
         filled: set[UUID] = set()
         if judged or bench:
             ids = [*judged, *bench.values()]
-            cur.execute(_FILLED_SQL, {"tenant_id": tenant_id, "ids": ids, "d": session})
+            cur.execute(
+                _FILLED_SQL,
+                {"tenant_id": tenant_id, "ids": ids, "d": session, "late": gf.REASON_REREAD},
+            )
             filled = {r["security_id"] for r in cur.fetchall()}
     return Facts(
         benchmarks=benchmarks,

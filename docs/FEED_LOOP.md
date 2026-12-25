@@ -34,8 +34,8 @@ model runs on this path (invariant 3): every fact is a filing or a price bar.
 |---|---|---|---|
 | a | Baselines read from earlier artifacts | `cron_run_log.previous_*` | Fail-open |
 | b | Form 4/A sweep: a system decision for every resolvable amendment that has none | `insider_amendment_scan.run_amendment_sweep` | Fail-open, printed |
-| c | Split detection start (one Massive.com request), then tonight's grouped bars for the tape cross-check (one Massive.com read) and the price gap fill's context built from them | `pipeline/detect_splits.py`, `tape_crosscheck.fetch_grouped`, `daily.build_gap_source` | Fail-open, a status on the artifact; a gap-fill fault is no fill |
-| d | Benchmark tape (SPY, IWM), a close Yahoo lacks tonight filled from the grouped bars of leg c | `pipeline/ingest_benchmarks.py` | Fail-open; counted on the artifact and paged |
+| c | Split detection start (one Massive.com request), then tonight's grouped bars for the tape cross-check (one Massive.com read), the previous session's file read again (one more), and the price gap fill's context built from both | `pipeline/detect_splits.py`, `tape_crosscheck.fetch_grouped`, `fetch_reread`, `daily.build_gap_source` | Fail-open, a status on the artifact; a gap-fill fault is no fill |
+| d | Benchmark tape (SPY, IWM), a close Yahoo lacks tonight filled, and the previous session's Massive.com close updated, from leg c's two files | `pipeline/ingest_benchmarks.py` | Fail-open; counted on the artifact and paged |
 | e | The per-thesis loop (next section), after the fund-shares fetch-ahead starts (a live pass only), then one digest per workspace | `run_daily`, `pipeline/fund_shares_ahead.py` | Per thesis; a fetch-ahead fault leaves the leg reading in line |
 | f | The monitors | [FEED_MONITORS](FEED_MONITORS.md) | Each fail-open |
 | g | The self-audit | `pipeline/self_audit.py` | A failed check pages; the pass goes on |

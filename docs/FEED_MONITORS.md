@@ -166,8 +166,14 @@ found agrees with the Massive.com close read that night. Every live pass, one wi
 the open findings and writes the ones still true to the artifact's `tape_crosscheck.carried`, the next pass's list
 (`open_findings`, `recheck`). The re-check makes no Massive.com request:
 
-- It compares with the as-traded close kept from that night, put on the split list's current scale. If Massive.com
-  later revises that close, the finding does not see it; reading it again would cost one request per session.
+- It compares with the as-traded close kept from that night, put on the split list's current scale. The next pass reads
+  that session's file again ([INGEST](INGEST.md), "Reading the previous session again") and, where the close changed,
+  judges the finding on the new one. The row then says what Massive.com first said (`first_raw`), and the run record counts
+  the findings judged again and those that closed. A revision after that second read is not seen.
+- The re-read never settles a finding on a bar that is itself Massive.com's: the stored bar follows the same file, so
+  the two always agree. Such a finding is left as found unless Yahoo's own close is recorded beside the bar. A finding by
+  Yahoo's last price on a session with no Massive.com bar stored is judged again on that last price.
+- A session that agreed on its own night is not judged again when its close changes.
 - A disagreement found by Yahoo's last price stays until Yahoo's own close is stored and agrees; the fill's close, which
   is Massive.com's, never settles it.
 - While Massive.com's bars are protected ([INGEST](INGEST.md), "Protecting a Massive.com bar"), Yahoo's newest

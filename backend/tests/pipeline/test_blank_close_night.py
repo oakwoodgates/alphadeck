@@ -476,3 +476,27 @@ def test_a_benchmark_is_not_filled_past_a_split_still_under_review(db):
         " · the IWM close came from Massive.com, because Yahoo had none"
     )
     assert _count(db, "price_bar_fill") == 1
+
+
+def test_a_late_fill_is_counted_apart_from_its_own_nights_fills(db, monkeypatch, basket):
+    tid, cos = basket
+    blank = cos[0][0]
+    _walk(db, monkeypatch, tid, THU, blank=(blank,))
+    out = IT.ingest_thesis(
+        db,
+        tid,
+        allow_live=True,
+        force_refresh=True,
+        edgar_client=_FakeClient(),
+        price_source=_FakePriceSource(
+            lambda tk: _chart([TUE, WED, THU, FRI], THU if tk == blank else None)
+        ),
+        now=_night(FRI),
+        gap_source=GapSource(
+            _NoRanges(), reread=_file(THU, [t for t, _ in cos]), scope=SCOPE_TONIGHT
+        ),
+    )
+    db.commit()
+    assert {r.ticker: r.price_reread for r in out if r.price_reread} == {blank: gf.REREAD_FILLED}
+    assert _count(db, "price_bar_fill") == 1 and IT.fills_of(out) == {}
+    assert _check(out, THU).filled == ()

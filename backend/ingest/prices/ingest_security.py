@@ -13,7 +13,7 @@ import json
 import logging
 import math
 import re
-from collections.abc import Mapping
+from collections.abc import Collection, Mapping
 from dataclasses import dataclass, field
 from datetime import date, datetime, timezone
 from decimal import Decimal
@@ -35,7 +35,18 @@ from ingest.prices.eod_loader import (
     stored_bars,
     stored_rows,
 )
-from ingest.prices.gap_fill import SOURCE_MASSIVE, FillBar, FillPlan, GapSource
+from ingest.prices.gap_fill import (
+    REASON_REREAD,
+    REREAD_FILLED,
+    REREAD_NO_BAR,
+    REREAD_SPLIT,
+    REREAD_UNCHANGED,
+    REREAD_UPDATED,
+    SOURCE_MASSIVE,
+    FillBar,
+    FillPlan,
+    GapSource,
+)
 from ingest.prices.protected_scale import (
     RescalePlan,
     answer_scales,
@@ -69,6 +80,7 @@ from ingest.prices.vendor_read import (
     last_reads,
     protected_bars,
     record_vendor_reads,
+    stored_fill,
 )
 from pipeline import split_repair as sr
 from repositories import split_repo
@@ -130,6 +142,9 @@ class BarsResult:
     protected_revised: int = 0
     answers_unscaled: int = 0
     answer: VendorAnswer | None = None
+    # what the previous session's re-read did here (``gap_fill.REREAD_*``); a bar it filled is not in
+    # ``filled_dates``
+    reread: str | None = None
 
     @property
     def total(self) -> int:
@@ -365,6 +380,18 @@ def ingest_bars_for_security(
             tenant_id=tenant_id,
         )
 
+    reread, newer = plan_reread(
+        conn,
+        sec.id,
+        gap_source,
+        vendor,
+        stored,
+        in_force,
+        kept=protected,
+        tenant_id=tenant_id,
+        moved=moves.unlisted > 0,
+    )
+
     # the all-or-nothing gate for a guarded split's pre-split writes (``split_guard``)
     guarded = (
         _guard(
@@ -436,6 +463,10 @@ def ingest_bars_for_security(
         split_normalized[REASON_PROTECTED] = n
     if fill.fills:
         record_fills(conn, sec.id, fill.fills, tenant_id=tenant_id)
+    if newer is not None:
+        reversioned += ingest_prices(conn, sec.id, [newer.bar()], tenant_id=tenant_id, reread=True)
+        record_fills(conn, sec.id, [newer], tenant_id=tenant_id)
+    late = {f.d for f in fill.fills if f.reason == REASON_REREAD}
     if refreshed:  # a cached answer is not a new one
         written = [*tail_rows, *overlap_rows, *(guarded.stamped if guarded else [])]
         _, answers_unscaled = record_vendor_reads(
@@ -456,8 +487,8 @@ def ingest_bars_for_security(
         closed_day=closed_day,
         split_normalized=split_normalized,
         split_first_night=split_first_night,
-        filled_dates=tuple(sorted(filled_dates)),
-        fill_split=fill.split_label if fill.fills else None,
+        filled_dates=tuple(sorted(filled_dates - late)),
+        fill_split=fill.split_label if filled_dates - late else None,
         fill_deferred=fill.deferred,
         fill_error=fill_error,
         split_vendor_rebased=guarded.vendor_rebased if guarded and not guarded.refused else (),
@@ -472,7 +503,54 @@ def ingest_bars_for_security(
         protected_revised=moves.revised,
         answers_unscaled=answers_unscaled,
         answer=answer,
+        reread=REREAD_FILLED if late else reread,
     )
+
+
+def plan_reread(
+    conn: psycopg.Connection,
+    security_id: UUID,
+    gap_source: GapSource | None,
+    vendor: list[dict],
+    stored: dict[date, dict],
+    in_force: list[ListedSplit],
+    *,
+    kept: Collection[date],
+    tenant_id: UUID,
+    moved: bool = False,
+) -> tuple[str | None, FillBar | None]:
+    """The previous session's bar brought up to date with its re-read file: ``(outcome, the new version to
+    write)``. Only a bar whose newest version is Massive.com's, and that the vendor's own does not replace
+    tonight. ``kept``: the protected sessions. ``moved``: the history moved by a factor no listed split
+    has, which a new version would hide.
+    """
+    day = gap_source.reread if gap_source is not None else None
+    if day is None or day.session not in stored:
+        return None, None
+    s = day.session
+    held = stored_fill(conn, security_id, s, tenant_id=tenant_id)
+    if held is None or (s not in kept and any(b["d"] == s for b in vendor)):
+        return None, None
+    if moved or held["factor"] != 1 or any(x.effective_date > s for x in in_force):
+        return REREAD_SPLIT, None
+    bar = day.get(held["vendor_symbol"])
+    if bar is None or bar.volume <= 0:
+        return REREAD_NO_BAR, None
+    newer = FillBar(
+        d=s,
+        open=bar.open,
+        high=bar.high,
+        low=bar.low,
+        close=bar.close,
+        volume=bar.volume,
+        raw_close=bar.close,
+        raw_volume=bar.volume,
+        vendor_symbol=held["vendor_symbol"],
+        factor=Fraction(1),
+        reason=held["reason"],
+    )
+    plan = plan_overlap([newer.bar()], stored, last=s, window_rows=vendor)
+    return (REREAD_UPDATED, newer) if plan.recent or plan.old else (REREAD_UNCHANGED, None)
 
 
 def _plan_protected(

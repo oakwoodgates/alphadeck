@@ -1,6 +1,6 @@
 # Monitors to Admin flowchart
 
-> **Verified against code, 2026-12-25.** The 29 backend files this chart cites are unchanged since that check (docstrings, comments and whitespace aside).
+> **Code changed since last check** (verified 2026-12-25). Changed since then: `backend/app/routers/admin.py`, `backend/pipeline/cron_run_log.py`, `backend/pipeline/daily.py`, `backend/pipeline/missing_closes.py`, `backend/pipeline/tape_crosscheck.py`. Re-check this chart against the code before trusting it (`docs/flowcharts/README.md`, "Re-verify a chart").
 
 How the platform notices a data problem after the nightly loop and where it shows it, traced from the code: for each scan in `backend/pipeline/daily.py` after the per-thesis loop (and the shell sweep, a late step), what it looks for and writes, whether it changes data by itself or only raises something for a person, the Admin block that shows it, what the steward can click and what that click writes, when the item clears, and whether it reaches a user's screen.
 
@@ -156,7 +156,7 @@ After the per-thesis loop, the nightly pass runs its scans (the order is the `ni
 ## Known limits
 
 - The short-night share counts only judged companies. A vendor outage long enough to age tapes past `tape_stale_days` moves them onto the stale-feed page and out of the count.
-- The tape cross-check re-checks an earlier finding against the Massive.com close read on its own night: a close Massive.com revises later is not read again, no click closes a finding, and one on a company that left every basket stays listed.
+- The tape cross-check re-checks an earlier finding against the Massive.com close read on its own night, or read again by the next pass (never on a bar that is Massive.com's own): a close Massive.com revises after that is not read, no click closes a finding, and one on a company that left every basket stays listed.
 - Massive.com's reference (`massive_ref`) is drawn only on renamed and never-priced rows of Price feed repairs; a plain stopped tape on the Overview carries it on the API with no component to draw it, and a closed tape carries none.
 - A failed auto-adopt (`rename_probe.auto_adopt_error`, or a per-name error) is in the artifact and the cron log only; the renamed row stays loud, so the name is still visible, but not the failure.
 - Faults of the called-off check, the jump scan, the Form 4/A scan, the held-row scan and the Massive.com reference read reach the cron log (and some the artifact) only. Their items stay visible because those panels read live; the failed check is not.

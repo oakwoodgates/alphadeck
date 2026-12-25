@@ -13,7 +13,7 @@ from __future__ import annotations
 import math
 from collections.abc import Callable, Collection, Iterable, Mapping, Sequence
 from dataclasses import dataclass, field, replace
-from datetime import date
+from datetime import date, timedelta
 from decimal import Decimal
 from fractions import Fraction
 from time import perf_counter
@@ -42,7 +42,7 @@ from ingest.massive_bars import (
     default_bar_source,
     massive_symbol,
 )
-from ingest.prices.gap_fill import SCOPE_OFF
+from ingest.prices.gap_fill import SCOPE_OFF, recent_sessions
 from ingest.prices.source import VendorAnswer
 from pipeline.missing_closes import candidates_of, fmt_day, is_otc
 
@@ -148,12 +148,14 @@ class CrossRow:
 @dataclass(frozen=True, kw_only=True)
 class OpenFinding(CrossRow):
     """A finding carried from an earlier pass. ``session`` = the night it was found; ``raw`` = Massive.com's
-    as-traded close that night. ``ours``, ``massive`` and ``ratio`` are as of the newest re-check.
+    as-traded close that night, or its re-read's when that differs (``first_raw`` then keeps the first).
+    ``ours``, ``massive`` and ``ratio`` are as of the newest re-check.
     """
 
     kind: str
     session: date
     raw: float
+    first_raw: float | None = None
 
     def to_json(self) -> dict:
         return {
@@ -161,6 +163,7 @@ class OpenFinding(CrossRow):
             "kind": self.kind,
             "session": self.session.isoformat(),
             "raw": self.raw,
+            "first_raw": self.first_raw,
         }
 
 
@@ -239,6 +242,9 @@ class TapeCrossCheck:
     carried_error: str | None = None
     # the earlier findings this pass could not read, so they are no longer carried
     carried_unreadable: int = 0
+    # the previous session's disagreements whose Massive.com close its re-read changed, and those that closed
+    reread_changed: int = 0
+    reread_closed: int = 0
     duration_s: float | None = None
 
     def payload(self) -> dict:
@@ -273,6 +279,8 @@ class TapeCrossCheck:
                 "carried_ok": self.carried_ok,
                 "carried_error": self.carried_error,
                 "carried_unreadable": self.carried_unreadable,
+                "reread_changed": self.reread_changed,
+                "reread_closed": self.reread_closed,
                 "duration_s": self.duration_s,
             }
         }
@@ -522,6 +530,7 @@ def _open_finding(r: Mapping, *, kind: str, session: object, raw: object) -> Ope
             kind=kind,
             session=date.fromisoformat(str(session)),
             raw=close,
+            first_raw=r.get("first_raw"),
         )
     except (KeyError, TypeError, ValueError):  # quiet: ``open_findings`` records it as unreadable
         return None
@@ -579,6 +588,39 @@ def open_findings(
                 )
             break
     return [*found.values(), *(f for k, f in stopped.items() if (k, f.session) not in found)]
+
+
+def on_reread(
+    findings: Sequence[OpenFinding],
+    reread: GroupedDay | None,
+    *,
+    filled: Collection[tuple[UUID, date]],
+    yahoo: Mapping[tuple[UUID, date], tuple[Decimal, Decimal]],
+    tolerance: float,
+) -> tuple[list[OpenFinding], set[tuple[UUID, date]]]:
+    """``(findings, changed)``: each finding of the re-read session put on that file's close, and the
+    disagreements it changed. A disagreement on a bar that is Massive.com's own is left as found unless Yahoo's
+    own close is on record beside it. One by Yahoo's last price is dropped when that now agrees."""
+    out: list[OpenFinding] = []
+    changed: set[tuple[UUID, date]] = set()
+    for f in findings:
+        bar = reread.get(f.symbol) if reread is not None and f.session == reread.session else None
+        pair = (f.security_id, f.session)
+        own = f.kind == KIND_DISAGREE and pair in filled and pair not in yahoo
+        if bar is None or bar.volume <= 0 or own or float(bar.close) == f.raw:
+            out.append(f)
+            continue  # quiet: kept as it was
+        new = float(bar.close)
+        moved = replace(f, raw=new, first_raw=f.raw if f.first_raw is None else f.first_raw)
+        if f.kind == KIND_DISAGREE:
+            changed.add(pair)
+            if f.by_quote and f.ratio is not None:
+                off, ratio = _disagrees(f.raw * f.ratio, new, tolerance)
+                if not off:
+                    continue  # quiet: Yahoo's last price agrees now; counted as closed
+                moved = replace(moved, ratio=ratio)
+        out.append(moved)
+    return out, changed
 
 
 def recheck(
@@ -670,7 +712,6 @@ def fetch_grouped(
     key, not served yet, uncached on a ``--no-live`` pass, or failed is a ``status`` with a ``note``, never an
     exception into the pass.
     """
-    t0 = clock()
     try:
         if enabled is None:
             s = get_settings()
@@ -679,11 +720,53 @@ def fetch_grouped(
         return GroupedFetch(asof, STATUS_FAILED, _fault(e))
     if not enabled:
         return GroupedFetch(asof, STATUS_OFF, _SWITCHED_OFF)
+    return _fetch(
+        asof, lambda src: src.day(asof, allow_live=allow_live), source=source, clock=clock
+    )
+
+
+def previous_session(asof: date) -> date:
+    """The last session before ``asof`` on the market calendar."""
+    return recent_sessions(asof - timedelta(days=1), 1)[0]
+
+
+def fetch_reread(
+    *,
+    asof: date,
+    allow_live: bool,
+    source: Any = None,
+    clock: Callable[[], float] = perf_counter,
+) -> GroupedFetch:
+    """The previous session's file read once more (one request; a cache hit makes none), made while the price
+    gap fill is on. FAIL-OPEN as ``fetch_grouped``; a file with no bars is a failed read."""
+    session = previous_session(asof)
+    try:
+        if get_settings().price_gap_fill == SCOPE_OFF:
+            return GroupedFetch(session, STATUS_OFF, "the price gap fill is off")
+    except Exception as e:  # noqa: BLE001  # quiet: the status is failed, with this error
+        return GroupedFetch(session, STATUS_FAILED, _fault(e))
+    got = _fetch(
+        session, lambda src: src.reread(session, allow_live=allow_live), source=source, clock=clock
+    )
+    if got.day is not None and not got.day.bars:
+        return replace(got, status=STATUS_FAILED, note="the file has no bars", day=None)
+    return got
+
+
+def _fetch(
+    session: date,
+    read: Callable[[Any], GroupedDay],
+    *,
+    source: Any,
+    clock: Callable[[], float],
+) -> GroupedFetch:
+    """One file read as a status, never an exception."""
+    t0 = clock()
     try:
         src = source if source is not None else default_bar_source()
         if src is None:
-            return GroupedFetch(asof, STATUS_OFF, "no MASSIVE_API_KEY")
-        day = src.day(asof, allow_live=allow_live)
+            return GroupedFetch(session, STATUS_OFF, "no MASSIVE_API_KEY")
+        day = read(src)
     except NotServedYet as e:  # quiet: the status says not served yet
         status, note, day = STATUS_NOT_SERVED, str(e)[:_ERROR_CLIP], None
     except CacheMiss:  # quiet: the status says uncached
@@ -694,7 +777,7 @@ def fetch_grouped(
         status, note, day = STATUS_FAILED, _fault(e), None
     else:
         status, note = STATUS_ON, None
-    return GroupedFetch(asof, status, note, day, duration_s=round(clock() - t0, 3))
+    return GroupedFetch(session, status, note, day, duration_s=round(clock() - t0, 3))
 
 
 # the session's NEWEST stored version per company (the ``stored_bars`` pick: newest ``recorded_at`` wins), and
@@ -851,6 +934,7 @@ def _carry(
     payloads: Callable[[], Iterable[Mapping]],
     tolerance: float,
     protecting: bool,
+    reread: GroupedDay | None = None,
 ) -> None:
     """Set ``out``'s carried fields: the earlier findings, re-checked, less any this pass made again for the same
     session, plus (``protecting``) each recorded Yahoo close that disagrees. A failed re-check keeps every
@@ -888,13 +972,15 @@ def _carry(
                 conn.rollback()
             finally:
                 conn.close()
+            # a new one stands only while Massive.com's bar is still the stored one
+            findings = [
+                f for f in findings if (p := (f.security_id, f.session)) not in new or p in filled
+            ]
+            findings, changed = on_reread(
+                findings, reread, filled=filled, yahoo=yahoo, tolerance=tolerance
+            )
             out.carried = recheck(
-                # a new one stands only while Massive.com's bar is still the stored one
-                [
-                    f
-                    for f in findings
-                    if (p := (f.security_id, f.session)) not in new or p in filled
-                ],
+                findings,
                 asof=asof,
                 stored=stored,
                 edges=edges,
@@ -903,6 +989,8 @@ def _carry(
                 filled=filled,
                 yahoo=yahoo,
             )
+            out.reread_changed = len(changed)
+            out.reread_closed = len(changed - {(f.security_id, f.session) for f in out.carried})
         except Exception as e:  # noqa: BLE001  # quiet: in ``carried_error``; all findings stay
             out.carried_error = _fault(e)
     first = {f.security_id: f.session for f in out.carried if f.kind == KIND_STOPPED}
@@ -931,11 +1019,12 @@ def run_tape_crosscheck(
     tolerance: float,
     enabled: bool = True,
     protecting: bool = False,
+    reread: GroupedDay | None = None,
 ) -> TapeCrossCheck:
     """The nightly unit: judge tonight's session, then re-check the earlier findings in ``payloads`` (the run
     artifacts, newest-first), even with no grouped day. ``enabled`` False (the switch) judges nothing tonight.
-    ``protecting`` = Massive.com's bars are protected, so Yahoo's recorded answers are judged too. A
-    ``--no-live`` pass does neither.
+    ``protecting`` = Massive.com's bars are protected, so Yahoo's recorded answers are judged too.
+    ``reread`` = the previous session's file read again (``on_reread``). A ``--no-live`` pass does neither.
     """
     if not enabled:
         grouped = _switched_off(grouped)
@@ -958,6 +1047,7 @@ def run_tape_crosscheck(
             payloads=payloads,
             tolerance=tolerance,
             protecting=protecting,
+            reread=reread,
         )
     return out
 

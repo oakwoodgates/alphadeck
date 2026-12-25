@@ -1,6 +1,6 @@
 # Nightly pass flowchart
 
-> **Verified against code, 2026-12-25.** The 59 backend files this chart cites are unchanged since that check (docstrings, comments and whitespace aside).
+> **Code changed since last check** (verified 2026-12-25). Changed since then: `backend/app/routers/admin.py`, `backend/ingest/prices/gap_fill.py`, `backend/pipeline/cron_run_log.py`, `backend/pipeline/daily.py`, `backend/pipeline/ingest_benchmarks.py`, `backend/pipeline/ingest_thesis.py`, `backend/pipeline/missing_closes.py`, `backend/pipeline/tape_crosscheck.py`, `backend/pipeline/walk_memo.py`. Re-check this chart against the code before trusting it (`docs/flowcharts/README.md`, "Re-verify a chart").
 
 What one night does, in order, traced from the code: what starts it (the cron sidecar, `backend/scripts/daily_cron.sh`, with its retry and catch-ups), the CLI's guards, the call-of-record lock and the run artifact, every step of `run_daily_pass` in the order it runs, what the sidecar runs after the pass and on its other schedules, and where the operator sees each failure. A step that has its own chart links there instead of repeating it.
 
@@ -43,7 +43,7 @@ The cron sidecar fires `python -m pipeline.daily` at `RUN_AT` on every market se
   - `AMEND` Form 4/A Sweep: Applies every Form 4/A that resolves to a definite original and still has no decision, so tonight's calls ...
   - `SPLITS` Split Detection Start: The pass's one Massive.com split-reference request; each company is then checked inside its own ingest, after its 8-K ...
   - `GROUPED` Tonight's Grouped Day: Tonight's grouped raw bars, fetched once for the tape cross-check, the stale-row evidence and the price gap fill ...
-  - `GAPSRC` Gap Fill Context: Builds the price gap fill's source once: tonight's session reads the grouped day, an older one costs one ...
+  - `GAPSRC` Gap Fill Context: Builds the price gap fill's source once: tonight's session reads the grouped day, the previous one its re-read ...
 - **4. The per-thesis loop** (pipeline/daily.py::run_daily · ingest_thesis · call_for_thesis · calls_repo · push_policy)
   - `SETUP` Loop Setup: Checks the data tenant, reads what the loop needs once, and lists every thesis in every workspace (archived ...
   - `SKIP` On-time Row Already Stands?: On a catch-up, a thesis that already holds an on-time call of record for the night (recorded from ...
@@ -183,6 +183,7 @@ The cron sidecar fires `python -m pipeline.daily` at `RUN_AT` on every market se
 - Only the external heartbeat can tell that the whole box is down: every other signal here needs the box running.
 - A catch-up never reaches a night older than the last expected one plus the nights a sleep skipped; an older hole is the operator's, with `pipeline.backfill`.
 - The health page is sent before the late steps, so a late step's failure never pages on its first night; it shows on Nightly issues and the run-history row, and a leg that failed whole on two finished live passes running sends one Slack line.
+- The previous session's Massive.com file is read again once, right after tonight's; the benchmarks and the per-thesis loop then update the bars stored from it and fill its late symbols, and one quiet line on the run record and Admin counts them. A failed second read is that line, never a page, and is not tried again on a later night.
 - The Admin Run daily now pass runs every late step but none of the sidecar's post-pass steps: no backup, no editions page, no prunes, no audit; the API asks for its own dashboard warm-up after it.
 - The shell runs the nightly dump with no `timeout` around it, unlike every other post-pass step.
 
@@ -194,6 +195,7 @@ The cron sidecar fires `python -m pipeline.daily` at `RUN_AT` on every market se
 4. The host was off at `RUN_AT` and boots the next morning before that day's `RUN_AT`. Which night does the boot catch-up run, what stops it re-running a night that already has a live pass, and is the boot backup age-gated?
 5. Which steps run when a steward presses Run daily now, and which ones never do?
 6. Tonight Yahoo sends no close for SPY and IWM. Where in the pass are the benchmarks pulled, relative to Massive.com's grouped day and the per-thesis loop, what is stored for them, and what changes if the grouped day was not served?
+7. Which Massive.com whole-market files does Monday's pass ask for, in what order, and what happens to the night if the second one fails?
 
 ## Related
 

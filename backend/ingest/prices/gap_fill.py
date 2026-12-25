@@ -50,6 +50,14 @@ REASON_VENDOR_SILENT = (
 )
 REASON_TONIGHT = "tonight"  # scope ``tonight``: read off the pass's grouped day
 REASON_ALL = "all"  # scope ``all``
+REASON_REREAD = "reread"  # the previous session, read off its re-read file
+
+# what the re-read did for one company (``BarsResult.reread``); ``None`` = nothing to do
+REREAD_UPDATED = "updated"  # its stored Massive.com bar got a new version
+REREAD_FILLED = "filled"  # its hole was filled
+REREAD_UNCHANGED = "unchanged"
+REREAD_SPLIT = "split"  # a split moved, or may have moved, the bar's scale since: left alone
+REREAD_NO_BAR = "no_bar"  # the re-read has no usable bar for it: left alone
 
 # why a gap was NOT filled (listed, never silent)
 WHY_BEFORE_SPLIT = "before_split"  # before the newest split in force's first session
@@ -207,22 +215,27 @@ def _rule(
     scope: str,
     split_window: int,
     tonight: date | None,
-    stopped: bool,
+    stopped: Collection[date],
+    late: date | None,
 ) -> tuple[str | None, str | None]:
-    """``(reason, None)`` when rules 4-6 allow filling ``s``, else ``(None, why)``."""
+    """``(reason, None)`` when rules 4-6 allow filling ``s``, else ``(None, why)``. ``late`` = the session of
+    the re-read file; ``stopped`` = which of the two files' sessions a stopped tape would restart at.
+    """
     if f is not None and s < f:
         return None, WHY_BEFORE_SPLIT
     if any(p.effective_date <= s for p in pending):
         return None, WHY_PENDING_SPLIT
     if scope == SCOPE_ALL:
-        return REASON_ALL, None
+        return (REASON_REREAD if s == late else REASON_ALL), None
     if f is not None:
         if session_distance(f, s) < split_window:
-            return REASON_SPLIT_WINDOW, None
+            return (REASON_REREAD if s == late else REASON_SPLIT_WINDOW), None
         if not vendor_since_f:
-            return REASON_VENDOR_SILENT, None
-    if scope == SCOPE_TONIGHT and s == tonight:
-        return (None, WHY_STOPPED_TAPE) if stopped else (REASON_TONIGHT, None)
+            return (REASON_REREAD if s == late else REASON_VENDOR_SILENT), None
+    if scope == SCOPE_TONIGHT and s in (tonight, late):
+        if s in stopped:
+            return None, WHY_STOPPED_TAPE
+        return (REASON_TONIGHT if s == tonight else REASON_REREAD), None
     return None, WHY_NO_SPLIT if f is None else WHY_OUTSIDE_WINDOW
 
 
@@ -237,11 +250,12 @@ def wanted(
     pending: Sequence[ListedSplit] = (),
     tonight: date | None = None,
     stale_days: int = 0,
+    late: date | None = None,
 ) -> list[date]:
     """The gaps rules 1-2 and 4-6 would fill if Massive.com traded them: the sessions worth reading it for."""
     if scope not in _FILLING:
         return []
-    stopped = _tape_stopped(fresh, stored, tonight, stale_days)
+    stopped = {s for s in (tonight, late) if _tape_stopped(fresh, stored, s, stale_days)}
     f = _newest_first_session(in_force)
     vendor_since_f = f is not None and any(b["d"] >= f for b in fresh)
     return [
@@ -256,6 +270,7 @@ def wanted(
             split_window=split_window,
             tonight=tonight,
             stopped=stopped,
+            late=late,
         )[0]
         is not None
     ]
@@ -275,16 +290,17 @@ def plan_fill(
     unread: Collection[date] = (),
     tonight: date | None = None,
     stale_days: int = 0,
+    late: date | None = None,
 ) -> FillPlan:
     """The fills for one name (the module docstring's rule). ``fresh`` = the vendor's settled, session-dated
     pull; ``stored`` = the newest stored version per date; ``in_force`` / ``pending`` = the split list read on the
     pass's market day; ``massive`` = Massive.com's raw bars by session (``symbol`` its spelling); ``unread`` = the
     sessions Massive.com was not read for (listed ``not_read``, never ``no_trade``)."""
-    # ``tonight`` = the session of the grouped day in hand, None without one
+    # ``tonight`` / ``late`` = the session of tonight's file and of the re-read one, None without it
     out = FillPlan(split=max(in_force, key=lambda s: s.effective_date, default=None))
     if scope not in _FILLING:
         return out
-    stopped = _tape_stopped(fresh, stored, tonight, stale_days)
+    stopped = {s for s in (tonight, late) if _tape_stopped(fresh, stored, s, stale_days)}
     f = _newest_first_session(in_force)
     vendor_since_f = f is not None and any(b["d"] >= f for b in fresh)
     through = max(sessions) if sessions else None
@@ -298,6 +314,7 @@ def plan_fill(
             split_window=split_window,
             tonight=tonight,
             stopped=stopped,
+            late=late,
         )
         if reason is None:
             out.refused.append(Refused(s, why or WHY_NO_TRADE))
@@ -359,7 +376,10 @@ class GapSource:
     """The pass's fill context: ``tonight`` is the grouped day already fetched; ``source`` serves
     range reads for older sessions, at most ``max_names`` a pass (past it a name is listed in
     ``deferred``). ``since`` widens the candidate sessions to every session since that day;
-    ``stale_days`` is the stopped-tape threshold of scope ``tonight``."""
+    ``stale_days`` is the stopped-tape threshold of scope ``tonight``. ``reread`` is the previous
+    session's file, read again."""
+
+    # ``reread`` updates the bars stored from Massive.com under any scope; what it may fill is ``late``
 
     def __init__(
         self,
@@ -372,6 +392,8 @@ class GapSource:
         allow_live: bool = True,
         since: date | None = None,
         stale_days: int = 5,
+        reread: GroupedDay | None = None,
+        files_alone: bool = False,
     ) -> None:
         if scope not in SCOPES:
             raise ValueError(f"price gap fill scope must be one of {SCOPES}, not {scope!r}")
@@ -383,13 +405,22 @@ class GapSource:
         self.allow_live = allow_live
         self.since = since
         self.stale_days = stale_days
+        self.reread = reread
+        self.files_alone = files_alone
         self.range_reads = 0
         self.deferred: list[str] = []
 
-    def tonight_only(self) -> GapSource | None:
-        """The same fill over the grouped day alone, for the benchmarks: never a range read, so never a
-        request. ``None`` when there is no grouped day."""
-        if self.tonight is None:
+    @property
+    def late(self) -> date | None:
+        """The previous session, when its hole may be filled from the re-read file."""
+        if self.reread is None or self.scope not in (SCOPE_TONIGHT, SCOPE_ALL):
+            return None
+        return self.reread.session
+
+    def files_only(self) -> GapSource | None:
+        """The same fill over the two grouped files alone, for the benchmarks: never a range read, so never
+        a request. ``None`` when there is neither."""
+        if self.tonight is None and self.reread is None:
             return None
         return GapSource(
             None,
@@ -397,19 +428,27 @@ class GapSource:
             scope=self.scope,
             split_sessions=self.split_sessions,
             allow_live=self.allow_live,
-            since=self.tonight.session,
             stale_days=self.stale_days,
+            reread=self.reread,
+            files_alone=True,
         )
 
     def sessions(self, now: datetime) -> list[date]:
         through = settled_session(now)
-        if self.since is not None:
-            return sessions_between(self.since, through)
-        return recent_sessions(through, self.split_sessions)
+        if self.files_alone:
+            out = [self.tonight.session] if self.tonight is not None else []
+        elif self.since is not None:
+            out = sessions_between(self.since, through)
+        else:
+            out = recent_sessions(through, self.split_sessions)
+        if self.late is not None:
+            out.append(self.late)
+        return sorted({s for s in out if s <= through})
 
     def read(self, symbol: str | None, dates: Sequence[date]) -> MassiveRead:
-        """Massive.com's bars for ``dates``: tonight's session from the grouped day, the rest in ONE range read
-        (``min..max``), or deferred past the cap. A failed read is a note, never an exception."""
+        """Massive.com's bars for ``dates``: tonight's session and the ``late`` one from their files, the rest in
+        ONE range read (``min..max``), or deferred past the cap. A failed read is a note, never an exception.
+        """
         if not dates:
             return MassiveRead({})
         if symbol is None:
@@ -417,13 +456,15 @@ class GapSource:
         out: dict[date, MassiveBar] = {}
         rest = list(dates)
         garbled: tuple[date, ...] = ()
-        if self.tonight is not None and self.tonight.session in rest:
-            bar = self.tonight.get(symbol)
+        for file in (self.reread if self.late is not None else None, self.tonight):
+            if file is None or file.session not in rest:
+                continue  # quiet: no such file, or its session is not asked for
+            bar = file.get(symbol)
             if bar is not None:
-                out[self.tonight.session] = bar
-            elif symbol in self.tonight.unread:
-                garbled = (self.tonight.session,)
-            rest = [d for d in rest if d != self.tonight.session]
+                out[file.session] = bar
+            elif symbol in file.unread:
+                garbled += (file.session,)
+            rest = [d for d in rest if d != file.session]
         if not rest:
             return MassiveRead(out, unreadable=garbled)
         if self.source is None:
@@ -470,6 +511,7 @@ class GapSource:
             pending=pending,
             tonight=tonight,
             stale_days=self.stale_days,
+            late=self.late,
         )
         read = self.read(msym, want)
         plan = plan_fill(
@@ -485,6 +527,7 @@ class GapSource:
             unread=read.unread,
             tonight=tonight,
             stale_days=self.stale_days,
+            late=self.late,
         )
         plan.deferred, plan.note, plan.unreadable = read.deferred, read.note, read.unreadable
         return plan
@@ -502,7 +545,9 @@ def why_no_source() -> str:
     return WHY_NOT_STARTED
 
 
-def default_gap_source(*, tonight: GroupedDay | None, allow_live: bool) -> GapSource | None:
+def default_gap_source(
+    *, tonight: GroupedDay | None, allow_live: bool, reread: GroupedDay | None = None
+) -> GapSource | None:
     """The nightly's context from the settings, or ``None`` when the fill is off (``price_gap_fill = "off"``) or
     there is no ``MASSIVE_API_KEY``. Raises on a settings fault: the caller is fail-open."""
     s = get_settings()
@@ -520,4 +565,5 @@ def default_gap_source(*, tonight: GroupedDay | None, allow_live: bool) -> GapSo
         max_names=s.price_gap_fill_max_names,
         allow_live=allow_live,
         stale_days=s.tape_stale_days,
+        reread=reread,
     )

@@ -1,6 +1,6 @@
 # SEC Submissions JSON processing flowchart
 
-> **Verified against code, 2026-12-25.** The 40 backend files this chart cites are unchanged since that check (docstrings, comments and whitespace aside).
+> **Code changed since last check** (verified 2026-12-25). Changed since then: `backend/pipeline/daily.py`, `backend/pipeline/ingest_thesis.py`, `backend/pipeline/walk_memo.py`. Re-check this chart against the code before trusting it (`docs/flowcharts/README.md`, "Re-verify a chart").
 
 End-to-end handling of SEC per-company submissions documents (`data.sec.gov/submissions/CIK<10>.json` and, on deep repairs, older archive pages in `filings.files[]`) from caller TTL selection and CIK lineage resolution through disk caching, global SEC request pacing, 2xx error-body rejection, shared `filings.recent` fan-out, `fact_filing_index` storage, the disk-only `companyfacts` XBRL gate, and nightly health monitors. The machine fetches and fans out submissions during the nightly pass, cold-name onboarding, recurring radars, and interactive Workbench flows; the operator runs deep acceptance and predecessor backfill CLIs; users see the resulting index rows and monitor summaries across filings dashboards, Ticker Lookup, and Admin panels. Read this companion alongside the interactive visual flowchart in [submissions-json.html](./submissions-json.html) and the owning docs (`docs/FILINGS.md`, `docs/DATA_SOURCES.md`, `docs/INGEST.md`, `docs/FEED_LOOP.md`).
 
