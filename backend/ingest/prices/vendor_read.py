@@ -19,7 +19,11 @@ from ingest.prices.restatement import restated_old
 
 
 class ProtectedBar(ValueError):
-    """A writer tried to replace a protected bar."""
+    """A writer tried to replace a protected bar. The message is a fixed phrase and a count: the run record
+    and Admin store it."""
+
+    def __init__(self, bars: int) -> None:
+        super().__init__(f"refused: would replace protected Massive.com bars ({bars})")
 
 
 def protecting() -> bool:
@@ -53,12 +57,8 @@ def refuse_protected(
     """Raise ``ProtectedBar`` when any of ``days`` is protected."""
     if not days:
         return
-    hit = sorted(set(days) & set(protected_closes(conn, security_id, tenant_id=tenant_id)))
-    if hit:
-        raise ProtectedBar(
-            f"{len(hit)} protected Massive.com bar(s) would be replaced for {security_id}: "
-            + ", ".join(d.isoformat() for d in hit[:5])
-        )
+    if hit := set(days) & set(protected_closes(conn, security_id, tenant_id=tenant_id)):
+        raise ProtectedBar(len(hit))
 
 
 def record_vendor_reads(

@@ -12,8 +12,8 @@
 <script>
 window.FLOWCHART_DATA = {
   verified: {
-    date: "2026-12-24",
-    fingerprint: "b0ccdf2c88e43c14",
+    date: "2026-12-25",
+    fingerprint: "ef027340172025e8",
     files: {
       "backend/app/routers/admin_price_feed.py": "1ce77740a7b2",
       "backend/app/routers/admin_splits.py": "4cac06e3cfdf",
@@ -48,8 +48,8 @@ window.FLOWCHART_DATA = {
       "backend/ingest/polygon_splits.py": "8fa3891e7f38",
       "backend/notify/__init__.py": "4cbdd060d400",
       "backend/pipeline/backfill_predecessor_filings.py": "2b485766a78f",
-      "backend/pipeline/backfill_splits.py": "09fbb2d64c8c",
-      "backend/pipeline/detect_splits.py": "cbd107346f65",
+      "backend/pipeline/backfill_splits.py": "32be1f757517",
+      "backend/pipeline/detect_splits.py": "7c5199f1dfa5",
       "backend/pipeline/fetch_ahead.py": "981c7df5d5dd",
       "backend/pipeline/ingest_thesis.py": "bcb5ab79eaac",
       "backend/pipeline/onboarding.py": "620e0736cbb7",
@@ -465,7 +465,7 @@ window.FLOWCHART_DATA = {
       summary: "Supplies the second independent source required for auto-confirmation: Massive.com's whole-market split reference, targeted `WIDE_FORMS` (periodic/ADR/prospectus) on unmatched Massive.com rows, and first-served EOD bars (`with_tape`, confirming only).",
       details: [
         "Matches Massive.com rows by current ticker, `price_symbol`, or `security_ticker_history` former tickers.",
-        "`tape_at` reads first-served `fact_price_eod` bars (skipping `price_bar_fill` vendor gap fills); tape confirms only alongside one documentary source, never alone, never on forward splits, and never against a call-off stating the ratio."
+        "`tape_at` reads first-served `fact_price_eod` bars (skipping `price_bar_fill` vendor gap fills; for a protected one, Yahoo's first print kept in `price_bar_vendor_read`); tape confirms only alongside one documentary source, never alone, never on forward splits, and never against a call-off stating the ratio."
       ],
       invariants: ["#1 No lookahead", "#3 Deterministic triggers"],
       code: ["backend/ingest/polygon_splits.py", "backend/pipeline/detect_splits.py::tape_at", "backend/pipeline/backfill_splits.py::WIDE_FORMS"]

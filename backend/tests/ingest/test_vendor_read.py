@@ -118,6 +118,28 @@ def _stored(db, sid, d):
     return row
 
 
+def _list_split(db, sec, first: date, factor):
+    """A confirmed ``factor``-for-1 reverse split with its first session on ``first``."""
+    split_repo.append_version(
+        db,
+        tenant_id=DATA_TENANT_ID,
+        security_id=sec.id,
+        key_date=first,
+        values={
+            "effective_date": first,
+            "ratio_from": Decimal(str(factor)),
+            "ratio_to": Decimal(1),
+            "status": "confirmed",
+            "confirmed_via": "operator",
+            "value_source": "both",
+            "valid_from": first,
+        },
+        action="confirm",
+        author="test",
+    )
+    db.commit()
+
+
 def _filled_thursday(db, sec, massive=10.5):
     """Thursday stored from Massive.com, Yahoo blank that night."""
     _pull(db, sec, WED)
@@ -195,6 +217,43 @@ def test_switched_off_yahoo_replaces_the_bar_and_nothing_is_kept(db, sec):
     assert _reads(db, sec.id) == []
 
 
+def test_switched_off_the_overlap_plan_is_the_one_yahoos_own_bars_give(db, sec, monkeypatch):
+    """A split in force and a fill tonight: the window counted over the pull is the window counted over the
+    normalized bars less the fill, and the plan is the same."""
+    assert vr.protecting() is False
+    _pull(db, sec, WED)
+    first = date(2026, 12, 14)
+    _list_split(db, sec, first, 4)
+    raw = {
+        d: 2.5 for d in DAYS if d < first
+    }  # Yahoo serves the history before the split unadjusted
+    tue = date(2026, 12, 15)
+    seen = []
+    plan_overlap = isec.plan_overlap
+
+    def spy(fresh, stored, *, last, window_rows):
+        got = plan_overlap(fresh, stored, last=last, window_rows=window_rows)
+        own = [r for r in fresh if r["d"] != THU]
+        seen.append(
+            (got, plan_overlap(fresh, stored, last=last, window_rows=own), window_rows, own)
+        )
+        return got
+
+    monkeypatch.setattr(isec, "plan_overlap", spy)
+    got = _pull(
+        db,
+        sec,
+        THU,
+        closes=raw | {tue: 10.01, THU: None},
+        volumes={d: 4000.0 for d in raw},
+        file=_file(THU, 10.5),
+    )
+    assert got.filled_dates == (THU,) and got.normalized == len(raw)
+    [(plan, main, window_rows, own)] = seen
+    assert plan == main and [r["d"] for r in plan.recent] == [tue]
+    assert [r["d"] for r in window_rows] == [r["d"] for r in own]
+
+
 def test_a_bar_yahoo_already_replaced_is_not_protected(db, sec, monkeypatch):
     _filled_thursday(db, sec)
     _pull(db, sec, FRI, closes={THU: 14.0})
@@ -209,8 +268,10 @@ def test_a_bar_yahoo_already_replaced_is_not_protected(db, sec, monkeypatch):
 def test_the_shared_writer_refuses_a_protected_bar_unless_it_is_a_rescale(db, sec, on):
     _filled_thursday(db, sec)
     bar = _bars(THU)[-1]
-    with pytest.raises(vr.ProtectedBar, match="2026-12-17"):
+    with pytest.raises(vr.ProtectedBar) as refused:
         ingest_prices(db, sec.id, [bar], tenant_id=DATA_TENANT_ID)
+    # the run record and Admin store the text: no company, no date
+    assert str(refused.value) == "refused: would replace protected Massive.com bars (1)"
     assert ingest_prices(db, sec.id, [bar], tenant_id=DATA_TENANT_ID, rescale=True) == 1
     db.rollback()
 
@@ -295,24 +356,7 @@ def test_a_protected_bar_when_yahoo_rebases_around_a_split(db, sec, monkeypatch,
     history before the split; a smaller one leaves the bar alone on the old scale."""
     monkeypatch.setattr(vr, "protecting", lambda: protect)
     _filled_thursday(db, sec)
-    split_repo.append_version(
-        db,
-        tenant_id=DATA_TENANT_ID,
-        security_id=sec.id,
-        key_date=FRI,
-        values={
-            "effective_date": FRI,
-            "ratio_from": Decimal(str(factor)),
-            "ratio_to": Decimal(1),
-            "status": "confirmed",
-            "confirmed_via": "operator",
-            "value_source": "both",
-            "valid_from": FRI,
-        },
-        action="confirm",
-        author="test",
-    )
-    db.commit()
+    _list_split(db, sec, FRI, factor)
     up = 10.0 * factor
     got = _pull(
         db, sec, FRI, closes={d: up for d in DAYS}, volumes={d: 1000.0 / factor for d in DAYS}
