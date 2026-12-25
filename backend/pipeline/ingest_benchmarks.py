@@ -39,6 +39,7 @@ from ingest.prices.ingest_security import (
     plan_fills,
     plan_reread,
     record_fills,
+    reread_skipped,
 )
 from ingest.prices.settle import withhold_closed_days, withhold_unsettled
 from ingest.prices.source import PriceSource, YahooPriceSource
@@ -246,7 +247,9 @@ def ingest_benchmarks(
         except Exception as e:  # noqa: BLE001  # quiet: its result carries the error
             conn.rollback()
             why = WHY_STORE_FAILED if pulled else WHY_PULL_FAILED
-            results.append(BenchmarkResult(ticker, sid, 0, str(e), why=why))
+            missed = reread_skipped(conn, sid, files, tenant_id=tenant_id)
+            conn.rollback()  # end the read
+            results.append(BenchmarkResult(ticker, sid, 0, str(e), why=why, reread=missed))
         finally:
             lock.release()  # AFTER this benchmark's commit / rollback — never before its writes land
     return results

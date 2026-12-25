@@ -807,7 +807,7 @@ window.FLOWCHART_DATA = {
       summary: "What Yahoo answered for tonight against Massive.com's raw bars, and each stale price row whose symbol traded tonight.",
       details: [
         "Agree, checked by Yahoo's last price, disagree, one source, no trade; and what Massive.com traded that we lack. No tape write, never paged.",
-        "Then the earlier passes' findings, from the artifacts: each is re-checked against its own night's stored close (for a protected Massive.com bar, Yahoo's newest recorded one), with no request, and carried until the two agree. One of the previous session is judged on that session's file read again, unless the stored bar is Massive.com's own."
+        "Then the earlier passes' findings, from the artifacts: each is re-checked against its own night's stored close (for a protected Massive.com bar, Yahoo's newest recorded one), with no request, and carried until the two agree. One of the previous session is judged on that session's file read again, where Yahoo's own close, stored or recorded, outranks its last price; on a bar that is Massive.com's own with no such close it stays open."
       ],
       invariants: [],
       code: ["backend/pipeline/tape_crosscheck.py::run_tape_crosscheck"]
@@ -1863,7 +1863,7 @@ window.FLOWCHART_DATA = {
       "Only the external heartbeat can tell that the whole box is down: every other signal here needs the box running.",
       "A catch-up never reaches a night older than the last expected one plus the nights a sleep skipped; an older hole is the operator's, with `pipeline.backfill`.",
       "The health page is sent before the late steps, so a late step's failure never pages on its first night; it shows on Nightly issues and the run-history row, and a leg that failed whole on two finished live passes running sends one Slack line.",
-      "The previous session's Massive.com file is read again once, right after tonight's; the benchmarks and the per-thesis loop then update the bars stored from it and fill its late symbols, and one quiet line on the run record and Admin counts them. A failed second read is that line, never a page, and is not tried again on a later night.",
+      "The previous session's Massive.com file is read again once, right after tonight's; the benchmarks and the per-thesis loop then update the bars stored from it and fill its late symbols, and one quiet line on the run record and in Admin's Record freshness block counts them, a company whose price step failed as skipped. After several missed nights only the latest previous session is read again. A failed second read is that line, never a page, and is not tried again on a later night.",
       "The Admin Run daily now pass runs every late step but none of the sidecar's post-pass steps: no backup, no editions page, no prunes, no audit; the API asks for its own dashboard warm-up after it.",
       "The shell runs the nightly dump with no `timeout` around it, unlike every other post-pass step."
     ],

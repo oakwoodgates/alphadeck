@@ -171,8 +171,9 @@ the open findings and writes the ones still true to the artifact's `tape_crossch
   judges the finding on the new one. The row then says what Massive.com first said (`first_raw`), and the run record counts
   the findings judged again and those that closed. A revision after that second read is not seen.
 - The re-read never settles a finding on a bar that is itself Massive.com's: the stored bar follows the same file, so
-  the two always agree. Such a finding is left as found unless Yahoo's own close is recorded beside the bar. A finding by
-  Yahoo's last price on a session with no Massive.com bar stored is judged again on that last price.
+  the two always agree. Such a finding stays open, showing the updated close beside Yahoo's last price, unless Yahoo's own
+  close is recorded beside the bar. Yahoo's close, stored or recorded, is always what is judged; its last price is judged
+  again only while no close is stored for the session.
 - A session that agreed on its own night is not judged again when its close changes.
 - A disagreement found by Yahoo's last price stays until Yahoo's own close is stored and agrees; the fill's close, which
   is Massive.com's, never settles it.

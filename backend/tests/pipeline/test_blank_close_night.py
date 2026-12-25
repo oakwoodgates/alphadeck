@@ -500,3 +500,26 @@ def test_a_late_fill_is_counted_apart_from_its_own_nights_fills(db, monkeypatch,
     assert {r.ticker: r.price_reread for r in out if r.price_reread} == {blank: gf.REREAD_FILLED}
     assert _count(db, "price_bar_fill") == 1 and IT.fills_of(out) == {}
     assert _check(out, THU).filled == ()
+
+
+def test_a_failed_price_step_counts_its_update_as_skipped(db, monkeypatch, basket):
+    tid, cos = basket
+    blank = cos[0][0]
+    _walk(db, monkeypatch, tid, THU, blank=(blank,), file=_file(THU, [t for t, _ in cos]))
+    assert _count(db, "price_bar_fill") == 1
+
+    def down(ticker):
+        raise RuntimeError("yahoo 502")
+
+    out = IT.ingest_thesis(
+        db,
+        tid,
+        allow_live=True,
+        force_refresh=True,
+        edgar_client=_FakeClient(),
+        price_source=_FakePriceSource(down),
+        now=_night(FRI),
+        gap_source=GapSource(_NoRanges(), reread=_file(THU, [t for t, _ in cos])),
+    )
+    db.commit()
+    assert {r.ticker: r.price_reread for r in out if r.price_reread} == {blank: gf.REREAD_SKIPPED}

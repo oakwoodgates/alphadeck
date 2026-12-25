@@ -73,7 +73,7 @@ from ingest.funds.ingest_security import (
 from ingest.funds.source import FundSharesSource
 from ingest.prices.eod_loader import latest_bar_date
 from ingest.prices.gap_fill import GapSource
-from ingest.prices.ingest_security import BarsResult, ingest_bars_for_security
+from ingest.prices.ingest_security import BarsResult, ingest_bars_for_security, reread_skipped
 from ingest.prices.source import PriceSource, VendorAnswer, YahooPriceSource
 from ingest.prices.split_normalize import (
     DIVIDE_BACK_REASONS,
@@ -1140,6 +1140,7 @@ def _ingest_one(
         errs.append(f"price: {e}")
         leg_errs.append(("price", str(e)))
         px_not_found = _is_not_found(e)  # a FACT (the vendor 404'd), judged in pipeline.daily
+        px_reread = reread_skipped(conn, sec.id, gap_source, tenant_id=tenant_id)
     # THE TAPE EDGE: read AFTER the price leg so an appended tail counts, and OUTSIDE its
     # try/except so a name whose price leg FAILED still reports where its stored tape actually ends (a
     # failing name and a dead tape are different facts; the monitor must see both). See `_tape_edge`.

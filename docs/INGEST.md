@@ -191,19 +191,22 @@ previous session's file (`tape_crosscheck.fetch_reread`, one request, while `pri
 session before the as-of on the market calendar, so Monday reads Friday's) and brings what was stored from it up to
 date (`ingest_security.plan_reread`, reason and counts in `gap_fill.py`):
 
-- **A stored Massive.com bar** whose price or volume differs, by step 5's compare, gets one new version and its own
+- **A stored Massive.com bar** whose close or volume differs at all gets one new version (by 0.5% or 5% when Yahoo
+  returned no bars; open, high and low alone never write one) and its own
   `price_bar_fill` row: the re-read's raw values, factor 1, the fill's own reason. This holds under every fill scope.
-  The bar stays protected; Yahoo's recorded answers beside it are not rewritten, and the next one is recorded with the
-  new Massive.com close. A bar whose newest version is Yahoo's, or that Yahoo's replaces tonight, is never touched.
+  The bar stays protected. A new Yahoo pair is recorded beside it only when either close moved 0.5% or Yahoo's volume
+  5%; otherwise the older pair stays, and its Massive.com close can be the first read's. A bar whose newest version is Yahoo's, or that Yahoo's replaces tonight, is never touched.
 - **A hole** (a symbol that was not in the first read) is filled under scopes `tonight` and `all`, from this file only
   and under step 3's refusals, with reason `reread`. It is not counted among tonight's fills.
 - **Left alone:** a session with a split in force after it, a bar whose fill row carries a split factor, and a company
-  whose history moved tonight by a factor no listed split has (`split`: the raw file may be on another scale, and a
-  new version would hide the move); a symbol with no trade in the re-read (`no_bar`).
+  with an unlisted move counted tonight on any protected bar (`split`: the raw file may be on another scale, and a
+  new version would hide the move; protection on only, and only updates, not late fills); a symbol with no trade in the
+  re-read (`no_bar`); a stored Massive.com bar whose company's price step failed (`skipped`).
 
 The re-read is kept beside the first read (`<session>.reread.json`), so what the first night saw stays on disk.
 `MassiveBarSource` alone chooses: every reader of a session's file gets the re-read when there is one, else the first
-read. A pass run again the same night reads that copy, makes no request and appends nothing. A read that fails, or
+read. A pass run again the same night reads that copy, makes no request and appends nothing, and a pass
+run again for that older session takes the re-read copy as its own file. A read that fails, or
 comes back empty, changes nothing, keeps nothing and never pages. A file never read on its own night is read for the
 first time here: it fills holes, updates only a bar a range read stored near a split, and the line says so.
 
@@ -213,8 +216,9 @@ settle). A late fill is a first version and counts from its session's settle. A 
 night's call reads the new volume.
 
 Counts are on the run record (`massive_reread`, `pipeline/massive_reread.py`) and one quiet line on Admin
-([ADMIN](ADMIN.md)). Not covered: a revision Massive.com makes after this second read, and a company no thesis walked
-tonight.
+([ADMIN](ADMIN.md)). Not covered: a revision Massive.com makes after this second read, a company no thesis walked
+tonight, and, after several missed nights, any session but the latest previous one. With protection off, a later Yahoo
+close that matches the first read but not the update reads as a revert, and step 5 can hold it one night.
 
 ### Protecting a Massive.com bar
 

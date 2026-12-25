@@ -259,6 +259,28 @@ def test_the_benchmarks_follow_the_re_read_from_the_files_alone(db, monkeypatch)
     assert _rows(db, "price_bar_fill", spy)[-1]["reason"] == gf.REASON_REREAD
 
 
+class _Down:
+    def get_bars(self, *a, **k):
+        raise RuntimeError("yahoo 502")
+
+
+def test_a_failed_benchmark_pull_counts_its_update_as_skipped(db, monkeypatch):
+    monkeypatch.setattr(vr, "protecting", lambda: False)
+    both = ("SPY", "IWM")
+
+    def night(session, source, **files):
+        gaps = gf.GapSource(_NoRanges(), scope=gf.SCOPE_TONIGHT, **files)
+        out = ingest_benchmarks(
+            db, force_refresh=True, source=source, now=_night(session), gap_source=gaps
+        )
+        return {r.reread for r in out}
+
+    night(WED, _Yahoo(_bars(WED)))
+    night(THU, _Yahoo(_bars(THU, {THU: None})), tonight=_file(THU, symbols=both))
+    assert night(FRI, _Down(), reread=_file(THU, volume=1, symbols=both)) == {gf.REREAD_SKIPPED}
+    assert night(FRI, _Down(), reread=_file(WED, symbols=both)) == {None}  # Yahoo's own bar
+
+
 # --- the file and its two copies ------------------------------------------------------------------------------
 
 
@@ -433,8 +455,37 @@ def test_a_re_read_never_settles_a_finding_on_a_bar_that_is_massives_own(db, sec
     assert float(_stored(db, sec.id, THU)["close"]) == close
     f = _finding(sec.id, by_quote=True)
     out = _carried(f, reread)
-    assert _judged(out) == (0, 0, [(10.5, None)])
-    assert (out.carried[0].ours, out.carried[0].massive) == (14.0, 10.5)
+    assert _judged(out) == (0, 0, [(close, None if close == 10.5 else 10.5)])
+    got = out.carried[0]
+    assert (got.ours, got.massive) == (pytest.approx(14.0), close) and got.by_quote
+    assert _judged(_carried(got, reread)) == _judged(out)
+
+
+def test_a_last_price_never_closes_a_finding_yahoos_own_close_still_disagrees_with(db, sec):
+    """Yahoo's close replaced the fill tonight and disagrees; its last price agrees with the re-read."""
+    found = _finding(sec.id, by_quote=True)
+    _filled_thursday(db, sec)
+    _pull(db, sec, FRI, closes={THU: 12.0}, reread=_file(THU, 14.0))
+    assert float(_stored(db, sec.id, THU)["close"]) == 12.0
+    out = _carried(found, _file(THU, 14.0))
+    assert _judged(out) == (1, 0, [(14.0, 10.5)])
+    assert (out.carried[0].ours, out.carried[0].by_quote) == (12.0, False)
+    # and Yahoo's close agreeing is what closes it, whatever the last price said
+    assert _judged(_carried(found, _file(THU, 12.0))) == (1, 1, [])
+
+
+def test_nor_when_yahoos_close_is_only_recorded_beside_the_bar(db, sec, protected):
+    _filled_thursday(db, sec)
+    _pull(db, sec, FRI, closes={THU: 12.0}, reread=_file(THU, 14.0))
+    out = _carried(_finding(sec.id, by_quote=True), _file(THU, 14.0))
+    assert _judged(out) == (1, 0, [(14.0, 10.5)])
+    assert out.carried[0].ours == pytest.approx(12.0) and not out.carried[0].by_quote
+
+
+def test_a_bar_the_pass_did_not_update_leaves_its_finding_as_found(db, sec, protect):
+    _filled_thursday(db, sec)
+    f = _finding(sec.id, by_quote=True)
+    assert _judged(_carried(f, _file(THU, 12.0))) == (0, 0, [(10.5, None)])
 
 
 def test_a_last_price_with_no_stored_bar_is_judged_again(db, sec):
@@ -468,7 +519,7 @@ def test_a_missing_close_leaves_once_the_re_read_fills_it(db, sec):
 
 
 def test_the_run_counts_each_company_once_and_the_line_says_what_changed():
-    a, b, c, d = (uuid.uuid4() for _ in range(4))
+    a, b, c, d, e = (uuid.uuid4() for _ in range(5))
 
     def walk(sid, got):
         return SimpleNamespace(security_id=sid, price_reread=got)
@@ -476,7 +527,9 @@ def test_the_run_counts_each_company_once_and_the_line_says_what_changed():
     theses = [
         SimpleNamespace(ingested=[walk(a, gf.REREAD_UPDATED), walk(b, gf.REREAD_FILLED)]),
         SimpleNamespace(ingested=[walk(a, gf.REREAD_UNCHANGED), walk(c, gf.REREAD_SPLIT)]),
-        SimpleNamespace(ingested=[walk(d, None)]),
+        SimpleNamespace(
+            ingested=[walk(d, None), walk(a, gf.REREAD_SKIPPED), walk(e, gf.REREAD_SKIPPED)]
+        ),
     ]
     bench = [SimpleNamespace(security_id=d, reread=gf.REREAD_NO_BAR)]
     cross = tc.TapeCrossCheck(reread_changed=2, reread_closed=1)
@@ -493,7 +546,7 @@ def test_the_run_counts_each_company_once_and_the_line_says_what_changed():
     assert mr.reread_line(block) == (
         "Massive.com re-read · the file for Dec 17 was read again: 1 stored bar(s) updated, 1 late close(s) "
         "filled, 1 left alone (a split since, or a move no listed split explains), 1 left alone (no usable bar "
-        "in the file), 2 open disagreement(s) judged on a changed close, 1 closed"
+        "in the file), 1 skipped (the company's price step failed), 2 open disagreement(s) judged on a changed close, 1 closed"
     )
     file.first_read = True
     run = mr.reread_run(tc.GroupedFetch(THU, tc.STATUS_ON, day=file), [], [], tc.TapeCrossCheck())

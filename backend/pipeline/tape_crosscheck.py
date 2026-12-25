@@ -594,27 +594,35 @@ def on_reread(
     findings: Sequence[OpenFinding],
     reread: GroupedDay | None,
     *,
+    stored: Mapping[tuple[UUID, date], Decimal],
     filled: Collection[tuple[UUID, date]],
     yahoo: Mapping[tuple[UUID, date], tuple[Decimal, Decimal]],
     tolerance: float,
 ) -> tuple[list[OpenFinding], set[tuple[UUID, date]]]:
     """``(findings, changed)``: each finding of the re-read session put on that file's close, and the
-    disagreements it changed. A disagreement on a bar that is Massive.com's own is left as found unless Yahoo's
-    own close is on record beside it. One by Yahoo's last price is dropped when that now agrees."""
+    disagreements it changed. With Yahoo's own close stored or recorded, ``recheck`` judges that; only without
+    one can Yahoo's last price close a finding here. One on a bar that is Massive.com's own never closes: it
+    shows the updated bar's close."""
     out: list[OpenFinding] = []
     changed: set[tuple[UUID, date]] = set()
     for f in findings:
         bar = reread.get(f.symbol) if reread is not None and f.session == reread.session else None
         pair = (f.security_id, f.session)
-        own = f.kind == KIND_DISAGREE and pair in filled and pair not in yahoo
-        if bar is None or bar.volume <= 0 or own or float(bar.close) == f.raw:
+        if bar is None or bar.volume <= 0 or float(bar.close) == f.raw:
             out.append(f)
             continue  # quiet: kept as it was
         new = float(bar.close)
         moved = replace(f, raw=new, first_raw=f.raw if f.first_raw is None else f.first_raw)
+        if f.kind == KIND_DISAGREE and pair in filled and pair not in yahoo:
+            if f.by_quote and f.ratio is not None and float(stored[pair]) == new:
+                f = replace(
+                    moved, ratio=f.raw * f.ratio / new
+                )  # the same last price, beside the new close
+            out.append(f)
+            continue  # quiet: still open; Massive.com never settles its own finding
         if f.kind == KIND_DISAGREE:
             changed.add(pair)
-            if f.by_quote and f.ratio is not None:
+            if f.by_quote and f.ratio is not None and pair not in stored:
                 off, ratio = _disagrees(f.raw * f.ratio, new, tolerance)
                 if not off:
                     continue  # quiet: Yahoo's last price agrees now; counted as closed
@@ -977,7 +985,12 @@ def _carry(
                 f for f in findings if (p := (f.security_id, f.session)) not in new or p in filled
             ]
             findings, changed = on_reread(
-                findings, reread, filled=filled, yahoo=yahoo, tolerance=tolerance
+                findings,
+                reread,
+                stored=stored,
+                filled=filled,
+                yahoo=yahoo,
+                tolerance=tolerance,
             )
             out.carried = recheck(
                 findings,

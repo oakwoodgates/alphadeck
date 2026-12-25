@@ -39,6 +39,7 @@ from ingest.prices.gap_fill import (
     REASON_REREAD,
     REREAD_FILLED,
     REREAD_NO_BAR,
+    REREAD_SKIPPED,
     REREAD_SPLIT,
     REREAD_UNCHANGED,
     REREAD_UPDATED,
@@ -505,6 +506,17 @@ def ingest_bars_for_security(
         answer=answer,
         reread=REREAD_FILLED if late else reread,
     )
+
+
+def reread_skipped(
+    conn: psycopg.Connection, security_id: UUID, gap_source: GapSource | None, *, tenant_id: UUID
+) -> str | None:
+    """The re-read's outcome for a company whose price step failed: ``REREAD_SKIPPED`` when a stored
+    Massive.com bar was due a compare, else ``None``."""
+    day = gap_source.reread if gap_source is not None else None
+    if day is None or stored_fill(conn, security_id, day.session, tenant_id=tenant_id) is None:
+        return None
+    return REREAD_SKIPPED
 
 
 def plan_reread(

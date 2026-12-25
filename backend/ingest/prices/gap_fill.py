@@ -58,6 +58,7 @@ REREAD_FILLED = "filled"  # its hole was filled
 REREAD_UNCHANGED = "unchanged"
 REREAD_SPLIT = "split"  # a split moved, or may have moved, the bar's scale since: left alone
 REREAD_NO_BAR = "no_bar"  # the re-read has no usable bar for it: left alone
+REREAD_SKIPPED = "skipped"  # its price step failed, so its stored Massive.com bar was not compared
 
 # why a gap was NOT filled (listed, never silent)
 WHY_BEFORE_SPLIT = "before_split"  # before the newest split in force's first session

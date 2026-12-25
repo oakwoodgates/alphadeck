@@ -15,6 +15,7 @@ from typing import Any
 from ingest.prices.gap_fill import (
     REREAD_FILLED,
     REREAD_NO_BAR,
+    REREAD_SKIPPED,
     REREAD_SPLIT,
     REREAD_UNCHANGED,
     REREAD_UPDATED,
@@ -30,7 +31,14 @@ from pipeline.tape_crosscheck import (
 
 KEY = "massive_reread"
 # the outcomes, the one that wins first when two legs report one company
-_OUTCOMES = (REREAD_UPDATED, REREAD_FILLED, REREAD_SPLIT, REREAD_NO_BAR, REREAD_UNCHANGED)
+_OUTCOMES = (
+    REREAD_UPDATED,
+    REREAD_FILLED,
+    REREAD_SPLIT,
+    REREAD_NO_BAR,
+    REREAD_UNCHANGED,
+    REREAD_SKIPPED,
+)
 _HEAD = "Massive.com re-read \u00b7"
 
 
@@ -124,6 +132,8 @@ def reread_line(block: object) -> str | None:
         parts.append(f"{k} left alone (a split since, or a move no listed split explains)")
     if k := n(REREAD_NO_BAR):
         parts.append(f"{k} left alone (no usable bar in the file)")
+    if k := n(REREAD_SKIPPED):
+        parts.append(f"{k} skipped (the company's price step failed)")
     if k := n("findings_changed"):
         parts.append(
             f"{k} open disagreement(s) judged on a changed close, {n('findings_closed')} closed"
