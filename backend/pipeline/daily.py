@@ -38,7 +38,7 @@ from domain.trading_days import is_first_session_of_week, why_not_a_session
 from ingest.edgar.client import RECURRING_CACHE_TTL_S, EdgarClient
 from ingest.edgar.filing_index import SKIP_REASONS as FILING_INDEX_SKIP_REASONS
 from ingest.edgar.form25 import delisted_class_is_other
-from ingest.prices.gap_fill import GapSource, default_gap_source
+from ingest.prices.gap_fill import GapSource, default_gap_source, why_no_source
 from notify import (
     ARMED_PUSH,
     CRASH_PAGE,
@@ -117,7 +117,7 @@ from pipeline.insider_hold_scan import HoldScan, previous_hold_keys, run_hold_sc
 from pipeline.insider_hold_scan import report_lines as hold_report_lines
 from pipeline.massive_evidence import ReferenceRun, run_massive_reference
 from pipeline.massive_evidence import report_lines as massive_reference_report_lines
-from pipeline.missing_closes import MissingCloses, run_missing_closes
+from pipeline.missing_closes import MissingCloses, benchmark_reasons, run_missing_closes
 from pipeline.missing_closes import report_lines as missing_close_report_lines
 from pipeline.name_errors import NameIngestError, dedup_name_errors, name_errors_of
 from pipeline.night_coverage import NightTiming, night_timing, read_on_time_theses
@@ -1569,46 +1569,6 @@ def _run_daily_pass_locked(
     # say which. The fundamentals refresh runs per thesis inside `run_daily` and reports below.
     benchmark_errors = 0
     benchmark_leg_failed = False
-    # Band-02 shared-input refresh — run BEFORE run_daily so the per-thesis calls read FRESH data: the
-    # SPY/IWM benchmark tape (benchmark_rs). It mirrors the SPAC-radar leg below — OWN connection + lazy
-    # import + fail-open — so a refresh can NEVER touch run_daily's per-thesis edgar_fetches freeze counter
-    # or the recording gate. A refresh fault is a passenger, never the driver: print loud, keep going.
-    # Skipped on --no-live (a cache-only dev run can't refresh/record; `python -m pipeline.ingest_*` is the
-    # manual cache-only path). The quarterly FUNDAMENTALS refresh is NOT here any more (Q17 zero-lag): it
-    # runs per thesis inside `run_daily`, after that thesis's ingest re-pulled tonight's submissions
-    # indexes — before the loop the gate could only read last night's, a pass late.
-    if allow_live:
-        try:  # (a) benchmarks first
-            from pipeline.ingest_benchmarks import ingest_benchmarks
-
-            # force_refresh=True: the recurring path MUST bypass a stale cache HIT and re-pull fresh SPY/IWM
-            # bars — else the tape freezes and benchmark_rs degrades silently (the same reason
-            # run_daily force-refreshes ingest_thesis).
-            bench_conn = _pass_connect()
-            try:
-                bench_results = timed("benchmarks")(ingest_benchmarks)(
-                    bench_conn, allow_live=True, force_refresh=True
-                )
-            finally:
-                bench_conn.close()
-            bench_bars = sum(r.bars_appended for r in bench_results)
-            bench_errs = [r.error for r in bench_results if r.error]
-            benchmark_errors = len(bench_errs)  # carried to the artifact + the health page
-            # In-window restatements and unsettled (today's in-progress) bars, only when nonzero
-            bench_rs = sum(r.bars_restated for r in bench_results)
-            bench_wh = sum(r.bars_withheld for r in bench_results)
-            bench_cd = sum(r.bars_closed_day for r in bench_results)  # F5 — no-session dates
-            rs = f", {bench_rs} restated" if bench_rs else ""
-            wh = f", {bench_wh} unsettled bar(s) withheld" if bench_wh else ""
-            cd = f", {bench_cd} bar(s) dated a day with no session not stored" if bench_cd else ""
-            print(
-                f"benchmarks refresh: +{bench_bars} bars{rs}{wh}{cd}, {len(bench_results)} benchmarks"
-            )
-            for err in bench_errs:  # loud only when nonzero (loudness marks the exception)
-                print(f"  benchmarks refresh ERROR: {err}")
-        except Exception as e:  # noqa: BLE001 — a refresh leg is a passenger, never the driver
-            benchmark_leg_failed = True  # G4 — still fail-open for the RUN, but no longer silent # quiet: the health page and the record say the benchmark leg failed
-            print(f"WARNING: benchmarks refresh leg failed: {e}")
     # Q18 — THE SKIPPED-FILING BASELINE, read BEFORE the loop: an unstorable filing is re-tried every
     # pass. A filing that skipped the same way in its thesis's last-known inventory (the per-thesis
     # carry-forward, so a catch-up counts for the theses it covered — `previous_ingest_skips`) is
@@ -1653,6 +1613,47 @@ def _run_daily_pass_locked(
     # grouped day above (no request), an older one costs one range read per name, capped per night. Fail-open:
     # off (`price_gap_fill = "off"`, no MASSIVE_API_KEY) or a fault building it is no fill, never a failed pass.
     gap_source = timed("price_gap_fill_start")(build_gap_source)(grouped, allow_live=allow_live)
+    # THE BENCHMARK TAPE (SPY, IWM), before the loop so every read of tonight sees it, and after the grouped
+    # day above so a close Yahoo lacks is filled from it. Own connection, fail-open: a fault is counted and
+    # paged, never the pass's. Skipped on --no-live (`python -m pipeline.ingest_benchmarks` is the manual path).
+    bench_results = []
+    if allow_live:
+        try:
+            from pipeline.ingest_benchmarks import ingest_benchmarks
+
+            # force_refresh=True: the recurring path MUST bypass a stale cache HIT and re-pull fresh SPY/IWM
+            # bars — else the tape freezes and benchmark_rs degrades silently (the same reason
+            # run_daily force-refreshes ingest_thesis).
+            bench_conn = _pass_connect()
+            try:
+                bench_results = timed("benchmarks")(ingest_benchmarks)(
+                    bench_conn, allow_live=True, force_refresh=True, gap_source=gap_source
+                )
+            finally:
+                bench_conn.close()
+            bench_bars = sum(r.bars_appended for r in bench_results)
+            bench_errs = [r.error for r in bench_results if r.error]
+            benchmark_errors = len(bench_errs)  # carried to the artifact + the health page
+            # In-window restatements and unsettled (today's in-progress) bars, only when nonzero
+            bench_rs = sum(r.bars_restated for r in bench_results)
+            bench_wh = sum(r.bars_withheld for r in bench_results)
+            bench_cd = sum(r.bars_closed_day for r in bench_results)  # F5 — no-session dates
+            rs = f", {bench_rs} restated" if bench_rs else ""
+            wh = f", {bench_wh} unsettled bar(s) withheld" if bench_wh else ""
+            cd = f", {bench_cd} bar(s) dated a day with no session not stored" if bench_cd else ""
+            filled = [r.ticker for r in bench_results if r.filled_dates]
+            fl = f", {' and '.join(filled)} from Massive.com (Yahoo had no close)" if filled else ""
+            print(
+                f"benchmarks refresh: +{bench_bars} bars{rs}{wh}{cd}{fl}, {len(bench_results)} benchmarks"
+            )
+            for r in bench_results:
+                if r.fill_error:
+                    print(f"  {r.ticker} not filled from Massive.com: {r.fill_error}")
+            for err in bench_errs:  # loud only when nonzero (loudness marks the exception)
+                print(f"  benchmarks refresh ERROR: {err}")
+        except Exception as e:  # noqa: BLE001 — a refresh leg is a passenger, never the driver
+            benchmark_leg_failed = True  # G4 — still fail-open for the RUN, but no longer silent # quiet: the health page and the record say the benchmark leg failed
+            print(f"WARNING: benchmarks refresh leg failed: {e}")
     failed_steps: dict[str, str] = {}
     conn = _pass_connect()
     try:
@@ -1794,6 +1795,11 @@ def _run_daily_pass_locked(
         connect=_pass_connect,
         payloads=lambda: runs,
         clock=perf_counter,
+        benchmark_why=benchmark_reasons(
+            bench_results,
+            no_fill=why_no_source() if gap_source is None else None,
+            file_status=grouped.status,
+        ),
     )
     # W6-3a — THE TAPE CROSS-CHECK (`pipeline/tape_crosscheck.py`): the companies the missing-close check judged,
     # what Yahoo itself answered for tonight (its close, else its last price that day) against Massive.com's raw bar

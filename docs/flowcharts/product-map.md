@@ -48,7 +48,7 @@ Alpha Deck end to end. A user seeds a thesis and runs discovery; the names it fi
 - **5. The nightly pass**
   - Starts: the nightly (cron sidecar, session nights). Reads: SEC, Massive.com, every card. Writes: `fact_*` (DATA), `calls` (WORKSPACE).
   - `NIGHT` A night starts: The cron sidecar starts the pass at its run time on each session night (a steward's Run Now ... Chart: [nightly-pass](./nightly-pass.md).
-  - `PRE` Shared inputs: Once per night before any card: the benchmark tape, the Form 4/A sweep, the split-reference read and tonight's ... Chart: [nightly-pass](./nightly-pass.md).
+  - `PRE` Shared inputs: Once per night before any card: the Form 4/A sweep, the split-reference read, tonight's grouped bars and the ... Chart: [nightly-pass](./nightly-pass.md).
   - `LOOP` Ingest, then the call: For each card: refresh its companies' facts, then assemble, record and push its call. Chart: [nightly-pass](./nightly-pass.md).
   - `PRICE` Price bars: End-of-day bars, fetched, settled and split-adjusted per company. Chart: [price-data](./price-data.md).
   - `SUBS` Submissions JSON: Each company's filing index, read once per pass; the filing legs below read their filings from it. Chart: [submissions-json](./submissions-json.md).

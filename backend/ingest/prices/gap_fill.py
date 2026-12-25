@@ -63,6 +63,13 @@ WHY_NO_TRADE = "no_trade"  # Massive.com has no bar, or volume 0
 WHY_NOT_READ = (
     "not_read"  # Massive.com was not read for it (deferred past the cap, or the read failed)
 )
+# why a tape had no fill at all
+WHY_UNREADABLE = "unreadable"  # its row in Massive.com's file could not be read
+WHY_NO_TAPE = "no_tape"  # no earlier bar: the rule fills only after a tape's first one
+WHY_FAULT = "fill_failed"  # planning the fill raised
+WHY_OFF = "fill_off"
+WHY_NO_KEY = "no_key"
+WHY_NOT_STARTED = "fill_not_started"  # building the pass's fill context raised
 
 
 @dataclass(frozen=True)
@@ -379,6 +386,21 @@ class GapSource:
         self.range_reads = 0
         self.deferred: list[str] = []
 
+    def tonight_only(self) -> GapSource | None:
+        """The same fill over the grouped day alone, for the benchmarks: never a range read, so never a
+        request. ``None`` when there is no grouped day."""
+        if self.tonight is None:
+            return None
+        return GapSource(
+            None,
+            tonight=self.tonight,
+            scope=self.scope,
+            split_sessions=self.split_sessions,
+            allow_live=self.allow_live,
+            since=self.tonight.session,
+            stale_days=self.stale_days,
+        )
+
     def sessions(self, now: datetime) -> list[date]:
         through = settled_session(now)
         if self.since is not None:
@@ -466,6 +488,18 @@ class GapSource:
         )
         plan.deferred, plan.note, plan.unreadable = read.deferred, read.note, read.unreadable
         return plan
+
+
+def why_no_source() -> str:
+    """Why ``default_gap_source`` gave the pass no fill, as a ``WHY_*`` code. Never raises."""
+    try:
+        if get_settings().price_gap_fill == SCOPE_OFF:
+            return WHY_OFF
+        if default_bar_source() is None:
+            return WHY_NO_KEY
+    except Exception:  # noqa: BLE001  # quiet: the code returned says the fill could not start
+        pass
+    return WHY_NOT_STARTED
 
 
 def default_gap_source(*, tonight: GroupedDay | None, allow_live: bool) -> GapSource | None:

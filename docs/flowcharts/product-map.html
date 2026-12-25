@@ -13,7 +13,7 @@
 window.FLOWCHART_DATA = {
   verified: {
     date: "2026-12-24",
-    fingerprint: "86f4b698a9648d2d",
+    fingerprint: "9c8ca265e43b2ea9",
     files: {
       "backend/app/allowance.py": "735240807424",
       "backend/app/auth.py": "50729bc1c216",
@@ -32,10 +32,10 @@ window.FLOWCHART_DATA = {
       "backend/ingest/edgar/form8k.py": "b7c5a870d2da",
       "backend/ingest/edgar/schedule13.py": "2ebaefac6b63",
       "backend/ingest/edgar/submissions.py": "c7697efc1c71",
-      "backend/ingest/prices/ingest_security.py": "71727c7bc98e",
+      "backend/ingest/prices/ingest_security.py": "0fba6c635d8d",
       "backend/llm/blueprint.py": "e881b2e9b48d",
       "backend/pipeline/call_for_thesis.py": "51e2e51e173d",
-      "backend/pipeline/daily.py": "7656d8155d47",
+      "backend/pipeline/daily.py": "9fbc752dc205",
       "backend/pipeline/gardener.py": "aeef761b42f4",
       "backend/pipeline/ingest_fundamentals.py": "cb647e90f6b4",
       "backend/pipeline/ingest_thesis.py": "bcb5ab79eaac",
@@ -237,8 +237,8 @@ window.FLOWCHART_DATA = {
     },
     {
       id: "PRE", stage: "S5", kind: "process", x: 316, y: 1040, w: 220, h: 80, chart: "nightly-pass",
-      kicker: "BEFORE THE LOOP", title: "Shared inputs", sub: "benchmarks, 4/A sweep, splits",
-      summary: "Once per night before any card: the benchmark tape, the Form 4/A sweep, the split-reference read and tonight's grouped bars."
+      kicker: "BEFORE THE LOOP", title: "Shared inputs", sub: "4/A sweep, splits, benchmarks",
+      summary: "Once per night before any card: the Form 4/A sweep, the split-reference read, tonight's grouped bars and the benchmark tape."
     },
     {
       id: "LOOP", stage: "S5", kind: "process", x: 568, y: 1040, w: 220, h: 80, chart: "nightly-pass",

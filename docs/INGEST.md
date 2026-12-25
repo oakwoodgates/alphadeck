@@ -173,8 +173,10 @@ sits behind `ingest/prices/source.py`'s `PriceSource` ([DATA_SOURCES](DATA_SOURC
    share one stamp of their own.
 
 The benchmark leg (SPY, IWM) stamps `recorded_at` from the database clock and compares exactly over the newest
-`benchmark_restate_window` settled sessions; older benchmark bars are never re-versioned by a pass. It feeds
-only the display relative-strength column.
+`benchmark_restate_window` settled sessions; older benchmark bars are never re-versioned by a pass. In the
+nightly it runs after the grouped day is read, and a close Yahoo lacks tonight is filled by step 3's rule and
+provenance from that file alone, never a range read. It feeds the display relative-strength column, the
+Scoreboard's IWM comparison and the dashboards, never a call.
 
 Fundamentals are stamped at the database clock once per company batch and dated by their filing; the table's
 natural key is one version per filing plus re-parses (migrations 0057, 0060), and

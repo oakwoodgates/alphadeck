@@ -12,10 +12,19 @@ import json
 import uuid
 from datetime import date, datetime, timedelta, timezone
 
+import pytest
+
 from pipeline import daily
 from pipeline.cron_run_log import write_cron_run_log
 from pipeline.ingest_thesis import NameResult
-from pipeline.missing_closes import Facts, MissingCloses, candidates_of, judge, open_entries
+from pipeline.missing_closes import (
+    BENCHMARK_WHY,
+    Facts,
+    MissingCloses,
+    candidates_of,
+    judge,
+    open_entries,
+)
 from pipeline.tape_health import StaleTape
 
 WED, THU = date(2026, 10, 21), date(2026, 10, 22)
@@ -48,7 +57,7 @@ def _judge(session, walks, *, previous=(), stored=None, exchanges=None):
         stale_ids=stale,
         previous=list(previous),
         history=[],
-        facts=Facts(benchmarks=("SPY",), stored=stored or {}, exchanges=exchanges or {}),
+        facts=Facts(benchmarks=("IWM", "SPY"), stored=stored or {}, exchanges=exchanges or {}),
         now=_at(session),
         settled=True,
     )
@@ -367,7 +376,7 @@ def _filled(n: int, of: int) -> MissingCloses:
         stale_ids=stale,
         previous=[],
         history=[],
-        facts=Facts(benchmarks=("SPY",), filled=[w.security_id for w in walks[:n]]),
+        facts=Facts(benchmarks=("IWM", "SPY"), filled=[w.security_id for w in walks[:n]]),
         now=_at(WED),
         settled=True,
     )
@@ -399,3 +408,58 @@ def test_closes_from_MASSIVE_are_one_quiet_line_and_loud_past_the_same_ten_perce
     body = client.get("/admin/status").json()
     assert body["missing_closes"]["filled_line"] is None
     assert (body["nightly_issues"] or {}).get("filled_closes") is None
+
+
+@pytest.mark.parametrize(
+    ("have", "filled", "tail"),
+    [
+        (("IWM", "SPY"), (), ""),
+        (
+            ("IWM", "SPY"),
+            ("IWM", "SPY"),
+            " · the SPY and IWM close came from Massive.com, because Yahoo had none",
+        ),
+        (("IWM",), (), " · SPY had none"),
+        ((), (), " · neither SPY nor IWM had one"),
+    ],
+)
+def test_the_nightly_line_says_where_the_benchmarks_close_came_from(client, have, filled, tail):
+    out = judge(
+        session=WED,
+        candidates={},
+        excluded={},
+        stale_ids=set(),
+        previous=[],
+        history=[],
+        facts=Facts(benchmarks=have, benchmarks_filled=filled),
+        now=_at(WED),
+        settled=True,
+    )
+    _artifact(WED, out)
+    got = client.get("/admin/status").json()["missing_closes"]
+    assert got["line"] == (
+        "Closing prices · all 0 companies had a close for Oct 21 at the night's run" + tail
+    )
+    assert got["filled_line"] is None  # that line counts companies
+
+
+@pytest.mark.parametrize(("code", "words"), sorted(BENCHMARK_WHY.items()))
+def test_the_nightly_line_gives_each_reason_a_benchmark_has_no_close(client, code, words):
+    out = _judge(WED, _stored(3, WED))
+    out.benchmarks, out.benchmark_reasons = ("IWM",), {"SPY": code}
+    _artifact(WED, out)
+    body = client.get("/admin/status").json()
+    assert body["missing_closes"]["line"].endswith(f" run · SPY had none ({words})")
+    # quiet: no verdict, no run problem
+    assert body["last_run"]["healthy"] is True and body["last_run"]["problems"] == []
+
+
+def test_two_reasons_are_each_named_and_an_unknown_code_is_not_shown(client):
+    out = _judge(WED, _stored(3, WED))
+    out.benchmarks, out.benchmark_reasons = (), {"SPY": "no_trade", "IWM": "https://x/?key=1"}
+    _artifact(WED, out)
+    assert (
+        client.get("/admin/status")
+        .json()["missing_closes"]["line"]
+        .endswith(" run · SPY had none (Massive.com's file shows no trade) · IWM had none")
+    )

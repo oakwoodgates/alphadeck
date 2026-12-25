@@ -20,6 +20,7 @@ import psycopg
 
 from domain.feed_kinds import PRICE, feed_kind
 from domain.trading_days import why_not_a_session
+from ingest.prices import gap_fill as gf
 
 # A night is short, and loud the same night, when MORE than this share of the judged companies have no close.
 SHORT_NIGHT_SHARE = 0.10
@@ -43,6 +44,35 @@ RESOLVED_LEFT = "left_basket"
 # exchange field reads "OTC"); the vendor's own codes (PNK = OTC Pink, OQB = OTCQB, OQX = OTCQX) are accepted
 # too should one ever reach the master. Display only — the known-issue marker, never a rule input.
 _OTC_VENUES = frozenset({"OTC", "PNK", "OQB", "OQX"})
+
+# why a benchmark has no close: the code on the record -> the words on the line. ``file_*`` = the status of
+# Massive.com's file that night. An unknown code shows no reason.
+WHY_REFRESH_FAILED = "refresh_failed"
+_SPLITS_ONLY = "the Massive.com fill is on for splits only"
+_NO_FILE = "no Massive.com file was read"
+BENCHMARK_WHY: dict[str, str] = {
+    WHY_REFRESH_FAILED: "the benchmark refresh failed",
+    "pull_failed": "the pull from Yahoo failed",
+    "store_failed": "storing the prices failed",
+    "busy": "another job was writing the prices",
+    "file_not_served": "Massive.com had not served the night's file",
+    "file_failed": "Massive.com's file could not be read",
+    "file_uncached": _NO_FILE,
+    "file_off": _NO_FILE,
+    gf.WHY_NOT_READ: _NO_FILE,
+    gf.WHY_NO_TRADE: "Massive.com's file shows no trade",
+    gf.WHY_UNREADABLE: "the row in Massive.com's file could not be read",
+    gf.WHY_PENDING_SPLIT: "not filled: a split is still under review",
+    gf.WHY_BEFORE_SPLIT: "not filled: the night is before a split's first session",
+    gf.WHY_STOPPED_TAPE: "not filled: the stored prices had already stopped",
+    gf.WHY_NO_TAPE: "not filled: no earlier price is stored",
+    gf.WHY_NO_SPLIT: _SPLITS_ONLY,
+    gf.WHY_OUTSIDE_WINDOW: _SPLITS_ONLY,
+    gf.WHY_FAULT: "the Massive.com fill failed",
+    gf.WHY_OFF: "the Massive.com fill is switched off",
+    gf.WHY_NO_KEY: "the Massive.com fill has no key",
+    gf.WHY_NOT_STARTED: "the Massive.com fill could not start",
+}
 
 _ERROR_CLIP = 200
 _FILLED_SHOWN = 8  # filled companies named on the line before "+N more"
@@ -179,9 +209,11 @@ class Facts:
     """The DB facts the judgment reads (``read_facts``). ``stored``: ``(security_id, session) ->
     first recorded_at`` for each carried pair now stored; ``members``: the active basket union
     (``None`` = unread, so nothing is dropped as left); ``exchanges``: the master venue per listed
-    company; ``filled`` the companies whose bar for the session Massive.com's file supplied."""
+    company; ``filled`` / ``benchmarks_filled``: those whose bar for the session Massive.com supplied.
+    """
 
     benchmarks: tuple[str, ...] = ()
+    benchmarks_filled: tuple[str, ...] = ()
     stored: Mapping[tuple[UUID, date], datetime] = field(default_factory=dict)
     edges: Mapping[UUID, date | None] = field(default_factory=dict)
     members: Collection[UUID] | None = None
@@ -205,6 +237,9 @@ class MissingCloses:
     is_session: bool = False
     not_judged: str | None = None
     benchmarks: tuple[str, ...] = ()
+    benchmarks_filled: tuple[str, ...] = ()
+    # benchmark ticker -> its ``BENCHMARK_WHY`` code, for each one with no close
+    benchmark_reasons: dict[str, str] = field(default_factory=dict)
     judged: int = 0
     excluded: dict[str, int] = field(default_factory=dict)
     missing: tuple[MissingClose, ...] = ()
@@ -233,6 +268,8 @@ class MissingCloses:
                 "is_session": self.is_session,
                 "not_judged": self.not_judged,
                 "benchmarks": list(self.benchmarks),
+                "benchmarks_filled": list(self.benchmarks_filled),
+                "benchmark_reasons": dict(self.benchmark_reasons),
                 "judged": self.judged,
                 "excluded": dict(self.excluded),
                 "missing": [m.to_json() for m in self.missing],
@@ -595,6 +632,7 @@ def judge(
         is_session=is_session,
         not_judged=not_judged,
         benchmarks=tuple(facts.benchmarks),
+        benchmarks_filled=tuple(facts.benchmarks_filled),
         judged=judged,
         excluded=dict(excluded),
         missing=tuple(sorted((mark(m) for m in tonight.values()), key=order)),
@@ -688,17 +726,36 @@ def read_facts(
             cur.execute(_EXCHANGE_SQL, {"ids": ids})
             exchanges = {r["id"]: r["exchange"] for r in cur.fetchall()}
         filled: set[UUID] = set()
-        if judged:
-            cur.execute(_FILLED_SQL, {"tenant_id": tenant_id, "ids": list(judged), "d": session})
+        if judged or bench:
+            ids = [*judged, *bench.values()]
+            cur.execute(_FILLED_SQL, {"tenant_id": tenant_id, "ids": ids, "d": session})
             filled = {r["security_id"] for r in cur.fetchall()}
     return Facts(
         benchmarks=benchmarks,
+        benchmarks_filled=tuple(sorted(t for t, sid in bench.items() if sid in filled)),
         stored=stored,
         edges=edges,
         members=members,
         exchanges=exchanges,
         filled=filled,
     )
+
+
+def benchmark_reasons(
+    results: Iterable[Any], *, no_fill: str | None, file_status: str
+) -> dict[str, str]:
+    """Per benchmark, the code for why the pass could not store its close, had Yahoo none. ``results`` = the
+    benchmark leg's, empty when the leg raised; ``no_fill`` = why the pass has no fill, ``None`` when it has
+    one; ``file_status`` = the grouped read's status."""
+    from securities.benchmarks import BENCHMARKS  # lazy: keep the monitor's import graph narrow
+
+    out = dict.fromkeys(BENCHMARKS, WHY_REFRESH_FAILED)
+    for r in results:
+        why = r.why or no_fill or (None if file_status == "on" else f"file_{file_status}")
+        out.pop(r.ticker, None)
+        if why is not None:
+            out[r.ticker] = why
+    return out
 
 
 def _fault(e: BaseException) -> str:
@@ -716,10 +773,12 @@ def run_missing_closes(
     connect: Callable[[], psycopg.Connection],
     payloads: Callable[[], Sequence[Mapping]],
     clock: Callable[[], float],
+    benchmark_why: Mapping[str, str] | None = None,
 ) -> MissingCloses:
     """The nightly unit: read the carried artifacts (before this pass's own is finalized), read the
     DB facts on a read-only connection, judge. Any fault returns ``evaluated=False`` with ``error``,
-    never an exception. A ``--no-live`` pass does not evaluate."""
+    never an exception. A ``--no-live`` pass does not evaluate. ``benchmark_why`` = ``benchmark_reasons``.
+    """
     if not allow_live:
         return MissingCloses()
     t0 = clock()
@@ -759,6 +818,9 @@ def run_missing_closes(
     except Exception as e:  # noqa: BLE001  # quiet: the block's error reports it
         return MissingCloses(session=asof, error=_fault(e), duration_s=round(clock() - t0, 3))
     out.carried_unreadable = len(unreadable)
+    out.benchmark_reasons = {
+        t: why for t, why in (benchmark_why or {}).items() if t not in out.benchmarks
+    }
     out.duration_s = round(clock() - t0, 3)
     return out
 
@@ -770,9 +832,29 @@ def _companies(n: int) -> str:
     return f"{n} company" if n == 1 else f"{n} companies"
 
 
+def _benchmark_part(block: Mapping) -> str:
+    """What the quiet line adds when a benchmark's close is missing, with why, or came from Massive.com,
+    else ''."""
+    from securities.benchmarks import BENCHMARKS  # lazy: keep the monitor's import graph narrow
+
+    have = block.get("benchmarks") or ()
+    lacking = [t for t in BENCHMARKS if t not in have]
+    codes = block.get("benchmark_reasons")
+    codes = codes if isinstance(codes, Mapping) else {}
+    words = [BENCHMARK_WHY.get(str(codes.get(t))) for t in lacking]
+    whys = [f" ({w})" if w else "" for w in words]
+    if not have and len(set(whys)) == 1:
+        return f" · neither SPY nor IWM had one{whys[0]}"
+    filled = [t for t in BENCHMARKS if t in (block.get("benchmarks_filled") or ())]
+    out = "".join(f" · {t} had none{w}" for t, w in zip(lacking, whys))
+    if filled:
+        out += f" · the {' and '.join(filled)} close came from Massive.com, because Yahoo had none"
+    return out
+
+
 def quiet_line(mc: MissingCloses | Mapping) -> str:
     """The QUIET nightly line, from a ``MissingCloses`` or its artifact block: how many of how many had no
-    close, or why the night was not judged. ONE builder for the Admin page and the cron log. An older
+    close, a benchmark whose close is missing or Massive.com's, or why the night was not judged. ONE builder for the Admin page and the cron log. An older
     artifact has no ``not_judged`` reason: the benchmarks' bars decided it."""
     block = mc.payload()["missing_closes"] if isinstance(mc, MissingCloses) else mc
     session = _day(block.get("session"))
@@ -780,7 +862,7 @@ def quiet_line(mc: MissingCloses | Mapping) -> str:
     if not block.get("is_session"):
         why = block.get("not_judged") or "neither SPY nor IWM has a close for it"
         return f"Closing prices · not judged for {day} — {why}"
-    bench = "" if block.get("benchmarks") else " · neither SPY nor IWM had one"
+    bench = _benchmark_part(block)
     missing = [m for m in (block.get("missing") or ()) if isinstance(m, Mapping)]
     judged = int(block.get("judged") or 0)
     if not missing:

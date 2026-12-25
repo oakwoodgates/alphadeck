@@ -13,7 +13,7 @@
 window.FLOWCHART_DATA = {
   verified: {
     date: "2026-12-24",
-    fingerprint: "2196628da30c9b86",
+    fingerprint: "56e9ddd550519452",
     files: {
       "backend/app/routers/admin.py": "9d4a5c2a4766",
       "backend/app/routers/admin_insider_amendments.py": "7d725291b68f",
@@ -25,13 +25,13 @@ window.FLOWCHART_DATA = {
       "backend/app/routers/data_flags.py": "3f4d1c156145",
       "backend/domain/trading_days.py": "afc7446b0bfa",
       "backend/pipeline/cron_run_log.py": "0afdc27fe1ea",
-      "backend/pipeline/daily.py": "7656d8155d47",
+      "backend/pipeline/daily.py": "9fbc752dc205",
       "backend/pipeline/data_flags.py": "9f44a91075e6",
       "backend/pipeline/detect_splits.py": "cbd107346f65",
       "backend/pipeline/insider_amendment_scan.py": "5817926fc90d",
       "backend/pipeline/insider_hold_scan.py": "d8fdc53d907d",
       "backend/pipeline/massive_evidence.py": "0422bcde5288",
-      "backend/pipeline/missing_closes.py": "803a1c459426",
+      "backend/pipeline/missing_closes.py": "3ef4125806b7",
       "backend/pipeline/nightly_issues.py": "ef9e75445ad3",
       "backend/pipeline/rename_probe.py": "8a1fef44a48f",
       "backend/pipeline/repair_split_basis.py": "7df32dfaa272",
@@ -417,6 +417,7 @@ window.FLOWCHART_DATA = {
         "A holiday, a weekend or a run before the settle time is not judged. A scheduled session is judged even when SPY and IWM have no close either.",
         "A short night: more than `SHORT_NIGHT_SHARE` (10%) of the judged companies have no close. Loud the same night (`short_night_line`): the cron log, Nightly issues, the run row and the cron verdict.",
         "Also counts the judged companies whose close for the session Massive.com's file supplied because Yahoo had none (`price_bar_fill`): `filled_line`, and past the same 10% `filled_night_line`, loud in the cron log and Nightly issues.",
+        "The quiet line also names a benchmark (SPY, IWM) with no close for the session, or whose close came from Massive.com (`benchmarks`, `benchmarks_filled`): the line ends \"SPY had none\", \"neither SPY nor IWM had one\" or \"the SPY and IWM close came from Massive.com, because Yahoo had none\". Beside a missing one, in parentheses, is the reason, a fixed phrase chosen from a code on the record (`benchmark_reasons`, `BENCHMARK_WHY`): Massive.com's file not served or not read, no trade or an unreadable row in it, a refused fill (a split under review, a night before a split's first session, a stopped tape), the fill off or without a key, or a failed Yahoo pull. A fault's own text is in the cron log only. Benchmarks are never in the company counts for being benchmarks, and never make the line loud.",
         "Never paged, never a call input. A fault is `missing_closes.error`, loud on Admin."
       ],
       invariants: ["#7 Inverse loudness"],
@@ -434,7 +435,7 @@ window.FLOWCHART_DATA = {
       title: "Record Freshness: Closes",
       sub: "status.missing_closes · MissingClosesBlock",
       summary: "One quiet, foldable line each night; loud only for an older session's close still missing after a pass for a later session.",
-      details: ["A short night is loud on the Cron health card instead: a Nightly issues line and the verdict `unhealthy`, until a pass judges a later session or a full pass for the same session finds the closes. A catch-up does not clear it.", "Under it, one line for the closes that came from Massive.com, naming the first few companies: quiet, loud past 10% of the companies, when Nightly issues says so too until a later session is judged. It never changes the verdict, because the calls used that night's close.", "OTC names are marked a known issue, chronic latecomers usually late. A newer failed check says so, loud."],
+      details: ["A short night is loud on the Cron health card instead: a Nightly issues line and the verdict `unhealthy`, until a pass judges a later session or a full pass for the same session finds the closes. A catch-up does not clear it.", "The line ends with a benchmark's missing or Massive.com close, when there is one.", "Under it, one line for the closes that came from Massive.com, naming the first few companies: quiet, loud past 10% of the companies, when Nightly issues says so too until a later session is judged. It never changes the verdict, because the calls used that night's close.", "OTC names are marked a known issue, chronic latecomers usually late. A newer failed check says so, loud."],
       invariants: ["#7 Inverse loudness"],
       code: ["backend/app/routers/admin.py::_missing_closes_out", "backend/pipeline/missing_closes.py::standing_short_night", "backend/pipeline/missing_closes.py::standing_filled_night", "frontend/src/admin/Admin.tsx::MissingClosesBlock"]
     },

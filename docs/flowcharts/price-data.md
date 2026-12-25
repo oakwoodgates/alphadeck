@@ -146,7 +146,7 @@ How an end-of-day price bar gets into `fact_price_eod` and becomes readable by a
 - The nightly fill reaches tonight's session and holes inside its window around a split (scope `tonight`); an older hole with no split nearby stays a hole until `pipeline.fill_price_gaps --since` or scope `all`.
 - The fast lane and the onboarding job run no split detection and no gap fill. A joining name's split list comes from the onboarding batch's split-history step or the next nightly.
 - A first night moves only splits of x3 or more. A smaller split depends on the vendor's own re-base being normalized; the split-basis monitor and `pipeline.repair_split_basis` catch a store left off scale.
-- Benchmarks skip the split list, the gap fill, the revert hold and the guard.
+- Benchmarks skip split scaling, the revert hold and the guard, and are filled for tonight's session only.
 - The session calendar lists NYSE closures for 2020 to 2028; outside that range any weekday counts as a session.
 - A Yahoo bar's date is the UTC date of its timestamp.
 - The Yahoo cache file name does not carry the range. The OTC resolver probes history with `fetch_eod`'s default one-year range into the same cache folder, so a cache-first pull that follows it can read that one-year file; the next nightly's forced two-year re-pull backfills the older dates as holes.
