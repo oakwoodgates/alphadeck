@@ -41,10 +41,12 @@ from ingest.prices.ingest_security import (
     record_fills,
     reread_skipped,
 )
+from ingest.prices.refused_close import refused_sessions, report_refused
 from ingest.prices.settle import withhold_closed_days, withhold_unsettled
 from ingest.prices.source import PriceSource, YahooPriceSource
 from ingest.prices.vendor_read import protected_closes, record_vendor_reads
 from securities.benchmarks import seed_benchmarks
+from skips.tally import Skip, SkipTally
 
 # a deep-but-bounded default for the lab: a broad-market ETF has liquid history well past this, and
 # 5y comfortably covers the RS column's 13-week window plus a multi-year backtest sweep.
@@ -77,6 +79,8 @@ class BenchmarkResult:
     why: str | None = None
     # what the previous session's re-read did (``gap_fill.REREAD_*``); its fill is not in ``filled_dates``
     reread: str | None = None
+    # the closes of zero or less Yahoo sent, for the pass's skip list (``ingest.prices.refused_close``)
+    ingest_skips: tuple[Skip, ...] = ()
 
 
 @dataclass(frozen=True)
@@ -230,6 +234,10 @@ def ingest_benchmarks(
             if force_refresh and allow_live:  # a cached answer is not a new one
                 record_vendor_reads(conn, sid, plan.settled, tenant_id=tenant_id, recorded_at=stamp)
             conn.commit()
+            skips: SkipTally[Skip] = SkipTally()
+            report_refused(
+                skips.reporter(security_id=sid, ticker=ticker), refused_sessions(fresh, now=stamp)
+            )
             results.append(
                 BenchmarkResult(
                     ticker,
@@ -242,6 +250,7 @@ def ingest_benchmarks(
                     fill_error=fill_error,
                     why=why,
                     reread=REREAD_FILLED if late else reread,
+                    ingest_skips=skips.rows(),
                 )
             )
         except Exception as e:  # noqa: BLE001  # quiet: its result carries the error
@@ -269,6 +278,8 @@ def _report(results: list[BenchmarkResult]) -> int:
             else ""
         )
         print(f"  {r.ticker}: +{r.bars_appended} bars (recorded now){rs}{wh}{cd}{tail}")
+        for s in r.ingest_skips:
+            print(s.line())
     total = sum(r.bars_appended for r in results)
     print(f"done: {len(results)} benchmarks, +{total} price bars, {len(errored)} errored")
     return len(errored)

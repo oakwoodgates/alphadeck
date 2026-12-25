@@ -74,6 +74,7 @@ from ingest.funds.source import FundSharesSource
 from ingest.prices.eod_loader import latest_bar_date
 from ingest.prices.gap_fill import GapSource
 from ingest.prices.ingest_security import BarsResult, ingest_bars_for_security, reread_skipped
+from ingest.prices.refused_close import report_refused
 from ingest.prices.source import PriceSource, VendorAnswer, YahooPriceSource
 from ingest.prices.split_normalize import (
     DIVIDE_BACK_REASONS,
@@ -609,11 +610,13 @@ _SCALE_WORDS = {
 
 
 def price_skips(bars: BarsResult, sec: Security) -> tuple[Skip, ...]:
-    """What the price leg could not settle, as skip rows. A row's name holds the split or the company, never
-    the dates that slide nightly, so a standing condition stays known."""
+    """What the price leg refused or could not settle, as skip rows. A row's name holds the
+    split, the company or a fixed session, never the dates that slide nightly, so a standing condition stays
+    known."""
     name = sec.ticker or str(sec.id)
     tally: SkipTally[Skip] = SkipTally()
     skips = tally.reporter(security_id=sec.id, ticker=sec.ticker)
+    report_refused(skips, bars.refused_closes)
     for u in bars.scale_unread:
         which, why = _SCALE_WORDS[u.why]
         skips.skip(

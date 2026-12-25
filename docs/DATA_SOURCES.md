@@ -159,6 +159,8 @@ close for ([INGEST](INGEST.md)). The previous session's file is read once more e
   (`ingest/prices/split_normalize.py`) and never adds an adjustment of its own.
 - Some nights the newest bar comes with no close (`null`). The bar is dropped; the answer's last price
   (`regularMarketPrice`, `regularMarketTime`) is kept as evidence for the cross-check and never stored.
+- A close of zero or less is refused by the reader and treated as no close; the nightly counts each one on
+  Admin's Skipped filings card ([INGEST](INGEST.md), "The price write path").
 - The day's bar is not final during the session, and its volume keeps settling upward into the evening. No bar
   is stored before its session settles (`Settings.price_settle_time`, `ingest/prices/settle.py`); later
   revisions are re-versioned by the restatement compare (`ingest/prices/restatement.py`).

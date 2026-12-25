@@ -55,6 +55,7 @@ from ingest.prices.protected_scale import (
     plan_rescale,
     product,
 )
+from ingest.prices.refused_close import refused_sessions
 from ingest.prices.restatement import (
     HeldRevert,
     classify,
@@ -134,6 +135,8 @@ class BarsResult:
     # (``split_normalize.ScaleUnread``), and the sessions whose Massive.com row could not be read
     scale_unread: tuple[ScaleUnread, ...] = ()
     fill_unreadable: tuple[date, ...] = ()
+    # the sessions whose close from Yahoo was zero or less: refused, then treated as blank
+    refused_closes: tuple[date, ...] = ()
     # protected bars left on their stored scale (``protected_scale.RescalePlan``): their history moved by a
     # factor no listed split has; they lack a listed split and no observed move says to follow it; the list no
     # longer has the factor they carry (a first night can still move those). Then Yahoo's answers for
@@ -499,6 +502,7 @@ def ingest_bars_for_security(
         split_provenance=guarded.provenance if guarded and stamp is not None else None,
         scale_unread=scale_unread,
         fill_unreadable=fill.unreadable,
+        refused_closes=refused_sessions(pulled, now=now),
         protected_unlisted=moves.unlisted,
         protected_unclear=moves.unclear,
         protected_revised=moves.revised,

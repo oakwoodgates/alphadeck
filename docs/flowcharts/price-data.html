@@ -268,11 +268,11 @@ window.FLOWCHART_DATA = {
       details: [
         "`YahooPriceSource` reads `DEFAULT_RANGE` = 2y. The cache file is `<SYMBOL>.yahoo.json`, written atomically; its name does not carry the range.",
         "Every request passes the process-wide Yahoo gate (`yahoo_limiter`, `yahoo_rate_per_sec`); a 429 or 5xx backs off with jitter, and a 429 pauses every puller.",
-        "Parse: one bar per UTC date of each timestamp; a null or non-finite close is skipped. The last price in the answer (`regularMarketPrice`, `regularMarketTime`) rides beside the bars as evidence for the cross-check (`VendorAnswer`), never stored. The stored values are Yahoo's quote fields; the leg adds no adjustment of its own.",
+        "Parse: one bar per UTC date of each timestamp; a null or non-finite close is skipped, and a close of zero or less is refused, so its session reads as blank from here on (the gap fill may fill it; a stored close stays). Each refused session that has settled is a `price_close_refused` row on Admin's Skipped filings card, the benchmarks' included (`refused_sessions`, `report_refused`). The last price in the answer (`regularMarketPrice`, `regularMarketTime`) rides beside the bars as evidence for the cross-check (`VendorAnswer`), never stored. The stored values are Yahoo's quote fields; the leg adds no adjustment of its own.",
         "`StooqPriceSource` is a second adapter behind the same `PriceSource` seam; no production path selects it."
       ],
       invariants: ["#3 Deterministic triggers"],
-      code: ["backend/ingest/prices/source.py::YahooPriceSource", "backend/ingest/prices/eod_loader.py::fetch_eod", "backend/ingest/prices/eod_loader.py::parse_yahoo_chart", "backend/ingest/http.py::yahoo_limiter"]
+      code: ["backend/ingest/prices/source.py::YahooPriceSource", "backend/ingest/prices/eod_loader.py::fetch_eod", "backend/ingest/prices/eod_loader.py::parse_yahoo_chart", "backend/ingest/prices/refused_close.py::refused_sessions", "backend/ingest/prices/refused_close.py::report_refused", "backend/ingest/http.py::yahoo_limiter"]
     },
     {
       id: "DVEND", stage: "S3", kind: "decision", x: 796, y: 670, w: 300, h: 88,
@@ -673,7 +673,7 @@ window.FLOWCHART_DATA = {
     }
   ],
   dataRows: [
-    { src: "Yahoo chart JSON (`/v8/finance/chart/<SYMBOL>`)", raw: "timestamp, indicators.quote open / high / low / close / volume", col: "fact_price_eod (d, open, high, low, close, volume, valid_from = d)", note: "One bar per UTC date of the timestamp; a null or non-finite close is skipped. Cached as `<SYMBOL>.yahoo.json` under `data/price_cache`.", node: "FETCH" },
+    { src: "Yahoo chart JSON (`/v8/finance/chart/<SYMBOL>`)", raw: "timestamp, indicators.quote open / high / low / close / volume", col: "fact_price_eod (d, open, high, low, close, volume, valid_from = d)", note: "One bar per UTC date of the timestamp; a null or non-finite close is skipped and a close of zero or less refused. Cached as `<SYMBOL>.yahoo.json` under `data/price_cache`.", node: "FETCH" },
     { src: "Settings and the session calendar", raw: "price_settle_time, NYSE closures", col: "(withheld or dropped, not stored)", note: "An unsettled bar is withheld until a later pass; a no-session bar is never stored. Both counted on the pass summary.", node: "SETTLE" },
     { src: "Massive.com grouped day / range bars", raw: "open, high, low, close, volume (as traded)", col: "fact_price_eod + price_bar_fill (vendor_symbol, raw_close, raw_volume, factor, reason, bar_recorded_at)", note: "Only for a hole the fill rule allows (tonight's session needs no split); never before the newest in-force split's first session; factor 1.", node: "GFILL" },
     { src: "Massive.com split reference", raw: "id, ticker, execution_date, split_from, split_to, adjustment_type", col: "security_split (effective_date, ratio_from, ratio_to, polygon_* evidence columns)", note: "Matched by ticker, price symbol or a former ticker. The label is evidence, never a verdict alone.", node: "SREF" },

@@ -88,7 +88,8 @@ class LastPrice:
 
 class YahooBars(list[dict]):
     """The bars of one chart answer, with the answer's last price: evidence for the tape cross-check,
-    never a bar. ``last_price_unreadable`` = the answer carried one that could not be read."""
+    never a bar. ``last_price_unreadable`` = the answer carried one that could not be read;
+    ``refused_closes`` = the days, ascending, it gave a close of zero or less for."""
 
     def __init__(
         self,
@@ -96,10 +97,12 @@ class YahooBars(list[dict]):
         *,
         last_price: LastPrice | None = None,
         last_price_unreadable: bool = False,
+        refused_closes: Iterable[date] = (),
     ) -> None:
         super().__init__(bars)
         self.last_price = last_price
         self.last_price_unreadable = last_price_unreadable
+        self.refused_closes = tuple(refused_closes)
 
 
 def _last_price(meta: object) -> tuple[LastPrice | None, bool]:
@@ -122,8 +125,9 @@ def _last_price(meta: object) -> tuple[LastPrice | None, bool]:
 
 
 def parse_yahoo_chart(payload: dict) -> YahooBars:
-    """Parse a Yahoo Finance chart JSON payload into ascending EOD bar rows; a bar with no close is left
-    out. The answer's last price rides the result (``YahooBars``)."""
+    """Parse a Yahoo Finance chart JSON payload into ascending EOD bar rows. A bar with no close, or a close
+    of zero or less, is left out. The refused days and the answer's last price ride the result
+    (``YahooBars``)."""
     results = payload.get("chart", {}).get("result") or []
     if not results:
         return YahooBars()
@@ -136,6 +140,7 @@ def parse_yahoo_chart(payload: dict) -> YahooBars:
     closes = quote.get("close") or []
     vols = quote.get("volume") or []
     by_date: dict[date, dict] = {}
+    refused: set[date] = set()
     for i, t in enumerate(ts):
         if (
             t is None
@@ -152,6 +157,9 @@ def parse_yahoo_chart(payload: dict) -> YahooBars:
         ):  # Yahoo emits nulls for half-days / gaps
             continue
         d = datetime.fromtimestamp(t, tz=timezone.utc).date()
+        if float(close) <= 0:
+            refused.add(d)
+            continue
         by_date[d] = {
             "d": d,
             "open": opens[i] if i < len(opens) else None,
@@ -162,7 +170,10 @@ def parse_yahoo_chart(payload: dict) -> YahooBars:
         }
     last, unreadable = _last_price(result.get("meta"))
     return YahooBars(
-        (by_date[d] for d in sorted(by_date)), last_price=last, last_price_unreadable=unreadable
+        (by_date[d] for d in sorted(by_date)),
+        last_price=last,
+        last_price_unreadable=unreadable,
+        refused_closes=sorted(refused),
     )
 
 

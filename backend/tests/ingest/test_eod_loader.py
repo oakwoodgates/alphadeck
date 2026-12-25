@@ -101,6 +101,25 @@ def test_parse_yahoo_chart_deduplicates_same_utc_date_and_skips_invalid_entries(
     }
 
 
+def test_parse_yahoo_chart_refuses_a_close_of_zero_or_less():
+    """Left out like a blank, with its day on the result; a good bar for the same day stands."""
+    closes = [10.2, 0, -0.01, 0.0001, None, 5.0, 0.0]
+    stamps = [1748822400 + i * 86400 for i in range(6)]
+    stamps.append(stamps[-1] + 3600)  # a second bar for the last day
+    quote = {k: [1.0] * len(closes) for k in ("open", "high", "low", "volume")}
+    quote["close"] = closes
+    rows = parse_yahoo_chart(
+        {"chart": {"result": [{"timestamp": stamps, "indicators": {"quote": [quote]}}]}}
+    )
+    assert [(r["d"], r["close"]) for r in rows] == [
+        (date(2025, 6, 2), 10.2),
+        (date(2025, 6, 5), 0.0001),
+        (date(2025, 6, 7), 5.0),
+    ]
+    assert rows.refused_closes == (date(2025, 6, 3), date(2025, 6, 4), date(2025, 6, 7))
+    assert parse_yahoo_chart({"chart": {"result": []}}).refused_closes == ()
+
+
 def _bar(d: date) -> dict:
     return {"d": d, "open": 1.0, "high": 1.0, "low": 1.0, "close": 1.0, "volume": 100.0}
 
