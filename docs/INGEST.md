@@ -194,15 +194,23 @@ lacks is exact: the splits in force after it, less the ones its fill row's `fact
 factor is ever applied. Evidence decides one thing, whether the history around the bar is on the new scale yet:
 
 - A first night of x3 or more moves the whole company, these bars with it.
-- Otherwise the unprotected bars beside it are read, their closes now against their closes when it was stored.
+- Otherwise the unprotected bars beside it are read, their closes now against their closes when it was stored,
+  or, where they have not moved since, against their last versions from before the split (the bar may have been filled
+  after they were re-based).
 - With none beside it, or none that says anything, Yahoo's own answers tonight are read against the bar and against
-  its first recorded answers. A neighbor that has not moved outweighs Yahoo.
+  its first recorded answers. A session counts by its level alone only among three or more. A neighbor that has not moved outweighs Yahoo.
 
 Bars that lack the same splits decide together. The rescaled bars join step 6's judged set and its one stamp; where no
 guarded split follows them they land with the pass's own writes. A bar whose history moved by a factor no listed split
 has, or that nothing settles, is left as it is and counted (`BarsResult.protected_unlisted`, `protected_unclear`): the
 `price_protected_scale` row on Admin's Skipped filings card. So a split nobody has listed leaves a step at the bar until
-it is listed; the next pass then rescales it.
+it is listed; the next pass then rescales it. An unlisted move is counted when at least three readings share one of
+about 5% or more.
+
+A split whose ratio or first session is corrected after the rescale leaves the bar with a factor the list no longer
+has. No listed factor puts that right, so it is not guessed: it is counted apart (`protected_revised`, the same Admin
+row), and only a newer split still moves the bar. It clears when the list has the factor again, or when the operator
+revokes the pass that rescaled it, where that pass left a provenance file.
 
 **A rescaled fill keeps its provenance, whatever the switch says.** The first night, the rule above,
 `pipeline.repair_split_basis` and its `--revoke` copy the `price_bar_fill` row to the version they write

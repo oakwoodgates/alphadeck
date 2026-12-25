@@ -630,6 +630,11 @@ def price_skips(bars: BarsResult, sec: Security) -> tuple[Skip, ...]:
             "nothing settles whether the history carries a listed split yet",
         ),
         (
+            bars.protected_revised,
+            "kept Massive.com prices, split revised",
+            "they carry a split factor the list no longer has",
+        ),
+        (
             bars.answers_unscaled,
             "Yahoo's answers beside kept prices",
             "not recorded, the scale Yahoo answered on is not settled",

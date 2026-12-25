@@ -30,8 +30,9 @@ AGREE_SHARE = 0.8
 # sessions needed before a level alone (no move seen), or a factor no listed split has, says anything:
 # one session's two sources can sit any distance apart
 MIN_SESSIONS = 3
-# a shared shift smaller than this is not called a split nobody listed
-UNLISTED_MIN = 1.05
+# a shared shift this far from every listed scale is one no listed split explains: x1.05, less the rounding of
+# vendor closes
+UNLISTED_MIN = 1.045
 
 ONE = Fraction(1)
 
@@ -46,13 +47,15 @@ class YahooRead:
 
 @dataclass
 class RescalePlan:
-    """``factors``: the exact listed factor each protected bar is multiplied by. The rest are left as they
-    are and counted: ``unlisted`` = its history moved by a factor no listed split has, ``unclear`` = it
-    lacks a listed split and nothing settles whether its history carries it."""
+    """``factors``: the exact listed factor each protected bar is multiplied by. Counts of the rest:
+    ``unlisted`` = the history moved by a factor no listed split has; ``unclear`` = the bar lacks a listed
+    split and nothing settles whether its history carries it; ``revised`` = the list no longer has
+    its fill factor (only a newer split still moves it)."""
 
     factors: dict[date, Fraction] = field(default_factory=dict)
     unlisted: int = 0
     unclear: int = 0
+    revised: int = 0
 
 
 def product(splits: Iterable[ListedSplit]) -> Fraction:
@@ -82,13 +85,26 @@ def lacking(
     return None
 
 
+def _day(version: Mapping) -> date:
+    """The market day a version was stored on."""
+    return version["recorded_at"].astimezone(market_tz()).date()
+
+
 def _groups(
-    protected: Mapping[date, Mapping], in_force: Sequence[ListedSplit]
-) -> dict[tuple[tuple[ListedSplit, ...], tuple[ListedSplit, ...] | None], list[date]]:
+    protected: Mapping[date, Mapping],
+    in_force: Sequence[ListedSplit],
+    first_night: Collection[ListedSplit] = (),
+) -> dict[tuple[tuple[ListedSplit, ...], tuple[ListedSplit, ...], bool], list[date]]:
+    """The bars by (the splits after them, the ones they lack, is the factor off the list). A bar whose factor is
+    off the list still lacks every split later than its own version, and any in ``first_night``."""
     out: dict[Any, list[date]] = {}
     for d in sorted(protected):
-        key = (_after(d, in_force), lacking(d, protected[d]["factor"], in_force))
-        out.setdefault(key, []).append(d)
+        ahead = _after(d, in_force)
+        lacks = lacking(d, protected[d]["factor"], in_force)
+        if revised := lacks is None:
+            stored = _day(protected[d])
+            lacks = tuple(s for s in ahead if s in first_night or s.effective_date > stored)
+        out.setdefault((ahead, lacks, revised), []).append(d)
     return out
 
 
@@ -139,10 +155,8 @@ def _unlisted(ratios: Sequence[float], scales: Sequence[tuple[Fraction, tuple, i
         return False
     m = median(ratios)
     near = sum(1 for r in ratios if abs(math.log(r / m)) <= math.log(1 + VENDOR_NOISE))
-    return (
-        near >= AGREE_SHARE * len(ratios)
-        and abs(math.log(m)) >= math.log(UNLISTED_MIN)
-        and _named(m, scales) is None
+    return near >= AGREE_SHARE * len(ratios) and all(
+        abs(math.log(m / k)) >= math.log(UNLISTED_MIN) for k, _, _ in scales
     )
 
 
@@ -160,9 +174,9 @@ def _yahoo_reads(
 ) -> tuple[list[Fraction | None], list[float]]:
     """``(reads, levels)``: for each session Yahoo priced tonight, its scale relative to the protected bar.
 
-    ``levels`` is tonight's answer over the bar. A lasting disagreement shifts it, so Yahoo's move since its
-    first answer is read too. A level that names a split where no move is seen (a re-base before that
-    answer) counts only among ``MIN_SESSIONS`` or more."""
+    ``levels`` is tonight's answer over the bar. Two sources can sit any distance apart, so a level that
+    names a split counts alone only where Yahoo moved by it since its first answer, else only among
+    ``MIN_SESSIONS`` or more."""
     priced = [
         (d, y, p) for d in days if (y := _close(served.get(d))) and (p := _close(protected[d]))
     ]
@@ -170,12 +184,12 @@ def _yahoo_reads(
     for d, y, p in priced:
         level, was = _named(y / p, scales), first.get(d)
         move = _named((y / was.close) / (p / was.massive), scales) if was else None
-        if level == ONE or move is None or move == level:
-            reads.append(level)
-        elif level is None:
-            reads.append(move)
+        if level in (None, ONE):
+            reads.append(level or move)
+        elif move in (None, ONE):
+            reads.append(level if len(priced) >= MIN_SESSIONS else None)
         else:
-            reads.append(level if move == ONE and len(priced) >= MIN_SESSIONS else None)
+            reads.append(level if move == level else None)
     return reads, [y / p for _, y, p in priced]
 
 
@@ -186,21 +200,23 @@ def _moves(
     near: Iterable[date],
     versions: Mapping[date, Sequence[Mapping]],
     after: Mapping[date, Mapping],
+    scales: Sequence[tuple[Fraction, tuple, int]],
 ) -> list[float]:
-    """How far each unprotected bar beside ``d`` has moved since ``d``'s bar was stored. A bar first stored
-    later counts from its first version, when that came before the first split ``d`` lacks."""
+    """How far each unprotected bar beside ``d`` has moved since ``d``'s bar was stored. One that has not, or
+    was stored later, is read from its last version before the first split ``d`` lacks (it may have been
+    re-based before ``d`` was filled); with none it says nothing."""
     stamp: datetime = protected[d]["recorded_at"]
-    first = min((s.effective_date for s in lacks), default=None)
+    first = min((s.effective_date for s in lacks), default=date.max)
     out = []
     for x in near:
-        held = versions.get(x) or ()
-        base = next((v for v in reversed(held) if v["recorded_at"] <= stamp), None)
-        if base is None and held and first is not None:
-            if held[0]["recorded_at"].astimezone(market_tz()).date() < first:
-                base = held[0]
-        was, now = _close(base), _close(after.get(x))
-        if was and now:
-            out.append(now / was)
+        held, now = versions.get(x) or (), _close(after.get(x))
+        if not now:
+            continue  # quiet: no close to compare
+        since = _close(next((v for v in reversed(held) if v["recorded_at"] <= stamp), None))
+        if since and (not lacks or _named(now / since, scales) != ONE):
+            out.append(now / since)
+        elif traded := _close(next((v for v in reversed(held) if _day(v) < first), None)):
+            out.append(now / traded)
     return out
 
 
@@ -220,17 +236,20 @@ def plan_rescale(
     their stored ``versions`` oldest first. ``after``: the newest bar per date once tonight's writes land.
     ``served``: Yahoo's bars tonight; ``first``: its first priced answers."""
     out = RescalePlan()
-    for (ahead, lacks), days in _groups(protected, in_force).items():
-        if lacks is None:
-            out.unclear += len(days)
-            continue
+    for (ahead, lacks, revised), days in _groups(protected, in_force, first_night).items():
+        if revised:
+            out.revised += len(days)
+            if not lacks:
+                continue  # quiet: counted just above
         if (k := product(s for s in lacks if s in first_night)) != ONE:
             out.factors.update(dict.fromkeys(days, k))
             continue  # quiet: the first night moves the whole history, these bars with it
         targets = {product(c) for c in _subsets(lacks)} - {ONE}
         scales = _scales(ahead)
         moves = [
-            m for d in days for m in _moves(d, protected, lacks, near.get(d, ()), versions, after)
+            m
+            for d in days
+            for m in _moves(d, protected, lacks, near.get(d, ()), versions, after, scales)
         ]
         named = [_named(m, scales) for m in moves]
         beside = _vote(named)
@@ -240,6 +259,8 @@ def plan_rescale(
         k = yahoo if beside is None and ONE not in named else beside
         if k in targets:
             out.factors.update(dict.fromkeys(days, k))
+        elif revised:
+            continue  # quiet: counted as revised above
         elif _unlisted(moves, scales) or _unlisted(levels, scales):
             out.unlisted += len(days)
         elif targets and (k != ONE or yahoo in targets):
@@ -259,7 +280,7 @@ def answer_scales(
     settled): what puts the bar's close on Yahoo's scale, so the two can be kept side by side."""
     out: dict[date, Fraction | None] = {}
     near = neighbors(protected, (d for d in after if d not in protected and d in served), in_force)
-    for (ahead, _), days in _groups(protected, in_force).items():
+    for (ahead, _, _), days in _groups(protected, in_force).items():
         if not ahead:
             out.update(dict.fromkeys(days, ONE))
             continue  # quiet: no split after these bars, so there is only one scale

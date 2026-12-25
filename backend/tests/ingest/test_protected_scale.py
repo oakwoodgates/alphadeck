@@ -6,6 +6,8 @@ from datetime import date, datetime, timedelta, timezone
 from decimal import Decimal
 from fractions import Fraction
 
+import pytest
+
 from domain.splits import ListedSplit
 from ingest.prices.protected_scale import (
     YahooRead,
@@ -69,10 +71,73 @@ def test_only_the_split_a_bar_lacks_is_applied():
     assert _plan({D[3]: _bar(100.0, factor=10)}, splits, first_night=(splits[1],)).factors == {}
 
 
-def test_a_factor_that_is_no_product_of_listed_splits_is_counted_and_left():
-    assert lacking(D[3], Decimal(3), [_split(D[8], 2)]) is None
-    got = _plan({D[3]: _bar(30.0, factor=3)}, [_split(D[8], 2)], beside={D[2]: (10.0, 20.0)})
-    assert _said(got) == ({}, 0, 1)
+def test_a_bar_the_list_was_revised_under_is_counted_apart_and_only_a_newer_split_moves_it():
+    """Rescaled x3, then the list says x2: no listed factor puts that right."""
+    was = _split(D[2], 2)
+    assert lacking(D[1], Decimal(3), [was]) is None
+    stranded = {D[1]: _bar(30.0, factor=3)}
+    got = _plan(stranded, [was], beside={D[0]: (20.0, 20.0)}, served={D[1]: 20.0})
+    assert (_said(got), got.revised) == (({}, 0, 0), 1)
+    newer = _split(D[8], 4)  # first session after the bar was stored: its factor cannot hold it
+    moved = _plan(stranded, [was, newer], beside={D[0]: (20.0, 80.0)})
+    assert (_said(moved), moved.revised) == (({D[1]: Fraction(4)}, 0, 0), 1)
+    # a first night moves the whole company, this bar with it
+    night = _plan(stranded, [was, newer], first_night=(newer,))
+    assert (night.factors, night.revised) == ({D[1]: Fraction(4)}, 1)
+
+
+def _late(versions, served=None):
+    """A session before a x2 split, filled as traded after the split's first session."""
+    bar = {D[3]: _bar(at=NEW)}
+    near = {D[3]: tuple(versions)}
+    held = {d: [{"close": c, "recorded_at": at} for c, at in vs] for d, vs in versions.items()}
+    return plan_rescale(
+        bar,
+        [_split(D[8], 2)],
+        near=near,
+        versions=held,
+        after={d: vs[-1] for d, vs in held.items()} | bar,
+        served=served or {},
+        first={},
+    )
+
+
+def test_a_late_fill_beside_a_history_already_rebased_follows_it():
+    rebased = [(10.0, OLD), (20.0, NEW - timedelta(days=1))]
+    assert _said(_late({D[2]: rebased, D[4]: rebased})) == ({D[3]: Fraction(2)}, 0, 0)
+    waiting = [(10.0, OLD)]
+    assert _said(_late({D[2]: waiting})) == ({}, 0, 0)
+
+
+def test_a_late_fill_beside_a_history_first_stored_after_the_split_is_counted():
+    """No version from before the split says whether those bars ever moved."""
+    loaded = [(20.0, NEW - timedelta(days=1))]
+    assert _said(_late({D[2]: loaded, D[4]: loaded})) == ({}, 0, 1)
+
+
+def test_one_or_two_sessions_level_alone_decide_nothing():
+    """No earlier answer and no neighbor: two sources 20% apart are not a 6-for-5 split."""
+    splits = [_split(D[8], 1.2)]
+    for n, want in (
+        (1, ({}, 0, 1)),
+        (2, ({}, 0, 2)),
+        (3, ({D[i]: Fraction(6, 5) for i in range(3)}, 0, 0)),
+    ):
+        bars = {D[i]: _bar() for i in range(n)}
+        assert _said(_plan(bars, splits, served={d: 12.0 for d in bars})) == want
+
+
+@pytest.mark.parametrize("move", [1.05, 1.2, 1.5, 0.5, 4.0])
+def test_an_unlisted_move_is_counted_from_five_percent_up_on_three_readings(move):
+    def beside(n, k=move):
+        return {D[i]: (10.0, round(10.0 * k, 2)) for i in range(n)}
+
+    for splits in ([], [_split(D[8], 10)]):
+        assert _said(_plan({D[5]: _bar()}, splits, beside=beside(3))) == ({}, 1, 0)
+    assert _said(_plan({D[5]: _bar()}, [], beside=beside(2))) == ({}, 0, 0)
+    assert _said(_plan({D[5]: _bar()}, [], beside=beside(3, 1.03))) == ({}, 0, 0)
+    bars = {D[i]: _bar() for i in range(3)}
+    assert _said(_plan(bars, [], served={d: 10.0 * move for d in bars})) == ({}, 3, 0)
 
 
 def test_neighbors_that_have_not_moved_outweigh_yahoos_own_rebase():
@@ -82,6 +147,7 @@ def test_neighbors_that_have_not_moved_outweigh_yahoos_own_rebase():
         [_split(D[8], 2)],
         beside={D[2]: (10.0, 10.0), D[4]: (10.0, 10.0)},
         served={D[3]: 20.0},
+        first={D[3]: YahooRead(10.0, 10.0)},
     )
     assert _said(got) == ({}, 0, 1)
 

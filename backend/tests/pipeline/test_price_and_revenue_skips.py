@@ -64,12 +64,15 @@ def test_the_price_leg_s_rows_are_named_by_company_and_split_never_by_sliding_da
 
 def test_a_kept_massive_bar_s_rows_are_a_fixed_phrase_and_a_count():
     sec = _sec()
-    kept = BarsResult(1, 0, protected_unlisted=2, protected_unclear=3, answers_unscaled=4)
+    kept = BarsResult(
+        1, 0, protected_unlisted=2, protected_unclear=3, protected_revised=5, answers_unscaled=4
+    )
     rows = IT.price_skips(kept, sec)
     assert {r.kind for r in rows} == {PRICE_PROTECTED_SCALE}
     assert [r.reason for r in rows] == [
         "2 session(s): the history moved by a factor no listed split has, so nothing was rescaled",
         "3 session(s): nothing settles whether the history carries a listed split yet",
+        "5 session(s): they carry a split factor the list no longer has",
         "4 session(s): not recorded, the scale Yahoo answered on is not settled",
     ]
 

@@ -471,6 +471,23 @@ def test_a_first_night_yahoo_has_not_rebased_keeps_the_pair_on_yahoos_scale(db, 
     assert _cross(FRI, [_doc(_cross(FRI))]).carried == ()
 
 
+def test_a_split_revised_after_the_rescale_is_counted_until_the_rescale_is_revoked(db, sec, on):
+    _filled_thursday(db, sec)
+    _list_split(db, sec, FRI, 4)
+    got = _pull(db, sec, FRI, **_rebased(4))
+    _list_split(db, sec, FRI, 5)  # the same split, its ratio corrected
+    n = len(_rows(db, "fact_price_eod", sec.id))
+    again = _pull(db, sec, FRI, **_rebased(4))
+    assert (again.protected_revised, again.protected_unclear) == (1, 0)
+    assert len(_rows(db, "fact_price_eod", sec.id)) == n and _kept(db, sec) == {THU}
+
+    _, blob = rsb.find_provenance(got.split_stamp, isec.PROVENANCE_DIR)
+    rsb.revoke(db, blob)
+    later = _pull(db, sec, FRI, **_rebased(5))
+    assert later.protected_revised == 0 and not later.split_refused
+    assert _tape_closes(db, sec) == [50.0, 52.5, 50.0] and _kept(db, sec) == {THU}
+
+
 def test_a_step_that_matches_no_listed_split_rescales_nothing(db, sec, on):
     _filled_thursday(db, sec)
     _list_split(db, sec, FRI, 1.5)

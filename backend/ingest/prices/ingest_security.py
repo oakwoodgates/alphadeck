@@ -123,10 +123,12 @@ class BarsResult:
     fill_unreadable: tuple[date, ...] = ()
     # protected bars left on their stored scale: their history moved by a factor no listed split has, or
     # they lack a listed split and nothing settles whether the history carries it
-    # (``protected_scale.RescalePlan``); and Yahoo's answers for protected sessions left unrecorded, the
+    # (``protected_scale.RescalePlan``); those whose factor the list no longer has, moved tonight or not; and
+    # Yahoo's answers for protected sessions left unrecorded, the
     # scale it answered on not settled
     protected_unlisted: int = 0
     protected_unclear: int = 0
+    protected_revised: int = 0
     answers_unscaled: int = 0
     answer: VendorAnswer | None = None
 
@@ -468,6 +470,7 @@ def ingest_bars_for_security(
         fill_unreadable=fill.unreadable,
         protected_unlisted=moves.unlisted,
         protected_unclear=moves.unclear,
+        protected_revised=moves.revised,
         answers_unscaled=answers_unscaled,
         answer=answer,
     )
