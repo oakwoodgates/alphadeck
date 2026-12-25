@@ -11,19 +11,21 @@ import json
 import uuid
 from datetime import date, datetime, time, timedelta, timezone
 from decimal import Decimal
+from types import SimpleNamespace
 
 import pytest
 
 from db.session import DEFAULT_TENANT_ID, connect
 from domain.scopes import DATA_TENANT_ID
 from ingest.massive_bars import parse_grouped
+from ingest.prices import gap_fill as gf
 from ingest.prices.eod_loader import parse_yahoo_chart, stored_bars
 from ingest.prices.gap_fill import SCOPE_SPLIT, SCOPE_TONIGHT, GapSource
 from pipeline import daily
 from pipeline import ingest_thesis as IT
 from pipeline import missing_closes as mc
 from pipeline import tape_crosscheck as tc
-from pipeline.ingest_benchmarks import ingest_benchmarks
+from pipeline.ingest_benchmarks import BenchmarkResult, ingest_benchmarks
 from repositories import split_repo
 from securities.benchmarks import BENCHMARKS, benchmark_ids
 from tests.pipeline.test_ingest_thesis import _FakeClient, _FakePriceSource, _subs
@@ -129,7 +131,7 @@ def _walk(
     return out
 
 
-def _check(results, session, payloads=()) -> mc.MissingCloses:
+def _check(results, session, payloads=(), why=None) -> mc.MissingCloses:
     out = mc.run_missing_closes(
         results=[daily.ThesisRunResult(thesis_id=uuid.uuid4(), name="T", ingested=results)],
         asof=session,
@@ -139,6 +141,7 @@ def _check(results, session, payloads=()) -> mc.MissingCloses:
         connect=connect,
         payloads=lambda: list(payloads),
         clock=lambda: 0.0,
+        benchmark_why=why,
     )
     assert out.error is None and out.evaluated
     return out
@@ -361,6 +364,72 @@ def test_a_benchmark_the_file_cannot_fill_stays_missing_and_the_line_says_so(db,
     assert mc.quiet_line(_check([], THU)).endswith(" · neither SPY nor IWM had one")
 
 
+@pytest.mark.parametrize(
+    ("case", "code", "words"),
+    [
+        ("no_row", "no_trade", "Massive.com's file shows no trade"),
+        ("garbled", "unreadable", "the row in Massive.com's file could not be read"),
+        ("stopped", "stopped_tape", "not filled: the stored prices had already stopped"),
+        ("splits_only", "no_split", "the Massive.com fill is on for splits only"),
+        ("no_tape", "no_tape", "not filled: no earlier price is stored"),
+        ("fault", "fill_failed", "the Massive.com fill failed"),
+        ("yahoo_down", "pull_failed", "the pull from Yahoo failed"),
+        ("store_down", "store_failed", "storing the prices failed"),
+        ("not_served", "file_not_served", "Massive.com had not served the night's file"),
+    ],
+)
+def test_the_line_says_why_a_benchmark_has_no_close(db, monkeypatch, case, code, words):
+    """The real leg, the record and the line. A fault's own text never reaches the record."""
+    if case != "no_tape":
+        _bench_night(db, WED)
+    file = _file(THU, [] if case in ("no_row", "garbled") else ["SPY", "IWM"])
+    if case == "garbled":
+        file.unread.update(("SPY", "IWM"))
+    gap = GapSource(
+        _NoRanges(),
+        tonight=None if case == "not_served" else file,
+        scope=SCOPE_SPLIT if case == "splits_only" else SCOPE_TONIGHT,
+        stale_days=1 if case == "stopped" else 5,
+    )
+
+    def _boom(*a, **k):
+        raise RuntimeError("https://vendor.example/?apiKey=SECRET")
+
+    if case == "fault":
+        monkeypatch.setattr(GapSource, "plan", _boom)
+    if case == "store_down":
+        monkeypatch.setattr("pipeline.ingest_benchmarks.ingest_prices", _boom)
+    days = [THU] if case == "no_tape" else [TUE, WED, THU]
+    source = _FakePriceSource(_boom if case == "yahoo_down" else lambda tk: _chart(days, THU))
+    results = ingest_benchmarks(
+        db, source=source, window_sessions=10, now=_night(THU), gap_source=gap
+    )
+    status = "not_served" if case == "not_served" else "on"
+    why = mc.benchmark_reasons(results, no_fill=None, file_status=status)
+    out = _check([], THU, why=why)
+    assert out.benchmark_reasons == {"SPY": code, "IWM": code}
+    assert mc.quiet_line(out).endswith(f" · neither SPY nor IWM had one ({words})")
+    assert "SECRET" not in json.dumps(out.payload())
+    assert _count(db, "price_bar_fill") == 0
+
+
+def test_a_leg_that_raised_or_a_pass_with_no_fill_is_the_reason_for_both(monkeypatch):
+    reasons = mc.benchmark_reasons
+    assert set(reasons([], no_fill=None, file_status="on").values()) == {"refresh_failed"}
+    ok = [BenchmarkResult(t, uuid.uuid4(), 0) for t in BENCHMARKS]
+    assert reasons(ok, no_fill="no_key", file_status="on") == {"SPY": "no_key", "IWM": "no_key"}
+    assert reasons(ok, no_fill=None, file_status="on") == {}
+
+    settings = SimpleNamespace(price_gap_fill="off")
+    monkeypatch.setattr(gf, "get_settings", lambda: settings)
+    assert gf.why_no_source() == gf.WHY_OFF
+    settings.price_gap_fill = SCOPE_TONIGHT
+    monkeypatch.setattr(gf, "default_bar_source", lambda: None)
+    assert gf.why_no_source() == gf.WHY_NO_KEY
+    monkeypatch.setattr(gf, "get_settings", lambda: SimpleNamespace())
+    assert gf.why_no_source() == gf.WHY_NOT_STARTED
+
+
 def test_one_benchmark_filled_and_the_other_missing_are_each_named(db):
     _bench_night(db, WED)
     _bench_night(db, THU, blank=("SPY", "IWM"), file=_file(THU, ["IWM"]))
@@ -401,4 +470,9 @@ def test_a_benchmark_is_not_filled_past_a_split_still_under_review(db):
     db.commit()
     got = _bench_night(db, THU, blank=("SPY", "IWM"), file=_file(THU, ["SPY", "IWM"]))
     assert (got["SPY"].filled_dates, got["IWM"].filled_dates) == ((), (THU,))
+    why = mc.benchmark_reasons(got.values(), no_fill=None, file_status="on")
+    assert mc.quiet_line(_check([], THU, why=why)).endswith(
+        " · SPY had none (not filled: a split is still under review)"
+        " · the IWM close came from Massive.com, because Yahoo had none"
+    )
     assert _count(db, "price_bar_fill") == 1

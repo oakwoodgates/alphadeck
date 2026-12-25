@@ -13,7 +13,7 @@
 window.FLOWCHART_DATA = {
   verified: {
     date: "2026-12-24",
-    fingerprint: "818d56aa3bd5e843",
+    fingerprint: "56e9ddd550519452",
     files: {
       "backend/app/routers/admin.py": "9d4a5c2a4766",
       "backend/app/routers/admin_insider_amendments.py": "7d725291b68f",
@@ -25,13 +25,13 @@ window.FLOWCHART_DATA = {
       "backend/app/routers/data_flags.py": "3f4d1c156145",
       "backend/domain/trading_days.py": "afc7446b0bfa",
       "backend/pipeline/cron_run_log.py": "0afdc27fe1ea",
-      "backend/pipeline/daily.py": "499e6cb46f33",
+      "backend/pipeline/daily.py": "9fbc752dc205",
       "backend/pipeline/data_flags.py": "9f44a91075e6",
       "backend/pipeline/detect_splits.py": "cbd107346f65",
       "backend/pipeline/insider_amendment_scan.py": "5817926fc90d",
       "backend/pipeline/insider_hold_scan.py": "d8fdc53d907d",
       "backend/pipeline/massive_evidence.py": "0422bcde5288",
-      "backend/pipeline/missing_closes.py": "56376045ddc2",
+      "backend/pipeline/missing_closes.py": "3ef4125806b7",
       "backend/pipeline/nightly_issues.py": "ef9e75445ad3",
       "backend/pipeline/rename_probe.py": "8a1fef44a48f",
       "backend/pipeline/repair_split_basis.py": "7df32dfaa272",
@@ -417,7 +417,7 @@ window.FLOWCHART_DATA = {
         "A holiday, a weekend or a run before the settle time is not judged. A scheduled session is judged even when SPY and IWM have no close either.",
         "A short night: more than `SHORT_NIGHT_SHARE` (10%) of the judged companies have no close. Loud the same night (`short_night_line`): the cron log, Nightly issues, the run row and the cron verdict.",
         "Also counts the judged companies whose close for the session Massive.com's file supplied because Yahoo had none (`price_bar_fill`): `filled_line`, and past the same 10% `filled_night_line`, loud in the cron log and Nightly issues.",
-        "The quiet line also names a benchmark (SPY, IWM) with no close for the session, or whose close came from Massive.com (`benchmarks`, `benchmarks_filled`): the line ends \"SPY had none\", \"neither SPY nor IWM had one\" or \"the SPY and IWM close came from Massive.com, because Yahoo had none\". Why a benchmark's fill was refused or its row unreadable is in the cron log only. Benchmarks are never in the company counts for being benchmarks, and never make the line loud.",
+        "The quiet line also names a benchmark (SPY, IWM) with no close for the session, or whose close came from Massive.com (`benchmarks`, `benchmarks_filled`): the line ends \"SPY had none\", \"neither SPY nor IWM had one\" or \"the SPY and IWM close came from Massive.com, because Yahoo had none\". Beside a missing one, in parentheses, is the reason, a fixed phrase chosen from a code on the record (`benchmark_reasons`, `BENCHMARK_WHY`): Massive.com's file not served or not read, no trade or an unreadable row in it, a refused fill (a split under review, a night before a split's first session, a stopped tape), the fill off or without a key, or a failed Yahoo pull. A fault's own text is in the cron log only. Benchmarks are never in the company counts for being benchmarks, and never make the line loud.",
         "Never paged, never a call input. A fault is `missing_closes.error`, loud on Admin."
       ],
       invariants: ["#7 Inverse loudness"],

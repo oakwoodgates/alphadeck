@@ -22,7 +22,13 @@ from db.session import DEFAULT_TENANT_ID, connect
 from db.write_lock import CompanyLockBusy, acquire_company_lock
 from domain.settings import get_settings
 from ingest.prices.eod_loader import ingest_prices, stored_bars
-from ingest.prices.gap_fill import GapSource
+from ingest.prices.gap_fill import (
+    WHY_FAULT,
+    WHY_NO_TAPE,
+    WHY_UNREADABLE,
+    FillPlan,
+    GapSource,
+)
 from ingest.prices.ingest_security import (
     _restated,
     listed_splits,
@@ -37,6 +43,11 @@ from securities.benchmarks import seed_benchmarks
 # 5y comfortably covers the RS column's 13-week window plus a multi-year backtest sweep.
 DEFAULT_RANGE = "5y"
 
+# why a benchmark's own refresh stored nothing (``BenchmarkResult.why``), beside ``gap_fill``'s ``WHY_*``
+WHY_BUSY = "busy"  # another writer held it past the wait
+WHY_PULL_FAILED = "pull_failed"
+WHY_STORE_FAILED = "store_failed"
+
 
 @dataclass
 class BenchmarkResult:
@@ -44,8 +55,8 @@ class BenchmarkResult:
 
     ``bars_appended``: first versions stored, fills included; ``bars_restated``: new versions of
     revised bars; ``bars_withheld``: unsettled bars not stored; ``bars_closed_day``: bars dated a day
-    with no session, not stored; ``filled_dates``: sessions stored from Massive.com's file;
-    ``fill_error``: why its row could not be read."""
+    with no session; ``filled_dates``: sessions stored from Massive.com; ``fill_error``: a fill fault, for
+    the log; ``why``: the code for a failure or a refused fill."""
 
     ticker: str
     security_id: UUID
@@ -56,6 +67,7 @@ class BenchmarkResult:
     bars_closed_day: int = 0
     filled_dates: tuple[date, ...] = ()
     fill_error: str | None = None
+    why: str | None = None
 
 
 @dataclass(frozen=True)
@@ -110,6 +122,17 @@ def plan_benchmark_bars(
     )
 
 
+def _why_no_fill(fill: FillPlan, session: date, *, fault: bool, has_tape: bool) -> str | None:
+    """The code for a session the fill left empty; ``None`` when it was filled or was no gap."""
+    if session in fill.unreadable:
+        return WHY_UNREADABLE
+    if refused := next((r.why for r in fill.refused if r.d == session), None):
+        return refused
+    if fault:
+        return WHY_FAULT
+    return None if has_tape else WHY_NO_TAPE
+
+
 def ingest_benchmarks(
     conn: psycopg.Connection,
     *,
@@ -142,10 +165,12 @@ def ingest_benchmarks(
         try:
             lock = acquire_company_lock(conn, sid, wait_s=get_settings().ingest_lock_wait_s)
         except CompanyLockBusy as busy:  # quiet: its result carries the error to benchmark_errors
-            results.append(BenchmarkResult(ticker, sid, 0, f"not refreshed: {busy}"))
+            results.append(BenchmarkResult(ticker, sid, 0, f"not refreshed: {busy}", why=WHY_BUSY))
             continue
+        pulled = False
         try:
             fresh = src.get_bars(ticker, allow_live=allow_live, force_refresh=force_refresh)
+            pulled = True
             # read AFTER the pull: the stamp must not predate the moment the bars were in hand
             stamp = now or db_now(conn)
             stored = stored_bars(conn, sid, tenant_id=tenant_id)
@@ -158,6 +183,14 @@ def ingest_benchmarks(
                 symbol=ticker,
                 now=stamp,
             )
+            why = None
+            if tonight is not None and tonight.tonight is not None:
+                why = _why_no_fill(
+                    fill,
+                    tonight.tonight.session,
+                    fault=fill_error is not None,
+                    has_tape=bool(stored or plan.settled),
+                )
             if fill.unreadable:
                 fill_error = fill_error or "its row in Massive.com's file could not be read"
             rows = plan.tail + plan.holes + [f.bar() for f in fill.fills]
@@ -179,11 +212,13 @@ def ingest_benchmarks(
                     bars_closed_day=plan.closed_day,
                     filled_dates=fill.dates,
                     fill_error=fill_error,
+                    why=why,
                 )
             )
         except Exception as e:  # noqa: BLE001  # quiet: its result carries the error
             conn.rollback()
-            results.append(BenchmarkResult(ticker, sid, 0, str(e)))
+            why = WHY_STORE_FAILED if pulled else WHY_PULL_FAILED
+            results.append(BenchmarkResult(ticker, sid, 0, str(e), why=why))
         finally:
             lock.release()  # AFTER this benchmark's commit / rollback — never before its writes land
     return results

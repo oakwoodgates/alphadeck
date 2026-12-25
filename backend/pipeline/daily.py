@@ -38,7 +38,7 @@ from domain.trading_days import is_first_session_of_week, why_not_a_session
 from ingest.edgar.client import RECURRING_CACHE_TTL_S, EdgarClient
 from ingest.edgar.filing_index import SKIP_REASONS as FILING_INDEX_SKIP_REASONS
 from ingest.edgar.form25 import delisted_class_is_other
-from ingest.prices.gap_fill import GapSource, default_gap_source
+from ingest.prices.gap_fill import GapSource, default_gap_source, why_no_source
 from notify import (
     ARMED_PUSH,
     CRASH_PAGE,
@@ -117,7 +117,7 @@ from pipeline.insider_hold_scan import HoldScan, previous_hold_keys, run_hold_sc
 from pipeline.insider_hold_scan import report_lines as hold_report_lines
 from pipeline.massive_evidence import ReferenceRun, run_massive_reference
 from pipeline.massive_evidence import report_lines as massive_reference_report_lines
-from pipeline.missing_closes import MissingCloses, run_missing_closes
+from pipeline.missing_closes import MissingCloses, benchmark_reasons, run_missing_closes
 from pipeline.missing_closes import report_lines as missing_close_report_lines
 from pipeline.name_errors import NameIngestError, dedup_name_errors, name_errors_of
 from pipeline.night_coverage import NightTiming, night_timing, read_on_time_theses
@@ -1616,6 +1616,7 @@ def _run_daily_pass_locked(
     # THE BENCHMARK TAPE (SPY, IWM), before the loop so every read of tonight sees it, and after the grouped
     # day above so a close Yahoo lacks is filled from it. Own connection, fail-open: a fault is counted and
     # paged, never the pass's. Skipped on --no-live (`python -m pipeline.ingest_benchmarks` is the manual path).
+    bench_results = []
     if allow_live:
         try:
             from pipeline.ingest_benchmarks import ingest_benchmarks
@@ -1794,6 +1795,11 @@ def _run_daily_pass_locked(
         connect=_pass_connect,
         payloads=lambda: runs,
         clock=perf_counter,
+        benchmark_why=benchmark_reasons(
+            bench_results,
+            no_fill=why_no_source() if gap_source is None else None,
+            file_status=grouped.status,
+        ),
     )
     # W6-3a — THE TAPE CROSS-CHECK (`pipeline/tape_crosscheck.py`): the companies the missing-close check judged,
     # what Yahoo itself answered for tonight (its close, else its last price that day) against Massive.com's raw bar

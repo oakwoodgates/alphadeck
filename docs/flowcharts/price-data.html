@@ -13,7 +13,7 @@
 window.FLOWCHART_DATA = {
   verified: {
     date: "2026-12-24",
-    fingerprint: "507e6cc0ba3ee2d7",
+    fingerprint: "451182b49fca1685",
     files: {
       "backend/app/routers/admin.py": "9d4a5c2a4766",
       "backend/app/routers/admin_price_feed.py": "1ce77740a7b2",
@@ -30,7 +30,7 @@ window.FLOWCHART_DATA = {
       "backend/ingest/massive_bars.py": "e4d2dbabf4e9",
       "backend/ingest/polygon_splits.py": "8fa3891e7f38",
       "backend/ingest/prices/eod_loader.py": "c0751150a2c8",
-      "backend/ingest/prices/gap_fill.py": "cdd50167af75",
+      "backend/ingest/prices/gap_fill.py": "bd47090fd811",
       "backend/ingest/prices/ingest_security.py": "0fba6c635d8d",
       "backend/ingest/prices/resolve_symbol.py": "6c3174ff571d",
       "backend/ingest/prices/restatement.py": "222c5b4a21de",
@@ -40,13 +40,13 @@ window.FLOWCHART_DATA = {
       "backend/ingest/prices/split_normalize.py": "5ab1d76ac190",
       "backend/ingest/prices/symbol_search.py": "9bb621c2afc6",
       "backend/pipeline/backfill_splits.py": "09fbb2d64c8c",
-      "backend/pipeline/daily.py": "499e6cb46f33",
+      "backend/pipeline/daily.py": "9fbc752dc205",
       "backend/pipeline/data_flags.py": "9f44a91075e6",
       "backend/pipeline/detect_splits.py": "cbd107346f65",
       "backend/pipeline/fill_price_gaps.py": "947a8e070e74",
-      "backend/pipeline/ingest_benchmarks.py": "4c81fefd8439",
+      "backend/pipeline/ingest_benchmarks.py": "f2ede912ee49",
       "backend/pipeline/ingest_thesis.py": "bcb5ab79eaac",
-      "backend/pipeline/missing_closes.py": "56376045ddc2",
+      "backend/pipeline/missing_closes.py": "3ef4125806b7",
       "backend/pipeline/onboarding.py": "620e0736cbb7",
       "backend/pipeline/price_feed.py": "f5464810e3da",
       "backend/pipeline/rename_probe.py": "8a1fef44a48f",
@@ -153,7 +153,7 @@ window.FLOWCHART_DATA = {
       summary: "Seeds the two benchmark master rows, pulls each tape from Yahoo (five years, forced re-pull) and runs its own planner: the settle and no-session guards, the tail and in-window holes, and an exact compare over the newest `benchmark_restate_window` sessions.",
       details: [
         "Own connection, after the grouped day is read and before the loop, each benchmark under its company write lock; the stamp is the database clock read after the pull.",
-        "A blank close tonight is filled from the grouped day by the companies' own rule (`plan_fills`), refusals included, with a `price_bar_fill` row at the bar's stamp. Only tonight's session and never a range read (`GapSource.tonight_only`). With no file the close stays missing; Admin's closing-price line names it either way. The by-hand CLI passes no gap source.",
+        "A blank close tonight is filled from the grouped day by the companies' own rule (`plan_fills`), refusals included, with a `price_bar_fill` row at the bar's stamp. Only tonight's session and never a range read (`GapSource.tonight_only`). With no file the close stays missing; Admin's closing-price line names it either way, with the reason a missing one was not filled. The by-hand CLI passes no gap source.",
         "The split list is read only for the fill's refusals: no split scaling, no revert hold, no all-or-nothing gate. An older benchmark bar is never re-versioned by a pass. A failed pull counts in `benchmark_errors`, the leg raising sets `benchmark_leg_failed`; both reach the health page."
       ],
       invariants: ["#1 No lookahead", "#7 Inverse loudness"],

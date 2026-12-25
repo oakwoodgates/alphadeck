@@ -537,6 +537,7 @@ ARTIFACT_KEYS = {
     "not_judged",
     "benchmarks",
     "benchmarks_filled",
+    "benchmark_reasons",
     "judged",
     "excluded",
     "missing",

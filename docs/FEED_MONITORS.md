@@ -116,7 +116,8 @@ loud in the cron log, on Record freshness and in Nightly issues (`filled_closes`
 verdict and the run row stay as they are, because the calls used that night's close.
 
 The quiet line also names a benchmark (SPY, IWM) with no close for the session, or whose close came from Massive.com
-("the SPY and IWM close came from Massive.com, because Yahoo had none"). It is never loud: no call reads a benchmark.
+("the SPY and IWM close came from Massive.com, because Yahoo had none"). A missing one carries its reason, "SPY had none (Massive.com's file shows no trade)": a fixed
+phrase (`BENCHMARK_WHY`) for the code on the block (`benchmark_reasons`), never a fault's text. It is never loud: no call reads a benchmark.
 
 Judged leaves out companies on a stale tape, still onboarding, or with no stored bar (`excluded` on the block). A
 vendor outage long enough to age tapes past `tape_stale_days` moves its companies out of the count and onto the

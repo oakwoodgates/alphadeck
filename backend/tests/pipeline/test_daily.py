@@ -1304,6 +1304,8 @@ def test_pass_counts_INDIVIDUAL_benchmark_errors_without_failing_the_leg(monkeyp
                 bars_closed_day=0,
                 filled_dates=(),
                 fill_error=None,
+                ticker="SPY",
+                why=None,
             ),
             SimpleNamespace(
                 bars_appended=0,
@@ -1313,6 +1315,8 @@ def test_pass_counts_INDIVIDUAL_benchmark_errors_without_failing_the_leg(monkeyp
                 bars_closed_day=0,
                 filled_dates=(),
                 fill_error=None,
+                ticker="IWM",
+                why="pull_failed",
             ),
         ],
     )

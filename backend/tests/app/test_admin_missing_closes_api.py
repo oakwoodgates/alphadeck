@@ -17,7 +17,14 @@ import pytest
 from pipeline import daily
 from pipeline.cron_run_log import write_cron_run_log
 from pipeline.ingest_thesis import NameResult
-from pipeline.missing_closes import Facts, MissingCloses, candidates_of, judge, open_entries
+from pipeline.missing_closes import (
+    BENCHMARK_WHY,
+    Facts,
+    MissingCloses,
+    candidates_of,
+    judge,
+    open_entries,
+)
 from pipeline.tape_health import StaleTape
 
 WED, THU = date(2026, 10, 21), date(2026, 10, 22)
@@ -434,3 +441,25 @@ def test_the_nightly_line_says_where_the_benchmarks_close_came_from(client, have
         "Closing prices · all 0 companies had a close for Oct 21 at the night's run" + tail
     )
     assert got["filled_line"] is None  # that line counts companies
+
+
+@pytest.mark.parametrize(("code", "words"), sorted(BENCHMARK_WHY.items()))
+def test_the_nightly_line_gives_each_reason_a_benchmark_has_no_close(client, code, words):
+    out = _judge(WED, _stored(3, WED))
+    out.benchmarks, out.benchmark_reasons = ("IWM",), {"SPY": code}
+    _artifact(WED, out)
+    body = client.get("/admin/status").json()
+    assert body["missing_closes"]["line"].endswith(f" run · SPY had none ({words})")
+    # quiet: no verdict, no run problem
+    assert body["last_run"]["healthy"] is True and body["last_run"]["problems"] == []
+
+
+def test_two_reasons_are_each_named_and_an_unknown_code_is_not_shown(client):
+    out = _judge(WED, _stored(3, WED))
+    out.benchmarks, out.benchmark_reasons = (), {"SPY": "no_trade", "IWM": "https://x/?key=1"}
+    _artifact(WED, out)
+    assert (
+        client.get("/admin/status")
+        .json()["missing_closes"]["line"]
+        .endswith(" run · SPY had none (Massive.com's file shows no trade) · IWM had none")
+    )
