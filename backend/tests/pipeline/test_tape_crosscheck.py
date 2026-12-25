@@ -850,6 +850,32 @@ def test_the_recheck_reads_the_as_traded_close_on_the_lists_scale_of_the_pass():
     assert again("94.395", [still]) == ()
 
 
+def test_a_protected_bar_is_judged_by_yahoos_recorded_pair_whatever_the_split_since():
+    """The pair is on one scale of its own. A disagreement the size of the split stays one, and a pair that
+    agrees closes on either scale."""
+    sndk = Co("SNDK")
+    pair = (sndk.sid, NOV19)
+    findings = tc.open_findings([_artifact(_judge(NOV19, [sndk], stored={sndk: "800"}), NOV19)])
+
+    def again(yahoo: str, massive: str):
+        return tc.recheck(
+            findings,
+            asof=NOV25,
+            stored={pair: Decimal("94.395")},
+            edges={},
+            listed={sndk.sid: [SNDK_8_FOR_1]},
+            tolerance=TOL,
+            filled={pair},
+            yahoo={pair: (Decimal(yahoo), Decimal(massive))},
+        )
+
+    (still,) = again("755.16", "94.395")
+    assert (still.massive, still.ratio) == (pytest.approx(94.395), pytest.approx(8.0))
+    (gap,) = again("800", "755.16")
+    assert gap.ours == pytest.approx(100.0)
+    assert again("755.16", "755.16") == again("94.395", "94.395") == ()
+
+
 def test_a_FAILED_recheck_keeps_the_findings_and_says_so():
     mara = Co("MARA")
     docs = [_artifact(_judge(NOV20, [mara], stored={mara: "6.10"}), NOV20)]

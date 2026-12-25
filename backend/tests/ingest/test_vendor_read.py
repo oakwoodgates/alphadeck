@@ -8,6 +8,7 @@ import json
 import uuid
 from datetime import date, datetime, time, timedelta, timezone
 from decimal import Decimal
+from fractions import Fraction
 
 import pytest
 
@@ -19,8 +20,9 @@ from ingest.massive_bars import parse_grouped
 from ingest.prices import ingest_security as isec
 from ingest.prices import vendor_read as vr
 from ingest.prices.eod_loader import ingest_prices, stored_rows
-from ingest.prices.gap_fill import SCOPE_TONIGHT, GapSource
+from ingest.prices.gap_fill import SCOPE_TONIGHT, FillBar, GapSource
 from pipeline import detect_splits as ds
+from pipeline import repair_split_basis as rsb
 from pipeline import tape_crosscheck as tc
 from pipeline.backfill_splits import tapes_at
 from pipeline.ingest_benchmarks import ingest_benchmarks
@@ -98,8 +100,9 @@ def _pull(db, sec, session, *, live=True, file=None, **kw):
 
 
 def _rows(db, table, sid):
+    by = "bar_recorded_at" if table == "price_bar_fill" else "recorded_at"
     with db.cursor() as cur:
-        cur.execute(f"SELECT * FROM {table} WHERE security_id = %s ORDER BY recorded_at", (sid,))
+        cur.execute(f"SELECT * FROM {table} WHERE security_id = %s ORDER BY {by}", (sid,))
         rows = cur.fetchall()
     db.commit()
     return rows
@@ -348,29 +351,307 @@ def test_split_evidence_reads_yahoos_FIRST_print_for_a_protected_bar(db, sec, on
     ]
 
 
-@pytest.mark.parametrize("factor", [4, 2, 1.5], ids=["x4", "x2", "x1.5"])
-@pytest.mark.parametrize("protect", [True, False])
-def test_a_protected_bar_when_yahoo_rebases_around_a_split(db, sec, monkeypatch, factor, protect):
-    """A reverse split's first night, Yahoo's history already re-based. Unprotected, Yahoo's bars all land. Protected,
-    x3 or more rescales the bar from the store and ends its protection; x2 makes the guard refuse the whole
-    history before the split; a smaller one leaves the bar alone on the old scale."""
-    monkeypatch.setattr(vr, "protecting", lambda: protect)
+FACTORS = pytest.mark.parametrize("factor", [4, 2, 1.5, 0.1], ids=["x4", "x2", "x1.5", "x0.1"])
+
+
+def _rebased(factor, **thu):
+    """Yahoo's closes and volumes with its whole history on the split's scale; ``thu``: its close for
+    Thursday, when another one."""
+    closes = {d: 10.0 * factor for d in DAYS} | ({THU: thu["thu"]} if thu else {})
+    return {"closes": closes, "volumes": {d: 1000.0 / factor for d in DAYS}}
+
+
+def _fill_factors(db, sid, d):
+    """The factor on the fill row of each stored version of ``d``, oldest first (``None`` = no fill row)."""
+    with db.cursor() as cur:
+        cur.execute(
+            "SELECT f.factor, f.source, f.raw_close FROM fact_price_eod p LEFT JOIN price_bar_fill f "
+            "ON f.security_id = p.security_id AND f.d = p.d AND f.bar_recorded_at = p.recorded_at "
+            "WHERE p.security_id = %s AND p.d = %s ORDER BY p.recorded_at",
+            (sid, d),
+        )
+        rows = cur.fetchall()
+    db.commit()
+    assert {(r["source"], r["raw_close"]) for r in rows if r["factor"] is not None} <= {
+        ("massive", Decimal("10.5"))
+    }
+    return [None if r["factor"] is None else float(r["factor"]) for r in rows]
+
+
+def _counts(db, sid):
+    return tuple(
+        len(_rows(db, t, sid))
+        for t in ("fact_price_eod", "price_bar_fill", "price_bar_vendor_read")
+    )
+
+
+def _tape_closes(db, sec, days=(WED, THU, FRI)):
+    return [pytest.approx(float(_stored(db, sec.id, d)["close"])) for d in days]
+
+
+def _kept(db, sec):
+    out = set(vr.protected_closes(db, sec.id, tenant_id=DATA_TENANT_ID))
+    db.commit()
+    return out
+
+
+@FACTORS
+@pytest.mark.parametrize("yahoo", ["agrees", "disagrees"])
+def test_a_protected_bar_follows_yahoos_rebase_and_stays_protected(db, sec, on, factor, yahoo):
+    """A split's first night, Yahoo's history already re-based."""
+    ours = 10.5 if yahoo == "agrees" else 14.0
     _filled_thursday(db, sec)
     _list_split(db, sec, FRI, factor)
-    up = 10.0 * factor
-    got = _pull(
-        db, sec, FRI, closes={d: up for d in DAYS}, volumes={d: 1000.0 / factor for d in DAYS}
+    pull = _rebased(factor, thu=ours * factor)
+    got = _pull(db, sec, FRI, **pull)
+    assert not got.split_refused and got.split_normalized["protected"] == 1
+    assert _tape_closes(db, sec) == [10 * factor, 10.5 * factor, 10 * factor]
+    assert float(_stored(db, sec.id, THU)["volume"]) == pytest.approx(5000 / factor)
+    assert _fill_factors(db, sec.id, THU) == [1.0, pytest.approx(factor)]
+    assert _kept(db, sec) == {THU}
+    last = _rows(db, "price_bar_vendor_read", sec.id)[-1]
+    assert (float(last["close"]), float(last["massive_close"])) == (
+        pytest.approx(ours * factor),
+        pytest.approx(10.5 * factor),
     )
-    kept = vr.protected_closes(db, sec.id, tenant_id=DATA_TENANT_ID)
-    tape = tuple(float(_stored(db, sec.id, d)["close"]) for d in (WED, THU, FRI))
-    if not protect:
-        assert (tape, got.split_refused) == ((up, up, up), ())
-    elif factor == 4:
-        assert (tape, got.split_refused, kept) == ((40.0, 42.0, 40.0), (), {})
-    elif factor == 2:
-        assert (tape, set(kept)) == ((10.0, 10.5, 20.0), {THU}) and got.split_refused
+    carried = _cross(FRI).carried
+    if yahoo == "agrees":
+        assert carried == ()
     else:
-        assert (tape, set(kept)) == ((15.0, 10.5, 15.0), {THU}) and not got.split_refused
+        assert [(f.ours, f.massive) for f in carried] == [
+            (pytest.approx(14 * factor), pytest.approx(10.5 * factor))
+        ]
+    n = _counts(db, sec.id)
+    assert _pull(db, sec, FRI, **pull).total == 0 and _counts(db, sec.id) == n
+
+    later = _rebased(factor, thu=12.0 * factor)
+    assert _pull(db, sec, LATER[0], **later).total == 1  # that night's own bar
+    assert _tape_closes(db, sec, [THU]) == [10.5 * factor] and _kept(db, sec) == {THU}
+    assert len(_cross(LATER[0], [_doc(_cross(FRI))]).carried) == 1
+    _pull(db, sec, LATER[0], **_rebased(factor, thu=10.5 * factor))
+    assert _cross(LATER[0], [_doc(_cross(FRI))]).carried == ()
+
+
+@FACTORS
+def test_a_split_listed_after_the_rebase_landed_rescales_the_bar_then(db, sec, on, factor):
+    """Not a first night: the store carries the re-base before the list does. Until it is listed nothing is
+    rescaled, and the company is counted."""
+    _filled_thursday(db, sec)
+    pull = _rebased(factor, thu=10.5 * factor)
+    got = _pull(db, sec, FRI, **pull)
+    assert (got.protected_unlisted, got.protected_unclear) == (1, 0)
+    assert _tape_closes(db, sec) == [10 * factor, 10.5, 10 * factor]
+    [found] = _cross(FRI).carried  # the step shows as a disagreement meanwhile
+    assert found.ratio == pytest.approx(factor)
+
+    _list_split(db, sec, FRI, factor)
+    got = _pull(db, sec, LATER[0], **pull)
+    assert (got.protected_unlisted, got.protected_unclear) == (0, 0)
+    assert _tape_closes(db, sec) == [10 * factor, 10.5 * factor, 10 * factor]
+    assert _kept(db, sec) == {THU}
+    assert _cross(LATER[0], [_doc(_cross(FRI))]).carried == ()
+    n = _counts(db, sec.id)
+    assert _pull(db, sec, LATER[0], **pull).total == 0 and _counts(db, sec.id) == n
+
+
+def test_a_first_night_yahoo_has_not_rebased_keeps_the_pair_on_yahoos_scale(db, sec, on):
+    """x3 or more: our own rescale moves the history while Yahoo still serves it as traded."""
+    _filled_thursday(db, sec)
+    _pull(db, sec, THU, closes={THU: 14.0})
+    _list_split(db, sec, FRI, 4)
+    raw = {"closes": {d: 40.0 for d in DAYS if d >= FRI} | {THU: 14.0}}
+    raw["volumes"] = {d: 250.0 for d in DAYS if d >= FRI}
+    got = _pull(db, sec, FRI, **raw)
+    assert got.split_first_night and not got.split_refused
+    assert _tape_closes(db, sec) == [40.0, 42.0, 40.0] and _kept(db, sec) == {THU}
+    assert _reads(db, sec.id) == [(THU, None), (THU, 14.0)]  # the same answer, still like for like
+    [f] = _cross(FRI).carried
+    assert (f.ours, f.massive) == (pytest.approx(56.0), pytest.approx(42.0))
+    _pull(db, sec, FRI, **(raw | {"closes": raw["closes"] | {THU: 10.5}}))
+    assert _cross(FRI, [_doc(_cross(FRI))]).carried == ()
+
+
+def test_a_step_that_matches_no_listed_split_rescales_nothing(db, sec, on):
+    _filled_thursday(db, sec)
+    _list_split(db, sec, FRI, 1.5)
+    got = _pull(db, sec, FRI, **_rebased(3))
+    assert (got.protected_unlisted, got.protected_unclear) == (1, 0)
+    assert _tape_closes(db, sec, [THU]) == [10.5] and _kept(db, sec) == {THU}
+
+
+@FACTORS
+def test_switched_off_yahoos_rebased_bars_all_land(db, sec, factor):
+    assert vr.protecting() is False
+    _filled_thursday(db, sec)
+    _list_split(db, sec, FRI, factor)
+    got = _pull(db, sec, FRI, **_rebased(factor))
+    assert not got.split_refused and "protected" not in got.split_normalized
+    assert _tape_closes(db, sec) == [10 * factor] * 3
+    assert _fill_factors(db, sec.id, THU) == [1.0, None]  # Yahoo's own bar is not Massive.com's
+
+
+def test_switched_off_a_rescaled_fill_is_still_massives_in_the_evidence(db, sec):
+    """Live whatever the switch says: Yahoo stays blank for the session, so the first night rescales the fill
+    from the store. The bar is today's; its fill row is what keeps it out of the split evidence."""
+    assert vr.protecting() is False
+    _filled_thursday(db, sec)
+    _list_split(db, sec, FRI, 4)
+    row = {"security_id": str(sec.id), "ticker": TK, "symbol": TK, "ours": 14.0, "massive": 10.5}
+    row |= {"ratio": 14 / 10.5, "by_quote": True}
+    doc = {
+        "status": "finished",
+        "mode": "live",
+        "tape_crosscheck": {"session": THU.isoformat(), "disagree": [row]},
+    }
+    pull = _rebased(4, thu=None)
+    _pull(db, sec, FRI, **pull)
+    assert _tape_closes(db, sec) == [40.0, 42.0, 40.0]
+    assert _fill_factors(db, sec.id, THU) == [1.0, 4.0]
+    assert _tape(db, sec, THU) is None
+    first, stored = tapes_at(db, tenant_id=DATA_TENANT_ID, security_id=sec.id, session=THU)
+    assert first is None and stored.close == 42.0
+    win = ds.tape_window(db, tenant_id=DATA_TENANT_ID, security_id=sec.id, around=THU, sessions=1)
+    assert [(b.close, b.newest_close, b.filled, b.restated) for b in win][-1] == (
+        10.5,
+        42.0,
+        True,
+        True,
+    )
+    [f] = _cross(FRI, [doc], protecting=False).carried  # Massive.com never settles its own finding
+    assert (f.by_quote, f.massive) == (True, 42.0)
+    n = _counts(db, sec.id)
+    assert _pull(db, sec, FRI, **pull).total == 0 and _counts(db, sec.id) == n
+
+
+# --- a tape that is Massive.com's from end to end --------------------------------------------------------------
+
+
+def _all_massive(db, sec, through=THU):
+    days = [d for d in DAYS if d <= through]
+    for i, d in enumerate(days):
+        c = 10.0 + 0.1 * (i % 3)
+        bar = _bars(THU)[0] | {"d": d, "open": c, "high": c, "low": c, "close": c, "volume": 5000.0}
+        ingest_prices(db, sec.id, [bar], tenant_id=DATA_TENANT_ID)
+        fill = FillBar(
+            d=d,
+            **{f: Decimal(str(bar[f])) for f in ("open", "high", "low", "close", "volume")},
+            raw_close=Decimal(str(c)),
+            raw_volume=Decimal(5000),
+            vendor_symbol=TK,
+            factor=Fraction(1),
+            reason="all",
+        )
+        isec.record_fills(db, sec.id, [fill], tenant_id=DATA_TENANT_ID)
+    db.commit()
+    return {d: 10.0 + 0.1 * (i % 3) for i, d in enumerate(days)}
+
+
+@pytest.mark.parametrize("answered", [True, False], ids=["answers_on_record", "no_answer_yet"])
+@FACTORS
+def test_a_tape_protected_end_to_end_moves_with_the_split(db, sec, on, factor, answered):
+    raw = _all_massive(db, sec)
+    # Yahoo a little off on every session, and 40% off on one
+    yahoo = {d: c * 1.002 for d, c in raw.items()} | {WED: raw[WED] * 1.4}
+    if answered:
+        _pull(db, sec, THU, closes=yahoo)
+    _list_split(db, sec, FRI, factor)
+    closes = {d: c * factor for d, c in yahoo.items()}
+    pull = {
+        "closes": closes | {d: 10 * factor for d in DAYS if d >= FRI},
+        "volumes": {d: 5000 / factor for d in DAYS},
+    }
+    got = _pull(db, sec, FRI, **pull)
+    assert not got.split_refused and got.split_normalized["protected"] == len(raw)
+    assert (got.protected_unlisted, got.protected_unclear, got.answers_unscaled) == (0, 0, 0)
+    assert _tape_closes(db, sec, raw) == [c * factor for c in raw.values()]
+    assert _kept(db, sec) == set(raw)
+    factors = {
+        r["d"]: float(r["factor"]) for r in _rows(db, "price_bar_fill", sec.id)
+    }  # the newest
+    assert factors == {d: pytest.approx(factor) for d in raw}
+    assert [f.session for f in _cross(FRI).carried] == [WED]
+    n = _counts(db, sec.id)
+    assert _pull(db, sec, FRI, **pull).total == 0 and _counts(db, sec.id) == n
+    _pull(db, sec, LATER[0], **(pull | {"closes": pull["closes"] | {THU: 99.0}}))
+    assert _tape_closes(db, sec, [THU]) == [raw[THU] * factor]
+
+
+@pytest.mark.parametrize("factor", [2, 1.5])
+def test_a_protected_tape_waits_for_yahoo_to_rebase(db, sec, on, factor):
+    """Under x3 no history moves before Yahoo's does; the wait is not a fault."""
+    raw = _all_massive(db, sec)
+    _list_split(db, sec, FRI, factor)
+    tail = {d: 10 * factor for d in DAYS if d >= FRI}
+    vols = {d: 5000 / (factor if d >= FRI else 1) for d in DAYS}
+    got = _pull(db, sec, FRI, closes=raw | tail, volumes=vols)
+    assert (got.protected_unlisted, got.protected_unclear, got.answers_unscaled) == (0, 0, 0)
+    assert _tape_closes(db, sec, raw) == list(raw.values())
+    moved = {d: c * factor for d, c in raw.items()}
+    # a night later, on a pull that brings no new bar
+    got = _pull(db, sec, FRI, closes=moved | tail, volumes={d: 5000 / factor for d in DAYS})
+    assert not got.split_refused and got.split_normalized["protected"] == len(raw)
+    assert _tape_closes(db, sec, raw) == list(moved.values()) and _kept(db, sec) == set(raw)
+
+
+def test_a_protected_tape_s_unlisted_rebase_is_counted_and_a_later_listing_settles_it(db, sec, on):
+    raw = _all_massive(db, sec)
+    pull = {
+        "closes": {d: c * 2 for d, c in raw.items()} | {d: 20.0 for d in DAYS if d >= FRI},
+        "volumes": {d: 2500.0 for d in DAYS},
+    }
+    got = _pull(db, sec, FRI, **pull)
+    assert got.protected_unlisted == len(raw) and got.total == 1
+    _list_split(db, sec, FRI, 2)
+    got = _pull(db, sec, LATER[0], **pull)
+    assert not got.split_refused and got.protected_unlisted == 0
+    assert _tape_closes(db, sec, raw) == [c * 2 for c in raw.values()]
+    assert _cross(LATER[0], [_doc(_cross(FRI))]).carried == ()
+
+
+# --- the split repair ----------------------------------------------------------------------------------------
+
+
+@pytest.mark.parametrize("protect", [True, False])
+def test_the_split_repair_and_its_revoke_keep_the_bar_massives(db, sec, monkeypatch, protect):
+    """The history before the split was never re-based and Yahoo still serves it so: the repair rescales it."""
+    monkeypatch.setattr(vr, "protecting", lambda: protect)
+    _filled_thursday(db, sec)
+    for d in [FRI, *LATER]:  # the split is not listed yet
+        _pull(
+            db,
+            sec,
+            d,
+            closes={THU: None} | {x: 40.0 for x in DAYS if x >= FRI},
+            volumes={x: 250.0 for x in DAYS if x >= FRI},
+        )
+    _list_split(db, sec, FRI, 4)
+    today = LATER[-1]
+    plans = rsb.plan_all(db, tickers=[TK], today=today)
+    assert [p.status for p in plans] == [rsb.REPAIR], plans[0].refusals
+    res = rsb.apply_plans(db, plans)
+    assert _tape_closes(db, sec) == [40.0, 42.0, 40.0]
+    assert _fill_factors(db, sec.id, THU) == [1.0, 4.0]
+    assert _tape(db, sec, THU) is None
+    n = _counts(db, sec.id)
+    assert rsb.apply_plans(db, rsb.plan_all(db, tickers=[TK], today=today)).appended == 0
+    assert _counts(db, sec.id) == n
+    if protect:
+        assert _kept(db, sec) == {THU}
+        _pull(
+            db,
+            sec,
+            today,
+            closes={x: 40.0 for x in DAYS} | {THU: 56.0},
+            volumes={x: 250.0 for x in DAYS},
+        )
+        assert _tape_closes(db, sec) == [40.0, 42.0, 40.0]
+        assert len(_cross(today).carried) == 1
+
+    rsb.revoke(db, json.loads(json.dumps(rsb.build_payload(plans, res, spot_file=None))))
+    assert _tape_closes(db, sec) == [10.0, 10.5, 40.0]
+    assert _fill_factors(db, sec.id, THU) == [1.0, 4.0, 1.0]
+    if protect:
+        assert _kept(db, sec) == {THU}
 
 
 # --- the cross-check -----------------------------------------------------------------------------------------

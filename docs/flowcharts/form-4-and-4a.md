@@ -1,6 +1,6 @@
 # Form 4 and Form 4/A processing flowchart
 
-> **Verified against code, 2026-12-25.** The 66 backend files this chart cites are unchanged since that check (docstrings, comments and whitespace aside).
+> **Code changed since last check** (verified 2026-12-25). Changed since then: `backend/pipeline/ingest_thesis.py`. Re-check this chart against the code before trusting it (`docs/flowcharts/README.md`, "Re-verify a chart").
 
 How a Form 4 or Form 4/A moves through the platform: enumeration from each lineage CIK's submissions JSON, the XML parse, storage in `fact_insider_txn` (a row whose date cannot be true is held in `insider_txn_hold`), the 4/A's storage, link and system decision, the one read seam (`ResolutionInputs.resolve`), the detectors and the pages. The machine runs the legs, the pre-loop 4/A sweep and the nightly scans; the steward decides held rows, owed 4/As and history flags on Admin; the operator runs the repair CLIs.
 

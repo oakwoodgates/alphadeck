@@ -97,6 +97,7 @@ from skips.kinds import (
     FORM4_UNPARSEABLE,
     FUND_SHARES_BACKUP,
     PRICE_FILL_UNREAD,
+    PRICE_PROTECTED_SCALE,
     PRICE_SCALE_UNREAD,
 )
 from skips.tally import Skip, SkipReporter, SkipTally, dedup_skips
@@ -617,6 +618,25 @@ def price_skips(bars: BarsResult, sec: Security) -> tuple[Skip, ...]:
             f"{which} of {name} before its {u.split.label} split of {u.split.effective_date}",
             f"{u.bars} session(s), {u.first} to {u.last}: {why}",
         )
+    for n, which, why in (
+        (
+            bars.protected_unlisted,
+            "kept Massive.com prices, unlisted move",
+            "the history moved by a factor no listed split has, so nothing was rescaled",
+        ),
+        (
+            bars.protected_unclear,
+            "kept Massive.com prices, scale unclear",
+            "nothing settles whether the history carries a listed split yet",
+        ),
+        (
+            bars.answers_unscaled,
+            "Yahoo's answers beside kept prices",
+            "not recorded, the scale Yahoo answered on is not settled",
+        ),
+    ):
+        if n:
+            skips.skip(PRICE_PROTECTED_SCALE, f"{which}: {name}", f"{n} session(s): {why}")
     if bars.fill_unreadable:
         days = ", ".join(d.isoformat() for d in bars.fill_unreadable)
         skips.skip(

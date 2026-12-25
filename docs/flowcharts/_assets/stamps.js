@@ -38,22 +38,29 @@ window.FLOWCHART_STAMPS = {
     "changed": []
   },
   "form-25-and-15": {
-    "state": "verified",
+    "state": "stale",
     "date": "2026-12-25",
     "count": 24,
-    "changed": []
+    "changed": [
+      "backend/pipeline/ingest_thesis.py"
+    ]
   },
   "form-4-and-4a": {
-    "state": "verified",
+    "state": "stale",
     "date": "2026-12-25",
     "count": 66,
-    "changed": []
+    "changed": [
+      "backend/pipeline/ingest_thesis.py"
+    ]
   },
   "form-8k": {
-    "state": "verified",
+    "state": "stale",
     "date": "2026-12-25",
     "count": 59,
-    "changed": []
+    "changed": [
+      "backend/pipeline/detect_splits.py",
+      "backend/pipeline/ingest_thesis.py"
+    ]
   },
   "form-nport": {
     "state": "verified",
@@ -62,22 +69,33 @@ window.FLOWCHART_STAMPS = {
     "changed": []
   },
   "monitors-to-admin": {
-    "state": "verified",
+    "state": "stale",
     "date": "2026-12-25",
     "count": 29,
-    "changed": []
+    "changed": [
+      "backend/pipeline/detect_splits.py",
+      "backend/pipeline/repair_split_basis.py",
+      "backend/pipeline/tape_crosscheck.py"
+    ]
   },
   "nightly-pass": {
-    "state": "verified",
+    "state": "stale",
     "date": "2026-12-25",
     "count": 59,
-    "changed": []
+    "changed": [
+      "backend/pipeline/detect_splits.py",
+      "backend/pipeline/ingest_thesis.py",
+      "backend/pipeline/tape_crosscheck.py"
+    ]
   },
   "onboarding": {
-    "state": "verified",
+    "state": "stale",
     "date": "2026-12-25",
     "count": 30,
-    "changed": []
+    "changed": [
+      "backend/ingest/prices/ingest_security.py",
+      "backend/pipeline/ingest_thesis.py"
+    ]
   },
   "periodic-filings": {
     "state": "verified",
@@ -92,16 +110,29 @@ window.FLOWCHART_STAMPS = {
     "changed": []
   },
   "price-data": {
-    "state": "verified",
+    "state": "stale",
     "date": "2026-12-25",
-    "count": 52,
-    "changed": []
+    "count": 53,
+    "changed": [
+      "backend/ingest/prices/eod_loader.py",
+      "backend/ingest/prices/ingest_security.py",
+      "backend/ingest/prices/protected_scale.py",
+      "backend/ingest/prices/split_normalize.py",
+      "backend/ingest/prices/vendor_read.py",
+      "backend/pipeline/detect_splits.py",
+      "backend/pipeline/ingest_thesis.py",
+      "backend/pipeline/repair_split_basis.py",
+      "backend/pipeline/tape_crosscheck.py"
+    ]
   },
   "product-map": {
-    "state": "verified",
+    "state": "stale",
     "date": "2026-12-25",
     "count": 40,
-    "changed": []
+    "changed": [
+      "backend/ingest/prices/ingest_security.py",
+      "backend/pipeline/ingest_thesis.py"
+    ]
   },
   "record-and-push": {
     "state": "verified",
@@ -110,10 +141,12 @@ window.FLOWCHART_STAMPS = {
     "changed": []
   },
   "schedule-13d-13g": {
-    "state": "verified",
+    "state": "stale",
     "date": "2026-12-25",
     "count": 34,
-    "changed": []
+    "changed": [
+      "backend/pipeline/ingest_thesis.py"
+    ]
   },
   "scoreboard": {
     "state": "verified",
@@ -128,10 +161,12 @@ window.FLOWCHART_STAMPS = {
     "changed": []
   },
   "sec-ticker-files": {
-    "state": "verified",
+    "state": "stale",
     "date": "2026-12-25",
     "count": 34,
-    "changed": []
+    "changed": [
+      "backend/pipeline/detect_splits.py"
+    ]
   },
   "side-flows": {
     "state": "verified",
@@ -146,10 +181,13 @@ window.FLOWCHART_STAMPS = {
     "changed": []
   },
   "submissions-json": {
-    "state": "verified",
+    "state": "stale",
     "date": "2026-12-25",
     "count": 40,
-    "changed": []
+    "changed": [
+      "backend/pipeline/detect_splits.py",
+      "backend/pipeline/ingest_thesis.py"
+    ]
   },
   "views-and-decisions": {
     "state": "verified",

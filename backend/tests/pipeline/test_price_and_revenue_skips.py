@@ -24,6 +24,7 @@ from pipeline.ingest_fundamentals import NameResult, ingest_fundamentals_for_sec
 from pipeline.ingest_skips import diff_skips, thesis_skips
 from skips.kinds import (
     PRICE_FILL_UNREAD,
+    PRICE_PROTECTED_SCALE,
     PRICE_SCALE_UNREAD,
     REVENUE_Q4_REJECTED,
     SHARE_ROW_UNREAD,
@@ -59,6 +60,18 @@ def test_the_price_leg_s_rows_are_named_by_company_and_split_never_by_sliding_da
     later = IT.price_skips(_bars_result(first=date(2026, 1, 6)), sec)
     assert [r.key for r in later] == [r.key for r in rows]
     assert IT.price_skips(BarsResult(1, 0), sec) == ()
+
+
+def test_a_kept_massive_bar_s_rows_are_a_fixed_phrase_and_a_count():
+    sec = _sec()
+    kept = BarsResult(1, 0, protected_unlisted=2, protected_unclear=3, answers_unscaled=4)
+    rows = IT.price_skips(kept, sec)
+    assert {r.kind for r in rows} == {PRICE_PROTECTED_SCALE}
+    assert [r.reason for r in rows] == [
+        "2 session(s): the history moved by a factor no listed split has, so nothing was rescaled",
+        "3 session(s): nothing settles whether the history carries a listed split yet",
+        "4 session(s): not recorded, the scale Yahoo answered on is not settled",
+    ]
 
 
 def test_the_rows_reach_the_artifact_admin_and_the_next_pass_s_baseline(tmp_path):

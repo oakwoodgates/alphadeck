@@ -590,10 +590,10 @@ class Settings(BaseSettings):
     price_gap_fill_max_names: int = 10
     # PROTECT A MASSIVE.COM BAR (``ingest/prices/vendor_read.py``): on, a session stored from Massive.com keeps
     # that bar and Yahoo's later answers are kept beside it; off, Yahoo's next close replaces it.
-    # KEEP IT OFF until protected bars are rescaled with a split: when Yahoo re-bases its history around one, a
-    # protected bar can stay on the old scale, which leaves a split-sized step in the tape or makes the split guard
-    # refuse the whole pre-split history. ALPHADECK_PRICE_PROTECT_MASSIVE, injected into the backend AND the cron
-    # by docker-compose at this default (pinned by test).
+    # A listed split rescales a protected bar with its history (``ingest/prices/protected_scale.py``) and it stays
+    # protected; the benchmark leg applies no split. Turning it on is the operator's.
+    # ALPHADECK_PRICE_PROTECT_MASSIVE, injected into the backend AND the cron by docker-compose at this default
+    # (pinned by test).
     price_protect_massive: bool = False
     openfigi_url: str = "https://api.openfigi.com/v3/mapping"  # the fixed POST endpoint
     usaspending_api_base: str = "https://api.usaspending.gov/api/v2"

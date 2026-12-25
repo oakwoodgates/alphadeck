@@ -36,6 +36,7 @@ from ingest.prices.restatement import classify as t5_classify
 from ingest.prices.restatement import decide as t5_decide
 from ingest.prices.source import YahooPriceSource
 from ingest.prices.split_normalize import normalize
+from ingest.prices.vendor_read import carry_fills
 from pipeline import split_repair as sr
 from pipeline.run_lock import EXIT_ALREADY_RUNNING, PassAlreadyRunning, acquire_repair_lock
 from repositories import data_repair_repo, split_repo
@@ -78,6 +79,7 @@ class Change:
     old: dict[str, Any]
     new: dict[str, Any]
     old_recorded_at: datetime
+    by: Decimal  # what the prices are multiplied by
     island: float | None = None
 
 
@@ -350,7 +352,8 @@ def plan_company(
     by_d = {r["d"]: r for r in rows}
     for lab in c.to_change:
         r = by_d[lab.d]
-        new = sr.repaired_bar(r, sr.correction(lab))
+        by = sr.correction(lab)
+        new = sr.repaired_bar(r, by)
         p.changes.append(
             Change(
                 d=lab.d,
@@ -359,6 +362,7 @@ def plan_company(
                 old={k: r[k] for k in _FIELDS},
                 new={k: new[k] for k in _FIELDS},
                 old_recorded_at=r["recorded_at"],
+                by=by,
                 island=lab.island,
             )
         )
@@ -470,6 +474,13 @@ def apply_plans(
             rows = [{"d": ch.d, **ch.new} for ch in p.changes]
             result.appended += ingest_prices(
                 conn, p.security_id, rows, tenant_id=tenant_id, recorded_at=stamp, rescale=True
+            )
+            carry_fills(
+                conn,
+                p.security_id,
+                {ch.d: (ch.old_recorded_at, ch.by) for ch in p.changes},
+                tenant_id=tenant_id,
+                recorded_at=stamp,
             )
             if load_hold(conn, p.security_id, tenant_id=tenant_id) is not None:
                 save_hold(conn, p.security_id, None, tenant_id=tenant_id)
@@ -623,6 +634,7 @@ def revoke(
     result = ApplyResult()
     try:
         plan: list[tuple[UUID, dict[str, Any]]] = []
+        restored: dict[UUID, dict[date, tuple[datetime, Decimal]]] = {}
         changed: list[str] = []
         for comp in provenance["companies"]:
             sid = UUID(comp["security_id"])
@@ -634,6 +646,9 @@ def revoke(
                     changed.append(f"{comp['ticker']} {d.isoformat()}")
                     continue  # quiet: one changed bar refuses the whole revoke, by name
                 plan.append((sid, {"d": d, **{k: _dec(v) for k, v in b["old"].items()}}))
+                if b.get("old_recorded_at"):
+                    was = datetime.fromisoformat(b["old_recorded_at"])
+                    restored.setdefault(sid, {})[d] = (was, Decimal(1))
             result.companies.append(comp["ticker"])
         if changed:
             raise RevokeRefused(
@@ -647,6 +662,10 @@ def revoke(
         for sid, rows in by_sid.items():
             result.appended += ingest_prices(
                 conn, sid, rows, tenant_id=tenant_id, recorded_at=new_stamp, rescale=True
+            )
+            # a restored Massive.com bar is Massive.com's again, at the factor it had
+            carry_fills(
+                conn, sid, restored.get(sid, {}), tenant_id=tenant_id, recorded_at=new_stamp
             )
             if load_hold(conn, sid, tenant_id=tenant_id) is not None:
                 save_hold(conn, sid, None, tenant_id=tenant_id)

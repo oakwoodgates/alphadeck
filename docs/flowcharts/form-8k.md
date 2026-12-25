@@ -1,6 +1,6 @@
 # Form 8-K family processing flowchart
 
-> **Verified against code, 2026-12-25.** The 59 backend files this chart cites are unchanged since that check (docstrings, comments and whitespace aside).
+> **Code changed since last check** (verified 2026-12-25). Changed since then: `backend/pipeline/detect_splits.py`, `backend/pipeline/ingest_thesis.py`. Re-check this chart against the code before trusting it (`docs/flowcharts/README.md`, "Re-verify a chart").
 
 End-to-end processing of the SEC Form 8-K family (`8-K`, `8-K/A`, `8-K12B`, `8-K12B/A`, `8-K12G3`, `8-K12G3/A`, `8-K15D5`, `8-K15D5/A`) across all four platform pipelines: the zero-fetch item-code tape (`fact_corporate_event`) feeding `corporate_risk` and `corporate_catalyst`, nightly succession and predecessor-link scans (`security_predecessor`), full-submission stock-split extraction and call-off guards (`security_split`), and convertible-note term parsing (`fact_dilution` and `dilution_clock`). The machine runs the item-tape leg, stop-facts reads, succession scan, and split detection on the nightly pass and onboarding jobs; stewards ratify predecessor links and split reviews on Admin; the operator runs repair and backfill CLIs; users see results on calls, filings dashboards, Ticker Lookup, and the Scoreboard drawer. Read this companion alongside the interactive visual flowchart in [form-8k.html](./form-8k.html) and the owning docs (`docs/FILINGS.md`, `docs/DETECTORS.md`, `docs/DATA_SOURCES.md`, `docs/CALL_LOGIC.md`).
 
@@ -133,7 +133,7 @@ Current reports (`8-K`, `8-K/A`) and successor-issuer reports (`8-K12B`, `8-K12G
 
 ## Known limits
 
-- Tape evidence for a split reads first-served bars and skips a bar filled from Massive.com (`price_bar_fill`); when Yahoo's own print for that session is recorded beside a protected bar (`price_bar_vendor_read`) it reads the first priced one. A filled bar that was later rescaled has no fill row and is read as Yahoo's.
+- Tape evidence for a split reads first-served bars and skips a bar filled from Massive.com (`price_bar_fill`); when Yahoo's own print for that session is recorded beside a protected bar (`price_bar_vendor_read`) it reads the first priced one. A filled bar that was later rescaled for a split keeps a fill row and is still skipped.
 - Only `filings.recent` (~1,000 newest filings) is enumerated by `_form8k_leg`, `_stop_facts`, and split candidate selection; older `filings.files[]` archive pages are not walked.
 - `corporate_catalyst` stays parked off by default and covers Item `5.02` only; Item `1.01` is stored on `fact_corporate_event` for recall and display but fires nothing because many `1.01` filings are financing agreements rather than bullish commercial deals.
 - `fact_corporate_event` stores item codes only, never located document passages; readers link to the EDGAR filing-index URL for human inspection.

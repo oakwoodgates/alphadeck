@@ -144,8 +144,8 @@ services:
       ALPHADECK_PRICE_GAP_FILL: ${ALPHADECK_PRICE_GAP_FILL:-tonight}
       ALPHADECK_PRICE_GAP_FILL_SPLIT_SESSIONS: ${ALPHADECK_PRICE_GAP_FILL_SPLIT_SESSIONS:-20}
       ALPHADECK_PRICE_GAP_FILL_MAX_NAMES: ${ALPHADECK_PRICE_GAP_FILL_MAX_NAMES:-10}
-      # Keep a bar stored from Massive.com when Yahoo answers later. KEEP false until protected bars are rescaled
-      # with a split (backend/domain/settings.py says why); the SAME one on the cron sidecar below.
+      # Keep a bar stored from Massive.com when Yahoo answers later. Off by default, and turning it on is
+      # the operator's (backend/domain/settings.py); the SAME one on the cron sidecar below.
       ALPHADECK_PRICE_PROTECT_MASSIVE: ${ALPHADECK_PRICE_PROTECT_MASSIVE:-false}
       # Optional discovery BACKSTOP caps, PER TIER, exposed for tuning: SIGNAL terms enumerate DEEP (a seed hit
       # places a name; unset -> 5000) and BROAD terms SHALLOW (collision-prone, corroboration only; unset ->

@@ -64,6 +64,9 @@ REASON_VENDOR_RAW = "vendor_raw"
 REASON_VENDOR_DOUBLED = "vendor_doubled"
 REASON_MIS_FACTORED = "mis_factored"
 REASON_FIRST_NIGHT = "first_night"
+# a protected Massive.com bar rescaled from the store (``protected_scale``), counted under this key in the
+# price leg's per-reason counts
+REASON_PROTECTED = "protected"
 # not a rescale: a hole left as served beside a rescaled neighbor (``Normalized.as_served``), counted under this
 # key in the price leg's per-reason counts
 REASON_HOLE_AS_SERVED = "hole_as_served"
@@ -119,6 +122,8 @@ class Normalized:
     # close, a date older than its window) -> the factor its stored bar is multiplied by (prices x, volume /).
     # The price leg rescales the STORED bar in the same pass, or nothing at all
     from_store: dict[date, float] = field(default_factory=dict)
+    # the splits the first night applies to the whole stored history
+    applied: tuple[ListedSplit, ...] = ()
     # the fresh bars the first night rescaled (``scaled[first_night]`` counts them)
     ours: set[date] = field(default_factory=set)
     # the splits whose pre-split writes are all-or-nothing tonight (``Guard``)
@@ -202,6 +207,12 @@ def boundary(
     if _flat(cb, ca, lk):
         return STORE_CONTINUOUS, first_night
     return STORE_UNREADABLE, first_night
+
+
+def guards(stored: Mapping[date, Mapping], in_force: Sequence[ListedSplit]) -> list[Guard]:
+    """The guarded splits of a stored tape on a pull that brings no bar to normalize."""
+    reads = [(s, *boundary(stored, (), s)) for s in in_force]
+    return [Guard(s, first, st) for s, st, first in reads if first or st == STORE_RAW]
 
 
 def _clean_run(closes: Sequence[float], factor: float) -> bool:
@@ -361,7 +372,7 @@ def normalize(
     if not any(b["d"] < last for b in fresh) and not apply_first:
         return Normalized(bars=[dict(b) for b in fresh], guard=guard)
 
-    out = Normalized(bars=[], guard=guard)
+    out = Normalized(bars=[], guard=guard, applied=tuple(splits[j] for j in sorted(apply_first)))
     moved: set[int] = set()  # the first-night splits that moved a bar
 
     def seg(d: date) -> int:
