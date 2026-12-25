@@ -199,7 +199,7 @@ factor is ever applied, and only an observed move applies it:
   against its last recorded answer. A neighbor that has not moved outweighs Yahoo. Every rescale stores a new version,
   so the same move is never read twice.
 - The move must be within the vendor's noise (3%) of an exact product of the splits the bar lacks. The readable moves
-  vote, and the factor applies to every bar that lacks the same splits.
+  vote, at least three different sessions must agree, and the factor applies to every bar that lacks the same splits.
 - Two series standing a split apart rescale nothing: that is an inference, not a move.
 
 The rescaled bars join step 6's judged set and its one stamp; where no guarded split follows them they land with the
@@ -209,9 +209,19 @@ filings card:
 | Count (`BarsResult`) | What it means | What clears it |
 |---|---|---|
 | `protected_unlisted` | At least three different sessions share a move of about 5% or more that no listed split explains | Listing the split |
-| `protected_unclear` | The bar lacks a listed split and no observed move says to follow it: Yahoo has not re-based yet, the bar was filled late, Yahoo first priced it after its re-base, or there is nothing to compare | Yahoo's re-base in the first case; in the others the operator's `pipeline.repair_split_basis`, which can refuse a split as small as 3-for-2 |
+| `protected_unclear` | The bar lacks a listed split and no observed move says to follow it: Yahoo has not re-based yet, the bar was filled late, Yahoo first priced it after its re-base, or fewer than three sessions can be compared | Yahoo's re-base in the first case; in the others the operator's `pipeline.repair_split_basis`, which can refuse a split as small as 3-for-2 |
 | `protected_revised` | The list no longer has the factor the bar carries, because a split's ratio or first session was corrected. Only a first night still moves it | The list having that factor again, or `--revoke` of the pass that rescaled it, where that left a provenance file |
 | `answers_unscaled` | Yahoo's answer was not recorded: the scale it answered on is not settled, or it made an unlisted move | A later pull that settles it |
+
+Limits:
+
+- Three or more sessions of one series moving together by about a lacked factor read as that split, whatever moved them.
+- A `--revoke` of a nightly rescale is applied again on the next pass while the split is still listed and Yahoo's last
+  recorded answer is from before its re-base. Fix the split list first.
+- When one split's first night and Yahoo's re-base for another fall on the same night, the bar takes the first-night
+  split only and then waits as unclear.
+- A benchmark's protected bar is neither rescaled nor counted when the bars beside it are restated; only the
+  cross-check shows it.
 
 **A rescaled fill keeps its provenance, whatever the switch says.** The first night, the rule above,
 `pipeline.repair_split_basis` and its `--revoke` copy the `price_bar_fill` row to the version they write

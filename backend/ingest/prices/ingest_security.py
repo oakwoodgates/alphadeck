@@ -494,7 +494,8 @@ def _plan_protected(
     if norm is not None:
         for d in protected:
             norm.from_store.pop(d, None)
-    near = neighbors(protected, (d for d in stored if d not in protected), in_force)
+    plain = [d for d in stored if d not in protected]
+    versions = bar_versions(conn, sec.id, plain, tenant_id=tenant_id)
     after: dict[date, Mapping] = {**stored, **{r["d"]: r for r in writes}}
     for d, k in (norm.from_store if norm is not None else {}).items():
         after[d] = {"close": float(stored[d]["close"]) * k}
@@ -502,10 +503,8 @@ def _plan_protected(
         protected,
         in_force,
         first_night=norm.applied if norm is not None else (),
-        near=near,
-        versions=bar_versions(
-            conn, sec.id, {x for ds in near.values() for x in ds}, tenant_id=tenant_id
-        ),
+        near=neighbors(protected, plain, in_force, versions),
+        versions=versions,
         after=after,
         served={b["d"]: b for b in vendor},
         last=last_reads(conn, sec.id, tenant_id=tenant_id),

@@ -26,7 +26,7 @@ from ingest.prices.split_normalize import VENDOR_NOISE
 NEIGHBORS = 5
 # the share of the readable sessions that must say the same thing
 AGREE_SHARE = 0.8
-# different sessions that must share a move no listed split explains before it is called one
+# different sessions that must share a move before it rescales a bar, or is called one no listed split explains
 MIN_SESSIONS = 3
 # a shared shift this far from every listed scale is one no listed split explains: x1.05, less the rounding of
 # vendor closes
@@ -98,14 +98,24 @@ def _groups(
 
 
 def neighbors(
-    protected: Iterable[date], plain: Iterable[date], in_force: Sequence[ListedSplit]
+    protected: Mapping[date, Mapping],
+    plain: Iterable[date],
+    in_force: Sequence[ListedSplit],
+    versions: Mapping[date, Sequence[Mapping]] | None = None,
 ) -> dict[date, tuple[date, ...]]:
     """For each protected date, the nearest of the unprotected dates ``plain`` with the same splits after
-    them."""
-    dates = sorted(plain)
+    them. With ``versions`` (oldest first), only dates stored by the time the protected bar was."""
+    every = sorted(plain)
     firsts = sorted({s.effective_date for s in in_force})
     out = {}
-    for d in protected:
+    for d, bar in protected.items():
+        dates = every
+        if versions is not None:
+            dates = [
+                x
+                for x in every
+                if (held := versions.get(x)) and held[0]["recorded_at"] <= bar["recorded_at"]
+            ]
         seg = bisect_right(firsts, d)
         lo = bisect_left(dates, firsts[seg - 1]) if seg else 0
         hi = bisect_left(dates, firsts[seg]) if seg < len(firsts) else len(dates)
@@ -217,13 +227,15 @@ def plan_rescale(
         targets = {product(c) for c in _subsets(lacks)} - {ONE}
         beside = [m for d in days for m in _moves(d, protected, near.get(d, ()), versions, after)]
         yahoo = _yahoo_moves(days, protected, served, last)
-        named = [_named(r, {ONE, *targets}) for _, r in beside]
+        by, named = beside, [_named(r, {ONE, *targets}) for _, r in beside]
         k = _vote(named)
         # a neighbor that has not moved outweighs Yahoo: a bar moved alone would be a step of its own
         if k is None and ONE not in named:
-            k = _vote([_named(r, {ONE, *targets}) for _, r in yahoo])
+            by, named = yahoo, [_named(r, {ONE, *targets}) for _, r in yahoo]
+            k = _vote(named)
+        agree = {d for (d, _), n in zip(by, named, strict=True) if n == k}
         scales = _scales(ahead)
-        if k in targets:
+        if k in targets and len(agree) >= MIN_SESSIONS:
             out.factors.update(dict.fromkeys(days, k))
         elif _unlisted(beside, scales) or _unlisted(yahoo, scales):
             out.unlisted += len(days)

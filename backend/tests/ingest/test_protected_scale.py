@@ -88,13 +88,14 @@ def test_a_bar_the_list_was_revised_under_moves_only_with_a_first_night():
 
 
 def _seen(bar, splits, neighbor):
-    """One protected session beside one ``neighbor``, whose versions are ``(close, stored)`` oldest first."""
+    """One protected session beside three that share ``neighbor``'s versions, ``(close, stored)`` oldest first."""
+    near = D[:3]
     return plan_rescale(
         {D[3]: bar},
         splits,
-        near={D[3]: (D[2],)},
-        versions={D[2]: [{"close": c, "recorded_at": at} for c, at in neighbor]},
-        after={D[2]: {"close": neighbor[-1][0]}, D[3]: bar},
+        near={D[3]: tuple(near)},
+        versions={x: [{"close": c, "recorded_at": at} for c, at in neighbor] for x in near},
+        after={x: {"close": neighbor[-1][0]} for x in near} | {D[3]: bar},
         served={},
         last={},
     )
@@ -162,6 +163,28 @@ def test_an_unlisted_move_is_counted_from_five_percent_up_on_three_sessions(move
     assert set(kept.values()) == {None}
 
 
+def test_one_or_two_sessions_moving_by_a_lacked_factor_rescale_nothing():
+    """One neighbor restated, or one Yahoo correction, by about a 3-for-2: three sessions must agree."""
+    splits = [_split(D[8], 1.5)]
+    for n in (1, 2, 3):
+        moved = {D[4]: Fraction(3, 2)} if n == 3 else {}
+        got = _plan({D[4]: _bar()}, splits, beside={D[i]: (10.0, 15.0) for i in range(n)})
+        assert _said(got) == (moved, 0, 0 if moved else 1)
+        bars = {D[i]: _bar() for i in range(n)}
+        served, last = dict.fromkeys(bars, 15.0), dict.fromkeys(bars, YahooRead(10.0, 10.0))
+        got = _plan(bars, splits, served=served, last=last)
+        assert _said(got) == ((dict.fromkeys(bars, Fraction(3, 2)), 0, 0) if moved else ({}, 0, n))
+    # two bars reading the same two neighbors is still two sessions
+    got = _plan({D[4]: _bar(), D[5]: _bar()}, splits, beside={D[i]: (10.0, 15.0) for i in range(2)})
+    assert _said(got) == ({}, 0, 2)
+
+
+def test_only_dates_stored_by_the_bars_own_time_are_its_neighbors():
+    held = {d: [{"close": 10.0, "recorded_at": OLD if d < D[6] else NEW}] for d in D if d != D[6]}
+    assert neighbors({D[6]: _bar()}, held, [], held) == {D[6]: tuple(D[5:0:-1])}
+    assert D[7] in neighbors({D[6]: _bar()}, held, [])[D[6]]
+
+
 def test_neighbors_that_have_not_moved_outweigh_yahoos_own_rebase():
     """Their new bars were held or refused: moving the protected bar alone would be the step."""
     got = _plan(
@@ -183,16 +206,14 @@ def test_a_bar_that_lacks_a_split_and_has_seen_no_move_is_always_counted():
 
 
 def test_yahoos_own_move_is_read_across_a_standing_gap():
-    """Yahoo 30% above the bar before and after: only the split moved it."""
-    got = _plan(
-        {D[3]: _bar()}, [_split(D[8], 2)], served={D[3]: 26.0}, last={D[3]: YahooRead(13.0, 10.0)}
-    )
-    assert _said(got) == ({D[3]: Fraction(2)}, 0, 0)
-    # the pair on record already on the new scale, the bar not moved that night: still the same move
-    held = _plan(
-        {D[3]: _bar()}, [_split(D[8], 2)], served={D[3]: 26.0}, last={D[3]: YahooRead(26.0, 20.0)}
-    )
-    assert held.factors == {D[3]: Fraction(2)}
+    """Yahoo 30% above the bars before and after: only the split moved it."""
+    bars, twice = {d: _bar() for d in D[:3]}, dict.fromkeys(D[:3], Fraction(2))
+    served = dict.fromkeys(bars, 26.0)
+    last = dict.fromkeys(bars, YahooRead(13.0, 10.0))
+    assert _said(_plan(bars, [_split(D[8], 2)], served=served, last=last)) == (twice, 0, 0)
+    # the pair on record already on the new scale, the bars not moved that night: still the same move
+    last = dict.fromkeys(bars, YahooRead(26.0, 20.0))
+    assert _plan(bars, [_split(D[8], 2)], served=served, last=last).factors == twice
 
 
 def test_the_scale_yahoo_answered_on():

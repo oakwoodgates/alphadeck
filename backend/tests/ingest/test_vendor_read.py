@@ -454,6 +454,21 @@ def test_a_split_listed_after_the_rebase_landed_rescales_the_bar_then(db, sec, o
     assert _pull(db, sec, LATER[0], **pull).total == 0 and _counts(db, sec.id) == n
 
 
+def test_a_monday_fill_reads_the_sessions_stored_before_it(db, sec, on):
+    """The bars of the days after it were first stored later and say nothing about a move since."""
+    monday, before = date(2026, 12, 14), date(2026, 12, 11)
+    _pull(db, sec, before)
+    _pull(db, sec, monday, closes={monday: None}, file=_file(monday, 10.5))
+    for d in [d for d in DAYS if monday < d <= FRI]:
+        _pull(db, sec, d, closes={monday: None})
+    _list_split(db, sec, LATER[0], 1.5)
+    got = _pull(
+        db, sec, LATER[0], closes={monday: None}, base=15.0, volumes={d: 1000 / 1.5 for d in DAYS}
+    )
+    assert not got.split_refused and got.protected_unclear == 0
+    assert _tape_closes(db, sec, [before, monday, FRI]) == [15.0, 15.75, 15.0]
+
+
 def test_a_first_night_yahoo_has_not_rebased_keeps_the_pair_on_yahoos_scale(db, sec, on):
     """x3 or more: our own rescale moves the history while Yahoo still serves it as traded."""
     _filled_thursday(db, sec)
