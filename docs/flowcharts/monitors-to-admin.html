@@ -13,7 +13,7 @@
 window.FLOWCHART_DATA = {
   verified: {
     date: "2026-12-25",
-    fingerprint: "474addeaef20241e",
+    fingerprint: "f09bf397990484f0",
     files: {
       "backend/app/routers/admin.py": "152f878b9305",
       "backend/app/routers/admin_insider_amendments.py": "7d725291b68f",
@@ -24,8 +24,8 @@ window.FLOWCHART_DATA = {
       "backend/app/routers/admin_splits.py": "4cac06e3cfdf",
       "backend/app/routers/data_flags.py": "3f4d1c156145",
       "backend/domain/trading_days.py": "afc7446b0bfa",
-      "backend/pipeline/cron_run_log.py": "a9236571d816",
-      "backend/pipeline/daily.py": "e6db2192c6ac",
+      "backend/pipeline/cron_run_log.py": "a91963677e1a",
+      "backend/pipeline/daily.py": "2d3e12877299",
       "backend/pipeline/data_flags.py": "5ca97bc046ba",
       "backend/pipeline/detect_splits.py": "40edc3bc1a4e",
       "backend/pipeline/insider_amendment_scan.py": "5817926fc90d",
@@ -1185,7 +1185,7 @@ window.FLOWCHART_DATA = {
       summary: "Open now lists a non-quiet cron verdict and anything in Nightly issues, linking to the Overview card.",
       details: [
         "These scans write nothing to the issue log; the only row the health page can cause there is a failed Slack post.",
-        "Its Skipped filings card reads the newest finished live pass that diffed its skips (no scan above writes it: the filing legs report each skip to a tally the pass keeps on the artifact; the `nightly-pass` chart). One line per kind: standing (skipped by that pass) and new (not skipped by the pass before). A loss kind (a Form 4 that could not be read, a 13D/G stored without its filer, a filing whose date could not be read, a company whose filing list could not be read, a SPAC 8-K without its item codes, a fund share count from a backup source) is loud while it has new filings; a correct skip (a filing about another company) sits under a quiet heading. The companies Build Studio discovery found that have a ticker at SEC and no company-list entry have their own heading there, with one quiet count of the other filers found (or \"Could not check\" when SEC's cached ticker file cannot be read); they come from the discovery runs, not a pass (the `discovery-to-basket` chart). The data-flag inputs the nightly could not read have a third heading, one line per kind with any, from the pass's `flag_inputs` block; they add no Nightly issues line. A job's newest run record that cannot be read (the editions job, extraction, onboarding, the company-list refresh, the term-mentions count) has a fourth heading, listed by job and file from the job's own folder and loud while there is one; the nightly's own unreadable records are a Cron health alarm instead.",
+        "Its Skipped filings card reads the newest finished live pass that diffed its skips (no scan above writes it: the filing legs report each skip to a tally the pass keeps on the artifact; the `nightly-pass` chart). One line per kind: standing (skipped by that pass) and new (not skipped by the pass before). A loss kind (a Form 4 that could not be read, a 13D/G stored without its filer, a filing whose date could not be read, a company whose filing list could not be read, a SPAC 8-K without its item codes, a fund share count from a backup source, a Yahoo close of zero or less) is loud while it has new filings; a correct skip (a filing about another company) sits under a quiet heading. The companies Build Studio discovery found that have a ticker at SEC and no company-list entry have their own heading there, with one quiet count of the other filers found (or \"Could not check\" when SEC's cached ticker file cannot be read); they come from the discovery runs, not a pass (the `discovery-to-basket` chart). The data-flag inputs the nightly could not read have a third heading, one line per kind with any, from the pass's `flag_inputs` block; they add no Nightly issues line. A job's newest run record that cannot be read (the editions job, extraction, onboarding, the company-list refresh, the term-mentions count) has a fourth heading, listed by job and file from the job's own folder and loud while there is one; the nightly's own unreadable records are a Cron health alarm instead.",
         "Show list opens that kind's filings, filtered (search, form, filed dates, new only), sorted on any column and paged on the server; the view is kept in the URL.",
         "A new loss also puts one line in Nightly issues, linking to the card; it never pages. A filing leaves the list when a pass reads it; the new mark goes at the next pass that skips it again.",
         "The newest such pass may be a catch-up that walked only some theses; its lines and lists then hold only those theses' skips, and the card flags it as a partial pass (N of M theses walked) above the counts and on the list."
@@ -1387,6 +1387,7 @@ window.FLOWCHART_DATA = {
       ]
     },
     limits: [
+      "A Yahoo close of zero or less is refused by the price reader and is a loss kind on the Skipped filings card (`price_close_refused`): one row per company and session, SPY's and IWM's included, loud on the night it is new and quiet while it stands. No scan raises it; the price leg reports it to the pass's skip tally (the `price-data` chart).",
       "The short-night share counts only judged companies. A vendor outage long enough to age tapes past `tape_stale_days` moves them onto the stale-feed page and out of the count.",
       "The tape cross-check re-checks an earlier finding against the Massive.com close read on its own night, or read again by the next pass (on a bar that is Massive.com's own the finding stays open and shows the updated close): a close Massive.com revises after that is not read. What that second read changed is one quiet line in Record freshness, under the missing closes. No click closes a finding, and one on a company that left every basket stays listed.",
       "Massive.com's reference (`massive_ref`) is drawn only on renamed and never-priced rows of Price feed repairs; a plain stopped tape on the Overview carries it on the API with no component to draw it, and a closed tape carries none.",

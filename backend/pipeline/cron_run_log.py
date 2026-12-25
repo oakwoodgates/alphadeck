@@ -36,7 +36,7 @@ from pipeline.run_files import UnreadFile, newest_first
 from pipeline.split_basis import SplitScan, defect_keys_of
 from pipeline.successor_cik import SuccessorScan
 from pipeline.tape_crosscheck import TapeCrossCheck
-from skips.kinds import RADAR_KINDS
+from skips.kinds import PRICE_CLOSE_REFUSED, RADAR_KINDS
 from skips.tally import dedup_skips
 
 if TYPE_CHECKING:  # avoid importing the pipeline module at import time (keeps the layering one-way)
@@ -1104,10 +1104,10 @@ def previous_ingest_skips(
     *, base_dir: Path | None = None, runs: Iterable[dict] | None = None
 ) -> dict[str, set[str]] | None:
     """``kind -> {accession}`` for every filing a leg skipped in the carried inventory
-    (``ingest_skips_evaluated`` passes): the baseline that makes a filing known (counted, not
-    re-printed). ``None`` = no qualifying artifact, or no carried entry has a per-thesis
-    ``ingest_skips`` list, so every skip prints. The radars' filings belong to no
-    thesis: theirs are the newest pass's own rows. Pure file read."""
+    (``ingest_skips_evaluated`` passes): the baseline that makes a filing known. ``None`` = no
+    qualifying artifact, or no carried entry has a per-thesis ``ingest_skips`` list, so every skip
+    prints. The radars' filings and a benchmark's refused closes come from
+    the newest pass's rows. Pure file read."""
     inv = carried_inventory(_history(runs, base_dir), evaluated_key="ingest_skips_evaluated")
     if inv is None:
         return None
@@ -1128,6 +1128,8 @@ def previous_ingest_skips(
             for kind in RADAR_KINDS:
                 if listed := stored_accessions(doc, kind):
                     out[kind] = listed
+            if listed := stored_accessions(doc, PRICE_CLOSE_REFUSED):
+                out.setdefault(PRICE_CLOSE_REFUSED, set()).update(listed)
             break
     return out
 

@@ -180,6 +180,7 @@ The cron sidecar fires `python -m pipeline.daily` at `RUN_AT` on every market se
 ## Known limits
 
 - The chart follows one night; how a card is assembled and recorded is in the `call-assembly` and `record-and-push` charts (being drawn), and each ingest leg is in its SEC or price chart.
+- A Yahoo close of zero or less for SPY or IWM is refused like a company's, and the benchmark leg's rows join the night's skip list beside the theses' (`BenchmarkResult.ingest_skips`). The baseline that makes such a row known reads this kind from the newest pass's own rows, as it does the radars' filings, so a standing benchmark row is new once.
 - Only the external heartbeat can tell that the whole box is down: every other signal here needs the box running.
 - A catch-up never reaches a night older than the last expected one plus the nights a sleep skipped; an older hole is the operator's, with `pipeline.backfill`.
 - The health page is sent before the late steps, so a late step's failure never pages on its first night; it shows on Nightly issues and the run-history row, and a leg that failed whole on two finished live passes running sends one Slack line.

@@ -138,6 +138,11 @@ sits behind `ingest/prices/source.py`'s `PriceSource` ([DATA_SOURCES](DATA_SOURC
    tonight's fills ([FEED_MONITORS](FEED_MONITORS.md), "Missing closes"). The previous session's hole is filled too,
    from its file read again ([below](#reading-the-previous-session-again)). A session whose
    Massive.com row cannot be read stays empty and is a `price_fill_unread` row on Admin's Skipped filings card.
+   A Yahoo close of zero or less counts as no close: the reader (`eod_loader.parse_yahoo_chart`) refuses it for
+   every caller, so the session is filled here like any other blank and a close already stored stays. Each
+   refused session is a `price_close_refused` row on the same card (`ingest/prices/refused_close.py`), SPY's and
+   IWM's included; a bar no pass would store (unsettled, or on a day with no session) is not counted. A refusal
+   met by the onboarding job or a Workbench pull reaches the card with the next nightly.
 4. **Split normalization** (`split_normalize.py`): each vendor bar dated before a split in force is put on the
    split list's scale before storing. A run of bars is rescaled only when the store's own boundary proves the
    step is the vendor's, never on a read alone, because a genuine vendor re-base of a raw store reads the same

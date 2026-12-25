@@ -34,6 +34,7 @@ INDEX_DATE_UNREADABLE = "index_date_unreadable"
 FILING_LIST_UNREAD = "filing_list_unread"
 SPAC_ITEMS_UNREAD = "spac_items_unread"
 FUND_SHARES_BACKUP = "fund_shares_backup"
+PRICE_CLOSE_REFUSED = "price_close_refused"
 PRICE_FILL_UNREAD = "price_fill_unread"
 PRICE_SCALE_UNREAD = "price_scale_unread"
 PRICE_PROTECTED_SCALE = "price_protected_scale"
@@ -168,6 +169,17 @@ KINDS: dict[str, SkipKind] = {
             "The first source failed or its answer could not be read, so the fund's share count came from the "
             "next one, which may be rounded. The first source is asked again every night, and the fund leaves "
             "this list once it answers.",
+            LOSS,
+            RUN_REPORT,
+            NIGHTLY_ISSUES,
+        ),
+        _kind(
+            PRICE_CLOSE_REFUSED,
+            "Yahoo closing prices of zero or less",
+            "No share closes at zero or below, so Yahoo's price for that day was not used and the day counts as "
+            "one Yahoo sent no close for. A price already stored for it stays, and on the night itself "
+            "Massive.com's close is used when it has one. Check the company's chart for that day. The row leaves "
+            "this list once Yahoo sends a real close or the day is older than the history read each night.",
             LOSS,
             RUN_REPORT,
             NIGHTLY_ISSUES,

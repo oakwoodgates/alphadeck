@@ -13,7 +13,7 @@
 window.FLOWCHART_DATA = {
   verified: {
     date: "2026-12-25",
-    fingerprint: "0f8f42bc5c628d88",
+    fingerprint: "12727102d00d32ce",
     files: {
       "backend/calls/assembler.py": "13c37d59e279",
       "backend/calls/confidence.py": "6e01537aeed2",
@@ -27,7 +27,7 @@ window.FLOWCHART_DATA = {
       "backend/notify/policy.py": "fb943fe8701c",
       "backend/pipeline/call_for_thesis.py": "51e2e51e173d",
       "backend/pipeline/core.py": "157378209595",
-      "backend/pipeline/daily.py": "e6db2192c6ac",
+      "backend/pipeline/daily.py": "2d3e12877299",
       "backend/pipeline/push_policy.py": "42fe12141753",
       "backend/repositories/calls_repo.py": "df306e0be381",
       "backend/signals/activist_stake.py": "62e496fe42f3",
@@ -668,6 +668,7 @@ window.FLOWCHART_DATA = {
       ]
     },
     limits: [
+      "Both breakout detectors pass over a bar, with no trace, when the close 10 bars before it is zero or less (or every close in its 8-bar base is): the test stops a divide by zero (`signals/volume_breakout.py`, `signals/breakdown.py`). The Yahoo reader refuses a close of zero or less, so one is no longer stored from Yahoo (the `price-data` chart); prod held none when that guard was added.",
       "A breakout stays Key 2 for its whole window even after price falls back under its base; only a flip entry is de-armed for that (`breakdown_flip`). A core entry rides through it until the 200-day break.",
       "On a volume-backed breakout the volume leg of the score is always full (`vol_ratio / 1.5` capped at 1, and volume-backed means `vol_ratio >= 1.5`), so volume above the gate adds nothing to the score.",
       "The laggard treats any `technical_breakout`, the 52-week one included, as the leader, and anchors on the freshest leader date across the basket; a laggard anchored on a breakout older than 15 days is emitted and then dropped by the live filter.",

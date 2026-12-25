@@ -1766,6 +1766,7 @@ def _run_daily_pass_locked(
     # muted on. Deduped across theses (one filing is one row). A --no-live pass is recorded but not
     # evaluated: it is never a baseline.
     tonight_skips = [s for r in results for s in thesis_skips(r)]
+    tonight_skips += [s for b in bench_results for s in getattr(b, "ingest_skips", ())]
     skips = diff_skips(tonight_skips, prior_skips, evaluated=allow_live)
     # the one writer at the edge for the skip kinds routed to the issue log (``skips.kinds``)
     ops_issue.report_skips(tonight_skips)
