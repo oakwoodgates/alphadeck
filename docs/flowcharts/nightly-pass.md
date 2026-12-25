@@ -193,6 +193,7 @@ The cron sidecar fires `python -m pipeline.daily` at `RUN_AT` on every market se
 3. The SPAC radar raises tonight. Is the call of record affected, does the health page mention it, and where does the steward see it?
 4. The host was off at `RUN_AT` and boots the next morning before that day's `RUN_AT`. Which night does the boot catch-up run, what stops it re-running a night that already has a live pass, and is the boot backup age-gated?
 5. Which steps run when a steward presses Run daily now, and which ones never do?
+6. Tonight Yahoo sends no close for SPY and IWM. Where in the pass are the benchmarks pulled, relative to Massive.com's grouped day and the per-thesis loop, what is stored for them, and what changes if the grouped day was not served?
 
 ## Related
 

@@ -417,7 +417,7 @@ window.FLOWCHART_DATA = {
         "A holiday, a weekend or a run before the settle time is not judged. A scheduled session is judged even when SPY and IWM have no close either.",
         "A short night: more than `SHORT_NIGHT_SHARE` (10%) of the judged companies have no close. Loud the same night (`short_night_line`): the cron log, Nightly issues, the run row and the cron verdict.",
         "Also counts the judged companies whose close for the session Massive.com's file supplied because Yahoo had none (`price_bar_fill`): `filled_line`, and past the same 10% `filled_night_line`, loud in the cron log and Nightly issues.",
-        "The quiet line also names a benchmark (SPY, IWM) with no close for the session, or whose close came from Massive.com (`benchmarks`, `benchmarks_filled`). Benchmarks are never in the company counts for being benchmarks, and never make the line loud.",
+        "The quiet line also names a benchmark (SPY, IWM) with no close for the session, or whose close came from Massive.com (`benchmarks`, `benchmarks_filled`): the line ends \"SPY had none\", \"neither SPY nor IWM had one\" or \"the SPY and IWM close came from Massive.com, because Yahoo had none\". Why a benchmark's fill was refused or its row unreadable is in the cron log only. Benchmarks are never in the company counts for being benchmarks, and never make the line loud.",
         "Never paged, never a call input. A fault is `missing_closes.error`, loud on Admin."
       ],
       invariants: ["#7 Inverse loudness"],

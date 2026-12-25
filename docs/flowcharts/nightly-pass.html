@@ -408,7 +408,7 @@ window.FLOWCHART_DATA = {
       details: [
         "Fail-open: each failed pull is counted (`benchmark_errors`) and a leg that raised is marked (`benchmark_leg_failed`); both ride the artifact and page.",
         "Skipped on `--no-live`.",
-        "A close Yahoo lacks tonight comes from the grouped day, under the companies' own fill rule and with no request of its own; without it the close stays missing, and the nightly closing-price line says which.",
+        "A close Yahoo lacks tonight comes from the grouped day, under the companies' own fill rule and with no request of its own; without it the close stays missing, and the nightly closing-price line says which. A blank close is not a failed pull: nothing pages, and `benchmark_errors` counts only a pull that failed. The fill's refusals apply (a pending split, a stopped tape, no trade in the file).",
         "Bar detail: the `price-data` chart."
       ],
       invariants: [],
@@ -1870,7 +1870,8 @@ window.FLOWCHART_DATA = {
       "A pass exits 3. Which theses does the follow-up re-run, why does nothing page, and when do the backup and the warm-up start?",
       "The SPAC radar raises tonight. Is the call of record affected, does the health page mention it, and where does the steward see it?",
       "The host was off at `RUN_AT` and boots the next morning before that day's `RUN_AT`. Which night does the boot catch-up run, what stops it re-running a night that already has a live pass, and is the boot backup age-gated?",
-      "Which steps run when a steward presses Run daily now, and which ones never do?"
+      "Which steps run when a steward presses Run daily now, and which ones never do?",
+      "Tonight Yahoo sends no close for SPY and IWM. Where in the pass are the benchmarks pulled, relative to Massive.com's grouped day and the per-thesis loop, what is stored for them, and what changes if the grouped day was not served?"
     ],
     related: [
       "- Interactive flowchart: [nightly-pass.html](./nightly-pass.html)",
