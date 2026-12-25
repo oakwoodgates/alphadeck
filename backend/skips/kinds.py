@@ -198,7 +198,7 @@ KINDS: dict[str, SkipKind] = {
             "Massive.com prices kept without settling a split's scale",
             "A price kept from Massive.com stands beside history that may have been adjusted for a split, and it "
             "was left as it is, or Yahoo's own price for that day was not recorded. Check the company's split "
-            "list and its chart. It is tried again every night and leaves this list once the scale is settled.",
+            "list and its chart. It is checked again every night. One that stays on this list needs the operator's split repair.",
             LOSS,
             RUN_REPORT,
             NIGHTLY_ISSUES,

@@ -116,15 +116,15 @@ def carry_fills(
     return added
 
 
-def first_reads(
+def last_reads(
     conn: psycopg.Connection, security_id: UUID, *, tenant_id: UUID
 ) -> dict[date, YahooRead]:
-    """Yahoo's first priced answer on record per session, with the Massive.com close beside it."""
+    """Yahoo's newest priced answer on record per session, with the Massive.com close beside it."""
     with conn.cursor() as cur:
         cur.execute(
             "SELECT DISTINCT ON (d) d, close, massive_close FROM price_bar_vendor_read "
             "WHERE tenant_id = %s AND security_id = %s AND close > 0 AND massive_close > 0 "
-            "ORDER BY d, recorded_at",
+            "ORDER BY d, recorded_at DESC",
             (tenant_id, security_id),
         )
         return {

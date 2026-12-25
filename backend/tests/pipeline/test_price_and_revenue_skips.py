@@ -71,7 +71,7 @@ def test_a_kept_massive_bar_s_rows_are_a_fixed_phrase_and_a_count():
     assert {r.kind for r in rows} == {PRICE_PROTECTED_SCALE}
     assert [r.reason for r in rows] == [
         "2 session(s): the history moved by a factor no listed split has, so nothing was rescaled",
-        "3 session(s): nothing settles whether the history carries a listed split yet",
+        "3 session(s): they lack a listed split and no observed move says to follow it",
         "5 session(s): they carry a split factor the list no longer has",
         "4 session(s): not recorded, the scale Yahoo answered on is not settled",
     ]

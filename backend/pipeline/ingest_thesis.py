@@ -627,7 +627,7 @@ def price_skips(bars: BarsResult, sec: Security) -> tuple[Skip, ...]:
         (
             bars.protected_unclear,
             "kept Massive.com prices, scale unclear",
-            "nothing settles whether the history carries a listed split yet",
+            "they lack a listed split and no observed move says to follow it",
         ),
         (
             bars.protected_revised,

@@ -191,26 +191,27 @@ included (`vendor_read.protected_closes`). Its whole bar stays Massive.com's.
 
 **A split moves it with its history** (`ingest/prices/protected_scale.py`), and it stays protected. What the bar
 lacks is exact: the splits in force after it, less the ones its fill row's `factor` carries. Only such a listed
-factor is ever applied. Evidence decides one thing, whether the history around the bar is on the new scale yet:
+factor is ever applied, and only an observed move applies it:
 
 - A first night of x3 or more moves the whole company, these bars with it.
-- Otherwise the unprotected bars beside it are read, their closes now against their closes when it was stored,
-  or, where they have not moved since, against their last versions from before the split (the bar may have been filled
-  after they were re-based).
-- With none beside it, or none that says anything, Yahoo's own answers tonight are read against the bar and against
-  its first recorded answers. A session counts by its level alone only among three or more. A neighbor that has not moved outweighs Yahoo.
+- Otherwise a move is one series read against itself over time: an unprotected neighbor's close now against its
+  version when the protected bar's current version was stored, or Yahoo's close for the protected session tonight
+  against its last recorded answer. A neighbor that has not moved outweighs Yahoo. Every rescale stores a new version,
+  so the same move is never read twice.
+- The move must be within the vendor's noise (3%) of an exact product of the splits the bar lacks. The readable moves
+  vote, and the factor applies to every bar that lacks the same splits.
+- Two series standing a split apart rescale nothing: that is an inference, not a move.
 
-Bars that lack the same splits decide together. The rescaled bars join step 6's judged set and its one stamp; where no
-guarded split follows them they land with the pass's own writes. A bar whose history moved by a factor no listed split
-has, or that nothing settles, is left as it is and counted (`BarsResult.protected_unlisted`, `protected_unclear`): the
-`price_protected_scale` row on Admin's Skipped filings card. So a split nobody has listed leaves a step at the bar until
-it is listed; the next pass then rescales it. An unlisted move is counted when at least three readings share one of
-about 5% or more.
+The rescaled bars join step 6's judged set and its one stamp; where no guarded split follows them they land with the
+pass's own writes. Every other bar stays as it is and is counted on the `price_protected_scale` row of Admin's Skipped
+filings card:
 
-A split whose ratio or first session is corrected after the rescale leaves the bar with a factor the list no longer
-has. No listed factor puts that right, so it is not guessed: it is counted apart (`protected_revised`, the same Admin
-row), and only a newer split still moves the bar. It clears when the list has the factor again, or when the operator
-revokes the pass that rescaled it, where that pass left a provenance file.
+| Count (`BarsResult`) | What it means | What clears it |
+|---|---|---|
+| `protected_unlisted` | At least three different sessions share a move of about 5% or more that no listed split explains | Listing the split |
+| `protected_unclear` | The bar lacks a listed split and no observed move says to follow it: Yahoo has not re-based yet, the bar was filled late, Yahoo first priced it after its re-base, or there is nothing to compare | Yahoo's re-base in the first case; in the others the operator's `pipeline.repair_split_basis`, which can refuse a split as small as 3-for-2 |
+| `protected_revised` | The list no longer has the factor the bar carries, because a split's ratio or first session was corrected. Only a first night still moves it | The list having that factor again, or `--revoke` of the pass that rescaled it, where that left a provenance file |
+| `answers_unscaled` | Yahoo's answer was not recorded: the scale it answered on is not settled, or it made an unlisted move | A later pull that settles it |
 
 **A rescaled fill keeps its provenance, whatever the switch says.** The first night, the rule above,
 `pipeline.repair_split_basis` and its `--revoke` copy the `price_bar_fill` row to the version they write
@@ -223,7 +224,7 @@ row; prod had none on 2026-12-25.
   row the first time a live pull covers the session (a null close when Yahoo had none), then one only when a priced
   answer, or the Massive.com close beside it, moves past step 5's older-bar tolerances. The row holds the numbers,
   never a verdict. Its two closes are on one scale, the one Yahoo answered on, so a split since never parts them. An
-  answer whose scale is not settled is left out, counted (`answers_unscaled`, the same Admin row) and read again on
+  answer whose scale is not settled is left out, counted (`answers_unscaled`) and read again on
   the next live pull.
 - **Who reads it.** Split evidence reads Yahoo's first print (`detect_splits.tape_at` and its siblings,
   `backfill_splits.tapes_at`). The tape cross-check judges the newest row's two closes and carries a disagreement until it agrees

@@ -66,7 +66,7 @@ from ingest.prices.split_normalize import (
 from ingest.prices.vendor_read import (
     as_decimal,
     carry_fills,
-    first_reads,
+    last_reads,
     protected_bars,
     record_vendor_reads,
 )
@@ -121,11 +121,10 @@ class BarsResult:
     # (``split_normalize.ScaleUnread``), and the sessions whose Massive.com row could not be read
     scale_unread: tuple[ScaleUnread, ...] = ()
     fill_unreadable: tuple[date, ...] = ()
-    # protected bars left on their stored scale: their history moved by a factor no listed split has, or
-    # they lack a listed split and nothing settles whether the history carries it
-    # (``protected_scale.RescalePlan``); those whose factor the list no longer has, moved tonight or not; and
-    # Yahoo's answers for protected sessions left unrecorded, the
-    # scale it answered on not settled
+    # protected bars left on their stored scale (``protected_scale.RescalePlan``): their history moved by a
+    # factor no listed split has; they lack a listed split and no observed move says to follow it; the list no
+    # longer has the factor they carry (a first night can still move those). Then Yahoo's answers for
+    # protected sessions left unrecorded, the scale it answered on not settled
     protected_unlisted: int = 0
     protected_unclear: int = 0
     protected_revised: int = 0
@@ -509,7 +508,7 @@ def _plan_protected(
         ),
         after=after,
         served={b["d"]: b for b in vendor},
-        first=first_reads(conn, sec.id, tenant_id=tenant_id),
+        last=last_reads(conn, sec.id, tenant_id=tenant_id),
     )
     return plan, [
         sr.repaired_bar(protected[d], as_decimal(k)) for d, k in sorted(plan.factors.items())
@@ -535,7 +534,7 @@ def _answer_scales(
         in_force,
         after={**stored, **{r["d"]: r for r in written}},
         served={b["d"]: b for b in vendor},
-        first=first_reads(conn, sec.id, tenant_id=tenant_id),
+        last=last_reads(conn, sec.id, tenant_id=tenant_id),
     )
 
 

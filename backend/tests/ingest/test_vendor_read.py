@@ -563,20 +563,23 @@ def _all_massive(db, sec, through=THU):
     return {d: 10.0 + 0.1 * (i % 3) for i, d in enumerate(days)}
 
 
-@pytest.mark.parametrize("answered", [True, False], ids=["answers_on_record", "no_answer_yet"])
+def _split_pull(raw, factor):
+    return {
+        "closes": {d: c * factor for d, c in raw.items()}
+        | {d: 10 * factor for d in DAYS if d >= FRI},
+        "volumes": {d: 5000 / factor for d in DAYS},
+    }
+
+
 @FACTORS
-def test_a_tape_protected_end_to_end_moves_with_the_split(db, sec, on, factor, answered):
+def test_a_tape_protected_end_to_end_moves_with_the_split(db, sec, on, factor):
+    """Every session has an answer recorded before the split, so Yahoo's own move is seen."""
     raw = _all_massive(db, sec)
     # Yahoo a little off on every session, and 40% off on one
     yahoo = {d: c * 1.002 for d, c in raw.items()} | {WED: raw[WED] * 1.4}
-    if answered:
-        _pull(db, sec, THU, closes=yahoo)
+    _pull(db, sec, THU, closes=yahoo)
     _list_split(db, sec, FRI, factor)
-    closes = {d: c * factor for d, c in yahoo.items()}
-    pull = {
-        "closes": closes | {d: 10 * factor for d in DAYS if d >= FRI},
-        "volumes": {d: 5000 / factor for d in DAYS},
-    }
+    pull = _split_pull(yahoo, factor)
     got = _pull(db, sec, FRI, **pull)
     assert not got.split_refused and got.split_normalized["protected"] == len(raw)
     assert (got.protected_unlisted, got.protected_unclear, got.answers_unscaled) == (0, 0, 0)
@@ -593,15 +596,35 @@ def test_a_tape_protected_end_to_end_moves_with_the_split(db, sec, on, factor, a
     assert _tape_closes(db, sec, [THU]) == [raw[THU] * factor]
 
 
-@pytest.mark.parametrize("factor", [2, 1.5])
-def test_a_protected_tape_waits_for_yahoo_to_rebase(db, sec, on, factor):
-    """Under x3 no history moves before Yahoo's does; the wait is not a fault."""
+@FACTORS
+def test_a_protected_tape_yahoo_first_prices_after_the_rebase_is_counted(db, sec, on, factor):
+    """No session has an earlier answer: Yahoo a split apart is a level, and only a first night moves the
+    bars."""
     raw = _all_massive(db, sec)
+    _list_split(db, sec, FRI, factor)
+    pull = _split_pull(raw, factor)
+    for night in (FRI, LATER[0]):
+        got = _pull(db, sec, night, **pull)
+        if factor in (4, 0.1):
+            assert _tape_closes(db, sec, raw) == [c * factor for c in raw.values()]
+            assert got.protected_unclear == 0
+        else:
+            assert _tape_closes(db, sec, raw) == list(raw.values())
+            assert (got.protected_unclear, got.answers_unscaled) == (len(raw), len(raw))
+    assert _kept(db, sec) == set(raw)
+
+
+@pytest.mark.parametrize("factor", [2, 1.5])
+def test_a_protected_tape_waits_for_yahoo_to_rebase_and_is_counted_meanwhile(db, sec, on, factor):
+    """Under x3 no history moves before Yahoo's does. Yahoo answered for every session before the split."""
+    raw = _all_massive(db, sec)
+    _pull(db, sec, THU, closes=raw)
     _list_split(db, sec, FRI, factor)
     tail = {d: 10 * factor for d in DAYS if d >= FRI}
     vols = {d: 5000 / (factor if d >= FRI else 1) for d in DAYS}
     got = _pull(db, sec, FRI, closes=raw | tail, volumes=vols)
-    assert (got.protected_unlisted, got.protected_unclear, got.answers_unscaled) == (0, 0, 0)
+    assert (got.protected_unlisted, got.protected_unclear) == (0, len(raw))
+    assert got.answers_unscaled == 0
     assert _tape_closes(db, sec, raw) == list(raw.values())
     moved = {d: c * factor for d, c in raw.items()}
     # a night later, on a pull that brings no new bar
@@ -610,14 +633,16 @@ def test_a_protected_tape_waits_for_yahoo_to_rebase(db, sec, on, factor):
     assert _tape_closes(db, sec, raw) == list(moved.values()) and _kept(db, sec) == set(raw)
 
 
-def test_a_protected_tape_s_unlisted_rebase_is_counted_and_a_later_listing_settles_it(db, sec, on):
+def test_a_protected_tape_s_unlisted_rebase_is_counted_nightly_and_a_listing_settles_it(
+    db, sec, on
+):
     raw = _all_massive(db, sec)
-    pull = {
-        "closes": {d: c * 2 for d, c in raw.items()} | {d: 20.0 for d in DAYS if d >= FRI},
-        "volumes": {d: 2500.0 for d in DAYS},
-    }
-    got = _pull(db, sec, FRI, **pull)
-    assert got.protected_unlisted == len(raw) and got.total == 1
+    _pull(db, sec, THU, closes=raw)
+    pull = _split_pull(raw, 2)
+    for night in (FRI, FRI):
+        got = _pull(db, sec, night, **pull)
+        assert (got.protected_unlisted, got.answers_unscaled) == (len(raw), len(raw))
+    assert _tape_closes(db, sec, raw) == list(raw.values())
     _list_split(db, sec, FRI, 2)
     got = _pull(db, sec, LATER[0], **pull)
     assert not got.split_refused and got.protected_unlisted == 0
@@ -626,6 +651,40 @@ def test_a_protected_tape_s_unlisted_rebase_is_counted_and_a_later_listing_settl
 
 
 # --- the split repair ----------------------------------------------------------------------------------------
+
+
+@FACTORS
+def test_the_split_repair_clears_a_bar_filled_late_beside_a_rebased_history(db, sec, on, factor):
+    """No nightly evidence moves it. A small split is too close to call for the repair, which refuses."""
+    base = {"base": 10.0 * factor, "volumes": {d: 1000.0 / factor for d in DAYS}}
+    _list_split(db, sec, FRI, factor)
+    _pull(db, sec, LATER[-2], closes={THU: None}, **base)
+    bar = _bars(THU)[-1] | {"close": 10.5, "high": 10.5}
+    ingest_prices(db, sec.id, [bar], tenant_id=DATA_TENANT_ID)
+    dec = {f: Decimal(str(bar[f])) for f in ("open", "high", "low", "close", "volume")}
+    fill = FillBar(
+        d=THU,
+        **dec,
+        raw_close=dec["close"],
+        raw_volume=dec["volume"],
+        vendor_symbol=TK,
+        factor=Fraction(1),
+        reason="late",
+    )
+    isec.record_fills(db, sec.id, [fill], tenant_id=DATA_TENANT_ID)
+    db.commit()
+    got = _pull(db, sec, LATER[-1], closes={THU: None}, **base)
+    assert (got.protected_unclear, got.split_refused) == (1, ())
+    assert _tape_closes(db, sec, [THU]) == [10.5]
+    plans = rsb.plan_all(db, tickers=[TK], today=LATER[-1])
+    if factor == 1.5:
+        assert [p.status for p in plans] == [rsb.REFUSED] and "ambiguous" in plans[0].refusals[0]
+        return
+    rsb.apply_plans(db, plans)
+    assert _tape_closes(db, sec) == [10 * factor, 10.5 * factor, 10 * factor]
+    assert _fill_factors(db, sec.id, THU) == [1.0, pytest.approx(factor)]
+    assert _kept(db, sec) == {THU}
+    assert _pull(db, sec, LATER[-1], closes={THU: None}, **base).protected_unclear == 0
 
 
 @pytest.mark.parametrize("protect", [True, False])
