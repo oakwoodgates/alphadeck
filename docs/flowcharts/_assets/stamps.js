@@ -2,12 +2,10 @@
 // cites. Never edit by hand. CI runs `--check`.
 window.FLOWCHART_STAMPS = {
   "breakout-to-call": {
-    "state": "stale",
+    "state": "verified",
     "date": "2026-12-25",
     "count": 33,
-    "changed": [
-      "backend/pipeline/daily.py"
-    ]
+    "changed": []
   },
   "call-assembly": {
     "state": "verified",
@@ -16,21 +14,16 @@ window.FLOWCHART_STAMPS = {
     "changed": []
   },
   "companyfacts-xbrl": {
-    "state": "stale",
+    "state": "verified",
     "date": "2026-12-25",
     "count": 54,
-    "changed": [
-      "backend/agent_tools/views/admin/status.py",
-      "backend/pipeline/daily.py"
-    ]
+    "changed": []
   },
   "daily-index": {
-    "state": "stale",
+    "state": "verified",
     "date": "2026-12-25",
     "count": 32,
-    "changed": [
-      "backend/pipeline/daily.py"
-    ]
+    "changed": []
   },
   "discovery-to-basket": {
     "state": "verified",
@@ -45,32 +38,22 @@ window.FLOWCHART_STAMPS = {
     "changed": []
   },
   "form-25-and-15": {
-    "state": "stale",
+    "state": "verified",
     "date": "2026-12-25",
     "count": 24,
-    "changed": [
-      "backend/app/routers/admin.py",
-      "backend/pipeline/cron_run_log.py",
-      "backend/pipeline/daily.py",
-      "backend/pipeline/ingest_thesis.py"
-    ]
+    "changed": []
   },
   "form-4-and-4a": {
-    "state": "stale",
+    "state": "verified",
     "date": "2026-12-25",
     "count": 66,
-    "changed": [
-      "backend/pipeline/daily.py",
-      "backend/pipeline/ingest_thesis.py"
-    ]
+    "changed": []
   },
   "form-8k": {
-    "state": "stale",
+    "state": "verified",
     "date": "2026-12-25",
     "count": 59,
-    "changed": [
-      "backend/pipeline/ingest_thesis.py"
-    ]
+    "changed": []
   },
   "form-nport": {
     "state": "verified",
@@ -79,44 +62,22 @@ window.FLOWCHART_STAMPS = {
     "changed": []
   },
   "monitors-to-admin": {
-    "state": "stale",
+    "state": "verified",
     "date": "2026-12-25",
     "count": 29,
-    "changed": [
-      "backend/app/routers/admin.py",
-      "backend/pipeline/cron_run_log.py",
-      "backend/pipeline/daily.py",
-      "backend/pipeline/missing_closes.py",
-      "backend/pipeline/tape_crosscheck.py"
-    ]
+    "changed": []
   },
   "nightly-pass": {
-    "state": "stale",
+    "state": "verified",
     "date": "2026-12-25",
     "count": 59,
-    "changed": [
-      "backend/app/routers/admin.py",
-      "backend/ingest/prices/gap_fill.py",
-      "backend/pipeline/cron_run_log.py",
-      "backend/pipeline/daily.py",
-      "backend/pipeline/ingest_benchmarks.py",
-      "backend/pipeline/ingest_thesis.py",
-      "backend/pipeline/missing_closes.py",
-      "backend/pipeline/tape_crosscheck.py",
-      "backend/pipeline/walk_memo.py"
-    ]
+    "changed": []
   },
   "onboarding": {
-    "state": "stale",
+    "state": "verified",
     "date": "2026-12-25",
     "count": 30,
-    "changed": [
-      "backend/ingest/prices/ingest_security.py",
-      "backend/pipeline/daily.py",
-      "backend/pipeline/ingest_thesis.py",
-      "backend/pipeline/missing_closes.py",
-      "backend/pipeline/walk_memo.py"
-    ]
+    "changed": []
   },
   "periodic-filings": {
     "state": "verified",
@@ -125,60 +86,34 @@ window.FLOWCHART_STAMPS = {
     "changed": []
   },
   "platform-values": {
-    "state": "stale",
+    "state": "verified",
     "date": "2026-12-25",
     "count": 42,
-    "changed": [
-      "backend/pipeline/daily.py"
-    ]
+    "changed": []
   },
   "price-data": {
-    "state": "stale",
+    "state": "verified",
     "date": "2026-12-25",
     "count": 54,
-    "changed": [
-      "backend/app/routers/admin.py",
-      "backend/ingest/massive_bars.py",
-      "backend/ingest/prices/eod_loader.py",
-      "backend/ingest/prices/gap_fill.py",
-      "backend/ingest/prices/ingest_security.py",
-      "backend/ingest/prices/vendor_read.py",
-      "backend/pipeline/daily.py",
-      "backend/pipeline/ingest_benchmarks.py",
-      "backend/pipeline/ingest_thesis.py",
-      "backend/pipeline/massive_reread.py",
-      "backend/pipeline/missing_closes.py",
-      "backend/pipeline/tape_crosscheck.py"
-    ]
+    "changed": []
   },
   "product-map": {
-    "state": "stale",
+    "state": "verified",
     "date": "2026-12-25",
     "count": 40,
-    "changed": [
-      "backend/ingest/prices/ingest_security.py",
-      "backend/pipeline/daily.py",
-      "backend/pipeline/ingest_thesis.py"
-    ]
+    "changed": []
   },
   "record-and-push": {
-    "state": "stale",
+    "state": "verified",
     "date": "2026-12-25",
     "count": 13,
-    "changed": [
-      "backend/pipeline/cron_run_log.py",
-      "backend/pipeline/daily.py"
-    ]
+    "changed": []
   },
   "schedule-13d-13g": {
-    "state": "stale",
+    "state": "verified",
     "date": "2026-12-25",
     "count": 34,
-    "changed": [
-      "backend/pipeline/daily.py",
-      "backend/pipeline/ingest_thesis.py",
-      "backend/pipeline/walk_memo.py"
-    ]
+    "changed": []
   },
   "scoreboard": {
     "state": "verified",
@@ -193,45 +128,33 @@ window.FLOWCHART_STAMPS = {
     "changed": []
   },
   "sec-ticker-files": {
-    "state": "stale",
+    "state": "verified",
     "date": "2026-12-25",
     "count": 34,
-    "changed": [
-      "backend/app/routers/admin.py"
-    ]
+    "changed": []
   },
   "side-flows": {
-    "state": "stale",
+    "state": "verified",
     "date": "2026-12-25",
     "count": 44,
-    "changed": [
-      "backend/pipeline/daily.py"
-    ]
+    "changed": []
   },
   "sign-in-and-workspaces": {
-    "state": "stale",
+    "state": "verified",
     "date": "2026-12-25",
     "count": 24,
-    "changed": [
-      "backend/app/routers/admin.py"
-    ]
+    "changed": []
   },
   "submissions-json": {
-    "state": "stale",
+    "state": "verified",
     "date": "2026-12-25",
     "count": 40,
-    "changed": [
-      "backend/pipeline/daily.py",
-      "backend/pipeline/ingest_thesis.py",
-      "backend/pipeline/walk_memo.py"
-    ]
+    "changed": []
   },
   "views-and-decisions": {
-    "state": "stale",
-    "date": "2026-12-24",
+    "state": "verified",
+    "date": "2026-12-25",
     "count": 27,
-    "changed": [
-      "backend/agent_tools/server.py"
-    ]
+    "changed": []
   }
 };
