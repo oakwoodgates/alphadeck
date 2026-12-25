@@ -536,6 +536,7 @@ ARTIFACT_KEYS = {
     "is_session",
     "not_judged",
     "benchmarks",
+    "benchmarks_filled",
     "judged",
     "excluded",
     "missing",

@@ -32,10 +32,10 @@ model runs on this path (invariant 3): every fact is a filing or a price bar.
 
 | Order | Leg | Code | On a fault |
 |---|---|---|---|
-| a | Benchmark tape (SPY, IWM) | `pipeline/ingest_benchmarks.py` | Fail-open; counted on the artifact and paged |
-| b | Baselines read from earlier artifacts | `cron_run_log.previous_*` | Fail-open |
-| c | Form 4/A sweep: a system decision for every resolvable amendment that has none | `insider_amendment_scan.run_amendment_sweep` | Fail-open, printed |
-| d | Split detection start (one Massive.com request), then tonight's grouped bars for the tape cross-check (one Massive.com read) and the price gap fill's context built from them | `pipeline/detect_splits.py`, `tape_crosscheck.fetch_grouped`, `daily.build_gap_source` | Fail-open, a status on the artifact; a gap-fill fault is no fill |
+| a | Baselines read from earlier artifacts | `cron_run_log.previous_*` | Fail-open |
+| b | Form 4/A sweep: a system decision for every resolvable amendment that has none | `insider_amendment_scan.run_amendment_sweep` | Fail-open, printed |
+| c | Split detection start (one Massive.com request), then tonight's grouped bars for the tape cross-check (one Massive.com read) and the price gap fill's context built from them | `pipeline/detect_splits.py`, `tape_crosscheck.fetch_grouped`, `daily.build_gap_source` | Fail-open, a status on the artifact; a gap-fill fault is no fill |
+| d | Benchmark tape (SPY, IWM), a close Yahoo lacks tonight filled from the grouped bars of leg c | `pipeline/ingest_benchmarks.py` | Fail-open; counted on the artifact and paged |
 | e | The per-thesis loop (next section), after the fund-shares fetch-ahead starts (a live pass only), then one digest per workspace | `run_daily`, `pipeline/fund_shares_ahead.py` | Per thesis; a fetch-ahead fault leaves the leg reading in line |
 | f | The monitors | [FEED_MONITORS](FEED_MONITORS.md) | Each fail-open |
 | g | The self-audit | `pipeline/self_audit.py` | A failed check pages; the pass goes on |
@@ -46,7 +46,7 @@ model runs on this path (invariant 3): every fact is a filing or a price bar.
 | k2 | First loads that failed or never finished, tried again (the cron's live pass only) | `pipeline/onboard_retry.py` | Fail-open; its block is added to the finished artifact; a name that failed again or an early stop counts in `passenger_failures` |
 | l | Massive.com share counts for the steward's share-count queue, then the filing search, last | `pipeline/vendor_share_evidence.py` | Fail-open; one quiet report line each |
 
-Leg a, the shell sweep and the two radars of leg j, and leg l run on a live pass only. On a `--no-live` pass
+Leg d, the shell sweep and the two radars of leg j, and leg l run on a live pass only. On a `--no-live` pass
 the audit's missing filings and leg k fetch nothing and write a skipped block onto the artifact, and the data flags'
 inputs are not checked.
 Leg k2's bounds are [INGEST](INGEST.md)'s ("Cold names (onboarding)").

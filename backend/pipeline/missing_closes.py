@@ -179,9 +179,11 @@ class Facts:
     """The DB facts the judgment reads (``read_facts``). ``stored``: ``(security_id, session) ->
     first recorded_at`` for each carried pair now stored; ``members``: the active basket union
     (``None`` = unread, so nothing is dropped as left); ``exchanges``: the master venue per listed
-    company; ``filled`` the companies whose bar for the session Massive.com's file supplied."""
+    company; ``filled`` / ``benchmarks_filled``: those whose bar for the session Massive.com supplied.
+    """
 
     benchmarks: tuple[str, ...] = ()
+    benchmarks_filled: tuple[str, ...] = ()
     stored: Mapping[tuple[UUID, date], datetime] = field(default_factory=dict)
     edges: Mapping[UUID, date | None] = field(default_factory=dict)
     members: Collection[UUID] | None = None
@@ -205,6 +207,7 @@ class MissingCloses:
     is_session: bool = False
     not_judged: str | None = None
     benchmarks: tuple[str, ...] = ()
+    benchmarks_filled: tuple[str, ...] = ()
     judged: int = 0
     excluded: dict[str, int] = field(default_factory=dict)
     missing: tuple[MissingClose, ...] = ()
@@ -233,6 +236,7 @@ class MissingCloses:
                 "is_session": self.is_session,
                 "not_judged": self.not_judged,
                 "benchmarks": list(self.benchmarks),
+                "benchmarks_filled": list(self.benchmarks_filled),
                 "judged": self.judged,
                 "excluded": dict(self.excluded),
                 "missing": [m.to_json() for m in self.missing],
@@ -595,6 +599,7 @@ def judge(
         is_session=is_session,
         not_judged=not_judged,
         benchmarks=tuple(facts.benchmarks),
+        benchmarks_filled=tuple(facts.benchmarks_filled),
         judged=judged,
         excluded=dict(excluded),
         missing=tuple(sorted((mark(m) for m in tonight.values()), key=order)),
@@ -688,11 +693,13 @@ def read_facts(
             cur.execute(_EXCHANGE_SQL, {"ids": ids})
             exchanges = {r["id"]: r["exchange"] for r in cur.fetchall()}
         filled: set[UUID] = set()
-        if judged:
-            cur.execute(_FILLED_SQL, {"tenant_id": tenant_id, "ids": list(judged), "d": session})
+        if judged or bench:
+            ids = [*judged, *bench.values()]
+            cur.execute(_FILLED_SQL, {"tenant_id": tenant_id, "ids": ids, "d": session})
             filled = {r["security_id"] for r in cur.fetchall()}
     return Facts(
         benchmarks=benchmarks,
+        benchmarks_filled=tuple(sorted(t for t, sid in bench.items() if sid in filled)),
         stored=stored,
         edges=edges,
         members=members,
@@ -770,9 +777,24 @@ def _companies(n: int) -> str:
     return f"{n} company" if n == 1 else f"{n} companies"
 
 
+def _benchmark_part(block: Mapping) -> str:
+    """What the quiet line adds when a benchmark's close is missing or came from Massive.com, else ''."""
+    from securities.benchmarks import BENCHMARKS  # lazy: keep the monitor's import graph narrow
+
+    have = block.get("benchmarks") or ()
+    if not have:
+        return " · neither SPY nor IWM had one"
+    lacking = [t for t in BENCHMARKS if t not in have]
+    filled = [t for t in BENCHMARKS if t in (block.get("benchmarks_filled") or ())]
+    out = f" · {' and '.join(lacking)} had none" if lacking else ""
+    if filled:
+        out += f" · the {' and '.join(filled)} close came from Massive.com, because Yahoo had none"
+    return out
+
+
 def quiet_line(mc: MissingCloses | Mapping) -> str:
     """The QUIET nightly line, from a ``MissingCloses`` or its artifact block: how many of how many had no
-    close, or why the night was not judged. ONE builder for the Admin page and the cron log. An older
+    close, a benchmark whose close is missing or Massive.com's, or why the night was not judged. ONE builder for the Admin page and the cron log. An older
     artifact has no ``not_judged`` reason: the benchmarks' bars decided it."""
     block = mc.payload()["missing_closes"] if isinstance(mc, MissingCloses) else mc
     session = _day(block.get("session"))
@@ -780,7 +802,7 @@ def quiet_line(mc: MissingCloses | Mapping) -> str:
     if not block.get("is_session"):
         why = block.get("not_judged") or "neither SPY nor IWM has a close for it"
         return f"Closing prices · not judged for {day} — {why}"
-    bench = "" if block.get("benchmarks") else " · neither SPY nor IWM had one"
+    bench = _benchmark_part(block)
     missing = [m for m in (block.get("missing") or ()) if isinstance(m, Mapping)]
     judged = int(block.get("judged") or 0)
     if not missing:

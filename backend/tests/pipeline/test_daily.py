@@ -1297,7 +1297,13 @@ def test_pass_counts_INDIVIDUAL_benchmark_errors_without_failing_the_leg(monkeyp
         lambda conn, **k: [
             # the BenchmarkResult shape the leg reads (F5 added ``bars_closed_day``)
             SimpleNamespace(
-                bars_appended=3, error=None, bars_restated=0, bars_withheld=0, bars_closed_day=0
+                bars_appended=3,
+                error=None,
+                bars_restated=0,
+                bars_withheld=0,
+                bars_closed_day=0,
+                filled_dates=(),
+                fill_error=None,
             ),
             SimpleNamespace(
                 bars_appended=0,
@@ -1305,6 +1311,8 @@ def test_pass_counts_INDIVIDUAL_benchmark_errors_without_failing_the_leg(monkeyp
                 bars_restated=0,
                 bars_withheld=0,
                 bars_closed_day=0,
+                filled_dates=(),
+                fill_error=None,
             ),
         ],
     )
@@ -3981,15 +3989,16 @@ def test_report_names_a_stale_rows_massive_evidence_and_main_prints_the_reads_li
 # --- W6-3b: the price gap fill rides the pass (built once before the loop, over the grouped day) -----------------
 
 
-def test_pass_BUILDS_the_gap_fill_ONCE_over_tonight_s_grouped_day_and_hands_it_to_the_loop(
+def test_pass_BUILDS_the_gap_fill_ONCE_and_hands_it_to_the_benchmarks_and_the_loop(
     monkeypatch,
 ):
     from ingest.prices import gap_fill as gf
     from pipeline import tape_crosscheck as tc
 
-    _prime_pass(monkeypatch)
+    _, _, legs = _prime_pass(monkeypatch)
     grouped = tc.GroupedFetch(session=_ASOF, status=tc.STATUS_ON, day=_grouped_fixture(_ASOF))
-    monkeypatch.setattr(daily, "fetch_grouped", lambda **kw: grouped)
+    reads: list[dict] = []
+    monkeypatch.setattr(daily, "fetch_grouped", lambda **kw: reads.append(kw) or grouped)
     built: list[dict] = []
     gap = gf.GapSource(None, tonight=grouped.day)
 
@@ -4009,7 +4018,8 @@ def test_pass_BUILDS_the_gap_fill_ONCE_over_tonight_s_grouped_day_and_hands_it_t
     assert built == [
         {"tonight": grouped.day, "allow_live": True}
     ]  # once, over the day already read
-    assert seen["gap_source"] is gap
+    assert seen["gap_source"] is gap and legs["benchmarks"]["gap_source"] is gap
+    assert len(reads) == 1
 
 
 @pytest.mark.parametrize("fault", ["off", "settings"])

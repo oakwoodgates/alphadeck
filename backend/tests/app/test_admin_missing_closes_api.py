@@ -12,6 +12,8 @@ import json
 import uuid
 from datetime import date, datetime, timedelta, timezone
 
+import pytest
+
 from pipeline import daily
 from pipeline.cron_run_log import write_cron_run_log
 from pipeline.ingest_thesis import NameResult
@@ -48,7 +50,7 @@ def _judge(session, walks, *, previous=(), stored=None, exchanges=None):
         stale_ids=stale,
         previous=list(previous),
         history=[],
-        facts=Facts(benchmarks=("SPY",), stored=stored or {}, exchanges=exchanges or {}),
+        facts=Facts(benchmarks=("IWM", "SPY"), stored=stored or {}, exchanges=exchanges or {}),
         now=_at(session),
         settled=True,
     )
@@ -367,7 +369,7 @@ def _filled(n: int, of: int) -> MissingCloses:
         stale_ids=stale,
         previous=[],
         history=[],
-        facts=Facts(benchmarks=("SPY",), filled=[w.security_id for w in walks[:n]]),
+        facts=Facts(benchmarks=("IWM", "SPY"), filled=[w.security_id for w in walks[:n]]),
         now=_at(WED),
         settled=True,
     )
@@ -399,3 +401,36 @@ def test_closes_from_MASSIVE_are_one_quiet_line_and_loud_past_the_same_ten_perce
     body = client.get("/admin/status").json()
     assert body["missing_closes"]["filled_line"] is None
     assert (body["nightly_issues"] or {}).get("filled_closes") is None
+
+
+@pytest.mark.parametrize(
+    ("have", "filled", "tail"),
+    [
+        (("IWM", "SPY"), (), ""),
+        (
+            ("IWM", "SPY"),
+            ("IWM", "SPY"),
+            " · the SPY and IWM close came from Massive.com, because Yahoo had none",
+        ),
+        (("IWM",), (), " · SPY had none"),
+        ((), (), " · neither SPY nor IWM had one"),
+    ],
+)
+def test_the_nightly_line_says_where_the_benchmarks_close_came_from(client, have, filled, tail):
+    out = judge(
+        session=WED,
+        candidates={},
+        excluded={},
+        stale_ids=set(),
+        previous=[],
+        history=[],
+        facts=Facts(benchmarks=have, benchmarks_filled=filled),
+        now=_at(WED),
+        settled=True,
+    )
+    _artifact(WED, out)
+    got = client.get("/admin/status").json()["missing_closes"]
+    assert got["line"] == (
+        "Closing prices · all 0 companies had a close for Oct 21 at the night's run" + tail
+    )
+    assert got["filled_line"] is None  # that line counts companies

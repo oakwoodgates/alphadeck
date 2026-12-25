@@ -1,9 +1,9 @@
-"""Benchmark EOD ingest: the benchmark tape in ``fact_price_eod``, for the relative-strength column.
+"""Benchmark EOD bars into ``fact_price_eod``, for relative strength, Scoreboard and dashboards.
 
-Seeds the benchmark master rows, then pulls each tape through the ``PriceSource`` seam, from the
-nightly leg or this CLI. Every version is stamped ``recorded_at = now`` from the database clock.
-Only settled, session-dated bars are stored; newer bars append, and inside a trailing window a
-revised bar gets a new version. One benchmark's error never aborts another.
+Seeds the master rows and pulls each tape through the ``PriceSource`` seam, from the nightly or
+this CLI. Every version is stamped now, from the database clock. Only settled, session-dated bars
+are stored; inside a trailing window a revised bar gets a new version. The nightly fills a close
+the vendor lacks tonight from Massive.com's file. One benchmark's error never aborts another.
 
     python -m pipeline.ingest_benchmarks [--range 10y] [--no-live]
 """
@@ -22,7 +22,13 @@ from db.session import DEFAULT_TENANT_ID, connect
 from db.write_lock import CompanyLockBusy, acquire_company_lock
 from domain.settings import get_settings
 from ingest.prices.eod_loader import ingest_prices, stored_bars
-from ingest.prices.ingest_security import _restated
+from ingest.prices.gap_fill import GapSource
+from ingest.prices.ingest_security import (
+    _restated,
+    listed_splits,
+    plan_fills,
+    record_fills,
+)
 from ingest.prices.settle import withhold_closed_days, withhold_unsettled
 from ingest.prices.source import PriceSource, YahooPriceSource
 from securities.benchmarks import seed_benchmarks
@@ -36,9 +42,10 @@ DEFAULT_RANGE = "5y"
 class BenchmarkResult:
     """One benchmark's outcome; ``error`` is the captured failure, if any.
 
-    ``bars_appended``: first versions stored (the tail plus in-window holes); ``bars_restated``: new
-    versions of revised bars; ``bars_withheld``: unsettled bars not stored; ``bars_closed_day``:
-    bars dated a day with no session, not stored."""
+    ``bars_appended``: first versions stored, fills included; ``bars_restated``: new versions of
+    revised bars; ``bars_withheld``: unsettled bars not stored; ``bars_closed_day``: bars dated a day
+    with no session, not stored; ``filled_dates``: sessions stored from Massive.com's file;
+    ``fill_error``: why its row could not be read."""
 
     ticker: str
     security_id: UUID
@@ -47,15 +54,18 @@ class BenchmarkResult:
     bars_restated: int = 0
     bars_withheld: int = 0
     bars_closed_day: int = 0
+    filled_dates: tuple[date, ...] = ()
+    fill_error: str | None = None
 
 
 @dataclass(frozen=True)
 class BenchmarkPlan:
-    """What one pass would write for one benchmark (``plan_benchmark_bars``).
+    """What one pass would write for one benchmark.
 
     ``tail``: settled bars newer than the latest stored; ``holes``: in-window dates with no stored
     bar; ``restated``: in-window bars the vendor revised (new values); ``withheld`` /
-    ``closed_day``: counts dropped; ``window``: the session dates compared, ascending.
+    ``closed_day``: counts dropped; ``window``: the session dates compared, ascending;
+    ``settled``: the vendor's bars kept.
     """
 
     tail: list[dict] = field(default_factory=list)
@@ -64,6 +74,7 @@ class BenchmarkPlan:
     withheld: int = 0
     window: list[date] = field(default_factory=list)
     closed_day: int = 0
+    settled: list[dict] = field(default_factory=list)
 
 
 def plan_benchmark_bars(
@@ -82,7 +93,7 @@ def plan_benchmark_bars(
     last = max(stored) if stored else None
     tail = [r for r in settled if last is None or r["d"] > last]
     if window_sessions <= 0 or last is None:
-        return BenchmarkPlan(tail=tail, withheld=withheld, closed_day=closed_day)
+        return BenchmarkPlan(tail=tail, withheld=withheld, closed_day=closed_day, settled=settled)
     window = sorted({r["d"] for r in settled})[-window_sessions:]
     start = window[0] if window else None
     inside = [r for r in settled if start is not None and start <= r["d"] <= last]
@@ -95,6 +106,7 @@ def plan_benchmark_bars(
         withheld=withheld,
         window=window,
         closed_day=closed_day,
+        settled=settled,
     )
 
 
@@ -108,15 +120,18 @@ def ingest_benchmarks(
     range_: str = DEFAULT_RANGE,
     window_sessions: int | None = None,
     now: datetime | None = None,
+    gap_source: GapSource | None = None,
 ) -> list[BenchmarkResult]:
     """Seed the benchmark rows, then ingest each tape per ``plan_benchmark_bars``, every version
-    stamped ``recorded_at = now``. An identical re-run appends zero. Each benchmark commits or rolls
-    back alone, under its company write lock. ``now`` (aware) is both the settle guard's clock and
-    the stamp; it defaults to the database clock, read per benchmark after its pull."""
+    stamped ``recorded_at = now``. An identical re-run appends zero. Each commits
+    alone, under its company write lock. ``now`` (aware) is both the settle guard's clock and
+    the stamp; it defaults to the database clock, read after each pull. ``gap_source`` fills from
+    tonight's file alone; ``None`` means no fill."""
     window = get_settings().benchmark_restate_window if window_sessions is None else window_sessions
     ids = seed_benchmarks(conn, tenant_id=tenant_id)
     conn.commit()
     src = source or YahooPriceSource(range_=range_)
+    tonight = gap_source.tonight_only() if gap_source is not None else None
     results: list[BenchmarkResult] = []
     for ticker, sid in ids.items():
         # The per-company write lock (`db/write_lock.py`): SPY / IWM are ordinary securities (a thesis can
@@ -133,15 +148,21 @@ def ingest_benchmarks(
             fresh = src.get_bars(ticker, allow_live=allow_live, force_refresh=force_refresh)
             # read AFTER the pull: the stamp must not predate the moment the bars were in hand
             stamp = now or db_now(conn)
-            plan = plan_benchmark_bars(
-                fresh,
-                stored_bars(conn, sid, tenant_id=tenant_id),
+            stored = stored_bars(conn, sid, tenant_id=tenant_id)
+            plan = plan_benchmark_bars(fresh, stored, now=stamp, window_sessions=window)
+            fill, fill_error = plan_fills(
+                tonight,
+                plan.settled,
+                stored,
+                listed_splits(conn, sid, tenant_id=tenant_id) if tonight is not None else [],
+                symbol=ticker,
                 now=stamp,
-                window_sessions=window,
             )
-            appended = ingest_prices(
-                conn, sid, plan.tail + plan.holes, tenant_id=tenant_id, recorded_at=stamp
-            )
+            if fill.unreadable:
+                fill_error = fill_error or "its row in Massive.com's file could not be read"
+            rows = plan.tail + plan.holes + [f.bar() for f in fill.fills]
+            appended = ingest_prices(conn, sid, rows, tenant_id=tenant_id, recorded_at=stamp)
+            record_fills(conn, sid, fill.fills, tenant_id=tenant_id, recorded_at=stamp)
             # a restatement is news learned NOW — never backdated (a backdated correction would also
             # collide with a backdated original on the (security, d, recorded_at) key)
             restated = ingest_prices(
@@ -156,6 +177,8 @@ def ingest_benchmarks(
                     bars_restated=restated,
                     bars_withheld=plan.withheld,
                     bars_closed_day=plan.closed_day,
+                    filled_dates=fill.dates,
+                    fill_error=fill_error,
                 )
             )
         except Exception as e:  # noqa: BLE001  # quiet: its result carries the error

@@ -379,6 +379,21 @@ class GapSource:
         self.range_reads = 0
         self.deferred: list[str] = []
 
+    def tonight_only(self) -> GapSource | None:
+        """The same fill over the grouped day alone, for the benchmarks: never a range read, so never a
+        request. ``None`` when there is no grouped day."""
+        if self.tonight is None:
+            return None
+        return GapSource(
+            None,
+            tonight=self.tonight,
+            scope=self.scope,
+            split_sessions=self.split_sessions,
+            allow_live=self.allow_live,
+            since=self.tonight.session,
+            stale_days=self.stale_days,
+        )
+
     def sessions(self, now: datetime) -> list[date]:
         through = settled_session(now)
         if self.since is not None:

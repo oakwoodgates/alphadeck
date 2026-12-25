@@ -23,6 +23,9 @@ from pipeline import daily
 from pipeline import ingest_thesis as IT
 from pipeline import missing_closes as mc
 from pipeline import tape_crosscheck as tc
+from pipeline.ingest_benchmarks import ingest_benchmarks
+from repositories import split_repo
+from securities.benchmarks import BENCHMARKS, benchmark_ids
 from tests.pipeline.test_ingest_thesis import _FakeClient, _FakePriceSource, _subs
 
 TUE, WED, THU, FRI = (date(2026, 12, d) for d in (15, 16, 17, 18))
@@ -280,3 +283,122 @@ def test_a_half_blank_night_is_checked_by_Yahoos_last_price(db, monkeypatch, bas
     # Yahoo sends the close the next night, and it agrees
     _walk(db, monkeypatch, tid, FRI)
     assert _cross([], FRI, off, docs).carried == ()
+
+
+# --- the benchmarks: the nightly's own leg, the same fill ----------------------------------------------------
+
+
+def _bench_night(db, session, *, blank=(), file=None, scope=SCOPE_TONIGHT):
+    """One night's benchmark leg: ``blank`` = the benchmarks Yahoo serves no close for tonight."""
+    days = [d for d in (TUE, WED, THU, FRI) if d <= session]
+    out = ingest_benchmarks(
+        db,
+        allow_live=True,
+        force_refresh=True,
+        source=_FakePriceSource(lambda tk: _chart(days, session if tk in blank else None)),
+        window_sessions=10,
+        now=_night(session),
+        gap_source=GapSource(_NoRanges(), tonight=file, scope=scope),
+    )
+    assert [r.error for r in out] == [None, None]
+    return {r.ticker: r for r in out}
+
+
+def _bench_close(db, ticker):
+    sid = benchmark_ids(db, tenant_id=DATA_TENANT_ID)[ticker]
+    newest = max(stored_bars(db, sid, tenant_id=DATA_TENANT_ID).items())
+    db.commit()
+    return newest[0], newest[1]["close"]
+
+
+def test_a_benchmarks_blank_close_is_filled_from_tonights_file(db):
+    _bench_night(db, WED)
+    assert _count(db, "fact_price_eod") == 4
+    file = _file(THU, ["SPY", "IWM"])
+
+    got = _bench_night(db, THU, blank=("SPY", "IWM"), file=file)
+    assert all(r.filled_dates == (THU,) and r.bars_appended == 1 for r in got.values())
+    assert _count(db, "fact_price_eod") == 6 and _count(db, "price_bar_fill") == 2
+    for tk in BENCHMARKS:
+        assert _bench_close(db, tk) == (THU, Decimal("11.5"))
+    with db.cursor() as cur:  # each row names the version it explains
+        cur.execute(
+            "SELECT f.vendor_symbol, f.source, f.reason, f.raw_close, f.factor, p.close "
+            "FROM price_bar_fill f JOIN fact_price_eod p ON p.security_id = f.security_id "
+            "AND p.d = f.d AND p.recorded_at = f.bar_recorded_at ORDER BY 1"
+        )
+        rows = [tuple(r.values()) for r in cur.fetchall()]
+    db.commit()
+    close = Decimal("11.5")
+    assert rows == [(t, "massive", "tonight", close, 1, close) for t in ("IWM", "SPY")]
+
+    out = _check([], THU)
+    assert out.benchmarks == out.benchmarks_filled == ("IWM", "SPY")
+    assert mc.quiet_line(out).endswith(
+        " · the SPY and IWM close came from Massive.com, because Yahoo had none"
+    )
+
+    # the same night again: nothing is added
+    again = _bench_night(db, THU, blank=("SPY", "IWM"), file=file)
+    assert all(r.filled_dates == () and r.bars_appended == 0 for r in again.values())
+    assert _count(db, "fact_price_eod") == 6 and _count(db, "price_bar_fill") == 2
+
+    # the next night Yahoo serves the blank session: its close is the newest version, the fill rows stay
+    later = _bench_night(db, FRI, file=_file(FRI, ["SPY", "IWM"]))
+    assert all((r.bars_appended, r.bars_restated) == (1, 1) for r in later.values())
+    assert _count(db, "fact_price_eod") == 10 and _count(db, "price_bar_fill") == 2
+    assert "Massive.com" not in mc.quiet_line(_check([], FRI))
+
+
+@pytest.mark.parametrize("why", ["no_file", "not_in_file", "split_scope"])
+def test_a_benchmark_the_file_cannot_fill_stays_missing_and_the_line_says_so(db, why):
+    _bench_night(db, WED)
+    file = None if why == "no_file" else _file(THU, [] if why == "not_in_file" else ["SPY", "IWM"])
+    scope = SCOPE_SPLIT if why == "split_scope" else SCOPE_TONIGHT
+
+    _bench_night(db, THU, blank=("SPY", "IWM"), file=file, scope=scope)
+    assert _count(db, "fact_price_eod") == 4 and _count(db, "price_bar_fill") == 0
+    assert mc.quiet_line(_check([], THU)).endswith(" · neither SPY nor IWM had one")
+
+
+def test_one_benchmark_filled_and_the_other_missing_are_each_named(db):
+    _bench_night(db, WED)
+    _bench_night(db, THU, blank=("SPY", "IWM"), file=_file(THU, ["IWM"]))
+    assert mc.quiet_line(_check([], THU)).endswith(
+        " · SPY had none · the IWM close came from Massive.com, because Yahoo had none"
+    )
+
+
+def test_a_normal_night_leaves_the_benchmarks_on_yahoos_close(db):
+    _bench_night(db, WED)
+    _bench_night(db, THU, file=_file(THU, ["SPY", "IWM"]))
+    assert _count(db, "fact_price_eod") == 6 and _count(db, "price_bar_fill") == 0
+    assert _bench_close(db, "SPY") == (THU, Decimal("10"))
+    assert mc.quiet_line(_check([], THU)) == (
+        "Closing prices · all 0 companies had a close for Dec 17 at the night's run"
+    )
+
+
+def test_a_benchmark_is_not_filled_past_a_split_still_under_review(db):
+    """The companies' refusal holds for a benchmark; the other one is still filled."""
+    _bench_night(db, WED)
+    split_repo.append_version(
+        db,
+        tenant_id=DATA_TENANT_ID,
+        security_id=benchmark_ids(db, tenant_id=DATA_TENANT_ID)["SPY"],
+        key_date=THU,
+        values={
+            "effective_date": THU,
+            "ratio_from": Decimal(1),
+            "ratio_to": Decimal(2),
+            "status": "needs_review",
+            "value_source": "both",
+            "valid_from": THU,
+        },
+        action="detect",
+        author="system:detect_splits",
+    )
+    db.commit()
+    got = _bench_night(db, THU, blank=("SPY", "IWM"), file=_file(THU, ["SPY", "IWM"]))
+    assert (got["SPY"].filled_dates, got["IWM"].filled_dates) == ((), (THU,))
+    assert _count(db, "price_bar_fill") == 1

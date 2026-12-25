@@ -115,6 +115,9 @@ included. One line under the missing closes says how many of how many and names 
 loud in the cron log, on Record freshness and in Nightly issues (`filled_closes`) until a later session is judged; the
 verdict and the run row stay as they are, because the calls used that night's close.
 
+The quiet line also names a benchmark (SPY, IWM) with no close for the session, or whose close came from Massive.com
+("the SPY and IWM close came from Massive.com, because Yahoo had none"). It is never loud: no call reads a benchmark.
+
 Judged leaves out companies on a stale tape, still onboarding, or with no stored bar (`excluded` on the block). A
 vendor outage long enough to age tapes past `tape_stale_days` moves its companies out of the count and onto the
 stale-feed page.

@@ -282,23 +282,9 @@ def ingest_bars_for_security(
     # never rescales it). ``vendor`` keeps the vendor's own bars for the compare's trailing window
     # and the held-revert covered dates. Fail-open: a Massive.com fault costs only the fill.
     vendor = fresh
-    fill = FillPlan()
-    fill_error: str | None = None
-    if gap_source is not None:
-        try:
-            fill = gap_source.plan(
-                fresh,
-                stored,
-                in_force,
-                symbol=price_symbol,
-                now=now,
-                pending=pending_splits(listed, on=day),
-            )
-        except Exception as e:  # noqa: BLE001  # quiet: the pass names it as fill_error
-            fill, fill_error = FillPlan(), f"{type(e).__name__}: {e}"[:200]
-        if fill.fills:
-            fresh = sorted([*fresh, *(f.bar() for f in fill.fills)], key=lambda r: r["d"])
-        fill_error = fill_error or fill.note
+    fill, fill_error = plan_fills(gap_source, fresh, stored, listed, symbol=price_symbol, now=now)
+    if fill.fills:
+        fresh = sorted([*fresh, *(f.bar() for f in fill.fills)], key=lambda r: r["d"])
     norm: Normalized | None = None
     if in_force:
         norm = normalize(fresh, stored, in_force)
@@ -612,20 +598,55 @@ def _write_provenance(
     return rsb.write_payload(payload, PROVENANCE_DIR, suffix=f"{name}-first-night-split-basis")
 
 
+def plan_fills(
+    gap_source: GapSource | None,
+    fresh: list[dict],
+    stored: Mapping[date, dict],
+    listed: list[ListedSplit],
+    *,
+    symbol: str,
+    now: datetime,
+) -> tuple[FillPlan, str | None]:
+    """One tape's fills under the split list as of ``now``'s market day, and what went wrong reading them.
+    The companies and the benchmarks both fill through here. Never raises: a fault is an empty plan.
+    """
+    if gap_source is None:
+        return FillPlan(), None
+    day = now.astimezone(market_tz()).date()
+    try:
+        fill = gap_source.plan(
+            fresh,
+            stored,
+            applicable(listed, on=day),
+            symbol=symbol,
+            now=now,
+            pending=pending_splits(listed, on=day),
+        )
+    except Exception as e:  # noqa: BLE001  # quiet: the caller reports the returned error
+        return FillPlan(), f"{type(e).__name__}: {e}"[:200]
+    return fill, fill.note
+
+
 def record_fills(
-    conn: psycopg.Connection, security_id: UUID, fills: list[FillBar], *, tenant_id: UUID
+    conn: psycopg.Connection,
+    security_id: UUID,
+    fills: list[FillBar],
+    *,
+    tenant_id: UUID,
+    recorded_at: datetime | None = None,
 ) -> int:
     """One ``price_bar_fill`` row per filled bar, in the caller's transaction, AFTER the bar was
-    written: ``bar_recorded_at`` is read off that bar (its ``recorded_at``, the transaction's ``now()``), so the
-    row names exactly the version it explains; an INSERT that finds no such bar fails the transaction (NOT NULL),
-    never a fill without its provenance."""
+    written: ``bar_recorded_at`` is read off that bar (stamped ``recorded_at``; ``None`` = the transaction's
+    ``now()``), so the row names exactly the version it explains; an INSERT that finds no such bar fails the
+    transaction (NOT NULL), never a fill without its provenance."""
     with conn.cursor() as cur:
         for f in fills:
             cur.execute(
                 "INSERT INTO price_bar_fill (tenant_id, security_id, d, bar_recorded_at, source, "
                 "vendor_symbol, raw_close, raw_volume, factor, reason) "
                 "SELECT %s, %s, %s, (SELECT recorded_at FROM fact_price_eod WHERE tenant_id = %s "
-                "AND security_id = %s AND d = %s AND recorded_at = now()), %s, %s, %s, %s, %s, %s",
+                "AND security_id = %s AND d = %s AND recorded_at = coalesce(%s::timestamptz, now())), "
+                "%s, %s, %s, %s, %s, %s",
                 (
                     tenant_id,
                     security_id,
@@ -633,6 +654,7 @@ def record_fills(
                     tenant_id,
                     security_id,
                     f.d,
+                    recorded_at,
                     SOURCE_MASSIVE,
                     f.vendor_symbol,
                     f.raw_close,

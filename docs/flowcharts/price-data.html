@@ -13,7 +13,7 @@
 window.FLOWCHART_DATA = {
   verified: {
     date: "2026-12-24",
-    fingerprint: "770a8e8fba44e6fe",
+    fingerprint: "507e6cc0ba3ee2d7",
     files: {
       "backend/app/routers/admin.py": "9d4a5c2a4766",
       "backend/app/routers/admin_price_feed.py": "1ce77740a7b2",
@@ -30,8 +30,8 @@ window.FLOWCHART_DATA = {
       "backend/ingest/massive_bars.py": "e4d2dbabf4e9",
       "backend/ingest/polygon_splits.py": "8fa3891e7f38",
       "backend/ingest/prices/eod_loader.py": "c0751150a2c8",
-      "backend/ingest/prices/gap_fill.py": "88c1d840c548",
-      "backend/ingest/prices/ingest_security.py": "71727c7bc98e",
+      "backend/ingest/prices/gap_fill.py": "cdd50167af75",
+      "backend/ingest/prices/ingest_security.py": "0fba6c635d8d",
       "backend/ingest/prices/resolve_symbol.py": "6c3174ff571d",
       "backend/ingest/prices/restatement.py": "222c5b4a21de",
       "backend/ingest/prices/settle.py": "6ae80e4b86ef",
@@ -40,13 +40,13 @@ window.FLOWCHART_DATA = {
       "backend/ingest/prices/split_normalize.py": "5ab1d76ac190",
       "backend/ingest/prices/symbol_search.py": "9bb621c2afc6",
       "backend/pipeline/backfill_splits.py": "09fbb2d64c8c",
-      "backend/pipeline/daily.py": "7656d8155d47",
+      "backend/pipeline/daily.py": "499e6cb46f33",
       "backend/pipeline/data_flags.py": "9f44a91075e6",
       "backend/pipeline/detect_splits.py": "cbd107346f65",
       "backend/pipeline/fill_price_gaps.py": "947a8e070e74",
-      "backend/pipeline/ingest_benchmarks.py": "5f204b34a1a7",
+      "backend/pipeline/ingest_benchmarks.py": "4c81fefd8439",
       "backend/pipeline/ingest_thesis.py": "bcb5ab79eaac",
-      "backend/pipeline/missing_closes.py": "803a1c459426",
+      "backend/pipeline/missing_closes.py": "56376045ddc2",
       "backend/pipeline/onboarding.py": "620e0736cbb7",
       "backend/pipeline/price_feed.py": "f5464810e3da",
       "backend/pipeline/rename_probe.py": "8a1fef44a48f",
@@ -126,7 +126,7 @@ window.FLOWCHART_DATA = {
     {
       id: "T_NIGHT", stage: "S1", kind: "trigger", x: 440, y: 80, w: 300, h: 88,
       kicker: "RUN TRIGGER · NIGHTLY", title: "Nightly Pass", sub: "pipeline/daily.py · cron sidecar or Admin Run daily",
-      summary: "The one path that runs every step. Before the loop: the benchmark leg, the pass's one Massive.com split-reference request, tonight's Massive.com grouped day and the gap fill's context. Per company: the filing legs, split detection, then the price leg with a forced Yahoo re-pull. After the loop: the monitors.",
+      summary: "The one path that runs every step. Before the loop: the pass's one Massive.com split-reference request, tonight's Massive.com grouped day, the gap fill's context and the benchmark leg. Per company: the filing legs, split detection, then the price leg with a forced Yahoo re-pull. After the loop: the monitors.",
       details: [
         "`SplitDetector.start`, `fetch_grouped` and `build_gap_source` are each fail-open: off, not served yet, uncached or failed is a status on the artifact, never a failed pass.",
         "Per company (`_ingest_one`): Form 4, 8-K, 13D/G and the filing index commit first; split detection runs in its own transaction after the 8-K leg, so a split filed today is on the list before this company's price leg; then the price leg (`run_daily` passes `force_refresh=True`).",
@@ -149,14 +149,15 @@ window.FLOWCHART_DATA = {
     },
     {
       id: "T_BENCH", stage: "S1", kind: "trigger", x: 1152, y: 80, w: 300, h: 88,
-      kicker: "RUN TRIGGER · FIRST LEG", title: "Benchmark Leg (SPY, IWM)", sub: "pipeline/ingest_benchmarks.py · live passes only",
+      kicker: "RUN TRIGGER · BEFORE THE LOOP", title: "Benchmark Leg (SPY, IWM)", sub: "pipeline/ingest_benchmarks.py · live passes only",
       summary: "Seeds the two benchmark master rows, pulls each tape from Yahoo (five years, forced re-pull) and runs its own planner: the settle and no-session guards, the tail and in-window holes, and an exact compare over the newest `benchmark_restate_window` sessions.",
       details: [
-        "Own connection, before the loop, each benchmark under its company write lock; the stamp is the database clock read after the pull.",
-        "No split list, no gap fill, no revert hold, no all-or-nothing gate: an older benchmark bar is never re-versioned by a pass. A failed pull counts in `benchmark_errors`, the leg raising sets `benchmark_leg_failed`; both reach the health page."
+        "Own connection, after the grouped day is read and before the loop, each benchmark under its company write lock; the stamp is the database clock read after the pull.",
+        "A blank close tonight is filled from the grouped day by the companies' own rule (`plan_fills`), refusals included, with a `price_bar_fill` row at the bar's stamp. Only tonight's session and never a range read (`GapSource.tonight_only`). With no file the close stays missing; Admin's closing-price line names it either way. The by-hand CLI passes no gap source.",
+        "The split list is read only for the fill's refusals: no split scaling, no revert hold, no all-or-nothing gate. An older benchmark bar is never re-versioned by a pass. A failed pull counts in `benchmark_errors`, the leg raising sets `benchmark_leg_failed`; both reach the health page."
       ],
       invariants: ["#1 No lookahead", "#7 Inverse loudness"],
-      code: ["backend/pipeline/ingest_benchmarks.py::ingest_benchmarks", "backend/pipeline/ingest_benchmarks.py::plan_benchmark_bars", "backend/securities/benchmarks.py::BENCHMARKS"]
+      code: ["backend/pipeline/ingest_benchmarks.py::ingest_benchmarks", "backend/pipeline/ingest_benchmarks.py::plan_benchmark_bars", "backend/ingest/prices/gap_fill.py::tonight_only", "backend/securities/benchmarks.py::BENCHMARKS"]
     },
 
     // STAGE 2
@@ -386,7 +387,7 @@ window.FLOWCHART_DATA = {
         "Fail-open: a Massive.com fault costs only the fill (`fill_error`); the vendor's bars still land. A stored bar is never replaced by a fill."
       ],
       invariants: ["#6 Explainability", "#9 Recall is sacred"],
-      code: ["backend/ingest/prices/gap_fill.py::GapSource", "backend/ingest/massive_bars.py::MassiveBarSource", "backend/ingest/prices/ingest_security.py::record_fills"]
+      code: ["backend/ingest/prices/gap_fill.py::GapSource", "backend/ingest/massive_bars.py::MassiveBarSource", "backend/ingest/prices/ingest_security.py::plan_fills", "backend/ingest/prices/ingest_security.py::record_fills"]
     },
     {
       id: "FIRSTN", stage: "S4", kind: "process", x: 796, y: 1160, w: 300, h: 88,
@@ -459,7 +460,7 @@ window.FLOWCHART_DATA = {
       kicker: "STEWARD READOUTS", title: "Admin Shows the Night", sub: "GET /admin/status · GET /admin/splits",
       summary: "Feed freshness and Price feed repairs (stopped tapes), missing closes, the Massive.com cross-check, the split-basis panel, and the Splits panel with its needs-review count, jumps and unplaced filings.",
       details: [
-        "Held reverts, first-night stamps, refused pre-split writes and fills of older sessions ride the run artifact and the pass's printed summary; no Admin panel reads them. Tonight's fills are one line under the missing closes (`filled_line`).",
+        "Held reverts, first-night stamps, refused pre-split writes and fills of older sessions ride the run artifact and the pass's printed summary; no Admin panel reads them. Tonight's fills are one line under the missing closes (`filled_line`); a benchmark's is named on the closing-price line itself.",
         "The Massive.com cross-check (`missing_closes.crosscheck` on `GET /admin/status`) shows on Record freshness as one line with the count per class and a list that sorts and filters, the stopped tapes that still trade and the earlier findings still open included; a clean night is one quiet line.",
         "A name whose leg newly fails (a 404 included) is named on that night's run row in `GET /admin/status`; a name already failing is a quiet count."
       ],
@@ -741,7 +742,7 @@ window.FLOWCHART_DATA = {
       "The nightly fill reaches tonight's session and holes inside its window around a split (scope `tonight`); an older hole with no split nearby stays a hole until `pipeline.fill_price_gaps --since` or scope `all`.",
       "The fast lane and the onboarding job run no split detection and no gap fill. A joining name's split list comes from the onboarding batch's split-history step or the next nightly.",
       "A first night moves only splits of x3 or more. A smaller split depends on the vendor's own re-base being normalized; the split-basis monitor and `pipeline.repair_split_basis` catch a store left off scale.",
-      "Benchmarks skip the split list, the gap fill, the revert hold and the guard.",
+      "Benchmarks skip split scaling, the revert hold and the guard, and are filled for tonight's session only.",
       "The session calendar lists NYSE closures for 2020 to 2028; outside that range any weekday counts as a session.",
       "A Yahoo bar's date is the UTC date of its timestamp.",
       "The Yahoo cache file name does not carry the range. The OTC resolver probes history with `fetch_eod`'s default one-year range into the same cache folder, so a cache-first pull that follows it can read that one-year file; the next nightly's forced two-year re-pull backfills the older dates as holes."
