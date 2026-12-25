@@ -617,6 +617,21 @@ def test_compose_injects_the_price_gap_fill_dials_into_BOTH_services_at_the_sett
             assert found[0] == str(getattr(s, field)), f"{service}: {var} fallback {found[0]}"
 
 
+def test_the_massive_bar_protection_is_off_and_compose_injects_it_into_BOTH_services(monkeypatch):
+    from pathlib import Path
+
+    monkeypatch.delenv("ALPHADECK_PRICE_PROTECT_MASSIVE", raising=False)
+    assert Settings().price_protect_massive is False
+    compose = (Path(__file__).resolve().parents[3] / "docker-compose.yml").read_text(
+        encoding="utf-8"
+    )
+    line = "ALPHADECK_PRICE_PROTECT_MASSIVE: ${ALPHADECK_PRICE_PROTECT_MASSIVE:-false}"
+    for service in ("backend", "cron"):
+        assert _compose_service_block(compose, service).count(line) == 1
+    monkeypatch.setenv("ALPHADECK_PRICE_PROTECT_MASSIVE", "true")
+    assert Settings().price_protect_massive is True
+
+
 # --- the late-read rule (D5): the 3 env-toggled vars, monkeypatched AFTER import ---
 
 

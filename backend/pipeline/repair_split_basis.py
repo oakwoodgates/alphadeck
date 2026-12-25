@@ -469,7 +469,7 @@ def apply_plans(
         for p in todo:
             rows = [{"d": ch.d, **ch.new} for ch in p.changes]
             result.appended += ingest_prices(
-                conn, p.security_id, rows, tenant_id=tenant_id, recorded_at=stamp
+                conn, p.security_id, rows, tenant_id=tenant_id, recorded_at=stamp, rescale=True
             )
             if load_hold(conn, p.security_id, tenant_id=tenant_id) is not None:
                 save_hold(conn, p.security_id, None, tenant_id=tenant_id)
@@ -646,7 +646,7 @@ def revoke(
             by_sid.setdefault(sid, []).append(row)
         for sid, rows in by_sid.items():
             result.appended += ingest_prices(
-                conn, sid, rows, tenant_id=tenant_id, recorded_at=new_stamp
+                conn, sid, rows, tenant_id=tenant_id, recorded_at=new_stamp, rescale=True
             )
             if load_hold(conn, sid, tenant_id=tenant_id) is not None:
                 save_hold(conn, sid, None, tenant_id=tenant_id)

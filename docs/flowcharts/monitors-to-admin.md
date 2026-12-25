@@ -1,6 +1,6 @@
 # Monitors to Admin flowchart
 
-> **Verified against code, 2026-12-24.** The 29 backend files this chart cites are unchanged since that check (docstrings, comments and whitespace aside).
+> **Verified against code, 2026-12-25.** The 29 backend files this chart cites are unchanged since that check (docstrings, comments and whitespace aside).
 
 How the platform notices a data problem after the nightly loop and where it shows it, traced from the code: for each scan in `backend/pipeline/daily.py` after the per-thesis loop (and the shell sweep, a late step), what it looks for and writes, whether it changes data by itself or only raises something for a person, the Admin block that shows it, what the steward can click and what that click writes, when the item clears, and whether it reaches a user's screen.
 
@@ -101,7 +101,7 @@ After the per-thesis loop, the nightly pass runs its scans (the order is the `ni
 | Missing close loud | Still missing after a pass for a later session | Loud on the Overview; never paged | `MC_SCAN` |
 | Short night | More than 10% of the judged companies have no close at the run | Loud the same night: Nightly issues, the run row, the cron verdict unhealthy; never paged | `MC_SCAN` |
 | Closes from Massive.com loud | More than 10% of the judged companies' closes came from Massive.com | A loud line on the Overview and in Nightly issues; never paged, never the verdict | `MC_SCAN` |
-| Cross-check disagree | Log ratio past the tolerance and a gap of more than a cent | A `disagree` row on Record freshness until that night's stored close agrees; never paged | `XC_SCAN` |
+| Cross-check disagree | Log ratio past the tolerance and a gap of more than a cent | A `disagree` row on Record freshness until that night's stored close agrees (for a protected Massive.com bar, with `price_protect_massive` on, until Yahoo's newest recorded close agrees); never paged | `XC_SCAN` |
 | Rename verified | Enough shared dates, median ratio near 1 | Recommended on Price feed repairs | `RP_SCAN` |
 | Auto-adopt | Pinned by the refresh, 20 or more shared bars at x1.000, no earlier auto-adopt row for the name | Adopted, undoable, no page | `AA_SCAN` |
 | Owed link row | No link, no acknowledgment, not quiet by report age or own history | Loud; a new one pages once | `SC_SCAN` |

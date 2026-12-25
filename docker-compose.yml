@@ -144,6 +144,9 @@ services:
       ALPHADECK_PRICE_GAP_FILL: ${ALPHADECK_PRICE_GAP_FILL:-tonight}
       ALPHADECK_PRICE_GAP_FILL_SPLIT_SESSIONS: ${ALPHADECK_PRICE_GAP_FILL_SPLIT_SESSIONS:-20}
       ALPHADECK_PRICE_GAP_FILL_MAX_NAMES: ${ALPHADECK_PRICE_GAP_FILL_MAX_NAMES:-10}
+      # Keep a bar stored from Massive.com when Yahoo answers later. KEEP false until protected bars are rescaled
+      # with a split (backend/domain/settings.py says why); the SAME one on the cron sidecar below.
+      ALPHADECK_PRICE_PROTECT_MASSIVE: ${ALPHADECK_PRICE_PROTECT_MASSIVE:-false}
       # Optional discovery BACKSTOP caps, PER TIER, exposed for tuning: SIGNAL terms enumerate DEEP (a seed hit
       # places a name; unset -> 5000) and BROAD terms SHALLOW (collision-prone, corroboration only; unset ->
       # 1000). NOT recall limiters — only a pathological-keyword bound; speed comes from the parallel EFTS
@@ -448,6 +451,8 @@ services:
       ALPHADECK_PRICE_GAP_FILL: ${ALPHADECK_PRICE_GAP_FILL:-tonight}
       ALPHADECK_PRICE_GAP_FILL_SPLIT_SESSIONS: ${ALPHADECK_PRICE_GAP_FILL_SPLIT_SESSIONS:-20}
       ALPHADECK_PRICE_GAP_FILL_MAX_NAMES: ${ALPHADECK_PRICE_GAP_FILL_MAX_NAMES:-10}
+      # Keep false: the SAME switch as the backend's (see there).
+      ALPHADECK_PRICE_PROTECT_MASSIVE: ${ALPHADECK_PRICE_PROTECT_MASSIVE:-false}
       # The SAME one host variable the backend reads (see its block above) — the sidecar's shell fires
       # RUN_AT on this container's TZ while `pipeline.daily` derives the as-of and the guard's cutoff from
       # ALPHADECK_MARKET_TZ, so the two MUST come from one name or the night the shell fires for and the

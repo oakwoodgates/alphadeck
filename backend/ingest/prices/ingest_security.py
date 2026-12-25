@@ -2,9 +2,9 @@
 
 Appends bars newer than the latest stored one; an overlap bar the vendor restated gets a new
 version (``restatement``; a revert is held until a later pull agrees). Only settled, session-dated
-bars are written. Fresh bars before a split in force go on the store's scale (``split_normalize``),
+bars are written. Bars before a split in force go on the store's scale (``split_normalize``),
 and pre-split writes land all-or-nothing at one stamp (``_guard``). A ``gap_source`` fills a
-missing vendor close from Massive.com (``gap_fill``).
+missing close from Massive.com (``gap_fill``; protection: ``vendor_read``).
 """
 
 from __future__ import annotations
@@ -53,6 +53,7 @@ from ingest.prices.split_normalize import (
     ScaleUnread,
     normalize,
 )
+from ingest.prices.vendor_read import protected_closes, record_vendor_reads
 from pipeline import split_repair as sr
 from repositories import split_repo
 
@@ -283,6 +284,10 @@ def ingest_bars_for_security(
     # and the held-revert covered dates. Fail-open: a Massive.com fault costs only the fill.
     vendor = fresh
     fill, fill_error = plan_fills(gap_source, fresh, stored, listed, symbol=price_symbol, now=now)
+    # a protected session's vendor bar leaves the write path here: BEFORE the normalizer, so a first night
+    # rescales the stored bar with the rest of the company (``Normalized.from_store``)
+    if protected := protected_closes(conn, sec.id, tenant_id=tenant_id):
+        fresh = [r for r in fresh if r["d"] not in protected]
     if fill.fills:
         fresh = sorted([*fresh, *(f.bar() for f in fill.fills)], key=lambda r: r["d"])
     norm: Normalized | None = None
@@ -305,11 +310,11 @@ def ingest_bars_for_security(
     tail_rows = [r for r in fresh if last is None or r["d"] > last]
     overlap_rows: list[dict] = []
     held = 0
+    refreshed = force_refresh and allow_live
     filled_dates = {f.d for f in fill.fills}
     if last is not None and any(r["d"] <= last for r in vendor):
         own = [r for r in fresh if r["d"] not in filled_dates]  # the vendor's bars, normalized
-        plan = plan_overlap(fresh, stored, last=last, window_rows=own)
-        refreshed = force_refresh and allow_live
+        plan = plan_overlap(fresh, stored, last=last, window_rows=vendor)
         old: list[dict] = []
         if plan.old or refreshed:
             old, held = _resolve_older(
@@ -365,11 +370,15 @@ def ingest_bars_for_security(
     reversioned = ingest_prices(conn, sec.id, overlap_rows, tenant_id=tenant_id)
     if guarded is not None and guarded.stamped:
         # one stamp per company per pass: what the provenance file names (``--revoke STAMP`` puts it back)
-        ingest_prices(conn, sec.id, guarded.stamped, tenant_id=tenant_id, recorded_at=stamp)
+        ingest_prices(
+            conn, sec.id, guarded.stamped, tenant_id=tenant_id, recorded_at=stamp, rescale=True
+        )
         appended += sum(1 for r in guarded.stamped if last is None or r["d"] > last)
         reversioned += sum(1 for r in guarded.stamped if last is not None and r["d"] <= last)
     if fill.fills:
         record_fills(conn, sec.id, fill.fills, tenant_id=tenant_id)
+    if refreshed:  # a cached answer is not a new one
+        record_vendor_reads(conn, sec.id, vendor, tenant_id=tenant_id)
 
     return BarsResult(
         appended,

@@ -899,12 +899,21 @@ def tapes_at(
     """
     with conn.cursor() as cur:
         cur.execute(
-            "SELECT p.d, p.close, p.volume, p.recorded_at, EXISTS (SELECT 1 FROM price_bar_fill f "
+            "SELECT p.d, p.close, p.volume, p.recorded_at, p.id, false AS beside, EXISTS (SELECT 1 FROM price_bar_fill f "
             "WHERE f.tenant_id = p.tenant_id AND f.security_id = p.security_id AND f.d = p.d "
             "AND f.bar_recorded_at = p.recorded_at) AS filled FROM fact_price_eod p "
-            "WHERE p.tenant_id = %s AND p.security_id = %s AND p.d BETWEEN %s AND %s "
-            "ORDER BY p.d, p.recorded_at, p.id",
-            (tenant_id, security_id, session - timedelta(days=_TAPE_PRIOR_MAX_DAYS), session),
+            "WHERE p.tenant_id = %(t)s AND p.security_id = %(s)s AND p.d BETWEEN %(lo)s AND %(hi)s "
+            # Yahoo's answers kept beside a protected Massive.com bar: its own prints, never the stored bar
+            "UNION ALL SELECT r.d, r.close, r.volume, r.recorded_at, r.id, true, false "
+            "FROM price_bar_vendor_read r WHERE r.tenant_id = %(t)s AND r.security_id = %(s)s "
+            "AND r.d BETWEEN %(lo)s AND %(hi)s AND r.close IS NOT NULL "
+            "ORDER BY d, recorded_at, id",
+            {
+                "t": tenant_id,
+                "s": security_id,
+                "lo": session - timedelta(days=_TAPE_PRIOR_MAX_DAYS),
+                "hi": session,
+            },
         )
         rows = cur.fetchall()
     first: dict[date, dict[str, Any]] = {}
@@ -912,7 +921,8 @@ def tapes_at(
     for r in rows:
         if not r["filled"] and r["d"] not in first:
             first[r["d"]] = r
-        newest[r["d"]] = r
+        if not r["beside"]:
+            newest[r["d"]] = r
 
     def tape(by_day: dict[date, dict[str, Any]]) -> TapeEvidence | None:
         bar = by_day.get(session)

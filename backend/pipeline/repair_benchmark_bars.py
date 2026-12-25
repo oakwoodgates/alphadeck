@@ -15,7 +15,7 @@ import json
 import logging
 import tempfile
 from collections.abc import Iterable, Sequence
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from datetime import date, datetime, timezone
 from pathlib import Path
 from typing import Any
@@ -32,6 +32,7 @@ from ingest.prices.ingest_security import _moved
 from ingest.prices.settle import is_settled, settle_instant
 from ingest.prices.source import DEFAULT_RANGE as NIGHTLY_RANGE
 from ingest.prices.source import PriceSource, YahooPriceSource
+from ingest.prices.vendor_read import protected_closes
 from pipeline.ingest_benchmarks import DEFAULT_RANGE
 from pipeline.run_lock import EXIT_ALREADY_RUNNING, PassAlreadyRunning, acquire_repair_lock
 from repositories import data_repair_repo
@@ -53,7 +54,17 @@ NO_STORED_BAR = "no_stored_bar"
 # BASIS_DIFFERS: the bar differs, but a NEIGHBOR's stored close disagrees with the vendor's too — the vendor
 # tape is on another basis (a split re-base); appending would plant a mixed-basis bar, so it is skipped.
 BASIS_DIFFERS = "basis_differs"
-ACTIONS: tuple[str, ...] = (APPEND, MATCHES, NO_VENDOR_BAR, NO_STORED_BAR, BASIS_DIFFERS)
+# PROTECTED: the bar differs, but it is a protected Massive.com bar (``ingest/prices/vendor_read.py``), which
+# the vendor's never replaces.
+PROTECTED = "protected"
+ACTIONS: tuple[str, ...] = (
+    APPEND,
+    MATCHES,
+    NO_VENDOR_BAR,
+    NO_STORED_BAR,
+    BASIS_DIFFERS,
+    PROTECTED,
+)
 
 # The basis check (module docstring): neighbors within this many calendar days, and the relative close gap
 # above which a neighbor says "another basis". 5%: a split moves every bar by its factor (>= 25% for 5:4),
@@ -430,7 +441,11 @@ def _run(
                 continue  # quiet: listed under fetch_errors; --apply then writes nothing
             bars = vendor[t.symbol]
             stored = stored_versions(conn, t.security_id, t.dates, tenant_id=tenant_id)
-            planned = plan_repairs(t.ticker, t.security_id, t.dates, vendor=bars, stored=stored)
+            kept = protected_closes(conn, t.security_id, tenant_id=tenant_id)
+            planned = [
+                replace(b, action=PROTECTED) if b.action == APPEND and b.d in kept else b
+                for b in plan_repairs(t.ticker, t.security_id, t.dates, vendor=bars, stored=stored)
+            ]
             # the BASIS check: a bar to append whose neighbors disagree with the vendor is another basis
             near = {
                 b.d: neighbor_dates(b.d, bars, exclude=t.dates)
@@ -597,6 +612,9 @@ def report(result: RepairResult) -> None:
                 f"differs ({', '.join(b.changed)}), but the vendor tape is on ANOTHER BASIS around it "
                 f"({b.basis}) — a split re-base? skipped, never appended (repair the basis first)"
             ),
+            PROTECTED: (
+                f"differs ({', '.join(b.changed)}), but the stored bar is Massive.com's and protected: kept"
+            ),
         }[b.action]
         note = result.limited(b)
         if note:
@@ -618,12 +636,13 @@ def report(result: RepairResult) -> None:
     n = result.appended if result.applied else result.count(APPEND)
     stamp = f" · recorded_at {result.recorded_at.isoformat()}" if result.recorded_at else ""
     basis = f" · basis differs {result.count(BASIS_DIFFERS)}" if result.count(BASIS_DIFFERS) else ""
+    kept = f" · protected {result.count(PROTECTED)}" if result.count(PROTECTED) else ""
     known = sum(1 for b in result.bars if result.limited(b))
     limited = f" ({known} a known feed limitation)" if known else ""
     print(
         f"SUMMARY: {verb} {n} · matches {result.count(MATCHES)} · no vendor bar "
         f"{result.count(NO_VENDOR_BAR)}{limited} · no stored bar {result.count(NO_STORED_BAR)}"
-        f"{basis}{stamp}"
+        f"{basis}{kept}{stamp}"
     )
 
 

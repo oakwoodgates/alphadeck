@@ -170,6 +170,8 @@ the open findings and writes the ones still true to the artifact's `tape_crossch
   later revises that close, the finding does not see it; reading it again would cost one request per session.
 - A disagreement found by Yahoo's last price stays until Yahoo's own close is stored and agrees; the fill's close, which
   is Massive.com's, never settles it.
+- While Massive.com's bars are protected ([INGEST](INGEST.md), "Protecting a Massive.com bar"), Yahoo's newest
+  recorded close stands in for the stored one, and one that disagrees joins the list even if no earlier night found it.
 - A close that arrives wrong turns a `vendor_gap` into a `disagree`. A stopped tape is one finding, under its first
   night; if the tape resumes without filling that night it becomes a `vendor_gap`.
 - A finding stays when its company leaves every basket, and no click closes it. A failed re-check keeps every finding

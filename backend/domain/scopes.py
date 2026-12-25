@@ -58,6 +58,7 @@ SCOPE_OF: dict[str, Scope] = {
     "security_ticker_change": Scope.DATA,
     "price_restatement_hold": Scope.DATA,
     "price_bar_fill": Scope.DATA,
+    "price_bar_vendor_read": Scope.DATA,
     "insider_amendment": Scope.DATA,
     "insider_amendment_link": Scope.DATA,
     "insider_amendment_decision": Scope.DATA,

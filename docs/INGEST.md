@@ -15,7 +15,7 @@ freshness: [DATA_SOURCES](DATA_SOURCES.md).
 | The per-thesis walk, the legs, `NameResult` | `pipeline/ingest_thesis.py` |
 | Concurrent fetch ahead of the serial writer | `pipeline/fetch_ahead.py` |
 | Form 4, 4/A, 8-K, 13D/G, filing index | `ingest/edgar/` (`form4.py`, `form4a.py`, `form8k.py`, `schedule13.py`, `submissions.py`) |
-| Price leg | `ingest/prices/ingest_security.py`, `source.py`, `settle.py`, `split_normalize.py`, `restatement.py` |
+| Price leg | `ingest/prices/ingest_security.py`, `source.py`, `settle.py`, `split_normalize.py`, `restatement.py`, `vendor_read.py` |
 | Benchmark tape | `pipeline/ingest_benchmarks.py` |
 | Fund shares | `ingest/funds/` |
 | Fundamentals | `ingest/fundamentals.py`, `ingest/edgar/companyfacts_gate.py`, `pipeline/ingest_fundamentals.py` |
@@ -132,7 +132,8 @@ sits behind `ingest/prices/source.py`'s `PriceSource` ([DATA_SOURCES](DATA_SOURC
    leaves a tape already `tape_stale_days` old to the steward: one new bar would clear the stopped-tape flag over
    a hole. A company whose Yahoo pull fails outright is not filled: the leg fails first. A vendor or
    stored bar is never replaced. Each fill's provenance is a `price_bar_fill` row (migration 0217), never split
-   evidence; a later vendor close re-versions it in step 5. Tonight's session reads the nightly's grouped day;
+   evidence; a later vendor close re-versions it in step 5, unless it is protected
+   ([below](#protecting-a-massivecom-bar)). Tonight's session reads the nightly's grouped day;
    an older one is one range read, at most `price_gap_fill_max_names` a night, the rest deferred. Admin counts
    tonight's fills ([FEED_MONITORS](FEED_MONITORS.md), "Missing closes"). A session whose
    Massive.com row cannot be read stays empty and is a `price_fill_unread` row on Admin's Skipped filings card.
@@ -181,6 +182,38 @@ Scoreboard's IWM comparison and the dashboards, never a call.
 Fundamentals are stamped at the database clock once per company batch and dated by their filing; the table's
 natural key is one version per filing plus re-parses (migrations 0057, 0060), and
 `db/bitemporal.first_knowable_versions` picks the latest filing. Rules: [DATA_SOURCES](DATA_SOURCES.md).
+
+### Protecting a Massive.com bar
+
+`price_protect_massive` (off) makes a session stored from Massive.com keep that bar. A session is protected while
+the switch is on and its newest stored version has a `price_bar_fill` row, at any age, fills made before the switch
+included (`vendor_read.protected_closes`). Its whole bar stays Massive.com's.
+
+**Keep it off until protected bars are rescaled with a split.** When Yahoo re-bases its history around a split, a
+protected bar can stay on the old scale: under x1.8 it is left as a step inside the tape, and from there to x3 the
+guard of step 6 refuses the company's whole pre-split history every night. At x3 or more the first night rescales it
+from the store, but the new version has no fill row, so the session is no longer protected and Yahoo's next
+restatement replaces it.
+
+- **Yahoo's answer** leaves the pull before step 4 and is appended to `price_bar_vendor_read` (migration 0245): one
+  row the first time a live pull covers the session (a null close when Yahoo had none), then one only when its close
+  or volume moves past step 5's older-bar tolerances. The row holds the numbers and the Massive.com close they were
+  read against, never a verdict.
+- **Who reads it.** Split evidence reads Yahoo's first print (`detect_splits.tape_at` and its siblings,
+  `backfill_splits.tapes_at`). The tape cross-check judges the newest one and carries a disagreement until it agrees
+  ([FEED_MONITORS](FEED_MONITORS.md), "The tape cross-check").
+- **Where it is enforced.** `eod_loader.ingest_prices`, the one writer of `fact_price_eod`, raises `ProtectedBar` for
+  a row that would replace a protected bar, unless the caller passes `rescale`. The callers:
+
+| Writer | A protected bar |
+|---|---|
+| The price leg: nightly, `pipeline.ingest_thesis`, onboarding and the fast lane, the Workbench pull, `pipeline.fill_price_gaps` | Kept; only a live re-pull records Yahoo's answer. A split's first night rescales it |
+| The benchmark leg (`pipeline.ingest_benchmarks`) | Kept, Yahoo's answer recorded |
+| `pipeline.repair_benchmark_bars` | Kept, reported `protected` |
+| `pipeline.seed` | Never reached: it adds only dates with no bar |
+| `pipeline.repair_split_basis`, its `--revoke` included | **Can overwrite it**: with the stored bar on another scale, or the prior values, never with Yahoo's. The session is then no longer protected |
+
+`pipeline.dedup_identical_versions` writes no price; it deletes a version equal to the one before it.
 
 ### Cold names (onboarding)
 
@@ -288,6 +321,7 @@ it leads to stay append-only.
 | `ALPHADECK_INGEST_LOCK_WAIT_S` | `domain/settings.py` | No |
 | `ALPHADECK_ONBOARD_*` (fast lane, window, batch, daily cap, attempts, nightly window and cap) | `domain/settings.py` | No |
 | `ALPHADECK_PRICE_GAP_FILL` (`tonight`, `split`, `all`, `off`), `_SPLIT_SESSIONS` (20), `_MAX_NAMES` (10) | `domain/settings.py` | Yes (backend, cron) |
+| `ALPHADECK_PRICE_PROTECT_MASSIVE` (false; [keep it off](#protecting-a-massivecom-bar)) | `domain/settings.py` | Yes (backend, cron) |
 
 ## Known limits
 

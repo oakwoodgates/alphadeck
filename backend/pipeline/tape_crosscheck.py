@@ -4,8 +4,8 @@ A monitor, never a writer. Where Massive.com traded, Yahoo's close, else its las
 disagrees, or it has neither (one source). ``no_trade`` = only Yahoo has a close; ``vendor_gap``, beside the
 class = no stored bar. No file: not checked.
 
-A disagreement, vendor gap or stopped tape that traded is carried in the run artifacts until the stored
-close agrees.
+A disagreement, vendor gap or stopped tape that traded is carried until the stored close, or Yahoo's
+beside a protected bar, agrees.
 """
 
 from __future__ import annotations
@@ -44,7 +44,7 @@ from ingest.massive_bars import (
 )
 from ingest.prices.gap_fill import SCOPE_OFF
 from ingest.prices.source import VendorAnswer
-from pipeline.missing_closes import candidates_of, fmt_day
+from pipeline.missing_closes import candidates_of, fmt_day, is_otc
 
 STATUS_ON = "on"
 STATUS_OFF = "off"
@@ -590,19 +590,27 @@ def recheck(
     listed: Mapping[UUID, Sequence[ListedSplit]],
     tolerance: float,
     filled: Collection[tuple[UUID, date]] = (),
+    yahoo: Mapping[tuple[UUID, date], Decimal] | None = None,
 ) -> tuple[OpenFinding, ...]:
-    """Those still true: one leaves only when its session's stored close agrees with Massive.com's.
-    ``stored`` = the newest close per (company, session); ``edges`` = each company's newest session; ``filled``
-    = the pairs Massive.com's own close fills, which never settles a ``by_quote`` row. A close that arrived
-    wrong becomes a disagreement; a tape that resumed past the hole, a vendor gap.
+    """Those still true: one leaves only when its session's close agrees with Massive.com's. ``stored`` = the
+    newest close per (company, session); ``edges`` = each company's newest session; ``filled`` = the pairs
+    Massive.com's own close fills, which never settles a ``by_quote`` row; ``yahoo`` = Yahoo's newest recorded
+    close, judged in a protected fill's place.
     """
     out: list[OpenFinding] = []
     for f in findings:
         splits = list(listed.get(f.security_id, ()))
         k = scale_after(splits, f.session, through=max(asof, f.session))
         theirs = float(_scaled(Decimal(repr(f.raw)), k))
-        close = stored.get((f.security_id, f.session))
-        if f.by_quote and (close is None or (f.security_id, f.session) in filled):
+        pair = (f.security_id, f.session)
+        close = stored.get(pair)
+        beside = (yahoo or {}).get(pair) if pair in filled else None
+        if beside is not None:
+            # Yahoo may have answered before or after it re-based for a split since: either scale agrees
+            if k != 1 and not _disagrees(float(beside), f.raw, tolerance)[0]:
+                continue  # quiet: Yahoo's answer agrees as traded, which closes the finding
+            close = beside
+        elif f.by_quote and (close is None or pair in filled):
             # Yahoo has still sent no close of its own; its last price follows the scale by the ratio
             out.append(
                 replace(f, massive=theirs, ours=theirs * f.ratio if f.ratio is not None else f.ours)
@@ -626,7 +634,7 @@ def recheck(
         ours = float(close)
         off, ratio = _disagrees(ours, theirs, tolerance)
         if not off:
-            continue  # quiet: the stored close now agrees, which closes the finding
+            continue  # quiet: the close judged now agrees, which closes the finding
         hit = _shaped(ratio, splits) if ratio is not None else None
         out.append(
             replace(
@@ -788,6 +796,54 @@ def read_carried_facts(
     return stored, filled, edges, _read_splits(conn, tenant_id=tenant_id, ids=ids)
 
 
+# Yahoo's newest priced answer per session kept beside a Massive.com bar, with the fill it was read against
+_BESIDE_SQL = """
+    SELECT r.security_id, r.d, r.close, r.massive_close, f.raw_close, f.raw_volume, f.vendor_symbol,
+           s.ticker, s.exchange
+      FROM (SELECT DISTINCT ON (security_id, d) security_id, d, close, massive_close
+              FROM price_bar_vendor_read
+             WHERE tenant_id = %(tenant_id)s AND close IS NOT NULL
+             ORDER BY security_id, d, recorded_at DESC) r
+      JOIN security_master s ON s.id = r.security_id
+      JOIN LATERAL (SELECT raw_close, raw_volume, vendor_symbol FROM price_bar_fill
+                     WHERE tenant_id = %(tenant_id)s AND security_id = r.security_id AND d = r.d
+                     ORDER BY bar_recorded_at DESC LIMIT 1) f ON true
+"""
+
+
+def read_beside(
+    conn: psycopg.Connection, *, tenant_id: UUID, tolerance: float
+) -> tuple[dict[tuple[UUID, date], Decimal], list[OpenFinding]]:
+    """``(yahoo, disagreeing)``: Yahoo's newest recorded close per protected (company, session), and a finding
+    for each that disagrees with the Massive.com close it was read against. One SELECT."""
+    yahoo: dict[tuple[UUID, date], Decimal] = {}
+    found: list[OpenFinding] = []
+    with conn.cursor() as cur:
+        cur.execute(_BESIDE_SQL, {"tenant_id": tenant_id})
+        rows = cur.fetchall()
+    for r in rows:
+        ours, theirs = float(r["close"]), float(r["massive_close"])
+        yahoo[(r["security_id"], r["d"])] = r["close"]
+        off, ratio = _disagrees(ours, theirs, tolerance)
+        if off:
+            found.append(
+                OpenFinding(
+                    r["security_id"],
+                    r["ticker"],
+                    r["vendor_symbol"],
+                    ours=ours,
+                    massive=theirs,
+                    volume=None if r["raw_volume"] is None else float(r["raw_volume"]),
+                    ratio=ratio,
+                    otc=is_otc(r["exchange"]),
+                    kind=KIND_DISAGREE,
+                    session=r["d"],
+                    raw=theirs if r["raw_close"] is None else float(r["raw_close"]),
+                )
+            )
+    return yahoo, found
+
+
 def _carry(
     out: TapeCrossCheck,
     *,
@@ -796,9 +852,11 @@ def _carry(
     connect: Callable[[], psycopg.Connection],
     payloads: Callable[[], Iterable[Mapping]],
     tolerance: float,
+    protecting: bool,
 ) -> None:
     """Set ``out``'s carried fields: the earlier findings, re-checked, less any this pass made again for the same
-    session. A failed re-check keeps every finding as it was; nothing raises."""
+    session, plus (``protecting``) each recorded Yahoo close that disagrees. A failed re-check keeps every
+    finding as it was; nothing raises."""
     unreadable: list[str] = []
     try:
         findings = open_findings(payloads(), unreadable)
@@ -809,11 +867,23 @@ def _carry(
     findings = [f for f in findings if not (f.session == out.session and f.security_id in tonight)]
     out.carried, out.carried_ok = tuple(findings), True
     out.carried_unreadable = len(unreadable)
-    if findings:
+    if findings or protecting:
         try:
             conn = connect()
             try:
                 conn.read_only = True
+                yahoo: dict[tuple[UUID, date], Decimal] = {}
+                beside: list[OpenFinding] = []
+                if protecting:
+                    yahoo, beside = read_beside(conn, tenant_id=tenant_id, tolerance=tolerance)
+                known = {(f.security_id, f.session) for f in findings}
+                new = {
+                    (f.security_id, f.session)
+                    for f in beside
+                    if (f.security_id, f.session) not in known
+                    and not (f.session == out.session and f.security_id in tonight)
+                }
+                findings += [f for f in beside if (f.security_id, f.session) in new]
                 stored, filled, edges, listed = read_carried_facts(
                     conn, tenant_id=tenant_id, findings=findings
                 )
@@ -821,13 +891,19 @@ def _carry(
             finally:
                 conn.close()
             out.carried = recheck(
-                findings,
+                # a new one stands only while Massive.com's bar is still the stored one
+                [
+                    f
+                    for f in findings
+                    if (p := (f.security_id, f.session)) not in new or p in filled
+                ],
                 asof=asof,
                 stored=stored,
                 edges=edges,
                 listed=listed,
                 tolerance=tolerance,
                 filled=filled,
+                yahoo=yahoo,
             )
         except Exception as e:  # noqa: BLE001  # quiet: in ``carried_error``; all findings stay
             out.carried_error = _fault(e)
@@ -856,10 +932,12 @@ def run_tape_crosscheck(
     clock: Callable[[], float],
     tolerance: float,
     enabled: bool = True,
+    protecting: bool = False,
 ) -> TapeCrossCheck:
     """The nightly unit: judge tonight's session, then re-check the earlier findings in ``payloads`` (the run
-    artifacts, newest-first), which happens even when tonight has no grouped day. ``enabled`` False (the
-    switch) judges nothing, though the price fill may have read the file. A ``--no-live`` pass does neither.
+    artifacts, newest-first), even with no grouped day. ``enabled`` False (the switch) judges nothing tonight.
+    ``protecting`` = Massive.com's bars are protected, so Yahoo's recorded answers are judged too. A
+    ``--no-live`` pass does neither.
     """
     if not enabled:
         grouped = _switched_off(grouped)
@@ -881,6 +959,7 @@ def run_tape_crosscheck(
             connect=connect,
             payloads=payloads,
             tolerance=tolerance,
+            protecting=protecting,
         )
     return out
 
