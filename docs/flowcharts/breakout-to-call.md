@@ -1,6 +1,6 @@
 # Volume breakout to call flowchart
 
-> **Code changed since last check** (verified 2026-12-25). Changed since then: `backend/pipeline/daily.py`. Re-check this chart against the code before trusting it (`docs/flowcharts/README.md`, "Re-verify a chart").
+> **Verified against code, 2026-12-25.** The 33 backend files this chart cites are unchanged since that check (docstrings, comments and whitespace aside).
 
 How a volume breakout on one basket member becomes a call, traced from the code: the settled end-of-day bars a detector reads, the three detectors that supply the confirmation key, the convictions it needs on the same name, the risks that withhold or de-arm it, the member call and the card it rolls into, and the record and the push. Read this companion beside the interactive chart, [breakout-to-call.html](./breakout-to-call.html); the owning docs are `docs/CALL_LOGIC.md` and `docs/DETECTORS.md`.
 
@@ -163,6 +163,7 @@ How a volume breakout on one basket member becomes (or does not become) an Armed
 
 ## Known limits
 
+- Both breakout detectors pass over a bar, with no trace, when the close 10 bars before it is zero or less (or every close in its 8-bar base is): the test stops a divide by zero (`signals/volume_breakout.py`, `signals/breakdown.py`). The Yahoo reader refuses a close of zero or less, so one is no longer stored from Yahoo (the `price-data` chart); prod held none when that guard was added.
 - A breakout stays Key 2 for its whole window even after price falls back under its base; only a flip entry is de-armed for that (`breakdown_flip`). A core entry rides through it until the 200-day break.
 - On a volume-backed breakout the volume leg of the score is always full (`vol_ratio / 1.5` capped at 1, and volume-backed means `vol_ratio >= 1.5`), so volume above the gate adds nothing to the score.
 - The laggard treats any `technical_breakout`, the 52-week one included, as the leader, and anchors on the freshest leader date across the basket; a laggard anchored on a breakout older than 15 days is emitted and then dropped by the live filter.
