@@ -17,6 +17,7 @@ from uuid import UUID
 import pytest
 
 from domain import data_flags as m
+from domain.splits import price_factor
 from pipeline import data_flags as df
 from pipeline.split_basis import BarVersion, TapeBar, flap_findings
 from skips.kinds import (
@@ -641,6 +642,33 @@ def test_a_damaged_repair_record_is_reported_each_read_and_never_hides_the_other
         }
     clean = SkipTally()
     assert df.repair_corrections(tmp_path / "never-ran", clean) == {} and not clean.rows()
+
+
+def _two_splits(sid: UUID, factor: object) -> dict:
+    """A bar that lacked only the newer of two splits. The bar is credited to that one only when its factor reads
+    right; any other number falls back to the older."""
+    old = {"key_date": "2099-01-10", "effective_date": "2099-01-10", "factor": "10"}
+    new = {"key_date": "2099-01-20", "effective_date": "2099-01-20", "factor": factor}
+    bar = {"d": "2099-01-05", "label": "raw", "factor": f"x{factor}"}
+    return {"security_id": str(sid), "splits": [old, new], "bars": [bar]}
+
+
+@pytest.mark.parametrize("bad", ["", None, "0", "0/6", "-5/6", "5/0", "nan", "inf", "five"])
+def test_a_split_factor_reads_as_the_repair_writes_it_and_an_unreadable_one_is_reported(
+    tmp_path, bad
+):
+    ratios = [("5", "6", "5/6"), ("28.5", "1", "57/2"), ("16", "1", "16")]
+    companies = []
+    for i, (old, new, text) in enumerate(ratios, start=10):
+        factor = price_factor(Decimal(old), Decimal(new))
+        assert str(factor) == text and df._split_factor(text) == float(factor)
+        companies.append(_two_splits(UUID(int=i), text))
+    companies.insert(1, _two_splits(_B, bad))
+    root = _repairs(tmp_path, **{"20990203T180000Z": _repair(*companies)})
+    tally = SkipTally()
+    out = df.repair_corrections(root, tally)
+    assert set(out) == {(str(UUID(int=i)), date(2099, 1, 20)) for i in (10, 11, 12)}
+    assert [(u.kind, u.security_id) for u in tally.rows()] == [(FLAG_SPLIT_FIX_UNREAD, _B)]
 
 
 def test_a_malformed_first_night_entry_is_reported_and_a_no_live_pass_is_not():
