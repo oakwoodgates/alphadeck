@@ -335,7 +335,7 @@ def _company_corrections(comp: Mapping[str, Any], on: date) -> dict[tuple[str, d
     """One company's corrections in a repair record; raises on a malformed one."""
     sid = str(comp["security_id"])
     splits = [
-        (_day(s["key_date"]), _day(s["effective_date"]), float(s["factor"]))
+        (_day(s["key_date"]), _day(s["effective_date"]), _split_factor(s["factor"]))
         for s in comp.get("splits") or []
     ]
     hits: dict[date, list[str]] = defaultdict(list)
@@ -350,8 +350,17 @@ def _company_corrections(comp: Mapping[str, Any], on: date) -> dict[tuple[str, d
     }
 
 
+def _split_factor(v: Any) -> float:
+    """A listed split's factor as the repair writes it (an exact ratio: "16", "5/6"); raises when it is not a
+    positive number."""
+    f = _factor_of(str(v))
+    if f is None or not math.isfinite(f) or f <= 0:
+        raise ValueError(f"unreadable split factor {v!r}")
+    return f
+
+
 def _factor_of(text: str) -> float | None:
-    """The repair's per-bar correction ("x16", "x4/25", "x1.0441") as a number, or None."""
+    """A repair record's factor text ("x16", "x4/25", "x1.0441", "5/6") as a number, or None."""
     t = text.strip().lstrip("x")
     try:
         if "/" in t:
@@ -359,7 +368,7 @@ def _factor_of(text: str) -> float | None:
             return float(a) / float(b)
         return float(t)
     except (ValueError, ZeroDivisionError):
-        return None  # quiet: the bar is credited to the first split after it
+        return None  # quiet: a bar goes to the first split after it, a split is reported unread
 
 
 def _corrected_splits(
