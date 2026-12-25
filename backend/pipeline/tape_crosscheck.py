@@ -590,13 +590,12 @@ def recheck(
     listed: Mapping[UUID, Sequence[ListedSplit]],
     tolerance: float,
     filled: Collection[tuple[UUID, date]] = (),
-    yahoo: Mapping[tuple[UUID, date], Decimal] | None = None,
+    yahoo: Mapping[tuple[UUID, date], tuple[Decimal, Decimal]] | None = None,
 ) -> tuple[OpenFinding, ...]:
     """Those still true: one leaves only when its session's close agrees with Massive.com's. ``stored`` = the
     newest close per (company, session); ``edges`` = each company's newest session; ``filled`` = the pairs
-    Massive.com's own close fills, which never settles a ``by_quote`` row; ``yahoo`` = Yahoo's newest recorded
-    close, judged in a protected fill's place.
-    """
+    Massive.com fills, which never settle a ``by_quote`` row; ``yahoo`` = the newest recorded (Yahoo,
+    Massive.com) closes, on one scale, judged in a fill's place."""
     out: list[OpenFinding] = []
     for f in findings:
         splits = list(listed.get(f.security_id, ()))
@@ -606,17 +605,15 @@ def recheck(
         close = stored.get(pair)
         beside = (yahoo or {}).get(pair) if pair in filled else None
         if beside is not None:
-            # Yahoo may have answered before or after it re-based for a split since: either scale agrees
-            if k != 1 and not _disagrees(float(beside), f.raw, tolerance)[0]:
-                continue  # quiet: Yahoo's answer agrees as traded, which closes the finding
-            close = beside
+            off, ratio = _disagrees(float(beside[0]), float(beside[1]), tolerance)
+            ours = theirs * ratio if ratio is not None else float(beside[0])
         elif f.by_quote and (close is None or pair in filled):
             # Yahoo has still sent no close of its own; its last price follows the scale by the ratio
             out.append(
                 replace(f, massive=theirs, ours=theirs * f.ratio if f.ratio is not None else f.ours)
             )
             continue  # quiet: still open, and kept in the list above
-        if close is None:
+        if beside is None and close is None:
             edge = edges.get(f.security_id)
             still = f.kind == KIND_STOPPED and (edge is None or edge <= f.session)
             out.append(
@@ -631,8 +628,9 @@ def recheck(
                 )
             )
             continue  # quiet: still open, and kept in the list above
-        ours = float(close)
-        off, ratio = _disagrees(ours, theirs, tolerance)
+        if beside is None:
+            ours = float(close)
+            off, ratio = _disagrees(ours, theirs, tolerance)
         if not off:
             continue  # quiet: the close judged now agrees, which closes the finding
         hit = _shaped(ratio, splits) if ratio is not None else None
@@ -813,17 +811,17 @@ _BESIDE_SQL = """
 
 def read_beside(
     conn: psycopg.Connection, *, tenant_id: UUID, tolerance: float
-) -> tuple[dict[tuple[UUID, date], Decimal], list[OpenFinding]]:
-    """``(yahoo, disagreeing)``: Yahoo's newest recorded close per protected (company, session), and a finding
-    for each that disagrees with the Massive.com close it was read against. One SELECT."""
-    yahoo: dict[tuple[UUID, date], Decimal] = {}
+) -> tuple[dict[tuple[UUID, date], tuple[Decimal, Decimal]], list[OpenFinding]]:
+    """``(yahoo, disagreeing)``: Yahoo's newest recorded close per protected (company, session) with the
+    Massive.com close beside it, and a finding for each pair that disagrees. One SELECT."""
+    yahoo: dict[tuple[UUID, date], tuple[Decimal, Decimal]] = {}
     found: list[OpenFinding] = []
     with conn.cursor() as cur:
         cur.execute(_BESIDE_SQL, {"tenant_id": tenant_id})
         rows = cur.fetchall()
     for r in rows:
         ours, theirs = float(r["close"]), float(r["massive_close"])
-        yahoo[(r["security_id"], r["d"])] = r["close"]
+        yahoo[(r["security_id"], r["d"])] = (r["close"], r["massive_close"])
         off, ratio = _disagrees(ours, theirs, tolerance)
         if off:
             found.append(
@@ -872,7 +870,7 @@ def _carry(
             conn = connect()
             try:
                 conn.read_only = True
-                yahoo: dict[tuple[UUID, date], Decimal] = {}
+                yahoo: dict[tuple[UUID, date], tuple[Decimal, Decimal]] = {}
                 beside: list[OpenFinding] = []
                 if protecting:
                     yahoo, beside = read_beside(conn, tenant_id=tenant_id, tolerance=tolerance)

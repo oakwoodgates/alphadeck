@@ -36,6 +36,7 @@ SPAC_ITEMS_UNREAD = "spac_items_unread"
 FUND_SHARES_BACKUP = "fund_shares_backup"
 PRICE_FILL_UNREAD = "price_fill_unread"
 PRICE_SCALE_UNREAD = "price_scale_unread"
+PRICE_PROTECTED_SCALE = "price_protected_scale"
 REVENUE_Q4_REJECTED = "revenue_q4_rejected"
 SHARE_ROW_UNREAD = "share_row_unread"
 DISCOVERY_NO_ENTRY = "discovery_no_entry"
@@ -188,6 +189,16 @@ KINDS: dict[str, SkipKind] = {
             "Nothing showed whether the price feed had already adjusted these days for the split, so they were "
             "taken as served. Compare the company's chart across the split. The row can leave this list "
             "the next night without the prices having been checked.",
+            LOSS,
+            RUN_REPORT,
+            NIGHTLY_ISSUES,
+        ),
+        _kind(
+            PRICE_PROTECTED_SCALE,
+            "Massive.com prices kept without settling a split's scale",
+            "A price kept from Massive.com stands beside history that may have been adjusted for a split, and it "
+            "was left as it is, or Yahoo's own price for that day was not recorded. Check the company's split "
+            "list and its chart. It is checked again every night. One that stays on this list needs the operator's split repair.",
             LOSS,
             RUN_REPORT,
             NIGHTLY_ISSUES,

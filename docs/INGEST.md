@@ -189,29 +189,66 @@ natural key is one version per filing plus re-parses (migrations 0057, 0060), an
 the switch is on and its newest stored version has a `price_bar_fill` row, at any age, fills made before the switch
 included (`vendor_read.protected_closes`). Its whole bar stays Massive.com's.
 
-**Keep it off until protected bars are rescaled with a split.** When Yahoo re-bases its history around a split, a
-protected bar can stay on the old scale: under x1.8 it is left as a step inside the tape, and from there to x3 the
-guard of step 6 refuses the company's whole pre-split history every night. At x3 or more the first night rescales it
-from the store, but the new version has no fill row, so the session is no longer protected and Yahoo's next
-restatement replaces it.
+**A split moves it with its history** (`ingest/prices/protected_scale.py`), and it stays protected. What the bar
+lacks is exact: the splits in force after it, less the ones its fill row's `factor` carries. Only such a listed
+factor is ever applied, and only an observed move applies it:
+
+- A first night of x3 or more moves the whole company, these bars with it.
+- Otherwise a move is one series read against itself over time: an unprotected neighbor's close now against its
+  version when the protected bar's current version was stored, or Yahoo's close for the protected session tonight
+  against its last recorded answer. A neighbor that has not moved outweighs Yahoo. Every rescale stores a new version,
+  so the same move is never read twice.
+- The move must be within the vendor's noise (3%) of an exact product of the splits the bar lacks. The readable moves
+  vote, at least three different sessions must agree, and the factor applies to every bar that lacks the same splits.
+- Two series standing a split apart rescale nothing: that is an inference, not a move.
+
+The rescaled bars join step 6's judged set and its one stamp; where no guarded split follows them they land with the
+pass's own writes. Every other bar stays as it is and is counted on the `price_protected_scale` row of Admin's Skipped
+filings card:
+
+| Count (`BarsResult`) | What it means | What clears it |
+|---|---|---|
+| `protected_unlisted` | At least three different sessions share a move of about 5% or more that no listed split explains | Listing the split |
+| `protected_unclear` | The bar lacks a listed split and no observed move says to follow it: Yahoo has not re-based yet, the bar was filled late, Yahoo first priced it after its re-base, or fewer than three sessions can be compared | Yahoo's re-base in the first case; in the others the operator's `pipeline.repair_split_basis`, which can refuse a split as small as 3-for-2 |
+| `protected_revised` | The list no longer has the factor the bar carries, because a split's ratio or first session was corrected. Only a first night still moves it | The list having that factor again, or `--revoke` of the pass that rescaled it, where that left a provenance file |
+| `answers_unscaled` | Yahoo's answer was not recorded: the scale it answered on is not settled, or it made an unlisted move | A later pull that settles it |
+
+Limits:
+
+- Three or more sessions of one series moving together by about a lacked factor read as that split, whatever moved them.
+- A `--revoke` of a nightly rescale is applied again on the next pass while the split is still listed and Yahoo's last
+  recorded answer is from before its re-base. Fix the split list first.
+- When one split's first night and Yahoo's re-base for another fall on the same night, the bar takes the first-night
+  split only and then waits as unclear.
+- A benchmark's protected bar is neither rescaled nor counted when the bars beside it are restated; only the
+  cross-check shows it.
+
+**A rescaled fill keeps its provenance, whatever the switch says.** The first night, the rule above,
+`pipeline.repair_split_basis` and its `--revoke` copy the `price_bar_fill` row to the version they write
+(`vendor_read.carry_fills`), its `factor` multiplied. So split evidence never reads a rescaled Massive.com bar as
+Yahoo's print, and the cross-check never closes a last-price finding because Massive.com agrees with itself. With the
+switch off the stored bars are the same with or without this. A fill rescaled before the copy existed would have no
+row; prod had none on 2026-12-25.
 
 - **Yahoo's answer** leaves the pull before step 4 and is appended to `price_bar_vendor_read` (migration 0245): one
-  row the first time a live pull covers the session (a null close when Yahoo had none), then one only when its close
-  or volume moves past step 5's older-bar tolerances. The row holds the numbers and the Massive.com close they were
-  read against, never a verdict.
+  row the first time a live pull covers the session (a null close when Yahoo had none), then one only when a priced
+  answer, or the Massive.com close beside it, moves past step 5's older-bar tolerances. The row holds the numbers,
+  never a verdict. Its two closes are on one scale, the one Yahoo answered on, so a split since never parts them. An
+  answer whose scale is not settled is left out, counted (`answers_unscaled`) and read again on
+  the next live pull.
 - **Who reads it.** Split evidence reads Yahoo's first print (`detect_splits.tape_at` and its siblings,
-  `backfill_splits.tapes_at`). The tape cross-check judges the newest one and carries a disagreement until it agrees
+  `backfill_splits.tapes_at`). The tape cross-check judges the newest row's two closes and carries a disagreement until it agrees
   ([FEED_MONITORS](FEED_MONITORS.md), "The tape cross-check").
 - **Where it is enforced.** `eod_loader.ingest_prices`, the one writer of `fact_price_eod`, raises `ProtectedBar` for
   a row that would replace a protected bar, unless the caller passes `rescale`. The callers:
 
 | Writer | A protected bar |
 |---|---|
-| The price leg: nightly, `pipeline.ingest_thesis`, onboarding and the fast lane, the Workbench pull, `pipeline.fill_price_gaps` | Kept; only a live re-pull records Yahoo's answer. A split's first night rescales it |
-| The benchmark leg (`pipeline.ingest_benchmarks`) | Kept, Yahoo's answer recorded |
+| The price leg: nightly, `pipeline.ingest_thesis`, onboarding and the fast lane, the Workbench pull, `pipeline.fill_price_gaps` | Kept; only a live re-pull records Yahoo's answer. A split rescales it |
+| The benchmark leg (`pipeline.ingest_benchmarks`) | Kept, Yahoo's answer recorded. Never rescaled: this leg applies no split |
 | `pipeline.repair_benchmark_bars` | Kept, reported `protected` |
 | `pipeline.seed` | Never reached: it adds only dates with no bar |
-| `pipeline.repair_split_basis`, its `--revoke` included | **Can overwrite it**: with the stored bar on another scale, or the prior values, never with Yahoo's. The session is then no longer protected |
+| `pipeline.repair_split_basis`, its `--revoke` included | Rescaled, or put back on its prior values, never replaced by Yahoo's; still protected. A `--revoke` of a write that had replaced a fill makes the bar Massive.com's again |
 
 `pipeline.dedup_identical_versions` writes no price; it deletes a version equal to the one before it.
 
@@ -321,7 +358,7 @@ it leads to stay append-only.
 | `ALPHADECK_INGEST_LOCK_WAIT_S` | `domain/settings.py` | No |
 | `ALPHADECK_ONBOARD_*` (fast lane, window, batch, daily cap, attempts, nightly window and cap) | `domain/settings.py` | No |
 | `ALPHADECK_PRICE_GAP_FILL` (`tonight`, `split`, `all`, `off`), `_SPLIT_SESSIONS` (20), `_MAX_NAMES` (10) | `domain/settings.py` | Yes (backend, cron) |
-| `ALPHADECK_PRICE_PROTECT_MASSIVE` (false; [keep it off](#protecting-a-massivecom-bar)) | `domain/settings.py` | Yes (backend, cron) |
+| `ALPHADECK_PRICE_PROTECT_MASSIVE` (false; [what it does](#protecting-a-massivecom-bar)) | `domain/settings.py` | Yes (backend, cron) |
 
 ## Known limits
 

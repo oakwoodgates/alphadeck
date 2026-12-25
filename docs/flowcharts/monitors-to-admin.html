@@ -13,7 +13,7 @@
 window.FLOWCHART_DATA = {
   verified: {
     date: "2026-12-25",
-    fingerprint: "b0fb1bc2f6563858",
+    fingerprint: "2cbb941c0453e6b6",
     files: {
       "backend/app/routers/admin.py": "9d4a5c2a4766",
       "backend/app/routers/admin_insider_amendments.py": "7d725291b68f",
@@ -27,21 +27,21 @@ window.FLOWCHART_DATA = {
       "backend/pipeline/cron_run_log.py": "0afdc27fe1ea",
       "backend/pipeline/daily.py": "89312847843e",
       "backend/pipeline/data_flags.py": "5ca97bc046ba",
-      "backend/pipeline/detect_splits.py": "7c5199f1dfa5",
+      "backend/pipeline/detect_splits.py": "40edc3bc1a4e",
       "backend/pipeline/insider_amendment_scan.py": "5817926fc90d",
       "backend/pipeline/insider_hold_scan.py": "d8fdc53d907d",
       "backend/pipeline/massive_evidence.py": "0422bcde5288",
       "backend/pipeline/missing_closes.py": "3ef4125806b7",
       "backend/pipeline/nightly_issues.py": "ef9e75445ad3",
       "backend/pipeline/rename_probe.py": "8a1fef44a48f",
-      "backend/pipeline/repair_split_basis.py": "a09b37f2f230",
+      "backend/pipeline/repair_split_basis.py": "83ab3b152af2",
       "backend/pipeline/self_audit.py": "4356ef4c75a3",
       "backend/pipeline/skip_list.py": "c096f0be221f",
       "backend/pipeline/split_basis.py": "55b14068dd31",
       "backend/pipeline/split_jumps.py": "57ab8ed084f0",
       "backend/pipeline/split_unplaced.py": "4ede0304d95f",
       "backend/pipeline/successor_cik.py": "1e3d818a175d",
-      "backend/pipeline/tape_crosscheck.py": "e5773beb6587",
+      "backend/pipeline/tape_crosscheck.py": "abeefbcceb7a",
       "backend/radar/shell_sweep.py": "ae1f64efd47e",
       "backend/repositories/price_feed_repo.py": "23fd0ca796f5",
     }
@@ -489,7 +489,7 @@ window.FLOWCHART_DATA = {
         "Also each open stale price row whose symbol traded tonight: a vendor gap, not a rename.",
         "`ALPHADECK_TAPE_CROSSCHECK=false` turns the check off, not the file: the price fill still reads it. A close the fill took from the file is never read as Yahoo's word.",
         "Writes no bar; never paged, never a call input. Rides the artifact as `tape_crosscheck`, plus a quiet cron-log line and one `disagrees:` line; off, not served yet, uncached or failed is a status.",
-        "Then the earlier passes' findings in the artifacts (`open_findings`), re-checked (`recheck`) against the newest stored close for the night each was found: one that agrees with the Massive.com close read that night leaves, the rest ride `carried`. A disagreement by Yahoo's last price waits for Yahoo's own close: the fill's never settles it. While `price_protect_massive` is on (off by default), Yahoo's newest close kept beside a protected bar (`price_bar_vendor_read`) is judged in the stored one's place, and one that disagrees joins `carried` even if no earlier night found it. No Massive.com request; it runs even with no grouped day.",
+        "Then the earlier passes' findings in the artifacts (`open_findings`), re-checked (`recheck`) against the newest stored close for the night each was found: one that agrees with the Massive.com close read that night leaves, the rest ride `carried`. A disagreement by Yahoo's last price waits for Yahoo's own close: the fill's never settles it. While `price_protect_massive` is on (off by default), Yahoo's newest close kept beside a protected bar (`price_bar_vendor_read`) is judged against the Massive.com close in the same row, both on one scale, and one that disagrees joins `carried` even if no earlier night found it. No Massive.com request; it runs even with no grouped day.",
         "A stopped tape is one finding under its first night. No trade and unmapped are not carried. A failed re-check keeps every finding and sets `carried_error`. An earlier finding that cannot be read is no longer carried; the pass counts it (`carried_unreadable`) and Admin says so.",
         "The status read returns it only inside an evaluated missing-closes block, so on a night the missing-close check faults, the read shows the older pass's block, its session named."
       ],

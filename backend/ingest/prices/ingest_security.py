@@ -17,6 +17,7 @@ from collections.abc import Mapping
 from dataclasses import dataclass, field
 from datetime import date, datetime, timezone
 from decimal import Decimal
+from fractions import Fraction
 from pathlib import Path
 from uuid import UUID
 
@@ -35,6 +36,13 @@ from ingest.prices.eod_loader import (
     stored_rows,
 )
 from ingest.prices.gap_fill import SOURCE_MASSIVE, FillBar, FillPlan, GapSource
+from ingest.prices.protected_scale import (
+    RescalePlan,
+    answer_scales,
+    neighbors,
+    plan_rescale,
+    product,
+)
 from ingest.prices.restatement import (
     HeldRevert,
     classify,
@@ -48,12 +56,20 @@ from ingest.prices.split_guard import NO_RAW_PRINTS, judge, must_judge
 from ingest.prices.split_normalize import (
     REASON_FIRST_NIGHT,
     REASON_HOLE_AS_SERVED,
+    REASON_PROTECTED,
     SCALE_BAND,
     Normalized,
     ScaleUnread,
+    guards,
     normalize,
 )
-from ingest.prices.vendor_read import protected_closes, record_vendor_reads
+from ingest.prices.vendor_read import (
+    as_decimal,
+    carry_fills,
+    last_reads,
+    protected_bars,
+    record_vendor_reads,
+)
 from pipeline import split_repair as sr
 from repositories import split_repo
 
@@ -105,6 +121,14 @@ class BarsResult:
     # (``split_normalize.ScaleUnread``), and the sessions whose Massive.com row could not be read
     scale_unread: tuple[ScaleUnread, ...] = ()
     fill_unreadable: tuple[date, ...] = ()
+    # protected bars left on their stored scale (``protected_scale.RescalePlan``): their history moved by a
+    # factor no listed split has; they lack a listed split and no observed move says to follow it; the list no
+    # longer has the factor they carry (a first night can still move those). Then Yahoo's answers for
+    # protected sessions left unrecorded, the scale it answered on not settled
+    protected_unlisted: int = 0
+    protected_unclear: int = 0
+    protected_revised: int = 0
+    answers_unscaled: int = 0
     answer: VendorAnswer | None = None
 
     @property
@@ -284,9 +308,9 @@ def ingest_bars_for_security(
     # and the held-revert covered dates. Fail-open: a Massive.com fault costs only the fill.
     vendor = fresh
     fill, fill_error = plan_fills(gap_source, fresh, stored, listed, symbol=price_symbol, now=now)
-    # a protected session's vendor bar leaves the write path here: BEFORE the normalizer, so a first night
-    # rescales the stored bar with the rest of the company (``Normalized.from_store``)
-    if protected := protected_closes(conn, sec.id, tenant_id=tenant_id):
+    # a protected session's vendor bar leaves the write path here, BEFORE the normalizer; the stored bar
+    # follows its history onto a split's scale below (``_plan_protected``)
+    if protected := protected_bars(conn, sec.id, tenant_id=tenant_id):
         fresh = [r for r in fresh if r["d"] not in protected]
     if fill.fills:
         fresh = sorted([*fresh, *(f.bar() for f in fill.fills)], key=lambda r: r["d"])
@@ -300,6 +324,8 @@ def ingest_bars_for_security(
         )
         if norm.as_served:
             split_normalized[REASON_HOLE_AS_SERVED] = norm.as_served
+        if protected and not fresh:
+            norm.guard = guards(stored, in_force)  # the protected bars' own rescale is still judged
         # no log line here: a divide-back that stands night after night is a standing condition, not
         # news. The pass summary names it only when it changes, or on a first night
         # (``pipeline.ingest_thesis.print_split_lines``)
@@ -309,7 +335,7 @@ def ingest_bars_for_security(
     # already ingested → zero diffs → a no-op)
     tail_rows = [r for r in fresh if last is None or r["d"] > last]
     overlap_rows: list[dict] = []
-    held = 0
+    held = answers_unscaled = 0
     refreshed = force_refresh and allow_live
     filled_dates = {f.d for f in fill.fills}
     if last is not None and any(r["d"] <= last for r in vendor):
@@ -325,6 +351,20 @@ def ingest_bars_for_security(
         # the vendor served nothing inside the stored window: a fill there is a hole, stored as one
         overlap_rows = [f.bar() for f in fill.fills if f.d <= last]
 
+    moves, protected_rows = RescalePlan(), []
+    if protected:
+        moves, protected_rows = _plan_protected(
+            conn,
+            sec,
+            protected,
+            in_force,
+            norm,
+            stored,
+            [*tail_rows, *overlap_rows],
+            vendor,
+            tenant_id=tenant_id,
+        )
+
     # the all-or-nothing gate for a guarded split's pre-split writes (``split_guard``)
     guarded = (
         _guard(
@@ -334,7 +374,8 @@ def ingest_bars_for_security(
             in_force,
             tail_rows,
             overlap_rows,
-            stored,
+            protected_rows,
+            moves.factors,
             tenant_id=tenant_id,
             day=day,
         )
@@ -359,6 +400,7 @@ def ingest_bars_for_security(
                     REASON_FIRST_NIGHT, 0
                 ) + len(guarded.from_store)
             stamp = guarded.stamp
+        protected_rows = guarded.protected
 
     scale_unread = tuple(norm.scale_unread) if norm is not None else ()
     if guarded is not None and guarded.judged_before is not None:
@@ -375,10 +417,36 @@ def ingest_bars_for_security(
         )
         appended += sum(1 for r in guarded.stamped if last is None or r["d"] > last)
         reversioned += sum(1 for r in guarded.stamped if last is not None and r["d"] <= last)
+        carry_fills(conn, sec.id, guarded.carried, tenant_id=tenant_id, recorded_at=stamp)
+    if protected_rows:  # no guarded split before them: they land with the pass's own writes
+        reversioned += ingest_prices(
+            conn, sec.id, protected_rows, tenant_id=tenant_id, rescale=True
+        )
+        carry_fills(
+            conn,
+            sec.id,
+            {
+                r["d"]: (protected[r["d"]]["recorded_at"], moves.factors[r["d"]])
+                for r in protected_rows
+            },
+            tenant_id=tenant_id,
+        )
+    moved = [r for r in (guarded.stamped if guarded else []) if r["d"] in moves.factors]
+    if n := len(protected_rows) + len(moved):
+        split_normalized[REASON_PROTECTED] = n
     if fill.fills:
         record_fills(conn, sec.id, fill.fills, tenant_id=tenant_id)
     if refreshed:  # a cached answer is not a new one
-        record_vendor_reads(conn, sec.id, vendor, tenant_id=tenant_id)
+        written = [*tail_rows, *overlap_rows, *(guarded.stamped if guarded else [])]
+        _, answers_unscaled = record_vendor_reads(
+            conn,
+            sec.id,
+            vendor,
+            tenant_id=tenant_id,
+            scales=_answer_scales(
+                conn, sec, in_force, stored, written, vendor, tenant_id=tenant_id
+            ),
+        )
 
     return BarsResult(
         appended,
@@ -399,7 +467,73 @@ def ingest_bars_for_security(
         split_provenance=guarded.provenance if guarded and stamp is not None else None,
         scale_unread=scale_unread,
         fill_unreadable=fill.unreadable,
+        protected_unlisted=moves.unlisted,
+        protected_unclear=moves.unclear,
+        protected_revised=moves.revised,
+        answers_unscaled=answers_unscaled,
         answer=answer,
+    )
+
+
+def _plan_protected(
+    conn: psycopg.Connection,
+    sec: Security,
+    protected: Mapping[date, Mapping],
+    in_force: list[ListedSplit],
+    norm: Normalized | None,
+    stored: Mapping[date, Mapping],
+    writes: list[dict],
+    vendor: list[dict],
+    *,
+    tenant_id: UUID,
+) -> tuple[RescalePlan, list[dict]]:
+    """Which protected bars follow their history onto a split's scale tonight, and those bars rescaled from
+    the store. ``writes``: what the pass would write before the guard; ``vendor``: Yahoo's settled pull.
+    A first night's own rescale of a protected bar (``Normalized.from_store``) is taken over here, so no
+    split is applied to it twice."""
+    if norm is not None:
+        for d in protected:
+            norm.from_store.pop(d, None)
+    plain = [d for d in stored if d not in protected]
+    versions = bar_versions(conn, sec.id, plain, tenant_id=tenant_id)
+    after: dict[date, Mapping] = {**stored, **{r["d"]: r for r in writes}}
+    for d, k in (norm.from_store if norm is not None else {}).items():
+        after[d] = {"close": float(stored[d]["close"]) * k}
+    plan = plan_rescale(
+        protected,
+        in_force,
+        first_night=norm.applied if norm is not None else (),
+        near=neighbors(protected, plain, in_force, versions),
+        versions=versions,
+        after=after,
+        served={b["d"]: b for b in vendor},
+        last=last_reads(conn, sec.id, tenant_id=tenant_id),
+    )
+    return plan, [
+        sr.repaired_bar(protected[d], as_decimal(k)) for d, k in sorted(plan.factors.items())
+    ]
+
+
+def _answer_scales(
+    conn: psycopg.Connection,
+    sec: Security,
+    in_force: list[ListedSplit],
+    stored: Mapping[date, Mapping],
+    written: list[dict],
+    vendor: list[dict],
+    *,
+    tenant_id: UUID,
+) -> dict[date, Fraction | None]:
+    """The scale Yahoo answered on tonight relative to each protected bar, as the pass left them
+    (``protected_scale.answer_scales``)."""
+    if not (protected := protected_bars(conn, sec.id, tenant_id=tenant_id)):
+        return {}
+    return answer_scales(
+        protected,
+        in_force,
+        after={**stored, **{r["d"]: r for r in written}},
+        served={b["d"]: b for b in vendor},
+        last=last_reads(conn, sec.id, tenant_id=tenant_id),
     )
 
 
@@ -418,6 +552,10 @@ class _Guarded:
     stamp: datetime | None = None
     provenance: str | None = None
     judged_before: date | None = None  # the pre-split writes before this day were judged
+    # the protected bars no guarded split comes after: rescaled at the pass's own stamp, whatever the verdict
+    protected: list[dict] = field(default_factory=list)
+    # each ``stamped`` bar rescaled from the store: the version it was made from, and its factor
+    carried: dict[date, tuple[datetime, Fraction | Decimal]] = field(default_factory=dict)
 
 
 def _scale_row(row: Mapping, c: float) -> dict:
@@ -440,7 +578,8 @@ def _guard(
     in_force: list[ListedSplit],
     tail_rows: list[dict],
     overlap_rows: list[dict],
-    stored: dict[date, dict],
+    protected_rows: list[dict],
+    factors: Mapping[date, Fraction],
     *,
     tenant_id: UUID,
     day: date,
@@ -448,15 +587,18 @@ def _guard(
     """One scale or nothing for a split's pre-split writes (``split_guard``): every pre-split bar
     ends on one scale, or none of tonight's pre-split writes land and the reason is named.
     Post-split bars land either way. Pre-split writes that move a split land at one stamp with a
-    provenance file, so ``pipeline.repair_split_basis --revoke STAMP`` can put them back.
+    provenance file, so ``repair_split_basis --revoke STAMP`` can put them back.
     """
+    # ``protected_rows`` (protected bars already rescaled, by ``factors``) are judged with the rest
     s_g = max(g.split.effective_date for g in norm.guard)
     full = {r["d"]: r for r in stored_rows(conn, sec.id, tenant_id=tenant_id)}
-    store_rows = [_scale_row(full[d], c) for d, c in sorted(norm.from_store.items()) if d in full]
-    writes = [*tail_rows, *overlap_rows, *store_rows]
+    unguarded = [r for r in protected_rows if r["d"] >= s_g]
+    from_store = [_scale_row(full[d], c) for d, c in sorted(norm.from_store.items()) if d in full]
+    store_rows = [*from_store, *(r for r in protected_rows if r["d"] < s_g)]
+    writes = [*tail_rows, *overlap_rows, *store_rows, *unguarded]
     pre = [r for r in writes if r["d"] < s_g]
     if not must_judge(norm.guard, writes_pre=bool(pre)):
-        return _Guarded(tail_rows, overlap_rows)
+        return _Guarded(tail_rows, overlap_rows, protected=unguarded)
     post_tail = [r for r in tail_rows if r["d"] >= s_g]
     post_overlap = [r for r in overlap_rows if r["d"] >= s_g]
     after: dict[date, Mapping] = dict(full)
@@ -464,7 +606,13 @@ def _guard(
         after[r["d"]] = r
     reasons = judge(full, after, in_force, norm.guard, asof=day, writes_pre=bool(pre))
     if reasons:
-        return _Guarded(post_tail, post_overlap, refused=tuple(reasons), judged_before=s_g)
+        return _Guarded(
+            post_tail,
+            post_overlap,
+            refused=tuple(reasons),
+            judged_before=s_g,
+            protected=unguarded,
+        )
     ours = set(norm.ours) | {r["d"] for r in store_rows}
     rebased: list[str] = []
     for g in norm.guard:
@@ -481,7 +629,7 @@ def _guard(
             rebased.append(f"{g.split.label} {g.split.effective_date.isoformat()}")
     if not (ours & {r["d"] for r in pre}) and not rebased:
         # nothing split-sized moved: ordinary writes
-        return _Guarded(tail_rows, overlap_rows, judged_before=s_g)
+        return _Guarded(tail_rows, overlap_rows, judged_before=s_g, protected=unguarded)
     with conn.cursor() as cur:
         cur.execute("SELECT clock_timestamp() AS t")
         stamp = cur.fetchone()["t"]
@@ -493,6 +641,7 @@ def _guard(
             pre,
             ours,
             stamp,
+            protected=set(factors),
             first_night=list(norm.first_night),
             vendor_rebased=rebased,
             t4_before=sr.t4_labels(_tape(full), asof=day),
@@ -503,16 +652,31 @@ def _guard(
             post_overlap,
             refused=(f"the provenance file could not be written ({type(e).__name__}: {e})",),
             judged_before=s_g,
+            protected=unguarded,
         )
+    carried: dict[date, tuple[datetime, Fraction | Decimal]] = {
+        r["d"]: (
+            full[r["d"]]["recorded_at"],
+            product(s for s in norm.applied if s.effective_date > r["d"]),
+        )
+        for r in from_store
+    }
+    carried |= {
+        r["d"]: (full[r["d"]]["recorded_at"], factors[r["d"]])
+        for r in store_rows
+        if r["d"] in factors
+    }
     return _Guarded(
         post_tail,
         post_overlap,
         stamped=pre,
         vendor_rebased=tuple(rebased),
-        from_store=tuple(r["d"] for r in store_rows),
+        from_store=tuple(r["d"] for r in from_store),
         stamp=stamp,
         provenance=str(path),
         judged_before=s_g,
+        protected=unguarded,
+        carried=carried,
     )
 
 
@@ -531,6 +695,7 @@ def _write_provenance(
     ours: set[date],
     stamp: datetime,
     *,
+    protected: set[date],
     first_night: list[str],
     vendor_rebased: list[str],
     t4_before: list[str],
@@ -551,7 +716,11 @@ def _write_provenance(
         bars.append(
             {
                 "d": r["d"].isoformat(),
-                "label": "first_night" if r["d"] in ours else "vendor",
+                "label": (
+                    "protected"
+                    if r["d"] in protected
+                    else "first_night" if r["d"] in ours else "vendor"
+                ),
                 "factor": f"x{nc / oc:.6g}" if oc and nc else "x1",
                 "island": None,
                 "old": {f: rsb._jsonable(old.get(f)) for f in rsb._FIELDS},

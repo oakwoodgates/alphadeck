@@ -307,7 +307,7 @@ def bar_versions(
     out: dict[date, list[dict]] = {}
     with conn.cursor() as cur:
         cur.execute(
-            "SELECT d, close, volume FROM fact_price_eod "
+            "SELECT d, close, volume, recorded_at FROM fact_price_eod "
             "WHERE tenant_id = %s AND security_id = %s AND d = ANY(%s) ORDER BY d, recorded_at, id",
             (tenant_id, security_id, ds),
         )
