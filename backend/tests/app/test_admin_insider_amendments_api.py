@@ -8,11 +8,14 @@ plus the conflicts the operator can hit (409) and the effect each decision has o
 from __future__ import annotations
 
 from datetime import date, datetime, timezone
+from pathlib import Path
 
 import pytest
 
 from db.bitemporal import as_of
 from db.session import DEFAULT_TENANT_ID
+from ingest.edgar.form4 import ingest_form4
+from ingest.edgar.form4a import ingest_form4a
 from tests.form4a_fixtures import (
     filed_by_accession,
     ingest_amendment,
@@ -432,3 +435,92 @@ def test_a_filing_index_that_cannot_be_read_is_said_and_a_missing_one_is_not(
     monkeypatch.setattr(router_mod, "_filing_dates", lambda: damaged)
     _, it = _by_acc(client.get(BASE).json())["0001641172-25-010338"]
     assert it["filing_dates_unread"] is True
+
+
+# --- a 4/A that says it replaces an earlier amendment, with no date read --------------------------------------
+
+_SAMPLE = Path(__file__).resolve().parents[1] / "fixtures" / "edgar" / "form4_sample.xml"
+_ORIG, _FIRST, _SECOND = (f"0001234567-26-00000{n}" for n in (1, 2, 3))
+
+
+def _made_up_4a(shares: str, price: str, day: str, remarks: str) -> str:
+    """The made-up sample as a 4/A of its one buy."""
+    text = _SAMPLE.read_text(encoding="utf-8")
+    sale = text.rindex("<nonDerivativeTransaction>")
+    text = text[:sale] + text[text.index("</nonDerivativeTable>") :]
+    for old, new in (
+        ("<value>10000</value>", f"<value>{shares}</value>"),
+        ("<value>21.00</value>", f"<value>{price}</value>"),
+        ("<value>2026-06-01</value>", f"<value>{day}</value>"),
+        ("<issuer>", "<dateOfOriginalSubmission>2026-06-02</dateOfOriginalSubmission><issuer>"),
+        ("</ownershipDocument>", f"<remarks>{remarks}</remarks></ownershipDocument>"),
+    ):
+        assert old in text
+        text = text.replace(old, new, 1)
+    return text
+
+
+def test_a_card_says_an_earlier_amendment_still_counts_until_the_steward_settles_it(
+    client, db, security_id
+):
+    """Both ways the card offers settle it, and each does to the read what the card says."""
+    ingest_form4(db, security_id, _SAMPLE.read_text(encoding="utf-8"), _ORIG)
+    texts = {
+        _FIRST: _made_up_4a("9000", "21.00", "2026-06-01", ""),
+        _SECOND: _made_up_4a(
+            "4000",
+            "25.00",
+            "2026-06-03",
+            "This Form 4/A supersedes the prior Form 4/A and reports an additional purchase.",
+        ),
+    }
+    out = {}
+    for n, (acc, text) in enumerate(texts.items()):
+        out[acc] = ingest_form4a(
+            db,
+            security_id,
+            text,
+            acc,
+            member_cik="0001234567",
+            filed_by_accession={_ORIG: date(2026, 6, 2)},
+            filed=date(2026, 6, 5 + n),
+            accepted=datetime(2026, 6, 5 + n, 21, tzinfo=timezone.utc),
+        )
+    db.commit()
+    assert [out[a].supersede_undated for a in texts] == [False, True]
+
+    def cards() -> dict[str, dict]:
+        return {a: it for a, (_, it) in _by_acc(client.get(BASE).json()).items()}
+
+    def buys() -> list[tuple[str, float]]:
+        rows = as_of(
+            db,
+            "fact_insider_txn",
+            security_id=security_id,
+            asof=date(2026, 7, 1),
+            known_at=FAR,
+            tenant_id=DEFAULT_TENANT_ID,
+        )
+        db.rollback()
+        return sorted((r["accession"], float(r["shares"])) for r in rows if r["txn_code"] == "P")
+
+    def post(path: str) -> dict:
+        r = client.post(f"{BASE}/{path}", json={})
+        assert r.status_code == 200, r.text
+        return r.json()
+
+    def flags() -> tuple[list[str], list[str]]:
+        c = cards()
+        return c[_FIRST]["earlier_still_counting"], c[_SECOND]["earlier_still_counting"]
+
+    assert buys() == [(_FIRST, 9000.0), (_SECOND, 4000.0)]
+    assert flags() == ([], [_FIRST])
+    assert cards()[_SECOND]["changes_no_call"] is False
+
+    used = post(f"{security_id}/{_SECOND}/apply")
+    assert buys() == [(_SECOND, 4000.0)] and flags() == ([], [])
+    post(f"decisions/{used['undo_id']}/revoke")
+    assert flags() == ([], [_FIRST])
+
+    post(f"{security_id}/{_FIRST}/keep")
+    assert buys() == [(_ORIG, 10000.0), (_SECOND, 4000.0)] and flags() == ([], [])

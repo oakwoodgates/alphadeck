@@ -36,6 +36,7 @@ from domain.insider_amendments import (
     filer_text,
     link_amendment,
     norm_cik,
+    supersede_dates,
     with_held_rows,
 )
 from ingest.edgar.acceptance import AcceptanceTally, resolve_filing_acceptance, trusted_listed
@@ -57,7 +58,12 @@ from ingest.edgar.submissions import (
     form4_filings,
 )
 from skips.dates import filed_or_report
-from skips.kinds import FORM4_OTHER_ISSUER, FORM4_ROWS_UNDATED, FORM4_UNPARSEABLE
+from skips.kinds import (
+    FORM4_OTHER_ISSUER,
+    FORM4_ROWS_UNDATED,
+    FORM4_UNPARSEABLE,
+    FORM4A_SUPERSEDE_UNDATED,
+)
 from skips.tally import SkipReporter, SkipTally, clip_reason
 
 AMENDMENT_FORM = "4/A"
@@ -483,7 +489,8 @@ def existing_amendment_accessions(
 @dataclass(frozen=True)
 class AmendmentIngest:
     """One 4/A's outcome. ``other_issuer`` = screened, nothing stored; else ``link`` is what was stored.
-    ``undated``: transactions left out because the filing gives them no date."""
+    ``undated``: transactions left out because the filing gives them no date. ``supersede_undated``: its
+    words supersede an earlier amendment and give no date that reads (``supersede_dates``)."""
 
     accession: str
     other_issuer: bool = False
@@ -492,6 +499,7 @@ class AmendmentIngest:
     rejected: int = 0
     rows: int = 0
     undated: int = 0
+    supersede_undated: bool = False
 
 
 def ingest_form4a(
@@ -620,6 +628,7 @@ def ingest_form4a(
         rejected=rejected,
         rows=len(rows),
         undated=undated,
+        supersede_undated=supersede_dates(facts.text) == frozenset(),
     )
 
 
@@ -770,6 +779,14 @@ def ingest_amendments(
             continue
         result.stored.append(one)
         report_undated(skips, one.undated, acc, form=AMENDMENT_FORM, filed=f.get("filed"))
+        if one.supersede_undated:
+            skips.skip(
+                FORM4A_SUPERSEDE_UNDATED,
+                acc,
+                "it says it replaces an earlier amendment, and no date was read in that sentence",
+                form=AMENDMENT_FORM,
+                filed=f.get("filed"),
+            )
         if acceptance is not None:
             acceptance.add(resolved)  # counted once the 4/A is stored
     return result

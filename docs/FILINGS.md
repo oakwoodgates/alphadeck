@@ -141,8 +141,13 @@ single-trade original. `tests/domain/test_insider_amendments.py` and
 
 **Composition** (`compose_statements`). Every applied amendment of one original counts, in SEC-acceptance order
 (`statement_order`): a whole replacement supersedes the original and every earlier amendment; a row-level one
-replaces only the rows of the same trade it accounts for in an earlier amendment; one whose words supersede an
-earlier amendment replaces that amendment's rows.
+replaces only the rows of the same trade it accounts for in an earlier amendment. A row-level one whose words
+supersede an earlier amendment (`supersede_dates`, `superseded_amendments`) also replaces that amendment's rows, but
+only when the sentence gives a date that reads and matches the day the earlier one was filed or accepted. With no
+date read, or a date that matches none, the sentence removes nothing. A sentence with no date read is counted when
+the filing is read (`form4a_supersede_undated`, [ADMIN](ADMIN.md), "Skipped filings"). While an earlier
+amendment's trades still count beside such a filing, for either reason, its Admin card says so
+(`unsettled_supersedes`).
 
 **What the steward rules on.** Only what the system cannot resolve: an ambiguous link, an unresolved row match or
 a held void, and only inside the review line (`review_line`: a buy or sale a live call or an edition page can
@@ -331,6 +336,11 @@ dashboards read it, no detector does, it is kept out of the replay mirror
 - A spouse's indirect row that matches another owner's direct trade with a different post-trade holding is not
   collapsed outside an internal transfer.
 - The `supersedes` column on `fact_insider_txn` is vestigial for amendments.
+- A supersede sentence is read only from the amendment it names to the next period, and only full month names, ISO
+  and m/d/yyyy dates read. So "Jan. 20, 2026", "No. 1 filed on January 20, 2026" and a date before the noun ("the
+  January 20, 2026 Form 4/A") read as no date: nothing is removed and the filing is counted.
+- The supersede phrase allows no "/" or "." before the noun, so "supersedes the 1/20/2026 Form 4/A" is not seen as a
+  supersede sentence: nothing is removed, and nothing is counted or flagged.
 
 ## Related
 

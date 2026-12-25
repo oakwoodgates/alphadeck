@@ -9,6 +9,7 @@ with direct inputs (no outcome is fitted: each input is the shape the ingest sto
 from __future__ import annotations
 
 import re
+from dataclasses import replace
 from datetime import date, datetime, timedelta, timezone
 from uuid import uuid4
 
@@ -56,6 +57,7 @@ from domain.insider_amendments import (
     VOID_NO_RETRACTION,
     VOID_RETRACT,
     AmendmentFacts,
+    Effective,
     RowMatch,
     SystemResolution,
     VoidReading,
@@ -79,10 +81,12 @@ from domain.insider_amendments import (
     signal_signature,
     standing_decisions,
     statement_order,
+    supersede_dates,
     superseded_amendments,
     sweep_resolution,
     system_basis,
     system_resolution,
+    unsettled_supersedes,
     void_reading,
     within_review_horizon,
 )
@@ -1255,17 +1259,18 @@ def test_compose_a_row_level_amendment_after_a_whole_one_replaces_what_it_accoun
 
 def test_superseded_amendments_reads_only_a_sentence_whose_object_is_an_amendment():
     """The SUPERSEDE contract (direct inputs; the sentences are prod's own, 2026-10-21): the object must be an
-    earlier AMENDMENT; a named filing date picks the earlier amendment(s) filed that day; no date = every earlier
-    one; a date naming none of them supersedes nothing (the rows stand, #9)."""
+    earlier AMENDMENT; a named filing date picks the earlier amendment(s) filed that day; no date read, or a date
+    naming none of them, supersedes nothing (the rows stand, #9)."""
     feb = _rec(
         "E1", filed=date(2020, 2, 11), accepted=datetime(2020, 2, 11, 23, 13, tzinfo=timezone.utc)
     )
     mar = _rec("E2", filed=date(2020, 3, 2), accepted=None)
     onto = "This amendment supersedes the amendment filed on February 11, 2020. Shares are RSUs."
     assert superseded_amendments(onto, [feb, mar]) == frozenset({"E1"})
-    assert superseded_amendments(
-        "This Form 4/A supersedes the previously filed Form 4/A.", [feb, mar]
-    ) == frozenset({"E1", "E2"})
+    assert (
+        superseded_amendments("This Form 4/A supersedes the previously filed Form 4/A.", [feb, mar])
+        == frozenset()
+    )
     assert superseded_amendments(
         "This amendment replaces the Form 4/A filed on 3/2/2020.", [feb, mar]
     ) == frozenset({"E2"})
@@ -1286,6 +1291,86 @@ def test_superseded_amendments_reads_only_a_sentence_whose_object_is_an_amendmen
         "The final proration supersedes the estimated number of shares reported in the filing",  # OLN
     ):
         assert superseded_amendments(not_an_amendment, [feb, mar]) == frozenset(), not_an_amendment
+
+
+@pytest.mark.parametrize(
+    "sentence",
+    [
+        "This Form 4/A supersedes the prior Form 4/A.",
+        "This amendment supersedes the amendment filed on February 30, 2020.",
+        "This amendment supersedes the amendment filed on Feb. 11, 2020.",
+        "This amendment supersedes the amendment filed on 2/11/20.",
+        "This amendment supersedes the amendment No. 1 filed on February 11, 2020.",
+        "This amendment supersedes the February 11, 2020 Form 4/A.",
+    ],
+)
+def test_a_supersede_sentence_with_no_date_read_removes_nothing(sentence):
+    e1 = _rec("E1", filed=date(2020, 2, 11))
+    e2 = _rec("E2", filed=date(2020, 3, 2))
+    assert supersede_dates(sentence) == frozenset()
+    assert superseded_amendments(sentence, [e1, e2]) == frozenset()
+
+
+def test_supersede_dates_tells_no_sentence_from_no_date():
+    assert supersede_dates("Shares are RSUs.") is None
+    assert supersede_dates("") is None
+    assert supersede_dates("It supersedes the 1/20/2026 Form 4/A.") is None  # a known limit
+    assert supersede_dates("It supersedes the amendment filed on 2020-02-11.") == {
+        date(2020, 2, 11)
+    }
+
+
+def _applied(acc: str, *replaced: str) -> Effective:
+    return Effective(
+        accession=acc,
+        disposition="restatement",
+        method="orig_date_owner",
+        original_accessions=("O",),
+        voided_accessions=(),
+        candidate_accessions=(),
+        status="applied",
+        emit_for=("O",),
+        suppress_rows=replaced,
+    )
+
+
+def test_unsettled_supersedes_names_the_earlier_amendments_that_still_count():
+    def rec(acc: str, day: int, line: dict, words: str = "") -> dict:
+        at = datetime(2020, 2, day, 21, tzinfo=timezone.utc)
+        return {**_rec(acc, line, accepted=at, filed=date(2020, 2, day)), "remarks": words}
+
+    a1 = rec("A1", 11, _line(0, "P", 500.0, 7.0))
+    other = _line(0, "P", 900.0, 8.0, "2010-12-20")
+    states = [_applied("A1", "O#0"), _applied("A2")]
+
+    def unsettled(a2: dict, st=states, **more: dict) -> dict:
+        return unsettled_supersedes(st, {"A1": a1, "A2": a2, **more})
+
+    undated = rec("A2", 12, other, "It supersedes the prior Form 4/A.")
+    assert unsettled(undated) == {"A2": ("A1",)}
+    wrong = rec("A2", 12, other, "It supersedes the amendment filed on May 1, 2020.")
+    assert unsettled(wrong) == {"A2": ("A1",)}
+    named = rec("A2", 12, other, "It supersedes the amendment filed on February 11, 2020.")
+    assert unsettled(named) == {}
+    assert unsettled(rec("A2", 12, other)) == {}  # it claims to replace nothing
+    # the same trade by its numbers: nothing of the earlier one is left beside it
+    same = rec("A2", 12, _line(0, "P", 500.0, 7.0), "It supersedes the prior Form 4/A.")
+    assert unsettled(same, [_applied("A1", "O#0"), _applied("A2", "O#0")]) == {}
+    # used as filed it replaces the whole original; the earlier one set aside no longer counts
+    assert unsettled(undated, [states[0], replace(states[1], suppress=("O",))]) == {}
+    assert unsettled(undated, [replace(states[0], emit_for=(), suppress_rows=()), states[1]]) == {}
+    # a later amendment that replaces everything settles it
+    a3 = rec("A3", 13, other)
+    assert unsettled(undated, [*states, replace(_applied("A3"), suppress=("O",))], A3=a3) == {}
+
+
+def test_compose_an_undated_supersede_sentence_leaves_both_statements_standing():
+    a1 = _rec("A1", _line(0, "P", 500.0, 7.0))
+    a2 = {**_rec("A2", _line(0, "P", 900.0, 8.0)), "remarks": "It supersedes the prior Form 4/A."}
+    assert _composed([(a1, frozenset({"O#0"})), (a2, frozenset())]) == [
+        ("A1", "P", 500.0),
+        ("A2", "P", 900.0),
+    ]
 
 
 def test_compose_a_later_amendment_that_supersedes_an_earlier_one_replaces_its_rows_entirely():

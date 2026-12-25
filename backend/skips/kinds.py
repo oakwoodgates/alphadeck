@@ -27,6 +27,7 @@ OPS_AREA = "jobs"
 
 FORM4_UNPARSEABLE = "form4_unparseable"
 FORM4_ROWS_UNDATED = "form4_rows_undated"
+FORM4A_SUPERSEDE_UNDATED = "form4a_supersede_undated"
 SCHEDULE13_IDENTITY = "schedule13_identity"
 SCHEDULE13_STAKE_UNREAD = "schedule13_stake_unread"
 FILING_DATE_UNREADABLE = "filing_date_unreadable"
@@ -99,6 +100,18 @@ KINDS: dict[str, SkipKind] = {
             "The filing gives a trade no transaction date, so that trade is missing; its dated trades are "
             "stored. A filing is read once, so it leaves this list after a night: open it on EDGAR to see the "
             "trade.",
+            LOSS,
+            RUN_REPORT,
+            NIGHTLY_ISSUES,
+            OPS_ISSUE,
+        ),
+        _kind(
+            FORM4A_SUPERSEDE_UNDATED,
+            "Amended Form 4s that replace an earlier amendment without a readable date",
+            "The filing says it replaces an earlier amendment, but no date was read in that sentence, so the "
+            "sentence removed nothing. A filing is read once, so it leaves this list after a night. While an "
+            "earlier amendment's trades still count beside it, its card under Insider amendments says so and "
+            "what you can do.",
             LOSS,
             RUN_REPORT,
             NIGHTLY_ISSUES,

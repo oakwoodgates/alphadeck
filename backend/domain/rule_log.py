@@ -314,6 +314,18 @@ RULE_LOG: tuple[RuleEntry, ...] = (
             "score and every recorded card are unchanged."
         ),
     ),
+    RuleEntry(
+        id="2026-12-supersede-needs-a-matching-date",
+        date=date(2026, 12, 25),
+        label="an amended Form 4 replaces an earlier amendment by its words only on a matching date",
+        description=(
+            "When an amended Form 4 says it supersedes or replaces an earlier amendment, that sentence now "
+            "removes an earlier amendment only when it gives a date that can be read and that matches the day "
+            "the earlier one was filed or accepted. With no date read it used to remove every earlier "
+            "amendment; it now removes none, and the steward is told. Trades the later filing reports again "
+            "are still replaced by matching their numbers."
+        ),
+    ),
 )
 
 

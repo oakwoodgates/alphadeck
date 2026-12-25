@@ -32,10 +32,12 @@ window.FLOWCHART_STAMPS = {
     "changed": []
   },
   "editions": {
-    "state": "verified",
+    "state": "stale",
     "date": "2026-12-24",
     "count": 20,
-    "changed": []
+    "changed": [
+      "backend/domain/rule_log.py"
+    ]
   },
   "form-25-and-15": {
     "state": "verified",
@@ -44,10 +46,15 @@ window.FLOWCHART_STAMPS = {
     "changed": []
   },
   "form-4-and-4a": {
-    "state": "verified",
+    "state": "stale",
     "date": "2026-12-25",
     "count": 66,
-    "changed": []
+    "changed": [
+      "backend/app/routers/admin_insider_amendments.py",
+      "backend/domain/insider_amendments.py",
+      "backend/ingest/edgar/form4a.py",
+      "backend/repositories/insider_amendment_repo.py"
+    ]
   },
   "form-8k": {
     "state": "verified",
@@ -62,10 +69,12 @@ window.FLOWCHART_STAMPS = {
     "changed": []
   },
   "monitors-to-admin": {
-    "state": "verified",
+    "state": "stale",
     "date": "2026-12-25",
     "count": 29,
-    "changed": []
+    "changed": [
+      "backend/app/routers/admin_insider_amendments.py"
+    ]
   },
   "nightly-pass": {
     "state": "verified",
@@ -74,10 +83,12 @@ window.FLOWCHART_STAMPS = {
     "changed": []
   },
   "onboarding": {
-    "state": "verified",
+    "state": "stale",
     "date": "2026-12-25",
     "count": 30,
-    "changed": []
+    "changed": [
+      "backend/ingest/edgar/form4a.py"
+    ]
   },
   "periodic-filings": {
     "state": "verified",
@@ -146,10 +157,12 @@ window.FLOWCHART_STAMPS = {
     "changed": []
   },
   "submissions-json": {
-    "state": "verified",
+    "state": "stale",
     "date": "2026-12-25",
     "count": 40,
-    "changed": []
+    "changed": [
+      "backend/ingest/edgar/form4a.py"
+    ]
   },
   "views-and-decisions": {
     "state": "verified",

@@ -255,6 +255,28 @@ function Plain({ a, withPick = true }: { a: Amendment; withPick?: boolean }) {
   );
 }
 
+/** Shown while this 4/A says it replaces an earlier amendment, that sentence removed nothing, and the earlier one's
+ *  trades still count: what is counted, and the two ways to settle it. */
+function EarlierStands({ a }: { a: Amendment }) {
+  const earlier = a.earlier_still_counting ?? [];
+  if (!earlier.length) return null;
+  return (
+    <div className="adm-plain" data-testid="adm-amend-earlier-stands">
+      This filing says it replaces an earlier amendment, but that sentence removed nothing: no date was read in it, or
+      the date matches no earlier amendment. The trades in {earlier.join(", ")} still count beside this one&apos;s. To
+      settle it, choose one: <b>Use the correction</b> here replaces the original and every earlier amendment with only
+      the trades in this filing; <b>Keep the original</b> on the earlier amendment sets that one aside, and any of the
+      original&apos;s trades it had replaced count again unless this filing replaces them. If you already decided on
+      either filing, undo that first. The lines beside the buttons do not count the earlier amendment&apos;s trades.
+    </div>
+  );
+}
+
+const unsettledNote = (rows: Amendment[]) => {
+  const n = rows.filter((a) => a.earlier_still_counting?.length).length;
+  return n ? ` · ${n} with an earlier amendment still counting` : "";
+};
+
 /** The accession numbers and the legal label — available, secondary. */
 function FilingRef({ a }: { a: Amendment }) {
   return (
@@ -432,12 +454,14 @@ export function InsiderAmendments() {
             <summary className="adm-line adm-quiet">
               {data.auto.length} resolved automatically — the filer's own correction applied, its original picked, or a
               zero-row 4/A kept as filed (never paged; each undoable)
+              {unsettledNote(data.auto)}
             </summary>
             <ul className="adm-problems adm-quietrows adm-divided">
               {data.auto.map((a) => (
                 <li key={`${a.security_id}:${a.accession}`} data-testid="adm-amend-auto-row">
                   <Header a={a} />
                   <Plain a={a} />
+                  <EarlierStands a={a} />
                   <span className="adm-sub">
                     {(a.system_basis && SYSTEM_WHY[a.system_basis]) ??
                       (a.pick?.standing
@@ -446,6 +470,9 @@ export function InsiderAmendments() {
                     {a.suppressing.length ? ` · suppressing ${a.suppressing.join(", ")}` : ""}
                   </span>
                   <div className="adm-acts">
+                    {a.earlier_still_counting?.length
+                      ? act(a, "apply", "Use the correction", () => apply.mutate(ref(a)))
+                      : null}
                     {a.system_basis === "system:no-retraction"
                       ? act(a, "apply", "Use the correction", () => apply.mutate(ref(a)))
                       : // Keep the original is the Undo of an application — never offered where nothing applies
@@ -464,7 +491,10 @@ export function InsiderAmendments() {
 
         {data.decided.length > 0 && (
           <details className="adm-quietlist" data-testid="adm-amend-decided">
-            <summary className="adm-line adm-quiet">{data.decided.length} decided by you (each undoable)</summary>
+            <summary className="adm-line adm-quiet">
+              {data.decided.length} decided by you (each undoable)
+              {unsettledNote(data.decided)}
+            </summary>
             <ul className="adm-problems adm-quietrows adm-divided">
               {data.decided.map((a) => {
                 const overSystem = a.decisions.some((d) => d.standing && d.basis.startsWith("system:"));
@@ -473,6 +503,7 @@ export function InsiderAmendments() {
                   <li key={`${a.security_id}:${a.accession}`}>
                     <Header a={a} />
                     <Plain a={a} withPick={false} />
+                    <EarlierStands a={a} />
                     <span className="adm-sub">
                       {a.status === "kept"
                         ? "original kept by you"

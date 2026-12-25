@@ -301,6 +301,25 @@ describe("InsiderAmendments", () => {
     expect(mutate(h.revoke)).not.toHaveBeenCalled(); // the system's record is never revoked as "the Undo"
   });
 
+  it("says when an earlier amendment still counts, names it, and offers the correction there", async () => {
+    render(<InsiderAmendments />);
+    expect(screen.queryByTestId("adm-amend-earlier-stands")).toBeNull();
+    const earlier = "0000000000-26-000002";
+    const flagged = { ...AVAV_AUTO, ticker: "DEVCO", disposition: "restatement", earlier_still_counting: [earlier] };
+    serve({ auto: [FLS, flagged], total: 2 });
+    render(<InsiderAmendments />);
+    const auto = screen.getAllByTestId("adm-amend-auto").at(-1)!;
+    expect(auto).toHaveTextContent("1 with an earlier amendment still counting");
+    const [fls, row] = within(auto).getAllByTestId("adm-amend-auto-row");
+    expect(within(fls).queryByTestId("adm-amend-earlier-stands")).toBeNull();
+    expect(within(fls).queryByRole("button", { name: "Use the correction" })).toBeNull();
+    expect(within(row).getByTestId("adm-amend-earlier-stands")).toHaveTextContent(
+      `The trades in ${earlier} still count beside this one's.`,
+    );
+    await userEvent.click(within(row).getByRole("button", { name: "Use the correction" }));
+    expect(mutate(h.apply)).toHaveBeenCalledWith({ securityId: flagged.security_id, accession: flagged.accession });
+  });
+
   it("keeps the inverse beside a decision: Undo of a keep restores the filer's amendment", async () => {
     render(<InsiderAmendments />);
     const decided = screen.getByTestId("adm-amend-decided");

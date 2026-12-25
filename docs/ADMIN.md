@@ -200,6 +200,12 @@ and "The filer's words"); the steward decides only the rest.
 - **Quiet lists:** decided by the steward; historical (outside the review line, never paged); awaiting the nightly
   sweep; nothing to apply.
 
+A card says when its filing claims to replace an earlier amendment, that sentence removed nothing and the earlier
+one's trades still count beside it ([FILINGS](FILINGS.md), "The filer's words"), and names the earlier filings. Two
+verdicts settle it: Use the correction on this filing replaces the original and every earlier amendment with this
+filing's trades; Keep the original on the earlier one sets it aside, and the original's trades it had replaced count
+again unless this filing replaces them. The effect line beside each button leaves the earlier amendment's trades out.
+
 When the company's stored filing list cannot be read, the evidence says its filing dates may be missing. Each card
 first says whether any answer on it can change a row a live call or an edition page reads. One standing
 link and one standing steward verdict per amendment at most (a second is 409).
@@ -325,6 +331,7 @@ before). Two tones:
 |---|---|---|
 | `form4_unparseable` | Loss | A Form 4 or 4/A that failed to fetch or parse; its trades are missing; retried nightly |
 | `form4_rows_undated` | Loss | A Form 4 or 4/A stored without a trade the filing gives no transaction date. A stored filing is not read again, so it leaves after a night; the issue log keeps the count |
+| `form4a_supersede_undated` | Loss | A Form 4/A that says it replaces an earlier amendment, with no date read in that sentence, so the sentence removed nothing ([FILINGS](FILINGS.md), "The filer's words"). Counted even when no earlier amendment is stored. Leaves after a night, as above; its Insider amendments card says so for as long as an earlier amendment's trades count beside it |
 | `schedule13_identity` | Loss | A 13D/G stored with no filer or stake because the filer could not be read; retried nightly |
 | `schedule13_stake_unread` | Loss | A 13D/G whose first percent of class is not a number, stored with no stake or with a later filer's on the same cover. Leaves after a night, as above |
 | `filing_date_unreadable` | Loss | A filing SEC's own list for the company gives no readable date, so whatever needs the date went without it; read again nightly |
@@ -354,7 +361,7 @@ sorted and paged on the server (`GET /admin/skips/{kind}`): company, CIK, form, 
 its EDGAR index), why (a loss) or the company it belongs to (a correct skip), and new. Every column sorts; the
 filters are company (ticker, CIK or accession), form, a filed-date range and new only. The view lives in the URL
 (`?sk.*`, `admin/skipView.ts`). A row links to the company page; nothing on the card changes data, and a loss
-leaves the list once a later pass reads the filing (`form4_rows_undated`, `schedule13_stake_unread`, `index_date_unreadable`, `spac_items_unread`, `price_fill_unread` and `price_scale_unread` aside). A pass written before the list existed shows its counts and
+leaves the list once a later pass reads the filing (`form4_rows_undated`, `form4a_supersede_undated`, `schedule13_stake_unread`, `index_date_unreadable`, `spac_items_unread`, `price_fill_unread` and `price_scale_unread` aside). A pass written before the list existed shows its counts and
 says the list starts with the next run. A catch-up pass that walked only some theses holds only their skips: the
 card flags it above the counts ("Partial pass: this catch-up walked N of M theses") and on the list, and the next
 full pass lists them all.

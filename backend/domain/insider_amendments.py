@@ -670,23 +670,28 @@ def _dates_in(text: str) -> set[date]:
     return out
 
 
-def superseded_amendments(text: str, earlier: Iterable[Mapping[str, Any]]) -> frozenset[str]:
-    """Which earlier amendments of the same original a 4/A's own words supersede
-    (``SUPERSEDE_PHRASES``): when the sentence names a date, those filed or SEC-accepted that day
-    (none if no earlier one was); with no date, every earlier one. Empty when the words supersede no
-    amendment."""
-    earlier = list(earlier)
+def supersede_dates(text: str) -> frozenset[date] | None:
+    """The dates a 4/A's own words give for the earlier amendment they supersede
+    (``SUPERSEDE_PHRASES``), read from the phrase to the next period; empty when the words supersede
+    one and no date reads there; ``None`` when they supersede no amendment."""
+    text = text or ""
     named: set[date] = set()
     hit = False
     for rx in _RX_SUPERSEDE:
-        for m in rx.finditer(text or ""):
+        for m in rx.finditer(text):
             hit = True
             end = text.find(".", m.end())
             named |= _dates_in(text[m.end() : end if end != -1 else len(text)])
-    if not hit:
-        return frozenset()
+    return frozenset(named) if hit else None
+
+
+def superseded_amendments(text: str, earlier: Iterable[Mapping[str, Any]]) -> frozenset[str]:
+    """Which earlier amendments of the same original a 4/A's own words supersede: those filed or
+    SEC-accepted on a date the sentence gives (``supersede_dates``). A sentence with no date read, or
+    whose date matches none of them, supersedes nothing."""
+    named = supersede_dates(text)
     if not named:
-        return frozenset(str(a["accession"]) for a in earlier)
+        return frozenset()
     out = set()
     for a in earlier:
         accepted = a.get("accepted")
@@ -1821,6 +1826,15 @@ def compose_statements(
     ``chain`` = ``(amendment record, replaced)`` in ``statement_order``; ``replaced`` None = the
     whole original, which supersedes every earlier amendment. A row-level one drops the earlier
     amendments its words supersede and the same-trade rows it accounts for (``match_rows``)."""
+    return _compose(chain)[0]
+
+
+def _compose(
+    chain: Sequence[tuple[Mapping[str, Any], frozenset[str] | None]],
+) -> tuple[list[tuple[Mapping[str, Any], Mapping[str, Any]]], dict[str, frozenset[str]]]:
+    """``compose_statements``' pairs, and per standing amendment whose supersede sentence removed
+    nothing, the earlier amendments that still stand beside it."""
+    idle: dict[str, set[str]] = {}
     live: list[tuple[Mapping[str, Any], Mapping[str, Any], frozenset[str] | None]] = []
     for am, replaced in chain:
         rows = sorted(am.get("rows") or [], key=lambda x: x.get("txn_seq") or 0)
@@ -1846,8 +1860,47 @@ def compose_statements(
                 for a, r, rep in live
                 if row_key({**r, "accession": str(a["accession"])}) not in gone
             ]
+            if not dropped and supersede_dates(text) is not None:
+                idle[str(am["accession"])] = {str(a["accession"]) for a, _, _ in live}
         live.extend((am, r, replaced) for r in rows)
-    return [(a, r) for a, r, _ in live]
+    standing = {str(a["accession"]) for a, _, _ in live}
+    left = {acc: frozenset(e & standing) for acc, e in idle.items() if acc in standing}
+    return [(a, r) for a, r, _ in live], {acc: e for acc, e in left.items() if e}
+
+
+def _chains(
+    states: Iterable[Effective], by_acc: Mapping[str, Mapping[str, Any]]
+) -> dict[str, list[tuple[Mapping[str, Any], frozenset[str] | None]]]:
+    """Per original, its applied emitting amendments in ``statement_order``: ``(amendment record, the
+    original rows it replaces)``, ``None`` = the whole original."""
+    out: dict[str, list[tuple[Mapping[str, Any], frozenset[str] | None]]] = {}
+    for st in states:
+        am = by_acc.get(st.accession)
+        if am is None or not st.emit_for:
+            continue  # quiet: nothing to emit, or the record is not visible (never invent rows)
+        for original in st.emit_for:
+            replaced = (
+                None
+                if original in st.suppress
+                else frozenset(k for k in st.suppress_rows if k.startswith(f"{original}#"))
+            )
+            out.setdefault(original, []).append((am, replaced))
+    for chain in out.values():
+        chain.sort(key=lambda c: statement_order(c[0]))
+    return out
+
+
+def unsettled_supersedes(
+    states: Iterable[Effective], by_acc: Mapping[str, Mapping[str, Any]]
+) -> dict[str, tuple[str, ...]]:
+    """Per amendment that says it supersedes an earlier one while that sentence removed nothing, the
+    earlier amendments of the same original whose trades still count beside it (steward display;
+    ``by_acc`` = one security's amendment records). One with none left beside it is absent."""
+    out: dict[str, set[str]] = {}
+    for chain in _chains(states, by_acc).values():
+        for acc, earlier in _compose(chain)[1].items():
+            out.setdefault(acc, set()).update(earlier)
+    return {acc: tuple(sorted(e)) for acc, e in out.items()}
 
 
 def emitted_row(
@@ -1958,21 +2011,7 @@ def resolve_insider_rows(
     suppressed_rows: set[str] = set(
         sup.rows
     )  # the single original rows that one matched amendment replaces
-    # original -> its applied emitting amendments: (order, amendment record, the original rows it replaces —
-    # None = the whole original)
-    chains: dict[str, list[tuple[tuple[Any, ...], Mapping[str, Any], frozenset[str] | None]]] = {}
-    for st in states:
-        am = by_acc.get(st.accession)
-        if am is None or not st.emit_for:
-            continue  # nothing to emit (or the record is not visible: never invent rows)
-        order = statement_order(am)
-        for original in st.emit_for:
-            replaced = (
-                None
-                if original in st.suppress
-                else frozenset(k for k in st.suppress_rows if k.startswith(f"{original}#"))
-            )
-            chains.setdefault(original, []).append((order, am, replaced))
+    chains = _chains(states, by_acc)
     if not suppressed and not suppressed_rows and not chains and not screen:
         return rows if isinstance(rows, list) else list(rows)
     kept = [
@@ -1985,8 +2024,7 @@ def resolve_insider_rows(
     # every original's composed statement; one amendment that replaces TWO originals emits its row once
     standing: dict[tuple[str, Any], tuple[Mapping[str, Any], Mapping[str, Any], str]] = {}
     for original in sorted(chains):
-        chain = [(am, rep) for _, am, rep in sorted(chains[original], key=lambda c: c[0])]
-        for am, x in compose_statements(chain):
+        for am, x in compose_statements(chains[original]):
             standing.setdefault((str(am["accession"]), x.get("txn_seq")), (am, x, original))
     emitted: list[dict[str, Any]] = []
     for _, (am, x, original) in sorted(

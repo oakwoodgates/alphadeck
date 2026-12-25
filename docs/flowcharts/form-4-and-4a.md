@@ -1,6 +1,6 @@
 # Form 4 and Form 4/A processing flowchart
 
-> **Verified against code, 2026-12-25.** The 66 backend files this chart cites are unchanged since that check (docstrings, comments and whitespace aside).
+> **Code changed since last check** (verified 2026-12-25). Changed since then: `backend/app/routers/admin_insider_amendments.py`, `backend/domain/insider_amendments.py`, `backend/ingest/edgar/form4a.py`, `backend/repositories/insider_amendment_repo.py`. Re-check this chart against the code before trusting it (`docs/flowcharts/README.md`, "Re-verify a chart").
 
 How a Form 4 or Form 4/A moves through the platform: enumeration from each lineage CIK's submissions JSON, the XML parse, storage in `fact_insider_txn` (a row whose date cannot be true is held in `insider_txn_hold`), the 4/A's storage, link and system decision, the one read seam (`ResolutionInputs.resolve`), the detectors and the pages. The machine runs the legs, the pre-loop 4/A sweep and the nightly scans; the steward decides held rows, owed 4/As and history flags on Admin; the operator runs the repair CLIs.
 
@@ -83,6 +83,7 @@ Section 16 insider filings (`Form 4` originals and `Form 4/A` amendments) for ev
 | Implausible transaction date | Year before 1934, after the accession's year, or after the acceptance's market date and the last signature date | Hold the row; the filing's other rows still store (invariant #9) | `D_DATE` |
 | 2-step linker & tie-breaks | `orig_date_owner` -> `owner_txn_date`, excluding `made_public_after` | One original (directly or by `row_tie_break`), `duplicates`, `ambiguous` (rule 2b `sole_match` may pick), or `unlinked` / `no_rows` | `A3` |
 | Row match & void reading | Matched disposition (`match_rows`) or zero-row `void` (`void_reading`) | Compute `replaced_rows` (exact shapes -> sums -> `FIX`/`ADD` words) or `retract`/`no_retraction`/`held` | `A4` |
+| Supersede sentence | A row-level 4/A's words say it replaces an earlier 4/A (`supersede_dates`) | A date read that matches the day an earlier 4/A was filed or accepted removes that one; no date read, or no match, removes nothing. No date read is counted at ingest (`FORM4A_SUPERSEDE_UNDATED`); the Admin card says so while an earlier 4/A still counts beside it | `R_AMEND` |
 | Review line (owed vs historical) | Unresolvable 4/A changes a signal row vs `review_line` | Inside line -> `owed` (pages once); outside -> `historical` (quiet, originals stand) | `A_REV` |
 | 6-step held-row ladder | Visible Form 4 hold at read time | Drop legacy fact -> 4/A withdrawn/replaced -> 4/A same trade -> steward decision -> on-time `filing_night` -> omitted | `R_HOLD` |
 | Joint-report collapse | 2+ owners in 2+ filings match on date, code, shares, price and holding; not two direct; filings linked | One survivor carrying `joint_reporters`, `joint_roles`, `joint_accessions` | `R_JOINT` |
@@ -151,6 +152,7 @@ Section 16 insider filings (`Form 4` originals and `Form 4/A` amendments) for ev
 - A Table I row with no `transactionDate` is neither stored nor held, so no reader sees it.
 - A filing that stored and held nothing (no Table I row) is not marked seen; every walk re-reads it from the `forms/` cache.
 - The 4/A other-issuer screen compares the issuer with the one CIK being walked, not the lineage, so a 4/A listed under one lineage CIK about another is skipped as another issuer's. Each lineage CIK's 4/As link before the next CIK's originals are stored.
+- A supersede sentence is cut at its first period and a date before the noun is not looked at, so `Jan. 20, 2026` or `the January 20, 2026 Form 4/A` reads as no date and removes nothing. `the 1/20/2026 Form 4/A` does not match the phrase at all: it removes nothing and is not counted.
 - A held 4/A row (`amendment_row`) is paged once and never applied (not built).
 - A forward split missing from the split list restates pre-split bars down against an as-traded buy price, so a real pre-split buy can trip `insider_offmarket_above_high_frac`; the stale-split monitors guard the list.
 - A pre-XML-era filing never parses (`FORM4_UNPARSEABLE`); it is counted each pass and retried.
@@ -162,9 +164,10 @@ Section 16 insider filings (`Form 4` originals and `Form 4/A` amendments) for ev
 1. An insider buys on Monday and the Form 4 is accepted by EDGAR at 21:30 ET on Wednesday. What date does the stored row carry as `valid_from`, and from which point does the buy count for the call?
 2. A Form 4 row carries a transaction date that cannot be true (a year after the filing). What happens to that row and to the filing's other rows, and how can the row still reach the detectors?
 3. A Form 4/A amends an original buy. Where is it stored, when does it change what the buy detector sees, and when does it wait on the steward?
-4. Can a cluster of insider open-market sells withhold an arm on a member's call?
-5. A cluster of insider open-market buys clears the dollar floor. Does that alone arm the member, and what grade can it carry?
-6. A Form 4 is listed in the company's submissions JSON only on an older `filings.files[]` page, past the newest filings. Is it read?
+4. A Form 4/A says it replaces the earlier Form 4/A and gives no date. What happens to the earlier one's trades, and where does the steward learn of it?
+5. Can a cluster of insider open-market sells withhold an arm on a member's call?
+6. A cluster of insider open-market buys clears the dollar floor. Does that alone arm the member, and what grade can it carry?
+7. A Form 4 is listed in the company's submissions JSON only on an older `filings.files[]` page, past the newest filings. Is it read?
 
 ## Related
 
