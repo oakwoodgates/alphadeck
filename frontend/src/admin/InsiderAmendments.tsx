@@ -255,16 +255,17 @@ function Plain({ a, withPick = true }: { a: Amendment; withPick?: boolean }) {
   );
 }
 
-/** Shown while this 4/A says it replaces an earlier amendment, that sentence removed nothing, and the earlier one's
- *  trades still count: what is counted, and the two ways to settle it. */
+/** Shown while this 4/A says it replaces an earlier amendment, no date in that sentence removed one, and an earlier
+ *  one still has a trade counting: what is counted, and the two ways to settle it. */
 function EarlierStands({ a }: { a: Amendment }) {
   const earlier = a.earlier_still_counting ?? [];
   if (!earlier.length) return null;
   return (
     <div className="adm-plain" data-testid="adm-amend-earlier-stands">
-      This filing says it replaces an earlier amendment, but that sentence removed nothing: no date was read in it, or
-      the date matches no earlier amendment. The trades in {earlier.join(", ")} still count beside this one&apos;s. To
-      settle it, choose one: <b>Use the correction</b> here replaces the original and every earlier amendment with only
+      This filing says it replaces an earlier amendment, but that sentence did not settle which one: no date was read
+      in it, or its date is not that of an earlier amendment still counting. An earlier trade this filing reports again
+      exactly (same owner, date, type, shares and price, and nothing else in conflict) is replaced, one for one. The
+      trades left in {earlier.join(", ")} still count beside this one&apos;s. To settle it, choose one: <b>Use the correction</b> here replaces the original and every earlier amendment with only
       the trades in this filing; <b>Keep the original</b> on the earlier amendment sets that one aside, and any of the
       original&apos;s trades it had replaced count again unless this filing replaces them. If you already decided on
       either filing, undo that first. The lines beside the buttons do not count the earlier amendment&apos;s trades.

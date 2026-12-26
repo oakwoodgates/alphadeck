@@ -524,3 +524,36 @@ def test_a_card_says_an_earlier_amendment_still_counts_until_the_steward_settles
 
     post(f"{security_id}/{_FIRST}/keep")
     assert buys() == [(_ORIG, 10000.0), (_SECOND, 4000.0)] and flags() == ([], [])
+
+
+def test_the_same_added_trade_in_two_amendments_counts_once_with_no_flag(client, db, security_id):
+    """Two add-only 4/As report one buy; the later says it replaces the earlier, with no date."""
+    ingest_form4(db, security_id, _SAMPLE.read_text(encoding="utf-8"), _ORIG)
+    added = "This Form 4/A reports an additional purchase."
+    for n, (acc, words) in enumerate(
+        ((_FIRST, added), (_SECOND, f"{added} It supersedes the prior Form 4/A."))
+    ):
+        ingest_form4a(
+            db,
+            security_id,
+            _made_up_4a("4000", "25.00", "2026-06-03", words),
+            acc,
+            member_cik="0001234567",
+            filed_by_accession={_ORIG: date(2026, 6, 2)},
+            filed=date(2026, 6, 5 + n),
+            accepted=datetime(2026, 6, 5 + n, 21, tzinfo=timezone.utc),
+        )
+    db.commit()
+    rows = as_of(
+        db,
+        "fact_insider_txn",
+        security_id=security_id,
+        asof=date(2026, 7, 1),
+        known_at=FAR,
+        tenant_id=DEFAULT_TENANT_ID,
+    )
+    db.rollback()
+    buys = sorted((r["accession"], float(r["shares"])) for r in rows if r["txn_code"] == "P")
+    assert buys == [(_ORIG, 10000.0), (_SECOND, 4000.0)]
+    cards = _by_acc(client.get(BASE).json())
+    assert [cards[a][1]["earlier_still_counting"] for a in (_FIRST, _SECOND)] == [[], []]

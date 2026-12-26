@@ -317,13 +317,16 @@ RULE_LOG: tuple[RuleEntry, ...] = (
     RuleEntry(
         id="2026-12-supersede-needs-a-matching-date",
         date=date(2026, 12, 25),
-        label="an amended Form 4 replaces an earlier amendment by its words only on a matching date",
+        label="an amended Form 4 replaces an earlier amendment on a matching date, else trade by trade",
         description=(
             "When an amended Form 4 says it supersedes or replaces an earlier amendment, that sentence now "
             "removes an earlier amendment only when it gives a date that can be read and that matches the day "
             "the earlier one was filed or accepted. With no date read it used to remove every earlier "
-            "amendment; it now removes none, and the steward is told. Trades the later filing reports again "
-            "are still replaced by matching their numbers."
+            "amendment. Now, when the date removes nothing, an earlier amendment's trade is replaced only if "
+            "the later filing reports it again with the same owner, date, type, shares and price, one for "
+            "one, the newest earlier amendment first. Any other earlier trade still counts, and the steward "
+            "is told. Where both amendments correct the same trade of the original, the existing number "
+            "match still applies."
         ),
     ),
 )

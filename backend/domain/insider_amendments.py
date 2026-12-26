@@ -756,9 +756,9 @@ def void_reading(
 @dataclass(frozen=True)
 class RowMatch:
     """What an amendment accounts for among its originals' rows (``match_rows``). ``replaced`` /
-    ``kept`` = the original row keys it replaces / leaves standing; ``added`` = amendment rows
-    matching no original; ``reading`` = how leftovers were settled, ``passage`` the words that
-    settled them; ``conflicts`` = the rows behind an unresolved match (owed to the operator)."""
+    ``kept`` = the original row keys it replaces / leaves; ``added`` = amendment rows matching no
+    original, ``paired`` = the ``txn_seq`` of the others; ``reading`` / ``passage`` = how leftovers
+    were settled and the words; ``conflicts`` = an unresolved match's rows (owed)."""
 
     replaced: tuple[str, ...] = ()
     kept: tuple[str, ...] = ()
@@ -766,6 +766,7 @@ class RowMatch:
     conflicts: tuple[Mapping[str, Any], ...] = ()
     reading: str = READ_EXACT
     passage: str | None = None
+    paired: frozenset[Any] = frozenset()
 
     @property
     def unresolved(self) -> bool:
@@ -939,7 +940,23 @@ def match_rows(
         conflicts=tuple(conflicts),
         reading=reading,
         passage=passage,
+        paired=frozenset(amends[j].get("txn_seq") for j in used),
     )
+
+
+# the fields that tell two trades apart when both rows fill them and they differ
+_TRADE_EVIDENCE = ("acquired_disposed", "security_title", "direct_indirect", "ownership_nature")
+
+
+def same_reported_trade(a: Mapping[str, Any], b: Mapping[str, Any]) -> bool:
+    """Do two amendment rows report one trade by their numbers: the same owner, date, code, shares
+    and price, with no tolerance, and no conflict in ``_TRADE_EVIDENCE``? A blank date, shares or
+    price never matches; evidence blank on one side is no conflict."""
+    sig = signature(a)
+    if None in sig or sig != signature(b) or not _same_owner(a, b):
+        return False
+    said = ((_norm_text(a.get(f)), _norm_text(b.get(f))) for f in _TRADE_EVIDENCE)
+    return all(x == y or not x or not y for x, y in said)
 
 
 def changed_signal_rows(
@@ -1824,8 +1841,9 @@ def compose_statements(
 ) -> list[tuple[Mapping[str, Any], Mapping[str, Any]]]:
     """The ``(amendment, row)`` pairs that stand for one original after every applied amendment.
     ``chain`` = ``(amendment record, replaced)`` in ``statement_order``; ``replaced`` None = the
-    whole original, which supersedes every earlier amendment. A row-level one drops the earlier
-    amendments its words supersede and the same-trade rows it accounts for (``match_rows``)."""
+    whole original and every earlier amendment. A row-level one drops the amendments its words and
+    date supersede (when the date removes none, the rows it reports again) and the same-trade rows
+    it accounts for (``match_rows``)."""
     return _compose(chain)[0]
 
 
@@ -1833,7 +1851,7 @@ def _compose(
     chain: Sequence[tuple[Mapping[str, Any], frozenset[str] | None]],
 ) -> tuple[list[tuple[Mapping[str, Any], Mapping[str, Any]]], dict[str, frozenset[str]]]:
     """``compose_statements``' pairs, and per standing amendment whose supersede sentence removed
-    nothing, the earlier amendments that still stand beside it."""
+    nothing by its date, the earlier amendments with a trade still standing beside it."""
     idle: dict[str, set[str]] = {}
     live: list[tuple[Mapping[str, Any], Mapping[str, Any], frozenset[str] | None]] = []
     for am, replaced in chain:
@@ -1850,22 +1868,41 @@ def _compose(
                 for a, r, rep in live
                 if rep is None or rep & replaced
             ]
-            gone = (
-                set(match_rows(rows, same_trade, frozenset(), text).replaced)
-                if same_trade
-                else set()
-            )
+            match = match_rows(rows, same_trade, frozenset(), text) if same_trade else RowMatch()
+            gone = set(match.replaced)
             live = [
                 (a, r, rep)
                 for a, r, rep in live
                 if row_key({**r, "accession": str(a["accession"])}) not in gone
             ]
             if not dropped and supersede_dates(text) is not None:
+                live = _without_reported_again(
+                    live, [r for r in rows if r.get("txn_seq") not in match.paired]
+                )
                 idle[str(am["accession"])] = {str(a["accession"]) for a, _, _ in live}
         live.extend((am, r, replaced) for r in rows)
     standing = {str(a["accession"]) for a, _, _ in live}
     left = {acc: frozenset(e & standing) for acc, e in idle.items() if acc in standing}
     return [(a, r) for a, r, _ in live], {acc: e for acc, e in left.items() if e}
+
+
+def _without_reported_again(
+    live: Sequence[tuple[Mapping[str, Any], Mapping[str, Any], frozenset[str] | None]],
+    rows: Sequence[Mapping[str, Any]],
+) -> list[tuple[Mapping[str, Any], Mapping[str, Any], frozenset[str] | None]]:
+    """``live`` (oldest amendment first) less the rows ``rows`` report again, one for one, the newest
+    amendment's first."""
+    unused = list(rows)
+    gone: set[int] = set()
+    newest_first = sorted(
+        range(len(live)), key=lambda i: statement_order(live[i][0]), reverse=True
+    )  # stable: one filing's rows keep their order
+    for i in newest_first:
+        hit = next((k for k, r in enumerate(unused) if same_reported_trade(live[i][1], r)), None)
+        if hit is not None:
+            del unused[hit]
+            gone.add(i)
+    return [x for i, x in enumerate(live) if i not in gone]
 
 
 def _chains(
@@ -1893,7 +1930,7 @@ def _chains(
 def unsettled_supersedes(
     states: Iterable[Effective], by_acc: Mapping[str, Mapping[str, Any]]
 ) -> dict[str, tuple[str, ...]]:
-    """Per amendment that says it supersedes an earlier one while that sentence removed nothing, the
+    """Per amendment that says it supersedes an earlier one while its date removed nothing, the
     earlier amendments of the same original whose trades still count beside it (steward display;
     ``by_acc`` = one security's amendment records). One with none left beside it is absent."""
     out: dict[str, set[str]] = {}

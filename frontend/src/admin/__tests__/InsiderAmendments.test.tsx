@@ -314,7 +314,7 @@ describe("InsiderAmendments", () => {
     expect(within(fls).queryByTestId("adm-amend-earlier-stands")).toBeNull();
     expect(within(fls).queryByRole("button", { name: "Use the correction" })).toBeNull();
     expect(within(row).getByTestId("adm-amend-earlier-stands")).toHaveTextContent(
-      `The trades in ${earlier} still count beside this one's.`,
+      `The trades left in ${earlier} still count beside this one's.`,
     );
     await userEvent.click(within(row).getByRole("button", { name: "Use the correction" }));
     expect(mutate(h.apply)).toHaveBeenCalledWith({ securityId: flagged.security_id, accession: flagged.accession });

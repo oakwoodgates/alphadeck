@@ -200,8 +200,9 @@ and "The filer's words"); the steward decides only the rest.
 - **Quiet lists:** decided by the steward; historical (outside the review line, never paged); awaiting the nightly
   sweep; nothing to apply.
 
-A card says when its filing claims to replace an earlier amendment, that sentence removed nothing and the earlier
-one's trades still count beside it ([FILINGS](FILINGS.md), "The filer's words"), and names the earlier filings. Two
+A card says when its filing claims to replace an earlier amendment, no date in that sentence removed one and an
+earlier one still has a trade counting beside it after the number match ([FILINGS](FILINGS.md), "The filer's words"),
+and names the earlier filings. Two
 verdicts settle it: Use the correction on this filing replaces the original and every earlier amendment with this
 filing's trades; Keep the original on the earlier one sets it aside, and the original's trades it had replaced count
 again unless this filing replaces them. The effect line beside each button leaves the earlier amendment's trades out.
@@ -331,7 +332,7 @@ before). Two tones:
 |---|---|---|
 | `form4_unparseable` | Loss | A Form 4 or 4/A that failed to fetch or parse; its trades are missing; retried nightly |
 | `form4_rows_undated` | Loss | A Form 4 or 4/A stored without a trade the filing gives no transaction date. A stored filing is not read again, so it leaves after a night; the issue log keeps the count |
-| `form4a_supersede_undated` | Loss | A Form 4/A that says it replaces an earlier amendment, with no date read in that sentence, so the sentence removed nothing ([FILINGS](FILINGS.md), "The filer's words"). Counted even when no earlier amendment is stored. Leaves after a night, as above; its Insider amendments card says so for as long as an earlier amendment's trades count beside it |
+| `form4a_supersede_undated` | Loss | A Form 4/A that says it replaces an earlier amendment, with no date read in that sentence, so only the trades it reports again exactly are replaced ([FILINGS](FILINGS.md), "The filer's words"). Counted even when no earlier amendment is stored. Leaves after a night, as above; its Insider amendments card says so for as long as an earlier amendment's trade counts beside it |
 | `schedule13_identity` | Loss | A 13D/G stored with no filer or stake because the filer could not be read; retried nightly |
 | `schedule13_stake_unread` | Loss | A 13D/G whose first percent of class is not a number, stored with no stake or with a later filer's on the same cover. Leaves after a night, as above |
 | `filing_date_unreadable` | Loss | A filing SEC's own list for the company gives no readable date, so whatever needs the date went without it; read again nightly |

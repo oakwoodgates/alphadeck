@@ -78,6 +78,7 @@ from domain.insider_amendments import (
     resolve_insider_rows,
     review_bucket,
     row_tie_break,
+    same_reported_trade,
     signal_signature,
     standing_decisions,
     statement_order,
@@ -1371,6 +1372,122 @@ def test_compose_an_undated_supersede_sentence_leaves_both_statements_standing()
         ("A1", "P", 500.0),
         ("A2", "P", 900.0),
     ]
+
+
+# --- the date removed nothing: the numbers settle it, trade by trade ---
+
+_UNDATED = "It supersedes the prior Form 4/A."
+
+
+def _nth(acc: str, day: int, *lines: dict, words: str = "") -> dict:
+    """An amendment filed and accepted on February ``day``, 2020."""
+    at = datetime(2020, 2, day, 21, tzinfo=timezone.utc)
+    return {**_rec(acc, *lines, accepted=at, filed=date(2020, 2, day)), "remarks": words}
+
+
+def _adds(*recs: dict) -> tuple[list[tuple[str, str, float]], dict]:
+    """Add-only amendments of one original: what stands, and what is flagged."""
+    states = [_applied(r["accession"]) for r in recs]
+    by_acc = {r["accession"]: r for r in recs}
+    return _composed([(r, frozenset()) for r in recs]), unsettled_supersedes(states, by_acc)
+
+
+_BUY = _line(0, "P", 500.0, 7.0)
+
+
+@pytest.mark.parametrize(
+    ("words", "later", "standing", "flagged"),
+    [
+        (_UNDATED, _BUY, ["A2"], {}),
+        (_UNDATED, {**_BUY, "price": 7.01}, ["A1", "A2"], {"A2": ("A1",)}),
+        ("It supersedes the amendment filed on February 11, 2020.", _BUY, ["A2"], {}),
+        (
+            "It supersedes the amendment filed on February 11, 2020.",
+            {**_BUY, "price": 9},
+            ["A2"],
+            {},
+        ),
+        ("It supersedes the amendment filed on May 1, 2020.", _BUY, ["A2"], {}),
+        ("", _BUY, ["A1", "A2"], {}),
+    ],
+)
+def test_add_only_amendments_and_a_supersede_sentence(words, later, standing, flagged):
+    got, flags = _adds(_nth("A1", 11, _BUY), _nth("A2", 12, later, words=words))
+    assert ([a for a, _, _ in got], flags) == (standing, flagged)
+
+
+def test_one_later_row_replaces_one_earlier_row():
+    twice = _nth("A1", 11, _BUY, {**_BUY, "txn_seq": 1})
+    got, flags = _adds(twice, _nth("A2", 12, _BUY, words=_UNDATED))
+    assert got == [("A1", "P", 500.0), ("A2", "P", 500.0)] and flags == {"A2": ("A1",)}
+
+
+def test_the_same_trade_in_two_earlier_filings_replaces_the_newest_and_flags_the_older():
+    older, newer = _nth("A9", 10, _BUY), _nth("A1", 11, _BUY)
+    got, flags = _adds(older, newer, _nth("A5", 12, _BUY, words=_UNDATED))
+    assert got == [("A9", "P", 500.0), ("A5", "P", 500.0)] and flags == {"A5": ("A9",)}
+
+
+def test_a_row_the_number_match_used_is_not_used_again():
+    """A2 restates A1's price of the same original row (the existing match); its one row cannot also replace
+    the add-only filing's identical trade."""
+    added = _nth("A0", 10, {**_BUY, "price": 8.0})
+    fixed = _nth("A1", 11, _BUY)
+    later = _nth("A2", 12, {**_BUY, "price": 8.0}, words=_UNDATED)
+    chain = [(added, frozenset()), (fixed, frozenset({"O#0"})), (later, frozenset({"O#0"}))]
+    assert [a for a, _, _ in _composed(chain)] == ["A0", "A2"]
+
+
+def test_sums_and_fix_words_decide_nothing_between_add_only_amendments():
+    lots = _nth("A1", 11, _line(0, "P", 200.0, 7.0), _line(1, "P", 300.0, 7.0))
+    words = f"To correct the price. {_UNDATED}"
+    got, flags = _adds(lots, _nth("A2", 12, _BUY, words=words))
+    assert [n for _, _, n in got] == [200.0, 300.0, 500.0] and flags == {"A2": ("A1",)}
+
+
+def test_a_date_naming_an_amendment_that_no_longer_counts_leaves_the_other_flagged():
+    words = "It supersedes the amendment filed on February 11, 2020."
+    recs = [_nth("A0", 10, _BUY), _nth("A1", 11, _BUY)]
+    recs.append(_nth("A2", 12, {**_BUY, "shares": 900.0}, words=words))
+    kept = replace(_applied("A1"), emit_for=())
+    states = [_applied("A0"), kept, _applied("A2")]
+    assert unsettled_supersedes(states, {r["accession"]: r for r in recs}) == {"A2": ("A0",)}
+
+
+@pytest.mark.parametrize(
+    ("change", "same"),
+    [
+        ({}, True),
+        ({"insider_name": "Another Name"}, True),  # one owner CIK
+        ({"rpt_owner_cik": "2"}, False),
+        ({"txn_date": "2010-12-18"}, False),
+        ({"txn_code": "S"}, False),
+        ({"shares": 500.0001}, False),
+        ({"price": 7.0001}, False),
+        ({"acquired_disposed": "D"}, False),
+        ({"security_title": "Class B Common"}, False),
+        ({"direct_indirect": "I"}, False),
+        ({"ownership_nature": "By another trust"}, False),
+        ({"acquired_disposed": None, "security_title": ""}, True),
+        ({"security_title": "CLASS A  common"}, True),
+        ({"shares_owned_after": 1.0, "insider_role": "CFO", "aff_10b5_1": True}, True),
+    ],
+)
+def test_what_makes_two_rows_the_same_trade(change, same):
+    row = {
+        **_BUY,
+        "acquired_disposed": "A",
+        "security_title": "Class A Common",
+        "direct_indirect": "D",
+        "ownership_nature": "By trust",
+    }
+    assert same_reported_trade(row, {**row, **change}) is same
+
+
+@pytest.mark.parametrize("field", ["txn_date", "shares", "price"])
+def test_a_blank_date_shares_or_price_is_never_the_same_trade(field):
+    row = {**_BUY, field: None}
+    assert same_reported_trade(row, dict(row)) is False
 
 
 def test_compose_a_later_amendment_that_supersedes_an_earlier_one_replaces_its_rows_entirely():
