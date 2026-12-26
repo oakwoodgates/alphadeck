@@ -39,6 +39,7 @@ from tests.app.test_admin_platform_values_queue_api import (
     _user_flag,
     _user_id,
 )
+from tests.session_days import last_session_through
 
 world = queue_proof.world  # the queue proof's real sign-ins (plain users A and B, the steward S)
 
@@ -65,7 +66,8 @@ def _count(world, db, sid, n: float = COUNT, days: int = 30, **ads) -> None:
 
 
 def _bar(world, db, sid, close: float) -> None:
-    d = world["asof"] - timedelta(days=1)
+    """One close, on the last market session before the as-of."""
+    d = last_session_through(world["asof"] - timedelta(days=1))
     append_fact(
         db,
         "fact_price_eod",

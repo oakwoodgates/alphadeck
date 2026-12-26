@@ -29,10 +29,12 @@ from db.write_lock import acquire_company_lock
 from domain.extraction import ExtractedFact, ExtractionResult, Tier
 from domain.market_time import market_today
 from domain.scopes import DATA_TENANT_ID
+from domain.trading_days import is_scheduled_day
 from ingest.prices.eod_loader import ingest_prices
 from ingest.shares import ingest_shares_outstanding
 from platform_values import cap_cache, machine, market_cap, steward
 from repositories import data_repair_repo, split_repo
+from tests.session_days import last_session_through
 
 STEWARD = "steward@example.test"
 REF = "https://www.sec.gov/Archives/edgar/data/7/0001-q3.htm"
@@ -98,8 +100,11 @@ def _count(db, sid, today: date, *, days: int = 30, n: float = COUNT, ref: str =
 
 
 def _tape(db, sid, today: date, close: float = 10.0, days: int = 40) -> None:
+    """One bar per market session in the ``days`` calendar days before ``today``."""
     for k in range(days, 0, -1):
         d = today - timedelta(days=k)
+        if not is_scheduled_day(d):
+            continue
         append_fact(
             db,
             "fact_price_eod",
@@ -232,7 +237,7 @@ def test_price_bars_written_under_the_company_lock_recompute_the_company(db, tod
     a = _company_with_cap(db, today, "PXA")
     b = _company_with_cap(db, today, "PXB")
     _warm(db, [a, b], today, computed)
-    d = today - timedelta(days=1)
+    d = last_session_through(today - timedelta(days=1))  # the tape's newest bar, restated
     with acquire_company_lock(
         db, a, wait_s=5
     ):  # the price leg's own path: bars appended under the lock
