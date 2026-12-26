@@ -50,8 +50,8 @@ Records and deploys:
 
 - `/backtest` labels every run "public clock" while `backtest.run` defaults to the record clock
   ([BACKTEST](BACKTEST.md), "Known limits"). Default the CLI to public, or make the label follow the run.
-- `deploy.sh` does not check the editions lock, so a `cron` deploy can kill a hand cut, and `editions.run publish`
-  takes no editions lock ([OPERATIONS](OPERATIONS.md), [EDITIONS](EDITIONS.md)).
+- `editions.run publish` takes no editions lock, so `deploy.sh` cannot see one running
+  ([OPERATIONS](OPERATIONS.md), [EDITIONS](EDITIONS.md)).
 - `pipeline.run` appends a `calls` row outside the call-of-record lock, with no `reconstructed` mark, and accepts a
   past date ([FEED_LOOP](FEED_LOOP.md), "Known gaps"). Decide whether the CLI should write at all.
 - Market Map is not in `warm_dashboards.PAGES`, so its first read after each nightly is cold

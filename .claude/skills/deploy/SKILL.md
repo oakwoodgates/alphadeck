@@ -21,6 +21,9 @@ description: >-
   and never `DROP DATABASE alphadeck` on prod.
 - A cron recreate kills a hand editions cut (`editions.run cut`); the script refuses while the editions lock is
   held ([EDITIONS], "Cutting by hand").
+- A cron recreate also kills the weekly vendor share sweep (Saturday from 12:00 New York time, about 6 hours, no
+  retry until the next week); the script refuses while it runs. Wait, or deploy `--backend-only backend` or
+  `frontend` alone.
 - Report a refusal (exit 3) as it stands; never work around it.
 - `GIT_SHA` is only the sha just read from the checkout being built: a wrong one is a false provenance claim.
 
@@ -35,7 +38,8 @@ description: >-
 4. A frontend change: open the changed control on `http://localhost:8080`.
 
 **By hand,** only when the wrapper cannot run. Apply its guards yourself: not 22:20 to 22:50 New York time, not
-while `/admin/status` reads `cron.status: running`, not during a hand editions cut.
+while `/admin/status` reads `cron.status: running`, not during a hand editions cut, and no cron recreate while
+`docker top alphadeck-cron-1` lists `pipeline.vendor_share_check`.
 
 The nightly work ends with the wake's last step, `share_audit`, which the wrapper does not check: wait for the
 sidecar's `daily-cron: next run` line ([OPERATIONS], "Windows"). With `P="docker compose -f

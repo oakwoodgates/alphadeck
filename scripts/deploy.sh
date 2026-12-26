@@ -40,7 +40,9 @@
 # the America/New_York clock is outside 22:20-22:50 (the 22:30 nightly pass); no pass is running
 # (/admin/status) and the call-of-record lock is free (pipeline/run_lock.py); and, whenever the cron will be
 # recreated (a build that names cron or backend without --backend-only/--hold-cron, or --env-only cron), the
-# editions lock is free (an editions job, the nightly page job or a hand `editions.run cut`, dies with the cron).
+# editions lock is free (an editions job, the nightly page job or a hand `editions.run cut`, dies with the cron)
+# and no vendor share sweep (`pipeline.vendor_share_check`, weekly, about 6 hours, no retry until the next week) is
+# in the cron container's process list: the sweep takes no lock and records no run, so its process is the one sign.
 #
 # Verifies: the backend is healthy; :8080/api/health answers 200 (the /api PROXY); ALPHADECK_IMAGE_SHA
 # in each rebuilt backend/cron container equals the sha built (with --env-only: is unchanged from before the
@@ -310,6 +312,31 @@ image_sha() { # ALPHADECK_IMAGE_SHA inside container $1 ("" when unset or unread
   echo "${v%%$'\n'*}"
 }
 
+# Is the vendor share sweep running in the cron container? Sets SWEEP to `none: <why>`, `running` or
+# `unknown: <what was read>` (the caller refuses on anything but none). A container that is stopped, restarting or
+# absent holds no process. A process list without the sidecar's own script is not a readable answer.
+SWEEP=""
+read_sweep() {
+  local procs
+  cron_up || true
+  case "$LAST" in
+    running|paused) ;;
+    exited|created|dead|restarting) SWEEP="none: $CRON_C is '$LAST'"; return 0 ;;
+    *[Nn]"o such object"*) SWEEP="none: there is no $CRON_C container"; return 0 ;;
+    *) SWEEP="unknown: $CRON_C's state read gave '${LAST##*$'\n'}'"; return 0 ;;
+  esac
+  if ! procs="$(docker top "$CRON_C" -eo pid,args 2>&1)"; then
+    procs="${procs//$'\r'/}"
+    SWEEP="unknown: docker top $CRON_C failed: ${procs##*$'\n'}"
+    return 0
+  fi
+  case "$procs" in
+    *pipeline.vendor_share_check*) SWEEP="running" ;;
+    *daily_cron.sh*) SWEEP="none: not among $CRON_C's processes" ;;
+    *) SWEEP="unknown: docker top $CRON_C did not list daily_cron.sh" ;;
+  esac
+}
+
 # --- args --------------------------------------------------------------------------------------------
 LABEL=""
 ENV_ONLY=0
@@ -377,7 +404,7 @@ if [ "$ENV_ONLY" -eq 0 ] && [ "$HOLD_CRON" -eq 0 ] && [ "$BACKEND_ONLY" -eq 0 ] 
   CRON_WITH_BACKEND=1
 fi
 # Will this deploy recreate the cron container? (A build naming it, or --env-only, whose one service is the cron.)
-# A recreate kills a running editions job, so the editions lock is checked exactly then.
+# A recreate kills a running editions job or vendor share sweep, so both are checked exactly then.
 RECREATES_CRON=0
 if has cron; then RECREATES_CRON=1; fi
 
@@ -474,6 +501,7 @@ if [ "$DRY_RUN" -eq 1 ]; then
   echo "    would read: docker exec $BACKEND_C python -c <pg_locks read> — refuse if the call-of-record lock is held (pipeline/run_lock.py)"
   if [ "$RECREATES_CRON" -eq 1 ]; then
     echo "    would read: docker exec $BACKEND_C python -c <pg_locks read> — refuse if the editions lock is held (LOCK_ID_EDITIONS: the nightly editions job or a hand editions cut; recreating the cron kills it)"
+    echo "    would read: docker inspect --format '{{.State.Status}}' $CRON_C, then docker top $CRON_C -eo pid,args — refuse if the vendor share sweep is running (pipeline.vendor_share_check; recreating the cron kills it)"
   fi
   if [ "$HOLD_CRON" -eq 1 ]; then
     echo "    would read: docker inspect --format '{{.State.Status}}' $CRON_C — refuse unless it is stopped (--hold-cron)"
@@ -519,6 +547,12 @@ else
     else
       refuse "cannot read the editions lock (${lock##*$'\n'}) — a running editions job cannot be ruled out, and recreating the cron would kill it"
     fi
+    read_sweep
+    case "$SWEEP" in
+      none:*)  ok "no vendor share sweep is running (${SWEEP#none: })" ;;
+      running) refuse "the weekly vendor share sweep (pipeline.vendor_share_check) is running in $CRON_C — recreating the cron would kill it, and it has no retry until next week; wait for it to finish (a full sweep takes about 6 hours), or leave the cron alone: --backend-only backend, or frontend by itself" ;;
+      *)       refuse "cannot tell whether the vendor share sweep is running (${SWEEP#unknown: }) — a running sweep cannot be ruled out, and recreating the cron would kill it" ;;
+    esac
   fi
   if [ "$HOLD_CRON" -eq 1 ]; then
     cron_up || true

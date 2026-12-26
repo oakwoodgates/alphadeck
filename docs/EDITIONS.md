@@ -256,9 +256,8 @@ These rules hold when the operator runs `editions.run cut` or `publish` on produ
 - It shares the editions lock with the nightly, so whichever comes second exits 75; it refuses (exit 75,
   nothing written) while the call-of-record lock is held or cannot be read, at the start and again before the write. Stay
   outside 21:30 to 23:30 ET, when the nightly pass and its editions job run.
-- `scripts/deploy.sh` checks only the call-of-record lock, not the editions lock, so a cron deploy kills a
-  running cut. The store is one transaction and nothing partial lands, but the run is lost: do not deploy
-  `cron` during a hand cut.
+- `scripts/deploy.sh` refuses to recreate the cron while the editions lock is held, because that kills a running
+  cut. The store is one transaction and nothing partial lands, but the run is lost: a deploy by hand must wait too.
 - Check the onboarding queue first (`python -m pipeline.onboarding --status`): a loading company defers the
   cut and a `failed` row blocks it.
 
@@ -313,7 +312,6 @@ trial.
 - A repair trial cannot separate a repair from late data.
 - An edition published before thesis bodies were frozen reads today's kill criteria and catalysts in a rules
   trial, and leaves `counter_case` and `catalyst_surface` out of the comparison.
-- `scripts/deploy.sh` does not check the editions lock.
 - The Admin page does not show a workspace's last reset yet; the record is there to read
   (`editions_repo.last_reset`).
 - A trial re-runs a whole edition, so its time grows with the edition; `EDITIONS_TIMEOUT_S` bounds the
