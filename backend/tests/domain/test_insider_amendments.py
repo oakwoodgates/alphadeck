@@ -61,6 +61,7 @@ from domain.insider_amendments import (
     RowMatch,
     SystemResolution,
     VoidReading,
+    _chains,
     classify,
     compose_statements,
     effect_of,
@@ -1454,6 +1455,41 @@ def test_a_date_naming_an_amendment_that_no_longer_counts_leaves_the_other_flagg
     assert unsettled_supersedes(states, {r["accession"]: r for r in recs}) == {"A2": ("A0",)}
 
 
+def _two_originals(*, words: str = _UNDATED, **later: object) -> tuple[dict, list[str]]:
+    """A1 amends O1 and O2; A2 amends O1 only and reports A1's one trade again: ``(flags, the
+    accessions the read returns)``."""
+    recs = [_nth("A1", 11, _BUY), _nth("A2", 12, _BUY, words=words)]
+    states = [
+        replace(_applied("A1"), original_accessions=("O1", "O2"), emit_for=("O1", "O2")),
+        replace(_applied("A2"), original_accessions=("O1",), emit_for=("O1",), **later),
+    ]
+    by_acc = {r["accession"]: r for r in recs}
+    read = {
+        str(a["accession"])
+        for chain in _chains(states, by_acc).values()
+        for a, _ in compose_statements(chain)
+    }
+    return unsettled_supersedes(states, by_acc), sorted(read)
+
+
+def test_an_earlier_amendment_still_counting_through_another_original_is_flagged():
+    assert _two_originals() == ({"A2": ("A1",)}, ["A1", "A2"])
+    # used as filed, A2 replaces O1 alone: A1 still counts through O2, so the card still says so
+    assert _two_originals(suppress=("O1",)) == ({"A2": ("A1",)}, ["A1", "A2"])
+
+
+def test_an_earlier_amendment_a_middle_one_removed_from_one_original_is_flagged_through_another():
+    recs = [_nth("A1", 11, _BUY), _nth("A2", 12, {**_BUY, "shares": 9.0})]
+    recs.append(_nth("A3", 13, {**_BUY, "shares": 8.0}, words=_UNDATED))
+    states = [
+        replace(_applied("A1"), emit_for=("O1", "O2")),
+        replace(_applied("A2"), emit_for=("O1",), suppress=("O1",)),
+        replace(_applied("A3"), emit_for=("O1",)),
+    ]
+    flags = unsettled_supersedes(states, {r["accession"]: r for r in recs})
+    assert flags == {"A3": ("A1",)}  # A2's row is replaced by the existing share-fix match
+
+
 @pytest.mark.parametrize(
     ("change", "same"),
     [
@@ -1484,9 +1520,13 @@ def test_what_makes_two_rows_the_same_trade(change, same):
     assert same_reported_trade(row, {**row, **change}) is same
 
 
-@pytest.mark.parametrize("field", ["txn_date", "shares", "price"])
-def test_a_blank_date_shares_or_price_is_never_the_same_trade(field):
-    row = {**_BUY, field: None}
+@pytest.mark.parametrize(
+    ("field", "blank"),
+    [(f, b) for f in ("txn_date", "txn_code", "shares", "price") for b in (None, "")]
+    + [("txn_code", " ")],  # the one text field: the reader stores it as filed
+)
+def test_a_blank_date_code_shares_or_price_is_never_the_same_trade(field, blank):
+    row = {**_BUY, field: blank}
     assert same_reported_trade(row, dict(row)) is False
 
 

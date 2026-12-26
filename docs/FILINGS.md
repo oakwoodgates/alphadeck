@@ -145,14 +145,15 @@ replaces only the rows of the same trade it accounts for in an earlier amendment
 supersede an earlier amendment (`supersede_dates`, `superseded_amendments`) also replaces that amendment's rows, but
 only when the sentence gives a date that reads and matches the day the earlier one was filed or accepted.
 
-When no date in the sentence removes one, the numbers settle it (`same_reported_trade`): a row of the later filing
-replaces an earlier amendment's row only when owner, date, code, shares and price are all equal (a blank date, shares
-or price never matches). Acquired or disposed, security title, direct or indirect and the ownership nature also stop
-a match when both rows fill them and they differ. One later row replaces at most one earlier row, the newest earlier
-amendment's first; sums of lots and FIX words decide nothing here. Every other earlier trade still counts, and while
-one does the filing's Admin card says so (`unsettled_supersedes`). A sentence with no date read is also counted when
-the filing is read (`form4a_supersede_undated`, [ADMIN](ADMIN.md), "Skipped filings"); a date that reads and matches
-nothing shows only on the card.
+When no date in the sentence removes one, the numbers settle it (`same_reported_trade`): a row of the later
+filing replaces an earlier amendment's row only when owner, date, code, shares and price are all equal (a blank
+date, code, shares or price never matches). Acquired or disposed, security title, direct or indirect and the
+ownership nature also stop a match when both rows fill them and they differ. One later row replaces at most one
+earlier row, the newest earlier amendment's first; sums of lots and FIX words decide nothing here. Every other
+earlier trade still counts, and while one does, through any original either filing amends, the filing's Admin
+card says so (`unsettled_supersedes`). A sentence with no date read is also counted when the filing is read
+(`form4a_supersede_undated`, [ADMIN](ADMIN.md), "Skipped filings"); a date that reads and matches nothing shows
+only on the card.
 
 **What the steward rules on.** Only what the system cannot resolve: an ambiguous link, an unresolved row match or
 a held void, and only inside the review line (`review_line`: a buy or sale a live call or an edition page can

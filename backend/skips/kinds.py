@@ -109,8 +109,9 @@ KINDS: dict[str, SkipKind] = {
             FORM4A_SUPERSEDE_UNDATED,
             "Amended Form 4s that replace an earlier amendment without a readable date",
             "The filing says it replaces an earlier amendment, but no date was read in that sentence, so the "
-            "sentence removed nothing by itself. An earlier trade the filing reports again exactly is still "
-            "replaced, one for one. A filing is read once, so it leaves this list after a night. While an "
+            "sentence removed nothing by itself. An earlier trade the filing reports again with the same "
+            "owner, date, type, shares and price, and nothing else in conflict, is still replaced, one "
+            "for one. A filing is read once, so it leaves this list after a night. While an "
             "earlier amendment's trades still count beside it, its card under Insider amendments says so and "
             "what you can do.",
             LOSS,

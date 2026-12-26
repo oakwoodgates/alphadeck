@@ -263,11 +263,13 @@ function EarlierStands({ a }: { a: Amendment }) {
   return (
     <div className="adm-plain" data-testid="adm-amend-earlier-stands">
       This filing says it replaces an earlier amendment, but that sentence did not settle which one: no date was read
-      in it, or its date is not that of an earlier amendment still counting. An earlier trade this filing reports again
+      in it, or its date is not that of an earlier amendment still counting for the same Form 4. An earlier
+      trade this filing reports again
       exactly (same owner, date, type, shares and price, and nothing else in conflict) is replaced, one for one. The
       trades left in {earlier.join(", ")} still count beside this one&apos;s. To settle it, choose one: <b>Use the correction</b> here replaces the original and every earlier amendment with only
       the trades in this filing; <b>Keep the original</b> on the earlier amendment sets that one aside, and any of the
-      original&apos;s trades it had replaced count again unless this filing replaces them. If you already decided on
+      original&apos;s trades it had replaced count again unless this filing replaces them. An earlier amendment that
+      also amends another Form 4 keeps counting there until it is set aside. If you already decided on
       either filing, undo that first. The lines beside the buttons do not count the earlier amendment&apos;s trades.
     </div>
   );
@@ -471,7 +473,7 @@ export function InsiderAmendments() {
                     {a.suppressing.length ? ` · suppressing ${a.suppressing.join(", ")}` : ""}
                   </span>
                   <div className="adm-acts">
-                    {a.earlier_still_counting?.length
+                    {a.earlier_still_counting?.length && a.actions?.some((x) => x.action === "apply")
                       ? act(a, "apply", "Use the correction", () => apply.mutate(ref(a)))
                       : null}
                     {a.system_basis === "system:no-retraction"

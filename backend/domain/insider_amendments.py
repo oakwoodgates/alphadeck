@@ -950,10 +950,10 @@ _TRADE_EVIDENCE = ("acquired_disposed", "security_title", "direct_indirect", "ow
 
 def same_reported_trade(a: Mapping[str, Any], b: Mapping[str, Any]) -> bool:
     """Do two amendment rows report one trade by their numbers: the same owner, date, code, shares
-    and price, with no tolerance, and no conflict in ``_TRADE_EVIDENCE``? A blank date, shares or
-    price never matches; evidence blank on one side is no conflict."""
+    and price, with no tolerance, and no conflict in ``_TRADE_EVIDENCE``? A blank date, code,
+    shares or price never matches; evidence blank on one side is no conflict."""
     sig = signature(a)
-    if None in sig or sig != signature(b) or not _same_owner(a, b):
+    if not _norm_text(sig[0]) or None in sig or sig != signature(b) or not _same_owner(a, b):
         return False
     said = ((_norm_text(a.get(f)), _norm_text(b.get(f))) for f in _TRADE_EVIDENCE)
     return all(x == y or not x or not y for x, y in said)
@@ -1850,18 +1850,23 @@ def compose_statements(
 def _compose(
     chain: Sequence[tuple[Mapping[str, Any], frozenset[str] | None]],
 ) -> tuple[list[tuple[Mapping[str, Any], Mapping[str, Any]]], dict[str, frozenset[str]]]:
-    """``compose_statements``' pairs, and per standing amendment whose supersede sentence removed
-    nothing by its date, the earlier amendments with a trade still standing beside it."""
-    idle: dict[str, set[str]] = {}
+    """``compose_statements``' pairs, and per amendment whose supersede sentence removed nothing by
+    its date, every amendment before it in the chain."""
+    idle: dict[str, frozenset[str]] = {}
+    seen: list[str] = []
     live: list[tuple[Mapping[str, Any], Mapping[str, Any], frozenset[str] | None]] = []
     for am, replaced in chain:
         rows = sorted(am.get("rows") or [], key=lambda x: x.get("txn_seq") or 0)
+        text = filer_text(am.get("remarks"), am.get("footnotes")) if seen else ""
+        earlier = {str(a["accession"]): a for a, _, _ in live}
+        dropped = superseded_amendments(text, earlier.values())
+        undated = not dropped and supersede_dates(text) is not None
+        if undated:
+            idle[str(am["accession"])] = frozenset(seen)
+        seen.append(str(am["accession"]))
         if replaced is None:
             live = []
         elif live:
-            text = filer_text(am.get("remarks"), am.get("footnotes"))
-            earlier = {str(a["accession"]): a for a, _, _ in live}
-            dropped = superseded_amendments(text, earlier.values())
             live = [x for x in live if str(x[0]["accession"]) not in dropped]
             same_trade = [
                 {**r, "accession": str(a["accession"])}
@@ -1875,15 +1880,12 @@ def _compose(
                 for a, r, rep in live
                 if row_key({**r, "accession": str(a["accession"])}) not in gone
             ]
-            if not dropped and supersede_dates(text) is not None:
+            if undated:
                 live = _without_reported_again(
                     live, [r for r in rows if r.get("txn_seq") not in match.paired]
                 )
-                idle[str(am["accession"])] = {str(a["accession"]) for a, _, _ in live}
         live.extend((am, r, replaced) for r in rows)
-    standing = {str(a["accession"]) for a, _, _ in live}
-    left = {acc: frozenset(e & standing) for acc, e in idle.items() if acc in standing}
-    return [(a, r) for a, r, _ in live], {acc: e for acc, e in left.items() if e}
+    return [(a, r) for a, r, _ in live], idle
 
 
 def _without_reported_again(
@@ -1931,13 +1933,17 @@ def unsettled_supersedes(
     states: Iterable[Effective], by_acc: Mapping[str, Mapping[str, Any]]
 ) -> dict[str, tuple[str, ...]]:
     """Per amendment that says it supersedes an earlier one while its date removed nothing, the
-    earlier amendments of the same original whose trades still count beside it (steward display;
-    ``by_acc`` = one security's amendment records). One with none left beside it is absent."""
-    out: dict[str, set[str]] = {}
+    earlier amendments of the same original with a trade that still counts beside it, through any
+    original either one amends (steward display; ``by_acc`` = one security's amendment records)."""
+    standing: set[str] = set()
+    earlier: dict[str, set[str]] = {}
     for chain in _chains(states, by_acc).values():
-        for acc, earlier in _compose(chain)[1].items():
-            out.setdefault(acc, set()).update(earlier)
-    return {acc: tuple(sorted(e)) for acc, e in out.items()}
+        pairs, idle = _compose(chain)
+        standing.update(str(a["accession"]) for a, _ in pairs)
+        for acc, before in idle.items():
+            earlier.setdefault(acc, set()).update(before)
+    left = {acc: tuple(sorted(e & standing)) for acc, e in earlier.items() if acc in standing}
+    return {acc: e for acc, e in left.items() if e}
 
 
 def emitted_row(

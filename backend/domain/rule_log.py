@@ -323,8 +323,9 @@ RULE_LOG: tuple[RuleEntry, ...] = (
             "removes an earlier amendment only when it gives a date that can be read and that matches the day "
             "the earlier one was filed or accepted. With no date read it used to remove every earlier "
             "amendment. Now, when the date removes nothing, an earlier amendment's trade is replaced only if "
-            "the later filing reports it again with the same owner, date, type, shares and price, one for "
-            "one, the newest earlier amendment first. Any other earlier trade still counts, and the steward "
+            "the later filing reports it again with the same owner, date, type, shares and price, and nothing "
+            "else on the two rows conflicts, one for one, the newest earlier amendment first. Any other "
+            "earlier trade still counts, and the steward "
             "is told. Where both amendments correct the same trade of the original, the existing number "
             "match still applies."
         ),
