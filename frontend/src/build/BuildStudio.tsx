@@ -1170,7 +1170,10 @@ export function BuildStudio({
         const enrichUnread = lines(r.enrich_unread);
         const enrichSkipped = lines(r.enrich_skipped);
         const etfLookupFailed = lines(r.etf_lookup_failed);
-        // tail-sweep lines that name a company outside the list format: in no row of the run (#9)
+        // tail-sweep lines outside the list format: each is a row, so the count is quiet (WB#3)
+        const tailUnbulleted = num(r.tail_unbulleted_count);
+        const tailUnbulletedLines = lines(r.tail_unbulleted_lines);
+        // older saved runs only: there, such a line was in no row of the run (#9)
         const tailLeftOut = num(r.tail_left_out_count);
         const tailLeftOutLines = lines(r.tail_left_out_lines);
         const textUnread = num(r.business_text_unread);
@@ -1220,6 +1223,11 @@ export function BuildStudio({
               .join(", ")})`,
           );
         }
+        if (tailUnbulleted > 0) {
+          summaryParts.push(
+            `${tailUnbulleted} tail-sweep line${tailUnbulleted === 1 ? "" : "s"} outside the list format, each kept as a row`,
+          );
+        }
         if (!hasGap && summaryParts.length === 0) return null;
         return (
           <div
@@ -1229,7 +1237,7 @@ export function BuildStudio({
             <span className="bs-job-stage">
               {hasGap ? "⚠ Discovery gaps" : "Last discovery"}
             </span>
-            <span className="bs-job-detail">
+            <span className="bs-job-detail" title={tailUnbulletedLines.join("\n") || undefined}>
               {summaryParts.join(" · ")}
               {cappedTerms.length > 0 && (
                 <> · <strong>Capped ({cappedTerms.length}):</strong> {cappedTerms.join(", ")}</>

@@ -8,7 +8,7 @@ from __future__ import annotations
 
 import pytest
 
-from workbench.discovery_v2 import _parse_tail_sweep_lines, _tail_lines_left_out
+from workbench.discovery_v2 import _parse_tail_sweep_lines, _parse_unbulleted_lines
 
 
 def _one(line: str):
@@ -195,21 +195,54 @@ def test_the_prompt_states_the_format_the_parser_reads():
     assert e.ticker is None and e.listing == "NO US TICKER" and unparsed == []
 
 
+def _loose(text, known=()):
+    return _parse_unbulleted_lines(text, known)
+
+
 @pytest.mark.parametrize(
-    "line",
+    "line, name, ticker, listing, role",
     [
-        "Acme Bio (ACMB) — makes widgets",
-        "**Acme Bio (ACMB):** makes widgets",
-        "Acme Bio (NASDAQ: ACMB), a widget maker.",
-        "Acme Bio (formerly Beta Bio) (ACMB) - makes widgets",
-        "Acme Bio (ACMB) (ADR)",
-        "Acme Bio (NO US TICKER) — private; makes widgets",
-        "| Acme Bio | ACMB | makes widgets |",
+        ("Acme Bio (ACMB) — makes widgets", "Acme Bio", "ACMB", None, "makes widgets"),
+        ("**Acme Bio (ACMB):** makes widgets", "Acme Bio", "ACMB", None, "makes widgets"),
+        ("Acme Bio (NASDAQ: ACMB), a widget maker.", "Acme Bio", "ACMB", None, "a widget maker."),
+        (
+            "Acme Bio (formerly Beta Bio) (ACMB) - makes widgets",
+            "Acme Bio (formerly Beta Bio)",
+            "ACMB",
+            None,
+            "makes widgets",
+        ),
+        ("Acme Bio (ACMB) (ADR)", "Acme Bio", None, "ACMB", None),
+        ("Acme Bio (ACMB)", "Acme Bio", None, "ACMB", None),
+        ("Acme Bio (NASDAQ: ACMB).", "Acme Bio", None, "ACMB", None),
+        ("**Small widget reactors (ACMB):**", "Small widget reactors", None, "ACMB", None),
+        ("Acme Bio (ACMB) —", "Acme Bio", None, "ACMB", None),
+        (
+            "Acme Bio (NO US TICKER) — private; makes widgets",
+            "Acme Bio",
+            None,
+            "NO US TICKER",
+            "private; makes widgets",
+        ),
+        ("Acme Bio (TSX: ABQ)", "Acme Bio", None, "TSX: ABQ", None),
+        ("Acme Bio (ABQ, TSX)", "Acme Bio", None, "TSX: ABQ", None),
+        ("| Acme Bio | ACMB | makes widgets |", "Acme Bio", "ACMB", None, "makes widgets"),
+        ("| 1 | Acme Bio | ACMB | widgets |", "Acme Bio", "ACMB", None, "widgets"),
+        ("| Foreign | Acme Bio | ACMB |", "Foreign · Acme Bio", "ACMB", None, None),
+        ("| Acme Bio | ACMB | private label maker |", "Acme Bio", "ACMB", None, None),
+        ("| Acme Bio | TSX: ABQ | widgets |", "Acme Bio", None, "TSX: ABQ", "widgets"),
+        ("| Acme Bio | private | widgets |", "Acme Bio", None, "private", "widgets"),
     ],
 )
-def test_a_company_line_with_no_bullet_is_named_and_makes_no_entry(line):
+def test_a_company_line_with_no_bullet_is_an_entry_with_its_raw_line(
+    line, name, ticker, listing, role
+):
     assert _parse_tail_sweep_lines(line) == ([], [])
-    assert _tail_lines_left_out(line, []) == [line]
+    (e,) = _loose(line)
+    assert (e.name, e.ticker, e.listing) == (name, ticker, listing)
+    assert e.raw == line and e.unread is False
+    if role is not None:
+        assert e.role == role
 
 
 @pytest.mark.parametrize(
@@ -219,6 +252,8 @@ def test_a_company_line_with_no_bullet_is_named_and_makes_no_entry(line):
         "Foreign companies (ADR)",
         "Brand-new listings (IPO):",
         "Mentioned for completeness (private):",
+        "Mentioned for completeness (status: private):",
+        "Acme Bio (NO US TICKER)",  # the known limit: a marker alone reads as a heading
         "Nothing new in this corner.",
         "The sweep of brand-new listings turned up no names that were not (ACMB) already there",
         "| Company | Ticker | Role |",
@@ -226,11 +261,38 @@ def test_a_company_line_with_no_bullet_is_named_and_makes_no_entry(line):
         "- Acme Bio (ACMB) — makes widgets",  # a bullet: the parser's own
     ],
 )
-def test_a_heading_a_sentence_or_a_bullet_is_not_a_left_out_line(line):
-    assert _tail_lines_left_out(line, []) == []
+def test_a_heading_a_sentence_or_a_bullet_is_not_an_unbulleted_company(line):
+    assert _loose(line) == []
 
 
-def test_a_left_out_company_is_named_once_and_never_when_the_run_has_it():
+def test_an_unbulleted_company_is_read_once_and_never_when_the_run_has_it():
     text = "Acme Bio (ACMB) — one\nAcme Bio (ACMB) — two\nZeta Quorn (ZQL) — three"
-    assert _tail_lines_left_out(text, ["zql"]) == ["Acme Bio (ACMB) — one"]
-    assert _tail_lines_left_out(None, []) == []
+    assert [e.raw for e in _loose(text, ["zql"])] == ["Acme Bio (ACMB) — one"]
+    assert _loose(None) == []
+
+
+def test_a_heading_with_a_symbol_never_hides_the_company_that_has_it():
+    head, line = "Small widget reactors (ACMB):", "Acme Bio (ACMB) — makes widgets"
+    assert [(e.name, e.ticker) for e in _loose(f"{head}\n{line}")] == [
+        ("Small widget reactors", None),
+        ("Acme Bio", "ACMB"),
+    ]
+    assert _loose(head, ["ACMB"]) == []  # the run already has the symbol
+
+
+def test_two_symbols_in_a_table_row_are_unread_and_never_a_ticker():
+    (e,) = _loose("| Acme Bio | TSX | ABQ | widgets |")
+    assert e.unread and e.ticker is None  # taking either would guess an identity (invariant #11)
+    assert e.name == "Acme Bio · TSX · ABQ" and e.raw == "| Acme Bio | TSX | ABQ | widgets |"
+
+
+def test_a_tables_header_decides_the_symbol():
+    head = "| Company | Exchange | Ticker | Role |\n|---|---|---|---|\n"
+    (e,) = _loose(head + "| Acme Bio | NASDAQ | ACMB | widgets |")
+    assert (e.ticker, e.unread) == ("ACMB", False)
+    (e,) = _loose(head + "| Acme Bio | ZZX | — | widgets |")  # the ticker cell holds none
+    assert e.ticker is None and e.unread
+    # the header rules its own table only
+    assert _loose(head + "\n| Beta Bio | ZZX | BTAB | x |")[0].unread
+    (e,) = _loose("| Ticker | Company |\n|---|---|\n| ACMB | Acme Bio |")
+    assert (e.name, e.ticker) == ("Acme Bio", "ACMB")

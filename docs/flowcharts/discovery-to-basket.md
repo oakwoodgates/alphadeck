@@ -1,6 +1,6 @@
 # Discovery to basket flowchart
 
-> **Verified against code, 2026-12-24.** The 28 backend files this chart cites are unchanged since that check (docstrings, comments and whitespace aside).
+> **Verified against code, 2026-12-26.** The 28 backend files this chart cites are unchanged since that check (docstrings, comments and whitespace aside).
 
 How a thesis becomes a placed basket in Build Studio, traced from the code: the Blueprint and the commit that create a card and its term set, the discovery job (`run_multinet_discovery`) with its five nets, entity resolution, tiers and the model's screen, how a name lands in the Inbox and in which state, the per-name reads, and triage through every candidate state into the basket. It ends where a basket add starts the member load, which the `onboarding` chart draws. Read this companion beside the interactive chart, [discovery-to-basket.html](./discovery-to-basket.html); the owning docs are `docs/BUILD_STUDIO.md` and `docs/DISCOVERY.md`.
 
@@ -19,7 +19,7 @@ How a thesis becomes a placed basket in Build Studio. The Blueprint drafts links
 - The run report on the `draft_job` row, a run log file under `data/draft_runs/`, and one steward issue-log event when the run had a gap.
 - Five nets, in run order: EFTS (`efts`), business corpus (`corpus_fts`, `corpus_semantic`), ETF holdings (`etf_holdings`), radars, one net with two sources (`spac_radar`, `fund_radar`), tail-sweep (`tail_sweep`); the Gardener writes `gardener` rows outside the job
 - Bounds in the job: `_MAX_ENRICH_CIKS` 200 identity fetches, `_MAX_GROUND_CANDIDATES` 250 names screened, batches of 10 on 4 workers; EFTS caps per term (`discovery_hit_cap`, `discovery_broad_hit_cap`)
-- Where a left-out name is counted: The run report: EFTS filers, SPAC matches and fund-radar tickers with no `security_master` row; attached ETFs the net cannot read, with the reason; nameless holdings; corpus hits with no security id; failed nets, a business-text search that got no vector included; tail-sweep lines that name a company outside the bullet format. The Blueprint's `cut_notes`: typed anchors not in the master, boilerplate model terms and entries of the model's draft that could not be read. The commit's reply: typed anchors not in the master (`anchors_not_added`)
+- Where a left-out name is counted: The run report: EFTS filers, SPAC matches and fund-radar tickers with no `security_master` row; attached ETFs the net cannot read, with the reason; nameless holdings; corpus hits with no security id; failed nets, a business-text search that got no vector included. The Blueprint's `cut_notes`: typed anchors not in the master, boilerplate model terms and entries of the model's draft that could not be read. The commit's reply: typed anchors not in the master (`anchors_not_added`)
 - Candidate states: `inbox`, `unresolved` (machine) · `voting`, `silent`, `excluded`, `retired` (human, never overwritten by a later run)
 - Invariants: #2 Every feature attaches to a thesis, #3 The model never sources a number, #9 Recall is sacred, #10 The model recommends; a person decides, #11 Exact allowlist, #12 Two tenant scopes
 
@@ -54,7 +54,7 @@ How a thesis becomes a placed basket in Build Studio. The Blueprint drafts links
   - `ENRICH` Sector, Exchange, Status from SEC: Each queued CIK's submissions JSON gives sector, exchange, listing status and filer category.
   - `SWEEP` The Tail-Sweep: A web-search model pass gets the narrative and every name found so far and lists what is missing ...
   - `TAIL_UNRES` Sweep Name Not in the Master: A line with no ticker, a non-US listing, a ticker not in the master, or a line the ...
-  - `D_TAIL` Does the Line's Ticker Bind?: Each bullet is parsed tolerantly into name, ticker and role; a line that is not a bullet is ...
+  - `D_TAIL` Does the Line's Ticker Bind?: Each bullet is parsed tolerantly into name, ticker and role.
 - **4. Tiers, the Model's Screen and the Write** (discovery_v2.stratify_tier · llm/blueprint.py::ground_candidates · classify_inbox_sub_tier · candidate_repo.upsert_candidates)
   - `TIER` Coarse Tier on Enriched Identity: Tier 3: an ETF or fund, a blank-check shell with no deal, a non-operating-only EFTS mention, or a ...
   - `POOL` Tier 1 or 2, Not Inactive, Top 250?: Only Tier 1 and 2 names whose master status is not inactive are screened, sorted by tier, then ...
@@ -94,7 +94,11 @@ How a thesis becomes a placed basket in Build Studio. The Blueprint drafts links
 | Term source | Any thesis_term rows; a link scope | thesis_term else term_set; scoped terms else card-wide | `TERM_SRC` |
 | CIK bind | EFTS filer CIK has a master row | Bound; else dropped, counted (`efts_unbound_count`) and shown on Admin | `D_CIK` |
 | Enrichment queue | Pre-tier 1 or 2 with a CIK, best first | Enriched up to 200; the rest kept un-enriched and listed (`enrich_skipped`) | `PRE_TIER` |
-| Tail-sweep bind | Bare or US-exchange ticker in the master | Bound with source tail_sweep; else unresolved | `D_TAIL` |
+| Tail-sweep bind | A bullet line with a bare or US-exchange ticker in the master | Bound with source tail_sweep; else unresolved. A bullet that cannot be read is still an unresolved row with its raw line, counted in `tail_unparsed_count` (loud) | `D_TAIL` |
+| Tail-sweep line with no bullet | A short `Name (TICKER)` followed by a separator or comma and a role, for a company the run does not already have | Read like a bullet: bound on an exact ticker in the master, else unresolved, and the row keeps its raw line. These lines are read after every bullet, so they only add rows | `D_TAIL` |
+| Tail-sweep line that ends at its ticker | No bullet, and nothing after the parenthesis but a colon or period: `Name (TICK)`, a heading such as `Radio frequency (RF):`, or `Name (TSX: ABC)` | Never bound, even when the symbol is in the master: an unresolved row with its raw line, the symbol kept as evidence (`tail_sweep_listing`). A heading with text after it still reads as a company with a role and can bind | `TAIL_UNRES` |
+| Tail-sweep table row | A table row in the reply | The header's Ticker or Symbol column decides the symbol and the row binds like a bullet. With no header, one symbol-like cell is the ticker; two make one unresolved row with no ticker, counted as unread (loud) | `D_TAIL` |
+| Lines outside the list format, on the report | The run made a row from a line with no bullet | A quiet count with the lines on hover (`tail_unbulleted_count`, up to ten in `tail_unbulleted_lines`); it joins the issues line only when the run has a real gap. An older saved run that recorded `tail_left_out_count` still shows those lines as left out, loud | `RUNLOG` |
 | Who is screened | Tier 1 or 2, status not inactive, top 250 by evidence | Sent in batches of 10; else `evidence_json.grounded` false | `POOL` |
 | Sub-tier | Fund; shell, inactive, no ticker, stale; boilerplate; off_thesis; core evidence; cap | 3a; 3b; 3c; 2b (Conflict) or 3c; 1a (1b, market cap $25B or more, only on the Inbox read, which has the market cap); else 2a (Verify) or 3c | `SUBTIER` |
 | Upsert | Row exists; its state is human | State kept (and tier, links if human); evidence refreshed | `PERSIST` |
@@ -156,7 +160,7 @@ How a thesis becomes a placed basket in Build Studio. The Blueprint drafts links
 ## Known limits
 
 - A typed anchor not in the master is named in the Blueprint's `cut_notes` and in the commit's reply (`anchors_not_added`); the wizard shows the names before it opens the card.
-- Still uncounted: a fund launch whose series matches the terms but has no symbol on file, or whose series is flagged private-to-public, is skipped with no count. A tail-sweep line outside the bullet format is recognized by its shape (a short `Name (TICKER)` or a table row with a symbol), so an unusual format can still be missed.
+- Still uncounted: a fund launch whose series matches the terms but has no symbol on file, or whose series is flagged private-to-public, is skipped with no count. A tail-sweep line outside the bullet format is recognized by its shape (a short `Name (TICKER)` or a table row with a symbol), so an unusual format can still be missed: a no-ticker marker alone on a line (`Name (NO US TICKER)`) reads as a heading and makes no row, and a company named only inside a sentence makes none; neither is counted. A line that starts `Name (TICK), ...` reads as a company line. A bound row made from a line with no bullet takes a place among the 250 names the model screens like any other tier 2 row, so in a run over that cap another row can go unscreened; that row is still made.
 - Unresolved holdings with one name and no ticker share one Inbox row even when their CUSIPs differ (the Inbox keys an unbound row on ticker and name); every weight is kept on the row with its CUSIP and ISIN.
 - A later run never re-binds an `unresolved` row: once the company binds, it gets a second row and the unresolved one stays. A manual add of it does the same.
 - The corpus net builds one query per link, the three fixed silent links included, and never adds the card-wide terms to a query when the card has links.

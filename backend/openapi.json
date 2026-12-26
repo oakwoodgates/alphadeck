@@ -24453,7 +24453,7 @@
           "triage_tier"
         ],
         "title": "BuildRunCandidateOut",
-        "description": "One row of a saved Build Studio run as recorded; the Inbox may have moved it since. ``sub_tier`` and\n``cik`` are ``None`` on an unresolved row (``cik`` also on older runs); ``quote`` only on a business-text\nhit; ``tail_sweep_line`` only on a tail-sweep line discovery could not read."
+        "description": "One row of a saved Build Studio run as recorded; the Inbox may have moved it since. ``sub_tier`` and\n``cik`` are ``None`` on an unresolved row (``cik`` also on older runs); ``quote`` only on a business-text\nhit; ``tail_sweep_line`` only on a tail-sweep line discovery could not read or that had no bullet."
       },
       "BuildRunTermOut": {
         "properties": {
@@ -46498,6 +46498,18 @@
             },
             "type": "array",
             "title": "Tail Unparsed Lines"
+          },
+          "tail_unbulleted_count": {
+            "type": "integer",
+            "title": "Tail Unbulleted Count",
+            "default": 0
+          },
+          "tail_unbulleted_lines": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Tail Unbulleted Lines"
           },
           "tail_left_out_count": {
             "type": "integer",

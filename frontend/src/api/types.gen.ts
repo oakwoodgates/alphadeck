@@ -11255,7 +11255,7 @@ export interface components {
          * BuildRunCandidateOut
          * @description One row of a saved Build Studio run as recorded; the Inbox may have moved it since. ``sub_tier`` and
          *     ``cik`` are ``None`` on an unresolved row (``cik`` also on older runs); ``quote`` only on a business-text
-         *     hit; ``tail_sweep_line`` only on a tail-sweep line discovery could not read.
+         *     hit; ``tail_sweep_line`` only on a tail-sweep line discovery could not read or that had no bullet.
          */
         BuildRunCandidateOut: {
             /** Security Id */
@@ -20316,6 +20316,13 @@ export interface components {
             tail_unparsed_count: number;
             /** Tail Unparsed Lines */
             tail_unparsed_lines?: string[];
+            /**
+             * Tail Unbulleted Count
+             * @default 0
+             */
+            tail_unbulleted_count: number;
+            /** Tail Unbulleted Lines */
+            tail_unbulleted_lines?: string[];
             /**
              * Tail Left Out Count
              * @default 0
