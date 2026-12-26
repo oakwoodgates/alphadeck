@@ -22,6 +22,7 @@ from ingest.edgar.split_filing import FilingDocument, extract_split, extract_spl
 from skips.kinds import (
     CASH_PART_UNREAD,
     FORM4_ROWS_UNDATED,
+    FORM4A_SUPERSEDE_UNDATED,
     SCHEDULE13_STAKE_UNREAD,
     SHARE_COUNT_PART_UNREAD,
 )
@@ -123,6 +124,58 @@ def test_a_form4a_trade_with_no_date_is_counted_and_reported(db, security_id):
         date(2026, 6, 3),
     )
     assert s.reason == "1 trade left out: no transaction date"
+
+
+@pytest.mark.parametrize(
+    ("words", "counted"),
+    [
+        ("Zebra words: this Form 4/A supersedes the prior Form 4/A.", True),
+        ("Zebra words: this amendment replaces the amendment filed on Jan. 20, 2026.", True),
+        ("Zebra words: this amendment replaces the amendment filed on January 20, 2026.", False),
+        ("Zebra words: this Form 4/A corrects a typo.", False),
+    ],
+)
+def test_a_form4a_that_supersedes_with_no_date_read_is_counted_once(
+    db, security_id, words, counted
+):
+    xml = _FORM4.replace("</ownershipDocument>", f"<remarks>{words}</remarks></ownershipDocument>")
+    cik = re.search(r"<issuerCik>(\d+)</issuerCik>", xml).group(1)  # type: ignore[union-attr]
+
+    class _Client:
+        def get_text(self, url: str, cache_key: str) -> str:
+            return xml
+
+    recent = {
+        "form": ["4/A"],
+        "accessionNumber": [_ACC],
+        "filingDate": ["2026-06-03"],
+        "reportDate": ["2026-06-01"],
+        "acceptanceDateTime": ["2026-06-03T18:00:00.000Z"],
+        "primaryDocument": ["x.xml"],
+    }
+
+    def walk() -> tuple[Skip, ...]:
+        tally = _tally()
+        ingest_amendments(
+            db,
+            _Client(),  # type: ignore[arg-type]
+            security_id,
+            cik,
+            "DEVCO",
+            {"filings": {"recent": recent}},
+            tolerable=lambda e: False,
+            skips=tally.reporter(security_id=security_id, ticker="DEVCO"),
+        )
+        with db.cursor() as cur:
+            cur.execute("SELECT count(*) AS n FROM insider_amendment")
+            assert cur.fetchone()["n"] == 1
+        return tally.rows()
+
+    said = [(s.kind, s.accession, s.form, s.filed, s.reason) for s in walk()]
+    phrase = "it says it replaces an earlier amendment, and no date was read in that sentence"
+    row = (FORM4A_SUPERSEDE_UNDATED, _ACC, "4/A", date(2026, 6, 3), phrase)
+    assert said == ([row] if counted else [])
+    assert walk() == ()  # stored: not read a second time
 
 
 # --- 13D/G -------------------------------------------------------------------------------------------------------

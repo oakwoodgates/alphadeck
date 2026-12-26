@@ -9,6 +9,7 @@ with direct inputs (no outcome is fitted: each input is the shape the ingest sto
 from __future__ import annotations
 
 import re
+from dataclasses import replace
 from datetime import date, datetime, timedelta, timezone
 from uuid import uuid4
 
@@ -56,9 +57,11 @@ from domain.insider_amendments import (
     VOID_NO_RETRACTION,
     VOID_RETRACT,
     AmendmentFacts,
+    Effective,
     RowMatch,
     SystemResolution,
     VoidReading,
+    _chains,
     classify,
     compose_statements,
     effect_of,
@@ -76,13 +79,16 @@ from domain.insider_amendments import (
     resolve_insider_rows,
     review_bucket,
     row_tie_break,
+    same_reported_trade,
     signal_signature,
     standing_decisions,
     statement_order,
+    supersede_dates,
     superseded_amendments,
     sweep_resolution,
     system_basis,
     system_resolution,
+    unsettled_supersedes,
     void_reading,
     within_review_horizon,
 )
@@ -1255,17 +1261,18 @@ def test_compose_a_row_level_amendment_after_a_whole_one_replaces_what_it_accoun
 
 def test_superseded_amendments_reads_only_a_sentence_whose_object_is_an_amendment():
     """The SUPERSEDE contract (direct inputs; the sentences are prod's own, 2026-10-21): the object must be an
-    earlier AMENDMENT; a named filing date picks the earlier amendment(s) filed that day; no date = every earlier
-    one; a date naming none of them supersedes nothing (the rows stand, #9)."""
+    earlier AMENDMENT; a named filing date picks the earlier amendment(s) filed that day; no date read, or a date
+    naming none of them, supersedes nothing (the rows stand, #9)."""
     feb = _rec(
         "E1", filed=date(2020, 2, 11), accepted=datetime(2020, 2, 11, 23, 13, tzinfo=timezone.utc)
     )
     mar = _rec("E2", filed=date(2020, 3, 2), accepted=None)
     onto = "This amendment supersedes the amendment filed on February 11, 2020. Shares are RSUs."
     assert superseded_amendments(onto, [feb, mar]) == frozenset({"E1"})
-    assert superseded_amendments(
-        "This Form 4/A supersedes the previously filed Form 4/A.", [feb, mar]
-    ) == frozenset({"E1", "E2"})
+    assert (
+        superseded_amendments("This Form 4/A supersedes the previously filed Form 4/A.", [feb, mar])
+        == frozenset()
+    )
     assert superseded_amendments(
         "This amendment replaces the Form 4/A filed on 3/2/2020.", [feb, mar]
     ) == frozenset({"E2"})
@@ -1286,6 +1293,252 @@ def test_superseded_amendments_reads_only_a_sentence_whose_object_is_an_amendmen
         "The final proration supersedes the estimated number of shares reported in the filing",  # OLN
     ):
         assert superseded_amendments(not_an_amendment, [feb, mar]) == frozenset(), not_an_amendment
+
+
+@pytest.mark.parametrize(
+    "sentence",
+    [
+        "This Form 4/A supersedes the prior Form 4/A.",
+        "This amendment supersedes the amendment filed on February 30, 2020.",
+        "This amendment supersedes the amendment filed on Feb. 11, 2020.",
+        "This amendment supersedes the amendment filed on 2/11/20.",
+        "This amendment supersedes the amendment No. 1 filed on February 11, 2020.",
+        "This amendment supersedes the February 11, 2020 Form 4/A.",
+    ],
+)
+def test_a_supersede_sentence_with_no_date_read_removes_nothing(sentence):
+    e1 = _rec("E1", filed=date(2020, 2, 11))
+    e2 = _rec("E2", filed=date(2020, 3, 2))
+    assert supersede_dates(sentence) == frozenset()
+    assert superseded_amendments(sentence, [e1, e2]) == frozenset()
+
+
+def test_supersede_dates_tells_no_sentence_from_no_date():
+    assert supersede_dates("Shares are RSUs.") is None
+    assert supersede_dates("") is None
+    assert supersede_dates("It supersedes the 1/20/2026 Form 4/A.") is None  # a known limit
+    assert supersede_dates("It supersedes the amendment filed on 2020-02-11.") == {
+        date(2020, 2, 11)
+    }
+
+
+def _applied(acc: str, *replaced: str) -> Effective:
+    return Effective(
+        accession=acc,
+        disposition="restatement",
+        method="orig_date_owner",
+        original_accessions=("O",),
+        voided_accessions=(),
+        candidate_accessions=(),
+        status="applied",
+        emit_for=("O",),
+        suppress_rows=replaced,
+    )
+
+
+def test_unsettled_supersedes_names_the_earlier_amendments_that_still_count():
+    def rec(acc: str, day: int, line: dict, words: str = "") -> dict:
+        at = datetime(2020, 2, day, 21, tzinfo=timezone.utc)
+        return {**_rec(acc, line, accepted=at, filed=date(2020, 2, day)), "remarks": words}
+
+    a1 = rec("A1", 11, _line(0, "P", 500.0, 7.0))
+    other = _line(0, "P", 900.0, 8.0, "2010-12-20")
+    states = [_applied("A1", "O#0"), _applied("A2")]
+
+    def unsettled(a2: dict, st=states, **more: dict) -> dict:
+        return unsettled_supersedes(st, {"A1": a1, "A2": a2, **more})
+
+    undated = rec("A2", 12, other, "It supersedes the prior Form 4/A.")
+    assert unsettled(undated) == {"A2": ("A1",)}
+    wrong = rec("A2", 12, other, "It supersedes the amendment filed on May 1, 2020.")
+    assert unsettled(wrong) == {"A2": ("A1",)}
+    named = rec("A2", 12, other, "It supersedes the amendment filed on February 11, 2020.")
+    assert unsettled(named) == {}
+    assert unsettled(rec("A2", 12, other)) == {}  # it claims to replace nothing
+    # the same trade by its numbers: nothing of the earlier one is left beside it
+    same = rec("A2", 12, _line(0, "P", 500.0, 7.0), "It supersedes the prior Form 4/A.")
+    assert unsettled(same, [_applied("A1", "O#0"), _applied("A2", "O#0")]) == {}
+    # used as filed it replaces the whole original; the earlier one set aside no longer counts
+    assert unsettled(undated, [states[0], replace(states[1], suppress=("O",))]) == {}
+    assert unsettled(undated, [replace(states[0], emit_for=(), suppress_rows=()), states[1]]) == {}
+    # a later amendment that replaces everything settles it
+    a3 = rec("A3", 13, other)
+    assert unsettled(undated, [*states, replace(_applied("A3"), suppress=("O",))], A3=a3) == {}
+
+
+def test_compose_an_undated_supersede_sentence_leaves_both_statements_standing():
+    a1 = _rec("A1", _line(0, "P", 500.0, 7.0))
+    a2 = {**_rec("A2", _line(0, "P", 900.0, 8.0)), "remarks": "It supersedes the prior Form 4/A."}
+    assert _composed([(a1, frozenset({"O#0"})), (a2, frozenset())]) == [
+        ("A1", "P", 500.0),
+        ("A2", "P", 900.0),
+    ]
+
+
+# --- the date removed nothing: the numbers settle it, trade by trade ---
+
+_UNDATED = "It supersedes the prior Form 4/A."
+
+
+def _nth(acc: str, day: int, *lines: dict, words: str = "") -> dict:
+    """An amendment filed and accepted on February ``day``, 2020."""
+    at = datetime(2020, 2, day, 21, tzinfo=timezone.utc)
+    return {**_rec(acc, *lines, accepted=at, filed=date(2020, 2, day)), "remarks": words}
+
+
+def _adds(*recs: dict) -> tuple[list[tuple[str, str, float]], dict]:
+    """Add-only amendments of one original: what stands, and what is flagged."""
+    states = [_applied(r["accession"]) for r in recs]
+    by_acc = {r["accession"]: r for r in recs}
+    return _composed([(r, frozenset()) for r in recs]), unsettled_supersedes(states, by_acc)
+
+
+_BUY = _line(0, "P", 500.0, 7.0)
+
+
+@pytest.mark.parametrize(
+    ("words", "later", "standing", "flagged"),
+    [
+        (_UNDATED, _BUY, ["A2"], {}),
+        (_UNDATED, {**_BUY, "price": 7.01}, ["A1", "A2"], {"A2": ("A1",)}),
+        ("It supersedes the amendment filed on February 11, 2020.", _BUY, ["A2"], {}),
+        (
+            "It supersedes the amendment filed on February 11, 2020.",
+            {**_BUY, "price": 9},
+            ["A2"],
+            {},
+        ),
+        ("It supersedes the amendment filed on May 1, 2020.", _BUY, ["A2"], {}),
+        ("", _BUY, ["A1", "A2"], {}),
+    ],
+)
+def test_add_only_amendments_and_a_supersede_sentence(words, later, standing, flagged):
+    got, flags = _adds(_nth("A1", 11, _BUY), _nth("A2", 12, later, words=words))
+    assert ([a for a, _, _ in got], flags) == (standing, flagged)
+
+
+def test_one_later_row_replaces_one_earlier_row():
+    twice = _nth("A1", 11, _BUY, {**_BUY, "txn_seq": 1})
+    got, flags = _adds(twice, _nth("A2", 12, _BUY, words=_UNDATED))
+    assert got == [("A1", "P", 500.0), ("A2", "P", 500.0)] and flags == {"A2": ("A1",)}
+
+
+def test_the_same_trade_in_two_earlier_filings_replaces_the_newest_and_flags_the_older():
+    older, newer = _nth("A9", 10, _BUY), _nth("A1", 11, _BUY)
+    got, flags = _adds(older, newer, _nth("A5", 12, _BUY, words=_UNDATED))
+    assert got == [("A9", "P", 500.0), ("A5", "P", 500.0)] and flags == {"A5": ("A9",)}
+
+
+def test_a_row_the_number_match_used_is_not_used_again():
+    """A2 restates A1's price of the same original row (the existing match); its one row cannot also replace
+    the add-only filing's identical trade."""
+    added = _nth("A0", 10, {**_BUY, "price": 8.0})
+    fixed = _nth("A1", 11, _BUY)
+    later = _nth("A2", 12, {**_BUY, "price": 8.0}, words=_UNDATED)
+    chain = [(added, frozenset()), (fixed, frozenset({"O#0"})), (later, frozenset({"O#0"}))]
+    assert [a for a, _, _ in _composed(chain)] == ["A0", "A2"]
+
+
+def test_sums_and_fix_words_decide_nothing_between_add_only_amendments():
+    lots = _nth("A1", 11, _line(0, "P", 200.0, 7.0), _line(1, "P", 300.0, 7.0))
+    words = f"To correct the price. {_UNDATED}"
+    got, flags = _adds(lots, _nth("A2", 12, _BUY, words=words))
+    assert [n for _, _, n in got] == [200.0, 300.0, 500.0] and flags == {"A2": ("A1",)}
+
+
+def test_an_earlier_amendment_stays_flagged_when_a_third_replaces_the_later_ones_only_row():
+    recs = [_nth("A1", 11, _BUY), _nth("A2", 12, {**_BUY, "shares": 900.0}, words=_UNDATED)]
+    recs.append(_nth("A3", 13, {**_BUY, "shares": 950.0}))
+    fix = frozenset({"O#0"})
+    chain = list(zip(recs, (frozenset(), fix, fix), strict=True))
+    assert [(a, n) for a, _, n in _composed(chain)] == [("A1", 500.0), ("A3", 950.0)]
+    states = [_applied("A1"), _applied("A2", *fix), _applied("A3", *fix)]
+    by_acc = {r["accession"]: r for r in recs}
+    assert unsettled_supersedes(states, by_acc) == {"A2": ("A1",)}
+
+
+def test_a_date_naming_an_amendment_that_no_longer_counts_leaves_the_other_flagged():
+    words = "It supersedes the amendment filed on February 11, 2020."
+    recs = [_nth("A0", 10, _BUY), _nth("A1", 11, _BUY)]
+    recs.append(_nth("A2", 12, {**_BUY, "shares": 900.0}, words=words))
+    kept = replace(_applied("A1"), emit_for=())
+    states = [_applied("A0"), kept, _applied("A2")]
+    assert unsettled_supersedes(states, {r["accession"]: r for r in recs}) == {"A2": ("A0",)}
+
+
+def _two_originals(*, words: str = _UNDATED, **later: object) -> tuple[dict, list[str]]:
+    """A1 amends O1 and O2; A2 amends O1 only and reports A1's one trade again: ``(flags, the
+    accessions the read returns)``."""
+    recs = [_nth("A1", 11, _BUY), _nth("A2", 12, _BUY, words=words)]
+    states = [
+        replace(_applied("A1"), original_accessions=("O1", "O2"), emit_for=("O1", "O2")),
+        replace(_applied("A2"), original_accessions=("O1",), emit_for=("O1",), **later),
+    ]
+    by_acc = {r["accession"]: r for r in recs}
+    read = {
+        str(a["accession"])
+        for chain in _chains(states, by_acc).values()
+        for a, _ in compose_statements(chain)
+    }
+    return unsettled_supersedes(states, by_acc), sorted(read)
+
+
+def test_an_earlier_amendment_still_counting_through_another_original_is_flagged():
+    assert _two_originals() == ({"A2": ("A1",)}, ["A1", "A2"])
+    # used as filed, A2 replaces O1 alone: A1 still counts through O2, so the card still says so
+    assert _two_originals(suppress=("O1",)) == ({"A2": ("A1",)}, ["A1", "A2"])
+
+
+def test_an_earlier_amendment_a_middle_one_removed_from_one_original_is_flagged_through_another():
+    recs = [_nth("A1", 11, _BUY), _nth("A2", 12, {**_BUY, "shares": 9.0})]
+    recs.append(_nth("A3", 13, {**_BUY, "shares": 8.0}, words=_UNDATED))
+    states = [
+        replace(_applied("A1"), emit_for=("O1", "O2")),
+        replace(_applied("A2"), emit_for=("O1",), suppress=("O1",)),
+        replace(_applied("A3"), emit_for=("O1",)),
+    ]
+    flags = unsettled_supersedes(states, {r["accession"]: r for r in recs})
+    assert flags == {"A3": ("A1",)}  # A2's row is replaced by the existing share-fix match
+
+
+@pytest.mark.parametrize(
+    ("change", "same"),
+    [
+        ({}, True),
+        ({"insider_name": "Another Name"}, True),  # one owner CIK
+        ({"rpt_owner_cik": "2"}, False),
+        ({"txn_date": "2010-12-18"}, False),
+        ({"txn_code": "S"}, False),
+        ({"shares": 500.0001}, False),
+        ({"price": 7.0001}, False),
+        ({"acquired_disposed": "D"}, False),
+        ({"security_title": "Class B Common"}, False),
+        ({"direct_indirect": "I"}, False),
+        ({"ownership_nature": "By another trust"}, False),
+        ({"acquired_disposed": None, "security_title": ""}, True),
+        ({"security_title": "CLASS A  common"}, True),
+        ({"shares_owned_after": 1.0, "insider_role": "CFO", "aff_10b5_1": True}, True),
+    ],
+)
+def test_what_makes_two_rows_the_same_trade(change, same):
+    row = {
+        **_BUY,
+        "acquired_disposed": "A",
+        "security_title": "Class A Common",
+        "direct_indirect": "D",
+        "ownership_nature": "By trust",
+    }
+    assert same_reported_trade(row, {**row, **change}) is same
+
+
+@pytest.mark.parametrize(
+    ("field", "blank"),
+    [(f, b) for f in ("txn_date", "txn_code", "shares", "price") for b in (None, "")]
+    + [("txn_code", " ")],  # the one text field: the reader stores it as filed
+)
+def test_a_blank_date_code_shares_or_price_is_never_the_same_trade(field, blank):
+    row = {**_BUY, field: blank}
+    assert same_reported_trade(row, dict(row)) is False
 
 
 def test_compose_a_later_amendment_that_supersedes_an_earlier_one_replaces_its_rows_entirely():

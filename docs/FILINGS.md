@@ -141,8 +141,19 @@ single-trade original. `tests/domain/test_insider_amendments.py` and
 
 **Composition** (`compose_statements`). Every applied amendment of one original counts, in SEC-acceptance order
 (`statement_order`): a whole replacement supersedes the original and every earlier amendment; a row-level one
-replaces only the rows of the same trade it accounts for in an earlier amendment; one whose words supersede an
-earlier amendment replaces that amendment's rows.
+replaces only the rows of the same trade it accounts for in an earlier amendment. A row-level one whose words
+supersede an earlier amendment (`supersede_dates`, `superseded_amendments`) also replaces that amendment's rows, but
+only when the sentence gives a date that reads and matches the day the earlier one was filed or accepted.
+
+When no date in the sentence removes one, the numbers settle it (`same_reported_trade`): a row of the later
+filing replaces an earlier amendment's row only when owner, date, code, shares and price are all equal (a blank
+date, code, shares or price never matches). Acquired or disposed, security title, direct or indirect and the
+ownership nature also stop a match when both rows fill them and they differ. One later row replaces at most one
+earlier row, the newest earlier amendment's first; sums of lots and FIX words decide nothing here. Every other
+earlier trade still counts, and while one does, through any original either filing amends, the filing's Admin
+card says so (`unsettled_supersedes`). A sentence with no date read is also counted when the filing is read
+(`form4a_supersede_undated`, [ADMIN](ADMIN.md), "Skipped filings"); a date that reads and matches nothing shows
+only on the card.
 
 **What the steward rules on.** Only what the system cannot resolve: an ambiguous link, an unresolved row match or
 a held void, and only inside the review line (`review_line`: a buy or sale a live call or an edition page can
@@ -331,6 +342,11 @@ dashboards read it, no detector does, it is kept out of the replay mirror
 - A spouse's indirect row that matches another owner's direct trade with a different post-trade holding is not
   collapsed outside an internal transfer.
 - The `supersedes` column on `fact_insider_txn` is vestigial for amendments.
+- A supersede sentence is read only from the amendment it names to the next period, and only full month names, ISO
+  and m/d/yyyy dates read. So "Jan. 20, 2026", "No. 1 filed on January 20, 2026" and a date before the noun ("the
+  January 20, 2026 Form 4/A") read as no date: the number match decides and the filing is counted.
+- The supersede phrase allows no "/" or "." before the noun, so "supersedes the 1/20/2026 Form 4/A" is not seen as a
+  supersede sentence: nothing is removed, and nothing is counted or flagged.
 
 ## Related
 

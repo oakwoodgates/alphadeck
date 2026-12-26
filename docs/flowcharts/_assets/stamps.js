@@ -33,7 +33,7 @@ window.FLOWCHART_STAMPS = {
   },
   "editions": {
     "state": "verified",
-    "date": "2026-12-24",
+    "date": "2026-12-26",
     "count": 20,
     "changed": []
   },
@@ -45,7 +45,7 @@ window.FLOWCHART_STAMPS = {
   },
   "form-4-and-4a": {
     "state": "verified",
-    "date": "2026-12-25",
+    "date": "2026-12-26",
     "count": 66,
     "changed": []
   },
@@ -63,7 +63,7 @@ window.FLOWCHART_STAMPS = {
   },
   "monitors-to-admin": {
     "state": "verified",
-    "date": "2026-12-25",
+    "date": "2026-12-26",
     "count": 29,
     "changed": []
   },
@@ -75,7 +75,7 @@ window.FLOWCHART_STAMPS = {
   },
   "onboarding": {
     "state": "verified",
-    "date": "2026-12-25",
+    "date": "2026-12-26",
     "count": 30,
     "changed": []
   },
@@ -147,7 +147,7 @@ window.FLOWCHART_STAMPS = {
   },
   "submissions-json": {
     "state": "verified",
-    "date": "2026-12-25",
+    "date": "2026-12-26",
     "count": 40,
     "changed": []
   },

@@ -301,6 +301,44 @@ describe("InsiderAmendments", () => {
     expect(mutate(h.revoke)).not.toHaveBeenCalled(); // the system's record is never revoked as "the Undo"
   });
 
+  it("says when an earlier amendment still counts, names it, and offers the correction there", async () => {
+    render(<InsiderAmendments />);
+    expect(screen.queryByTestId("adm-amend-earlier-stands")).toBeNull();
+    const earlier = "0000000000-26-000002";
+    const flagged = {
+      ...AVAV_AUTO,
+      ticker: "DEVCO",
+      disposition: "restatement",
+      earlier_still_counting: [earlier],
+      actions: [{ action: "apply" }, { action: "keep" }],
+    };
+    // a trade-for-trade correction already applies, so its card offers no "Use the correction"
+    const correction = { ...flagged, accession: "0000000000-26-000009", actions: [{ action: "keep" }] };
+    serve({ auto: [FLS, flagged, correction], total: 3 });
+    render(<InsiderAmendments />);
+    const auto = screen.getAllByTestId("adm-amend-auto").at(-1)!;
+    expect(auto).toHaveTextContent("2 with an earlier amendment still counting");
+    const [fls, row, applied] = within(auto).getAllByTestId("adm-amend-auto-row");
+    expect(within(fls).queryByTestId("adm-amend-earlier-stands")).toBeNull();
+    expect(within(fls).queryByRole("button", { name: "Use the correction" })).toBeNull();
+    expect(within(applied).queryByRole("button", { name: "Use the correction" })).toBeNull();
+    expect(within(row).getByTestId("adm-amend-earlier-stands")).toHaveTextContent(
+      `The trades left in ${earlier} still count. To settle it:`,
+    );
+    expect(within(row).getByTestId("adm-amend-earlier-stands")).toHaveTextContent(
+      "To settle it: choose one: Use the correction here replaces",
+    );
+    // the text names only what the card offers
+    const only = within(applied).getByTestId("adm-amend-earlier-stands");
+    expect(only).toHaveTextContent(
+      "To settle it: Keep the original on the earlier amendment sets that one aside",
+    );
+    expect(only).not.toHaveTextContent("Use the correction");
+    expect(only).not.toHaveTextContent("choose one");
+    await userEvent.click(within(row).getByRole("button", { name: "Use the correction" }));
+    expect(mutate(h.apply)).toHaveBeenCalledWith({ securityId: flagged.security_id, accession: flagged.accession });
+  });
+
   it("keeps the inverse beside a decision: Undo of a keep restores the filer's amendment", async () => {
     render(<InsiderAmendments />);
     const decided = screen.getByTestId("adm-amend-decided");

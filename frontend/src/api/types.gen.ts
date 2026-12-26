@@ -6159,7 +6159,9 @@ export interface components {
          *     card can change a row a live call or an edition page reads (the review line — the same test as owed);
          *     ``actions`` = each button's effect on those rows; ``pick`` = the system's pick of the original (rule 2b), when
          *     it made or will make one. ``filing_dates_unread`` = the company's stored filing index could not be read, so an
-         *     original with no ``filed`` date may well have one.
+         *     original with no ``filed`` date may well have one. ``earlier_still_counting`` = the 4/A says it replaces an
+         *     earlier amendment, no date in that sentence removed one, and these earlier amendments still have a trade
+         *     counting (one it reports again exactly was replaced, one for one).
          */
         AdminInsiderAmendmentOut: {
             /**
@@ -6290,6 +6292,8 @@ export interface components {
              * @default false
              */
             filing_dates_unread: boolean;
+            /** Earlier Still Counting */
+            earlier_still_counting?: string[];
         };
         /**
          * AdminInsiderAmendmentsOut

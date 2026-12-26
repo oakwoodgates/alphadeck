@@ -65,6 +65,7 @@ from domain.insider_amendments import (
     before_after,
     changed_signal_rows,
     effect_of,
+    effective_states,
     filer_text,
     in_window_codes,
     is_held_row,
@@ -85,6 +86,7 @@ from domain.insider_amendments import (
     sweep_resolution,
     system_pick,
     system_resolution,
+    unsettled_supersedes,
     void_for,
 )
 from ingest.edgar.form4a import (
@@ -172,6 +174,9 @@ class AmendmentItem:
     actions: list[CardAction] = field(default_factory=list)
     usd_total: float | None = None
     changes_no_call: bool = True
+    # the earlier amendments with a trade that still counts although this one says it replaces an
+    # earlier amendment (``domain.insider_amendments.unsettled_supersedes``)
+    earlier_still_counting: tuple[str, ...] = ()
 
     @property
     def unresolved(self) -> bool:
@@ -557,6 +562,14 @@ def items(
     for sid, sid_links in by_sid_links.items():
         latest = latest_by_accession(sid_links, "amendment_accession")
         standing = standing_decisions(by_sid_dec.get(sid, []))
+        unsettled = (
+            unsettled_supersedes(
+                effective_states(sid_links, by_sid_dec.get(sid, [])),
+                {acc: filings[sid, acc] for acc in latest if (sid, acc) in filings},
+            )
+            if cards
+            else {}
+        )
         for acc, link in latest.items():
             f = filings.get((sid, acc))
             if f is None:
@@ -706,9 +719,10 @@ def items(
                     filing_dates_unread=dates_unread,
                     actions=actions,
                     usd_total=signal_usd(amend_rows, codes),
-                    changes_no_call=changes_no_call(
-                        actions, line, eff=eff, ambiguous_rows=ambiguous_rows
-                    ),
+                    # the buttons' effects leave out an earlier amendment's trades, so no promise here
+                    changes_no_call=acc not in unsettled
+                    and changes_no_call(actions, line, eff=eff, ambiguous_rows=ambiguous_rows),
+                    earlier_still_counting=unsettled.get(acc, ()),
                 )
             )
     out.sort(

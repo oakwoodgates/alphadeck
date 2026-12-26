@@ -18,7 +18,7 @@
   "continue": 4
  },
  "backend/domain/insider_amendments.py": {
-  "continue": 2,
+  "continue": 1,
   "except": 1
  },
  "backend/domain/settings.py": {

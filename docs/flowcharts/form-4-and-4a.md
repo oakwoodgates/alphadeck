@@ -1,6 +1,6 @@
 # Form 4 and Form 4/A processing flowchart
 
-> **Verified against code, 2026-12-25.** The 66 backend files this chart cites are unchanged since that check (docstrings, comments and whitespace aside).
+> **Verified against code, 2026-12-26.** The 66 backend files this chart cites are unchanged since that check (docstrings, comments and whitespace aside).
 
 How a Form 4 or Form 4/A moves through the platform: enumeration from each lineage CIK's submissions JSON, the XML parse, storage in `fact_insider_txn` (a row whose date cannot be true is held in `insider_txn_hold`), the 4/A's storage, link and system decision, the one read seam (`ResolutionInputs.resolve`), the detectors and the pages. The machine runs the legs, the pre-loop 4/A sweep and the nightly scans; the steward decides held rows, owed 4/As and history flags on Admin; the operator runs the repair CLIs.
 
@@ -83,6 +83,10 @@ Section 16 insider filings (`Form 4` originals and `Form 4/A` amendments) for ev
 | Implausible transaction date | Year before 1934, after the accession's year, or after the acceptance's market date and the last signature date | Hold the row; the filing's other rows still store (invariant #9) | `D_DATE` |
 | 2-step linker & tie-breaks | `orig_date_owner` -> `owner_txn_date`, excluding `made_public_after` | One original (directly or by `row_tie_break`), `duplicates`, `ambiguous` (rule 2b `sole_match` may pick), or `unlinked` / `no_rows` | `A3` |
 | Row match & void reading | Matched disposition (`match_rows`) or zero-row `void` (`void_reading`) | Compute `replaced_rows` (exact shapes -> sums -> `FIX`/`ADD` words) or `retract`/`no_retraction`/`held` | `A4` |
+| Supersede sentence, by date | A row-level 4/A's words say it replaces an earlier 4/A, and the sentence gives a full month name, ISO or m/d/yyyy date (`supersede_dates`) | Removes an earlier 4/A filed or accepted that day; a date that matches none still counting removes nothing by itself and goes to the number match | `R_AMEND` |
+| Supersede sentence, by numbers | The sentence is there and no date in it removed an earlier 4/A (`same_reported_trade`) | Each later row replaces at most one earlier row with the same owner, date, code, shares and price (acquired/disposed, title, direct/indirect and ownership nature must not conflict), newest earlier 4/A first. The match is exact: a blank date, code, shares or price never matches, and no sum of lots or `FIX` wording decides here. Every other earlier trade still counts, and this 4/A's Admin card names its filing for as long as that earlier 4/A has a trade counting through any original, even after a later 4/A replaces this one's own rows (it ends when the steward applies or keeps, or a later filing removes the trade). Two 4/As that correct the same row of the original are compared by `match_rows` instead, sentence or not; there the later one wins even with blank codes | `R_AMEND` |
+| Supersede sentence with no date read | No date read in the sentence when the 4/A is ingested | Counted for that night (`FORM4A_SUPERSEDE_UNDATED`): Skipped filings and a Nightly issues line on Admin, and the count in the Issues log. A date that reads and matches nothing is not counted, only shown on the card | `A2` |
+| Steward settles a flagged 4/A | The card says an earlier 4/A still counts | Use the correction on this 4/A: it replaces the original and every earlier 4/A with only its own trades. Keep the original on the earlier 4/A: that one is set aside, and any of the original's trades it had replaced count again unless this 4/A or a later one replaces them. Use the correction is on the card only where it can still be applied. An earlier 4/A that also amends another Form 4 keeps counting there, so a trade both filings report counts twice, and it stays named until it is set aside | `A_ADM` |
 | Review line (owed vs historical) | Unresolvable 4/A changes a signal row vs `review_line` | Inside line -> `owed` (pages once); outside -> `historical` (quiet, originals stand) | `A_REV` |
 | 6-step held-row ladder | Visible Form 4 hold at read time | Drop legacy fact -> 4/A withdrawn/replaced -> 4/A same trade -> steward decision -> on-time `filing_night` -> omitted | `R_HOLD` |
 | Joint-report collapse | 2+ owners in 2+ filings match on date, code, shares, price and holding; not two direct; filings linked | One survivor carrying `joint_reporters`, `joint_roles`, `joint_accessions` | `R_JOINT` |
@@ -151,6 +155,10 @@ Section 16 insider filings (`Form 4` originals and `Form 4/A` amendments) for ev
 - A Table I row with no `transactionDate` is neither stored nor held, so no reader sees it.
 - A filing that stored and held nothing (no Table I row) is not marked seen; every walk re-reads it from the `forms/` cache.
 - The 4/A other-issuer screen compares the issuer with the one CIK being walked, not the lineage, so a 4/A listed under one lineage CIK about another is skipped as another issuer's. Each lineage CIK's 4/As link before the next CIK's originals are stored.
+- A supersede sentence is cut at its first period and a date before the noun is not looked at, so `Jan. 20, 2026` or `the January 20, 2026 Form 4/A` reads as no date and goes to the number match. `the 1/20/2026 Form 4/A` does not match the phrase at all: it removes nothing, and is neither counted nor flagged.
+- A supersede sentence whose date matches removes the earlier 4/A only from the chain of the original the later 4/A amends. An earlier 4/A that also amends another Form 4 still counts through that one, so a trade both report counts twice, and no card says so; with no matching date the card does name it.
+- The number match can remove one earlier 4/A row that a still-later 4/A had been replacing together with another row as a sum of lots (`match_rows`). The sum then no longer forms, so the other row stays counted; the card of the 4/A with the supersede sentence names its filing.
+- A supersede sentence is weighed only against earlier 4/As of the same original. A 4/A that amends a different Form 4 is neither removed nor named by it.
 - A held 4/A row (`amendment_row`) is paged once and never applied (not built).
 - A forward split missing from the split list restates pre-split bars down against an as-traded buy price, so a real pre-split buy can trip `insider_offmarket_above_high_frac`; the stale-split monitors guard the list.
 - A pre-XML-era filing never parses (`FORM4_UNPARSEABLE`); it is counted each pass and retried.
@@ -162,9 +170,11 @@ Section 16 insider filings (`Form 4` originals and `Form 4/A` amendments) for ev
 1. An insider buys on Monday and the Form 4 is accepted by EDGAR at 21:30 ET on Wednesday. What date does the stored row carry as `valid_from`, and from which point does the buy count for the call?
 2. A Form 4 row carries a transaction date that cannot be true (a year after the filing). What happens to that row and to the filing's other rows, and how can the row still reach the detectors?
 3. A Form 4/A amends an original buy. Where is it stored, when does it change what the buy detector sees, and when does it wait on the steward?
-4. Can a cluster of insider open-market sells withhold an arm on a member's call?
-5. A cluster of insider open-market buys clears the dollar floor. Does that alone arm the member, and what grade can it carry?
-6. A Form 4 is listed in the company's submissions JSON only on an older `filings.files[]` page, past the newest filings. Is it read?
+4. A Form 4/A says it replaces the earlier Form 4/A and gives no date. What happens to the earlier one's trades, and where does the steward learn of it?
+5. Two earlier Form 4/As report the same trade, and a later one that says it replaces an earlier amendment, with no date, reports it once. How many times does the trade count, and what can the steward do?
+6. Can a cluster of insider open-market sells withhold an arm on a member's call?
+7. A cluster of insider open-market buys clears the dollar floor. Does that alone arm the member, and what grade can it carry?
+8. A Form 4 is listed in the company's submissions JSON only on an older `filings.files[]` page, past the newest filings. Is it read?
 
 ## Related
 
