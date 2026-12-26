@@ -256,24 +256,32 @@ function Plain({ a, withPick = true }: { a: Amendment; withPick?: boolean }) {
 }
 
 /** Shown while this 4/A says it replaces an earlier amendment, no date in that sentence removed one, and an earlier
- *  one still has a trade counting: what is counted, and the two ways to settle it. */
-function EarlierStands({ a }: { a: Amendment }) {
+ *  one still has a trade counting: what is counted, and how to settle it. It names only a button the card shows. */
+function EarlierStands({ a, canApply = false }: { a: Amendment; canApply?: boolean }) {
   const earlier = a.earlier_still_counting ?? [];
   if (!earlier.length) return null;
   return (
     <div className="adm-plain" data-testid="adm-amend-earlier-stands">
       This filing says it replaces an earlier amendment, but that sentence did not settle which one: no date was read
-      in it, or its date is not that of an earlier amendment still counting for the same Form 4. An earlier
-      trade this filing reports again
-      exactly (same owner, date, type, shares and price, and nothing else in conflict) is replaced, one for one. The
-      trades left in {earlier.join(", ")} still count beside this one&apos;s. To settle it, choose one: <b>Use the correction</b> here replaces the original and every earlier amendment with only
-      the trades in this filing; <b>Keep the original</b> on the earlier amendment sets that one aside, and any of the
-      original&apos;s trades it had replaced count again unless this filing replaces them. An earlier amendment that
-      also amends another Form 4 keeps counting there until it is set aside. If you already decided on
-      either filing, undo that first. The lines beside the buttons do not count the earlier amendment&apos;s trades.
+      in it, or its date is not that of an earlier amendment still counting for the same Form 4. An earlier trade this
+      filing reports again exactly (same owner, date, type, shares and price, and nothing else in conflict) is replaced,
+      one for one. The trades left in {earlier.join(", ")} still count beside this one&apos;s. To settle it:{" "}
+      {canApply ? (
+        <>
+          choose one: <b>Use the correction</b> here replaces the original and every earlier amendment with only the
+          trades in this filing;{" "}
+        </>
+      ) : null}
+      <b>Keep the original</b> on the earlier amendment sets that one aside, and any of the original&apos;s trades it had replaced count again unless this filing replaces them. An earlier amendment that
+      also amends another Form 4 keeps counting there until it is set aside. If you already decided on either filing,
+      undo that first. The lines beside the buttons do not count the earlier amendment&apos;s trades.
     </div>
   );
 }
+
+/** Does this flagged card offer Use the correction? */
+const offersCorrection = (a: Amendment) =>
+  !!a.earlier_still_counting?.length && !!a.actions?.some((x) => x.action === "apply");
 
 const unsettledNote = (rows: Amendment[]) => {
   const n = rows.filter((a) => a.earlier_still_counting?.length).length;
@@ -464,7 +472,7 @@ export function InsiderAmendments() {
                 <li key={`${a.security_id}:${a.accession}`} data-testid="adm-amend-auto-row">
                   <Header a={a} />
                   <Plain a={a} />
-                  <EarlierStands a={a} />
+                  <EarlierStands a={a} canApply={offersCorrection(a)} />
                   <span className="adm-sub">
                     {(a.system_basis && SYSTEM_WHY[a.system_basis]) ??
                       (a.pick?.standing
@@ -473,7 +481,7 @@ export function InsiderAmendments() {
                     {a.suppressing.length ? ` · suppressing ${a.suppressing.join(", ")}` : ""}
                   </span>
                   <div className="adm-acts">
-                    {a.earlier_still_counting?.length && a.actions?.some((x) => x.action === "apply")
+                    {offersCorrection(a)
                       ? act(a, "apply", "Use the correction", () => apply.mutate(ref(a)))
                       : null}
                     {a.system_basis === "system:no-retraction"

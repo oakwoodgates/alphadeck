@@ -325,6 +325,16 @@ describe("InsiderAmendments", () => {
     expect(within(row).getByTestId("adm-amend-earlier-stands")).toHaveTextContent(
       `The trades left in ${earlier} still count beside this one's.`,
     );
+    expect(within(row).getByTestId("adm-amend-earlier-stands")).toHaveTextContent(
+      "To settle it: choose one: Use the correction here replaces",
+    );
+    // the text names only what the card offers
+    const only = within(applied).getByTestId("adm-amend-earlier-stands");
+    expect(only).toHaveTextContent(
+      "To settle it: Keep the original on the earlier amendment sets that one aside",
+    );
+    expect(only).not.toHaveTextContent("Use the correction");
+    expect(only).not.toHaveTextContent("choose one");
     await userEvent.click(within(row).getByRole("button", { name: "Use the correction" }));
     expect(mutate(h.apply)).toHaveBeenCalledWith({ securityId: flagged.security_id, accession: flagged.accession });
   });
