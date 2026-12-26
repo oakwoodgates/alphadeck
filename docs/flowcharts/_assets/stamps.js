@@ -20,21 +20,16 @@ window.FLOWCHART_STAMPS = {
     "changed": []
   },
   "daily-index": {
-    "state": "stale",
-    "date": "2026-12-25",
+    "state": "verified",
+    "date": "2026-12-26",
     "count": 32,
-    "changed": [
-      "backend/workbench/discovery_v2.py"
-    ]
+    "changed": []
   },
   "discovery-to-basket": {
-    "state": "stale",
-    "date": "2026-12-24",
+    "state": "verified",
+    "date": "2026-12-26",
     "count": 28,
-    "changed": [
-      "backend/workbench/discovery_issues.py",
-      "backend/workbench/discovery_v2.py"
-    ]
+    "changed": []
   },
   "editions": {
     "state": "verified",
@@ -61,12 +56,10 @@ window.FLOWCHART_STAMPS = {
     "changed": []
   },
   "form-nport": {
-    "state": "stale",
-    "date": "2026-12-24",
+    "state": "verified",
+    "date": "2026-12-26",
     "count": 16,
-    "changed": [
-      "backend/workbench/discovery_v2.py"
-    ]
+    "changed": []
   },
   "monitors-to-admin": {
     "state": "verified",
@@ -87,12 +80,10 @@ window.FLOWCHART_STAMPS = {
     "changed": []
   },
   "periodic-filings": {
-    "state": "stale",
-    "date": "2026-12-25",
+    "state": "verified",
+    "date": "2026-12-26",
     "count": 57,
-    "changed": [
-      "backend/workbench/discovery_v2.py"
-    ]
+    "changed": []
   },
   "platform-values": {
     "state": "verified",
@@ -107,12 +98,10 @@ window.FLOWCHART_STAMPS = {
     "changed": []
   },
   "product-map": {
-    "state": "stale",
-    "date": "2026-12-25",
+    "state": "verified",
+    "date": "2026-12-26",
     "count": 40,
-    "changed": [
-      "backend/workbench/discovery_v2.py"
-    ]
+    "changed": []
   },
   "record-and-push": {
     "state": "verified",
@@ -133,29 +122,22 @@ window.FLOWCHART_STAMPS = {
     "changed": []
   },
   "sec-efts": {
-    "state": "stale",
-    "date": "2026-12-24",
+    "state": "verified",
+    "date": "2026-12-26",
     "count": 35,
-    "changed": [
-      "backend/workbench/discovery_issues.py",
-      "backend/workbench/discovery_v2.py"
-    ]
+    "changed": []
   },
   "sec-ticker-files": {
-    "state": "stale",
-    "date": "2026-12-25",
+    "state": "verified",
+    "date": "2026-12-26",
     "count": 34,
-    "changed": [
-      "backend/workbench/discovery_v2.py"
-    ]
+    "changed": []
   },
   "side-flows": {
-    "state": "stale",
-    "date": "2026-12-25",
+    "state": "verified",
+    "date": "2026-12-26",
     "count": 44,
-    "changed": [
-      "backend/workbench/discovery_v2.py"
-    ]
+    "changed": []
   },
   "sign-in-and-workspaces": {
     "state": "verified",

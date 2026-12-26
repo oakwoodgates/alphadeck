@@ -12,8 +12,8 @@
 <script>
 window.FLOWCHART_DATA = {
   verified: {
-    date: "2026-12-24",
-    fingerprint: "26aad8d93c7818c8",
+    date: "2026-12-26",
+    fingerprint: "a059d690a2b87a09",
     files: {
       "backend/app/routers/build_studio.py": "cf3591a8770e",
       "backend/app/routers/fund_radar.py": "5c77c1eccdab",
@@ -34,9 +34,9 @@ window.FLOWCHART_DATA = {
       "backend/securities/business_type/__init__.py": "3f1a74cd588a",
       "backend/securities/master.py": "7d250c0bf9f3",
       "backend/workbench/blueprint.py": "a24af0fd774b",
-      "backend/workbench/discovery_issues.py": "069e262c1481",
+      "backend/workbench/discovery_issues.py": "cacb8e9ffbd4",
       "backend/workbench/discovery_skip_log.py": "d15bc936b97a",
-      "backend/workbench/discovery_v2.py": "953575a66ede",
+      "backend/workbench/discovery_v2.py": "98dc1084adb5",
       "backend/workbench/draft_run_log.py": "3b1e6b716908",
       "backend/workbench/enrichment.py": "898caceeb2db",
       "backend/workbench/etf_overlap.py": "fd0a14268976",
@@ -796,7 +796,11 @@ window.FLOWCHART_DATA = {
     { stage: "Job", name: "Term source", cond: "Any thesis_term rows; a link scope", out: "thesis_term else term_set; scoped terms else card-wide", dial: "Fixed", node: "TERM_SRC" },
     { stage: "Nets", name: "CIK bind", cond: "EFTS filer CIK has a master row", out: "Bound; else dropped, counted (`efts_unbound_count`) and shown on Admin", dial: "Fixed (invariant 11)", node: "D_CIK" },
     { stage: "Nets", name: "Enrichment queue", cond: "Pre-tier 1 or 2 with a CIK, best first", out: "Enriched up to 200; the rest kept un-enriched and listed (`enrich_skipped`)", dial: "`_MAX_ENRICH_CIKS`", node: "PRE_TIER" },
-    { stage: "Nets", name: "Tail-sweep bind", cond: "Bare or US-exchange ticker in the master", out: "Bound with source tail_sweep; else unresolved", dial: "`llm_research_cache_ttl_s`, force_fresh_sweep", node: "D_TAIL" },
+    { stage: "Nets", name: "Tail-sweep bind", cond: "A bullet line with a bare or US-exchange ticker in the master", out: "Bound with source tail_sweep; else unresolved. A bullet that cannot be read is still an unresolved row with its raw line, counted in `tail_unparsed_count` (loud)", dial: "`llm_research_cache_ttl_s`, force_fresh_sweep", node: "D_TAIL" },
+    { stage: "Nets", name: "Tail-sweep line with no bullet", cond: "A short `Name (TICKER)` followed by a separator or comma and a role, for a company the run does not already have", out: "Read like a bullet: bound on an exact ticker in the master, else unresolved, and the row keeps its raw line. These lines are read after every bullet, so they only add rows", dial: "—", node: "D_TAIL" },
+    { stage: "Nets", name: "Tail-sweep line that ends at its ticker", cond: "No bullet, and nothing after the parenthesis but a colon or period: `Name (TICK)`, a heading such as `Radio frequency (RF):`, or `Name (TSX: ABC)`", out: "Never bound, even when the symbol is in the master: an unresolved row with its raw line, the symbol kept as evidence (`tail_sweep_listing`). A heading with text after it still reads as a company with a role and can bind", dial: "—", node: "TAIL_UNRES" },
+    { stage: "Nets", name: "Tail-sweep table row", cond: "A table row in the reply", out: "The header's Ticker or Symbol column decides the symbol and the row binds like a bullet. With no header, one symbol-like cell is the ticker; two make one unresolved row with no ticker, counted as unread (loud)", dial: "—", node: "D_TAIL" },
+    { stage: "Nets", name: "Lines outside the list format, on the report", cond: "The run made a row from a line with no bullet", out: "A quiet count with the lines on hover (`tail_unbulleted_count`, up to ten in `tail_unbulleted_lines`); it joins the issues line only when the run has a real gap. An older saved run that recorded `tail_left_out_count` still shows those lines as left out, loud", dial: "—", node: "RUNLOG" },
     { stage: "Model", name: "Who is screened", cond: "Tier 1 or 2, status not inactive, top 250 by evidence", out: "Sent in batches of 10; else `evidence_json.grounded` false", dial: "`_MAX_GROUND_CANDIDATES`", node: "POOL" },
     { stage: "Matrix", name: "Sub-tier", cond: "Fund; shell, inactive, no ticker, stale; boilerplate; off_thesis; core evidence; cap", out: "3a; 3b; 3c; 2b (Conflict) or 3c; 1a (1b, market cap $25B or more, only on the Inbox read, which has the market cap); else 2a (Verify) or 3c", dial: "`LARGE_CAP_CONTEXT_USD`, `_STALE_DAYS`", node: "SUBTIER" },
     { stage: "Write", name: "Upsert", cond: "Row exists; its state is human", out: "State kept (and tier, links if human); evidence refreshed", dial: "Fixed", node: "PERSIST" },
@@ -852,7 +856,7 @@ window.FLOWCHART_DATA = {
     },
     limits: [
       "A typed anchor not in the master is named in the Blueprint's `cut_notes` and in the commit's reply (`anchors_not_added`); the wizard shows the names before it opens the card.",
-      "Still uncounted: a fund launch whose series matches the terms but has no symbol on file, or whose series is flagged private-to-public, is skipped with no count. A tail-sweep line outside the bullet format is recognized by its shape (a short `Name (TICKER)` or a table row with a symbol), so an unusual format can still be missed: a no-ticker marker alone on a line (`Name (NO US TICKER)`) reads as a heading and makes no row, and a company named only inside a sentence makes none.",
+      "Still uncounted: a fund launch whose series matches the terms but has no symbol on file, or whose series is flagged private-to-public, is skipped with no count. A tail-sweep line outside the bullet format is recognized by its shape (a short `Name (TICKER)` or a table row with a symbol), so an unusual format can still be missed: a no-ticker marker alone on a line (`Name (NO US TICKER)`) reads as a heading and makes no row, and a company named only inside a sentence makes none; neither is counted. A line that starts `Name (TICK), ...` reads as a company line. A bound row made from a line with no bullet takes a place among the 250 names the model screens like any other tier 2 row, so in a run over that cap another row can go unscreened; that row is still made.",
       "Unresolved holdings with one name and no ticker share one Inbox row even when their CUSIPs differ (the Inbox keys an unbound row on ticker and name); every weight is kept on the row with its CUSIP and ISIN.",
       "A later run never re-binds an `unresolved` row: once the company binds, it gets a second row and the unresolved one stays. A manual add of it does the same.",
       "The corpus net builds one query per link, the three fixed silent links included, and never adds the card-wide terms to a query when the card has links.",
