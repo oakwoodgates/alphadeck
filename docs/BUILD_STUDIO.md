@@ -110,7 +110,9 @@ strip loud.
 
 A line that names a company but is no bullet (`Name (TICKER)` on its own, or a table row) becomes a row the same way
 (`_parse_unbulleted_lines`), unless the run already has the company. These lines are placed after every bullet, so they
-only add rows. An `unresolved` one always carries its raw line, because its shape is a looser match than a bullet, and
+only add rows. `Name (TICKER)` binds only when a role follows the parenthesis. When the line ends there it may be a
+heading whose abbreviation is some company's ticker, so it never binds (Invariant #11): it is an `unresolved` row with
+the symbol kept as evidence, like a non-US listing. An `unresolved` one always carries its raw line, because its shape is a looser match than a bullet, and
 is told from the others by name and ticker. A table's `Ticker` or `Symbol` column decides the symbol; in a table with
 no such header, a row with two cells that look like symbols is unread and binds to neither (Invariant #11). The report
 counts the rows made (`tail_unbulleted_count`, up to ten lines in `tail_unbulleted_lines`) on the strip's quiet line:

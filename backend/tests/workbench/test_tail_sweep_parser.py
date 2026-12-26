@@ -212,7 +212,11 @@ def _loose(text, known=()):
             None,
             "makes widgets",
         ),
-        ("Acme Bio (ACMB) (ADR)", "Acme Bio", "ACMB", None, None),
+        ("Acme Bio (ACMB) (ADR)", "Acme Bio", None, "ACMB", None),
+        ("Acme Bio (ACMB)", "Acme Bio", None, "ACMB", None),
+        ("Acme Bio (NASDAQ: ACMB).", "Acme Bio", None, "ACMB", None),
+        ("**Small widget reactors (ACMB):**", "Small widget reactors", None, "ACMB", None),
+        ("Acme Bio (ACMB) —", "Acme Bio", None, "ACMB", None),
         (
             "Acme Bio (NO US TICKER) — private; makes widgets",
             "Acme Bio",
@@ -265,6 +269,15 @@ def test_an_unbulleted_company_is_read_once_and_never_when_the_run_has_it():
     text = "Acme Bio (ACMB) — one\nAcme Bio (ACMB) — two\nZeta Quorn (ZQL) — three"
     assert [e.raw for e in _loose(text, ["zql"])] == ["Acme Bio (ACMB) — one"]
     assert _loose(None) == []
+
+
+def test_a_heading_with_a_symbol_never_hides_the_company_that_has_it():
+    head, line = "Small widget reactors (ACMB):", "Acme Bio (ACMB) — makes widgets"
+    assert [(e.name, e.ticker) for e in _loose(f"{head}\n{line}")] == [
+        ("Small widget reactors", None),
+        ("Acme Bio", "ACMB"),
+    ]
+    assert _loose(head, ["ACMB"]) == []  # the run already has the symbol
 
 
 def test_two_symbols_in_a_table_row_are_unread_and_never_a_ticker():

@@ -358,7 +358,7 @@ window.FLOWCHART_DATA = {
     {
       id: "D_TAIL", stage: "S3", kind: "decision", x: 1020, y: 1480, w: 440, h: 84,
       kicker: "DECISION · EXACT US TICKER", title: "Does the Line's Ticker Bind?", sub: "_parse_tail_sweep_lines · master.ids_for_tickers",
-      summary: "Each bullet is parsed tolerantly into name, ticker and role. A line with no bullet that names a company the run does not already hold (a short `Name (TICKER)` or a table row) is read after the bullets and takes the same path, counted in `tail_unbulleted_count`. Only a bare or US-exchange ticker binds, by exact match against the master; a bound name joins the pool with source `tail_sweep` and its role.",
+      summary: "Each bullet is parsed tolerantly into name, ticker and role. A line with no bullet that names a company the run does not already hold (a short `Name (TICKER)` or a table row) is read after the bullets and takes the same path, counted in `tail_unbulleted_count`. A `Name (TICKER)` line with no role after it never binds: it may be a heading whose abbreviation is a ticker, so it stays unresolved with the symbol as evidence. Only a bare or US-exchange ticker binds, by exact match against the master; a bound name joins the pool with source `tail_sweep` and its role.",
       details: [
         "A non-US symbol (an exchange prefix outside the US list) never binds to a US row of the same symbol.",
         "A name bound here is never enriched: the enrichment queue was fixed before the sweep ran."

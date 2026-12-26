@@ -688,7 +688,7 @@ def test_stratify_tier_rules_never_drop(signals: CandidateSignals, expected: int
 
 def test_run_multinet_discovery_end_to_end_with_fakes(monkeypatch):
     reset_research_state()
-    sid_t1, sid_t2, sid_t3, sid_tail, sid_loose = (uuid4() for _ in range(5))
+    sid_t1, sid_t2, sid_t3, sid_tail, sid_loose, sid_heading = (uuid4() for _ in range(6))
     cik_t1, cik_t2, cik_t3 = "0000001001", "0000001002", "0000001003"
     today_str = market_today().isoformat()
 
@@ -774,7 +774,11 @@ def test_run_multinet_discovery_end_to_end_with_fakes(monkeypatch):
         "ids_for_tickers",
         lambda conn, tickers, tenant_id=DATA_TENANT_ID: {
             t: sid
-            for t, sid in {"ADRC": sid_tail, "OMGQ": sid_loose}.items()
+            for t, sid in {
+                "ADRC": sid_tail,
+                "OMGQ": sid_loose,
+                "HDGQ": sid_heading,
+            }.items()
             if t in {x.upper() for x in tickers}
         },
     )
@@ -801,6 +805,7 @@ def test_run_multinet_discovery_end_to_end_with_fakes(monkeypatch):
         "- Foreign ADR Co (ADRC) — European psilocybin clinic operator\n"
         "- Private Unlisted Labs — Swiss GMP API supplier (PRIVATE)\n"
         "- a clinic partner of some group (ticker unclear) — clinics\n"  # off-format: kept, counted
+        "Small widget reactors (HDGQ):\n"  # a heading whose abbreviation is a listed ticker: never bound
         "Zeta Gadgets (ZZGQ) — a clinic supplier\n"  # no bullet, not in the master: unresolved
         "Omega Gadgets (OMGQ) — a clinic builder\n"  # no bullet, in the master: bound
         "| Private Unlisted Labs | ZZPU | a namesake |\n"  # a bullet's name, another ticker: its own row
@@ -862,14 +867,15 @@ def test_run_multinet_discovery_end_to_end_with_fakes(monkeypatch):
     assert res.report.tier1_count == 1
     assert res.report.tier2_count == 3  # SING (S-1) + ADRC and OMGQ (tail_sweep)
     assert res.report.tier3_count == 1  # NOTE (424B2 only — collapsed, NEVER dropped!)
-    assert res.report.unresolved_count == 5  # two bullets + three lines with no bullet
+    assert res.report.unresolved_count == 6  # two bullets + four lines with no bullet
     assert res.report.tail_unparsed_count == 2
     assert res.report.tail_unparsed_lines == [
         "- a clinic partner of some group (ticker unclear) — clinics",
         "| Foreign | ZZX | ZZY |",
     ]
-    assert res.report.tail_unbulleted_count == 4
+    assert res.report.tail_unbulleted_count == 5
     assert res.report.tail_unbulleted_lines == [
+        "Small widget reactors (HDGQ):",
         "Zeta Gadgets (ZZGQ) — a clinic supplier",
         "Omega Gadgets (OMGQ) — a clinic builder",
         "| Private Unlisted Labs | ZZPU | a namesake |",
@@ -900,10 +906,16 @@ def test_run_multinet_discovery_end_to_end_with_fakes(monkeypatch):
     assert [c.name for c in rows] == [
         "Private Unlisted Labs",
         "a clinic partner of some group",
+        "Small widget reactors",
         "Zeta Gadgets",
         "Private Unlisted Labs",
         "Foreign · ZZX · ZZY",
     ]
+    assert sid_heading not in {c.security_id for c in res.candidates}
+    assert rows[2].ticker is None and rows[2].evidence_json == {
+        "tail_sweep_listing": "HDGQ",
+        "tail_sweep_line": "Small widget reactors (HDGQ):",
+    }
     unresolved = {c.name: c for c in rows[:2]}
     assert unresolved["Private Unlisted Labs"].evidence_json == {
         "tail_sweep_role": "Swiss GMP API supplier",

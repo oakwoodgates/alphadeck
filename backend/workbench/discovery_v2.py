@@ -1301,7 +1301,9 @@ def _parse_table_row(cells: list[str], ticker_col: int | None, raw: str) -> _Tai
 
 def _parse_loose_line(line: str, raw: str) -> _TailEntry | None:
     """A short ``Name (TICKER)`` that ends there or goes on after a separator or comma -> an entry; ``None`` for
-    a heading or a sentence."""
+    a heading or a sentence. The ticker is kept to bind only when a role follows: without one the line may be a
+    heading whose abbreviation is some company's symbol, so the symbol is evidence only (invariant #11).
+    """
     text = line.replace("**", "").replace("__", "").strip()
     for m in _TAIL_PAREN_RE.finditer(text):
         inner = m.group(1)
@@ -1319,6 +1321,8 @@ def _parse_loose_line(line: str, raw: str) -> _TailEntry | None:
             symbol = (listing or "").rsplit(": ", 1)[-1]
             if _TAIL_NO_TICKER_RE.match(listing or "") or symbol not in inner:
                 continue  # quiet: may be a heading: a known limit (docs/BUILD_STUDIO.md)
+        if ticker is not None and not re.search(r"\w", rest):
+            ticker, listing = None, ticker
         name = _clean_tail_name(text[: m.start()])
         if name and len(name.split()) <= _TAIL_LOOSE_NAME_WORDS:
             return _TailEntry(
@@ -1355,9 +1359,10 @@ def _parse_unbulleted_lines(synthesis: str | None, known: Iterable[str]) -> list
         if entry is None:
             continue  # quiet: a heading, a sentence or a rule names no company
         key = (entry.ticker or entry.name).casefold()
-        if key not in seen:
-            seen.add(key)
-            out.append(entry)
+        if key in seen or (entry.listing or "").casefold() in seen:
+            continue  # quiet: the run already has this name or symbol
+        seen.add(key)  # a symbol kept as evidence is not added: a later line may still bind it
+        out.append(entry)
     return out
 
 
