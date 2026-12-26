@@ -143,6 +143,7 @@ case "$1" in
     case "$3" in
       *Health*)       echo "${FAKE_HEALTH:-healthy}" ;;
       *State.Status*)
+        [ -z "${FAKE_CRON_INSPECT_ERR-}" ] || [ -f "$SHIM_STATE/upped" ] || { printf '\n%s\n' "$FAKE_CRON_INSPECT_ERR" >&2; exit 1; }
         # FAKE_CRON_STATE_AFTER_UP: the cron's state once a `compose up` ran (a held cron that came up)
         if [ -f "$SHIM_STATE/upped" ] && [ -n "${FAKE_CRON_STATE_AFTER_UP-}" ]; then
           echo "$FAKE_CRON_STATE_AFTER_UP"
@@ -169,6 +170,10 @@ case "$1" in
         esac ;;
       *) echo "fake docker: unexpected exec: $*" >&2; exit 64 ;;
     esac ;;
+  top)
+    [ -z "${FAKE_TOP_FAIL-}" ] || { echo "Error response from daemon: ps: exit status 1" >&2; exit 1; }
+    echo "PID                 COMMAND"
+    echo "${FAKE_TOP-20729               sh /app/scripts/daily_cron.sh}" ;;
   logs)
     echo "daily-cron: scheduled for 22:30 (America/New_York), Mon-Fri"
     echo "${FAKE_CRON_BOOT_LINE-daily-cron: each pass bounded at 5400s - heartbeat on - backup heartbeat on}" ;;
@@ -1276,3 +1281,110 @@ def test_the_dry_run_names_the_editions_lock_read_when_the_cron_is_recreated(dep
     r = deploy("--label", "pre-deploy", "frontend", "--dry-run")
     assert r.code == 0, r.out
     assert "editions lock" not in r.out  # the frontend deploy leaves the cron alone
+
+
+# --- the vendor share sweep: refuse while it runs in the cron container and the cron would be recreated ------
+
+# `docker top alphadeck-cron-1 -eo pid,args` as prod printed it during a sweep.
+_SWEEP_TOP = """20729               sh /app/scripts/daily_cron.sh
+21023               sh /app/scripts/daily_cron.sh
+18623               timeout -k 60 28800 python -m pipeline.vendor_share_check --apply
+18624               python -m pipeline.vendor_share_check --apply
+42293               sleep 60"""
+
+
+def _top_reads(r: Result) -> list[str]:
+    return [c for c in r.calls("docker") if "] top " in c]
+
+
+@pytest.mark.parametrize(
+    "args",
+    [["backend"], ["frontend", "backend"], ["backend", "cron"], ["cron"], ["--env-only", "cron"]],
+)
+def test_refuses_while_the_share_sweep_runs_and_the_cron_would_be_recreated(deploy, args):
+    r = deploy("--label", "pre-deploy", *args, FAKE_TOP=_SWEEP_TOP)
+    assert r.code == 3, r.out
+    assert "REFUSE: the weekly vendor share sweep (pipeline.vendor_share_check) is running" in r.out
+    assert "no retry until next week; wait for it to finish" in r.out
+    assert "--backend-only backend, or frontend by itself" in r.out
+    assert "FAIL: refused — 1 check(s) failed" in r.out
+    _no_stack_change(r)
+
+
+@pytest.mark.parametrize(
+    "args, fake",
+    [
+        (["frontend"], {}),
+        (["--backend-only", "backend"], {}),
+        (["--env-only", "backend"], {}),
+        (["--hold-cron", "backend"], {"FAKE_CRON_STATE": "exited"}),
+    ],
+)
+def test_a_deploy_that_leaves_the_cron_alone_goes_through_during_the_share_sweep(
+    deploy, args, fake
+):
+    r = deploy("--label", "pre-deploy", *args, FAKE_TOP=_SWEEP_TOP, **fake)
+    assert r.code == 0, r.out
+    assert not _top_reads(r)
+    assert "share sweep" not in r.out
+
+
+def test_no_share_sweep_is_read_once_before_anything_changes(deploy):
+    r = deploy("--label", "pre-deploy", "backend")
+    assert r.code == 0, r.out
+    assert "ok: no vendor share sweep is running (not among alphadeck-cron-1's processes)" in r.out
+    assert len(_top_reads(r)) == 1
+    assert r.index("] top alphadeck-cron-1") < r.index("pipeline.backup")
+
+
+@pytest.mark.parametrize(
+    "fake, says",
+    [
+        ({"FAKE_TOP_FAIL": "1"}, "docker top alphadeck-cron-1 failed: Error response from daemon"),
+        ({"FAKE_TOP": ""}, "docker top alphadeck-cron-1 did not list daily_cron.sh"),
+        (
+            {"FAKE_CRON_INSPECT_ERR": "error during connect: the pipe is gone"},
+            "alphadeck-cron-1's state read gave 'error during connect: the pipe is gone'",
+        ),
+    ],
+)
+def test_an_unreadable_share_sweep_refuses_fail_closed(deploy, fake, says):
+    r = deploy("--label", "pre-deploy", "cron", **fake)
+    assert r.code == 3, r.out
+    assert f"REFUSE: cannot tell whether the vendor share sweep is running ({says}" in r.out
+    _no_stack_change(r)
+
+
+@pytest.mark.parametrize(
+    "fake, says",
+    [
+        (
+            {"FAKE_CRON_STATE": "exited", "FAKE_CRON_STATE_AFTER_UP": "running"},
+            "alphadeck-cron-1 is 'exited'",
+        ),
+        (
+            {"FAKE_CRON_INSPECT_ERR": "error: no such object: alphadeck-cron-1"},
+            "there is no alphadeck-cron-1 container",
+        ),
+    ],
+)
+def test_a_cron_that_is_not_running_can_be_started_again(deploy, fake, says):
+    """`docker top` fails on a stopped container; a held or missing cron must still be deployable."""
+    r = deploy("--label", "pre-deploy", "cron", FAKE_TOP_FAIL="1", **fake)
+    assert r.code == 0, r.out
+    assert f"ok: no vendor share sweep is running ({says})" in r.out
+    assert not _top_reads(r)
+
+
+def test_the_dry_run_names_the_share_sweep_read_when_the_cron_is_recreated(deploy):
+    for args in (["backend"], ["cron"], ["--env-only", "cron"]):
+        r = deploy("--label", "pre-deploy", *args, "--dry-run", FAKE_TOP=_SWEEP_TOP)
+        assert r.code == 0, r.out
+        assert (
+            "docker top alphadeck-cron-1 -eo pid,args — refuse if the vendor share sweep is running"
+            in r.out
+        ), args
+        assert r.calls("docker") == [] and r.calls("curl") == []
+    r = deploy("--label", "pre-deploy", "frontend", "--dry-run")
+    assert r.code == 0, r.out
+    assert "share sweep" not in r.out

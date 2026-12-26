@@ -146,6 +146,10 @@ is WSL.
   the call-of-record lock held. When it will recreate the cron (`cron` or `backend` named, or `--env-only cron`; not
   `--backend-only` or `--hold-cron`) it also refuses while the editions lock is held: a recreate kills a running
   editions job ([EDITIONS](EDITIONS.md), "Cutting by hand"). It reads each lock from `pg_locks` and never takes it.
+  In the same cases it refuses while the weekly vendor share sweep runs in the cron container
+  ([CRON_SIDECAR](CRON_SIDECAR.md), "Schedules"): the sweep takes about 6 hours, holds no lock and has no retry until the
+  next week, so the script looks for its process with `docker top`. Wait for it, or leave the cron alone
+  (`--backend-only`, or `frontend` by itself). A check it cannot make is a refusal.
 - **It does not refuse on** the per-company write lock (an interrupted ingest leg rolls back and the next run
   appends what is missing) or the onboarding job (it resumes from its per-name checkpoint, and its lock dies with the
   container).
