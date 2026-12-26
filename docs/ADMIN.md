@@ -201,12 +201,13 @@ and "The filer's words"); the steward decides only the rest.
   sweep; nothing to apply.
 
 A card says when its filing claims to replace an earlier amendment, no date in that sentence removed one and an
-earlier one still has a trade counting beside it after the number match ([FILINGS](FILINGS.md), "The filer's
-words"), and names the earlier filings. Two verdicts settle it: Use the correction on this filing replaces the
-original and every earlier amendment with this filing's trades; Keep the original on the earlier one sets it
-aside, and the original's trades it had replaced count again unless this filing replaces them. An earlier
-amendment that also amends another Form 4 keeps counting there, and named here, until it is set aside. The
-effect line beside each button leaves the earlier amendment's trades out.
+earlier one still has a trade counting after the number match ([FILINGS](FILINGS.md), "The filer's words"), and
+names the earlier filings, whether or not its own trades still count. Two verdicts settle it: Use the correction
+on this filing, where the card offers it, replaces the original and every earlier amendment with this filing's
+trades; Keep the original on the earlier one sets it aside, and the original's trades it had replaced count again
+unless this filing or a later one replaces them. An earlier amendment that also amends another Form 4 keeps
+counting there, and named here, until it is set aside. The effect line beside each button leaves the earlier
+amendment's trades out.
 
 When the company's stored filing list cannot be read, the evidence says its filing dates may be missing. Each card
 first says whether any answer on it can change a row a live call or an edition page reads. One standing

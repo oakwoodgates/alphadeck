@@ -6161,7 +6161,7 @@ export interface components {
          *     it made or will make one. ``filing_dates_unread`` = the company's stored filing index could not be read, so an
          *     original with no ``filed`` date may well have one. ``earlier_still_counting`` = the 4/A says it replaces an
          *     earlier amendment, no date in that sentence removed one, and these earlier amendments still have a trade
-         *     counting beside its own (one it reports again exactly was replaced, one for one).
+         *     counting (one it reports again exactly was replaced, one for one).
          */
         AdminInsiderAmendmentOut: {
             /**

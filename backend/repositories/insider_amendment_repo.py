@@ -174,7 +174,7 @@ class AmendmentItem:
     actions: list[CardAction] = field(default_factory=list)
     usd_total: float | None = None
     changes_no_call: bool = True
-    # the earlier amendments with a trade that still counts beside this one although it says it replaces an
+    # the earlier amendments with a trade that still counts although this one says it replaces an
     # earlier amendment (``domain.insider_amendments.unsettled_supersedes``)
     earlier_still_counting: tuple[str, ...] = ()
 

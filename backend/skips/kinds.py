@@ -112,7 +112,7 @@ KINDS: dict[str, SkipKind] = {
             "sentence removed nothing by itself. An earlier trade the filing reports again with the same "
             "owner, date, type, shares and price, and nothing else in conflict, is still replaced, one "
             "for one. A filing is read once, so it leaves this list after a night. While an "
-            "earlier amendment's trades still count beside it, its card under Insider amendments says so and "
+            "earlier amendment's trades still count, its card under Insider amendments says so and "
             "what you can do.",
             LOSS,
             RUN_REPORT,
