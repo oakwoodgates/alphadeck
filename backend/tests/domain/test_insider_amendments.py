@@ -1446,6 +1446,17 @@ def test_sums_and_fix_words_decide_nothing_between_add_only_amendments():
     assert [n for _, _, n in got] == [200.0, 300.0, 500.0] and flags == {"A2": ("A1",)}
 
 
+def test_an_earlier_amendment_stays_flagged_when_a_third_replaces_the_later_ones_only_row():
+    recs = [_nth("A1", 11, _BUY), _nth("A2", 12, {**_BUY, "shares": 900.0}, words=_UNDATED)]
+    recs.append(_nth("A3", 13, {**_BUY, "shares": 950.0}))
+    fix = frozenset({"O#0"})
+    chain = list(zip(recs, (frozenset(), fix, fix), strict=True))
+    assert [(a, n) for a, _, n in _composed(chain)] == [("A1", 500.0), ("A3", 950.0)]
+    states = [_applied("A1"), _applied("A2", *fix), _applied("A3", *fix)]
+    by_acc = {r["accession"]: r for r in recs}
+    assert unsettled_supersedes(states, by_acc) == {"A2": ("A1",)}
+
+
 def test_a_date_naming_an_amendment_that_no_longer_counts_leaves_the_other_flagged():
     words = "It supersedes the amendment filed on February 11, 2020."
     recs = [_nth("A0", 10, _BUY), _nth("A1", 11, _BUY)]

@@ -265,16 +265,17 @@ function EarlierStands({ a, canApply = false }: { a: Amendment; canApply?: boole
       This filing says it replaces an earlier amendment, but that sentence did not settle which one: no date was read
       in it, or its date is not that of an earlier amendment still counting for the same Form 4. An earlier trade this
       filing reports again exactly (same owner, date, type, shares and price, and nothing else in conflict) is replaced,
-      one for one. The trades left in {earlier.join(", ")} still count beside this one&apos;s. To settle it:{" "}
+      one for one. The trades left in {earlier.join(", ")} still count. To settle it:{" "}
       {canApply ? (
         <>
           choose one: <b>Use the correction</b> here replaces the original and every earlier amendment with only the
           trades in this filing;{" "}
         </>
       ) : null}
-      <b>Keep the original</b> on the earlier amendment sets that one aside, and any of the original&apos;s trades it had replaced count again unless this filing replaces them. An earlier amendment that
-      also amends another Form 4 keeps counting there until it is set aside. If you already decided on either filing,
-      undo that first. The lines beside the buttons do not count the earlier amendment&apos;s trades.
+      <b>Keep the original</b> on the earlier amendment sets that one aside, and any of the original&apos;s
+      trades it had replaced count again unless this filing or a later one replaces them. An earlier amendment that also
+      amends another Form 4 keeps counting there until it is set aside. If you already decided on either filing, undo
+      that first. The lines beside the buttons do not count the earlier amendment&apos;s trades.
     </div>
   );
 }

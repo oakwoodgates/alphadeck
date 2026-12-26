@@ -1933,8 +1933,9 @@ def unsettled_supersedes(
     states: Iterable[Effective], by_acc: Mapping[str, Mapping[str, Any]]
 ) -> dict[str, tuple[str, ...]]:
     """Per amendment that says it supersedes an earlier one while its date removed nothing, the
-    earlier amendments of the same original with a trade that still counts beside it, through any
-    original either one amends (steward display; ``by_acc`` = one security's amendment records)."""
+    earlier amendments of the same original with a trade that still counts, through any original
+    either one amends and whether or not its own trades still do (steward display; ``by_acc`` = one
+    security's amendment records)."""
     standing: set[str] = set()
     earlier: dict[str, set[str]] = {}
     for chain in _chains(states, by_acc).values():
@@ -1942,7 +1943,7 @@ def unsettled_supersedes(
         standing.update(str(a["accession"]) for a, _ in pairs)
         for acc, before in idle.items():
             earlier.setdefault(acc, set()).update(before)
-    left = {acc: tuple(sorted(e & standing)) for acc, e in earlier.items() if acc in standing}
+    left = {acc: tuple(sorted(e & standing)) for acc, e in earlier.items()}
     return {acc: e for acc, e in left.items() if e}
 
 

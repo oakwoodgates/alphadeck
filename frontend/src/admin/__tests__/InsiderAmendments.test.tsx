@@ -323,7 +323,7 @@ describe("InsiderAmendments", () => {
     expect(within(fls).queryByRole("button", { name: "Use the correction" })).toBeNull();
     expect(within(applied).queryByRole("button", { name: "Use the correction" })).toBeNull();
     expect(within(row).getByTestId("adm-amend-earlier-stands")).toHaveTextContent(
-      `The trades left in ${earlier} still count beside this one's.`,
+      `The trades left in ${earlier} still count. To settle it:`,
     );
     expect(within(row).getByTestId("adm-amend-earlier-stands")).toHaveTextContent(
       "To settle it: choose one: Use the correction here replaces",
