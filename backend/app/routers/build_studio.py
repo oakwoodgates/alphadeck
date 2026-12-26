@@ -658,7 +658,8 @@ class BuildRunTermOut(BaseModel):
 class BuildRunCandidateOut(BaseModel):
     """One row of a saved Build Studio run as recorded; the Inbox may have moved it since. ``sub_tier`` and
     ``cik`` are ``None`` on an unresolved row (``cik`` also on older runs); ``quote`` only on a business-text
-    hit; ``tail_sweep_line`` only on a tail-sweep line discovery could not read."""
+    hit; ``tail_sweep_line`` only on a tail-sweep line discovery could not read or that had no bullet.
+    """
 
     security_id: UUID | None = None
     cik: str | None = None
@@ -1039,7 +1040,7 @@ def _enrich_candidates(
                 source_ref=source_url(raw_alert.get("source_ref"), cik),
             )
 
-        # a tail-sweep line the parser could not read shows as written, so a person can see it (#9)
+        # a tail-sweep line that was unread or had no bullet shows as written, so a person can see it (#9)
         quote = ev.get("quote") or ev.get("excerpt") or ev.get("tail_sweep_line")
         badges = [str(b) for b in (ev.get("badges") or []) if b]
         gardener_badge = str(ev["gardener_badge"]) if ev.get("gardener_badge") else None

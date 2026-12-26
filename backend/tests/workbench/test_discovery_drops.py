@@ -576,14 +576,13 @@ def test_the_new_counts_reach_the_issue_log_as_counts_only():
         ],
         corpus_no_id_count=2,
         etf_nameless_count=1,
-        tail_left_out_count=1,
-        tail_left_out_lines=["Secret Gadgets (SECRV) — a widget maker"],
+        tail_unbulleted_count=1,
+        tail_unbulleted_lines=["Secret Gadgets (SECRV) — a widget maker"],
         business_text_unread=3,
         run_not_saved=True,
     )
     gaps = discovery_issues.build_studio_gaps(report)
     assert gaps == [
-        "1 sweep line left out",
         "failed: SPAC radar",
         "2 attached ETFs not read, or read from what may be an older filing",
         "2 business-text hits with no id",
@@ -596,3 +595,18 @@ def test_the_new_counts_reach_the_issue_log_as_counts_only():
     )  # a ticker never reaches the steward's log
     # a name dropped for having no master row is expected on most runs: on the report only, never a gap
     assert discovery_issues.build_studio_gaps(MultiNetRunReport(efts_unbound_count=40)) == []
+
+
+def test_sweep_lines_with_no_bullet_ride_an_issue_and_never_make_one(monkeypatch):
+    sent: list[str] = []
+    monkeypatch.setattr(
+        discovery_issues.ops_issue, "report", lambda kind, **kw: sent.append(kw["message"])
+    )
+    quiet = MultiNetRunReport(tail_unbulleted_count=2, tail_unbulleted_lines=["Secret (SECRV)"])
+    discovery_issues.report_degraded(discovery_issues.BUILD_STUDIO, None, quiet)
+    assert sent == []
+    quiet.failed_nets = ["SPAC radar"]
+    discovery_issues.report_degraded(discovery_issues.BUILD_STUDIO, None, quiet)
+    assert sent == [
+        "failed: SPAC radar · 2 sweep lines outside the list format, each kept as a row"
+    ]

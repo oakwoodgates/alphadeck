@@ -72,7 +72,7 @@ window.FLOWCHART_DATA = {
   stats: [
     { label: "Five nets, in run order", value: "EFTS (`efts`), business corpus (`corpus_fts`, `corpus_semantic`), ETF holdings (`etf_holdings`), radars, one net with two sources (`spac_radar`, `fund_radar`), tail-sweep (`tail_sweep`); the Gardener writes `gardener` rows outside the job" },
     { label: "Bounds in the job", value: "`_MAX_ENRICH_CIKS` 200 identity fetches, `_MAX_GROUND_CANDIDATES` 250 names screened, batches of 10 on 4 workers; EFTS caps per term (`discovery_hit_cap`, `discovery_broad_hit_cap`)" },
-    { label: "Where a left-out name is counted", value: "The run report: EFTS filers, SPAC matches and fund-radar tickers with no `security_master` row; attached ETFs the net cannot read, with the reason; nameless holdings; corpus hits with no security id; failed nets, a business-text search that got no vector included; tail-sweep lines that name a company outside the bullet format. The Blueprint's `cut_notes`: typed anchors not in the master, boilerplate model terms and entries of the model's draft that could not be read. The commit's reply: typed anchors not in the master (`anchors_not_added`)" },
+    { label: "Where a left-out name is counted", value: "The run report: EFTS filers, SPAC matches and fund-radar tickers with no `security_master` row; attached ETFs the net cannot read, with the reason; nameless holdings; corpus hits with no security id; failed nets, a business-text search that got no vector included. The Blueprint's `cut_notes`: typed anchors not in the master, boilerplate model terms and entries of the model's draft that could not be read. The commit's reply: typed anchors not in the master (`anchors_not_added`)" },
     { label: "Candidate states", value: "`inbox`, `unresolved` (machine) · `voting`, `silent`, `excluded`, `retired` (human, never overwritten by a later run)" }
   ],
   stages: [
@@ -347,10 +347,10 @@ window.FLOWCHART_DATA = {
     {
       id: "TAIL_UNRES", stage: "S3", kind: "event", x: 560, y: 1480, w: 380, h: 84,
       kicker: "KEPT · UNRESOLVED", title: "Sweep Name Not in the Master", sub: "state unresolved · stored tier 2, no sub-tier · tail_sweep",
-      summary: "A line with no ticker, a non-US listing, a ticker not in the master, or a line the parser could not read becomes an `unresolved` row with its role, listing and raw line. Unread lines are counted in `tail_unparsed_count`.",
+      summary: "A line with no ticker, a non-US listing, a ticker not in the master, or a line the parser could not read becomes an `unresolved` row with its role, listing and raw line. Unread lines are counted in `tail_unparsed_count`. A line with no bullet always keeps its raw line here.",
       details: [
-        "Deduplicated by name against the ETF net's unresolved rows: a sweep name that matches one adds nothing to that row, so its role, line and `tail_sweep` source are not kept.",
-        "`tail_unparsed_count` counts bullets that did not parse; a line that is not a bullet is never made a row; when it names a company the run does not already hold, it is counted in `tail_left_out_count` and quoted on the strip."
+        "A bullet is deduplicated by name, a line with no bullet by name and ticker, against the unresolved rows already made, the ETF net's included: a sweep name that matches one adds nothing to that row, so its role, line and `tail_sweep` source are not kept.",
+        "`tail_unparsed_count` counts bullets that did not parse and table rows with two possible symbols; both make the strip loud. `tail_unbulleted_count` counts the rows made from lines with no bullet, bound or not, on the strip's quiet line."
       ],
       invariants: ["#9 Recall is sacred", "#11 Exact allowlist"],
       code: ["backend/workbench/discovery_v2.py::run_multinet_discovery", "backend/workbench/discovery_v2.py::_parse_tail_sweep_lines"]
@@ -358,13 +358,13 @@ window.FLOWCHART_DATA = {
     {
       id: "D_TAIL", stage: "S3", kind: "decision", x: 1020, y: 1480, w: 440, h: 84,
       kicker: "DECISION · EXACT US TICKER", title: "Does the Line's Ticker Bind?", sub: "_parse_tail_sweep_lines · master.ids_for_tickers",
-      summary: "Each bullet is parsed tolerantly into name, ticker and role; a line that is not a bullet is never made a row; one that names a company the run does not already hold is counted on the run report (`tail_left_out_count`). Only a bare or US-exchange ticker binds, by exact match against the master; a bound name joins the pool with source `tail_sweep` and its role.",
+      summary: "Each bullet is parsed tolerantly into name, ticker and role. A line with no bullet that names a company the run does not already hold (a short `Name (TICKER)` or a table row) is read after the bullets and takes the same path, counted in `tail_unbulleted_count`. Only a bare or US-exchange ticker binds, by exact match against the master; a bound name joins the pool with source `tail_sweep` and its role.",
       details: [
         "A non-US symbol (an exchange prefix outside the US list) never binds to a US row of the same symbol.",
         "A name bound here is never enriched: the enrichment queue was fixed before the sweep ran."
       ],
       invariants: ["#11 Exact allowlist"],
-      code: ["backend/workbench/discovery_v2.py::_parse_tail_sweep_lines", "backend/securities/master.py::ids_for_tickers"]
+      code: ["backend/workbench/discovery_v2.py::_parse_tail_sweep_lines", "backend/workbench/discovery_v2.py::_parse_unbulleted_lines", "backend/securities/master.py::ids_for_tickers"]
     },
 
     // STAGE 4
@@ -438,10 +438,10 @@ window.FLOWCHART_DATA = {
     {
       id: "RUNLOG", stage: "S4", kind: "process", x: 1020, y: 1960, w: 440, h: 84,
       kicker: "THE RUN'S RECORD", title: "Report, Run Log, Issue Log", sub: "complete_job · write_build_discovery_run_log · report_degraded",
-      summary: "The job row stores `MultiNetRunReport` (tier counts, unresolved, EFTS pages, failed, capped and empty terms, per-net hits, names left out with no master row, ETFs not read, nameless holdings, id-less corpus hits, failed nets, sweep status and unread lines, sweep lines that name a company outside the bullet format, names screened without their stored business text, failed ticker lookups, company details read of attempted and the names left out, grounded of attempted). A run log file is written with every row the run found, each with its CIK (what the recall re-score scores); when that file cannot be written the report says the run was not saved. A run with any gap is one steward issue-log event with counts only.",
+      summary: "The job row stores `MultiNetRunReport` (tier counts, unresolved, EFTS pages, failed, capped and empty terms, per-net hits, names left out with no master row, ETFs not read, nameless holdings, id-less corpus hits, failed nets, sweep status and unread lines, rows made from sweep lines with no bullet, names screened without their stored business text, failed ticker lookups, company details read of attempted and the names left out, grounded of attempted). A run log file is written with every row the run found, each with its CIK (what the recall re-score scores); when that file cannot be written the report says the run was not saved. A run with any gap is one steward issue-log event with counts only.",
       details: [
         "The names left out with no master row ride the strip's quiet line and are not an issue-log gap: most runs have some. The job writes the companies once to `data/discovery_skips/`, with no card, user or term, for Admin's Skipped filings card, which lists those SEC's ticker file has by exact CIK and counts the rest. A failed net, an unread ETF, a failed ticker lookup, company details not read or not looked up, a nameless holding or an id-less hit makes the strip loud and is a gap.",
-        "What the report does not count: filers past a capped term's hit cap (the term is named in `capped_terms`; the names it would have found are not counted), a fund series with no symbol or flagged private-to-public, and a tail-sweep line that is not a bullet. Anchors are resolved by the commit, not the run.",
+        "What the report does not count: filers past a capped term's hit cap (the term is named in `capped_terms`; the names it would have found are not counted), a fund series with no symbol or flagged private-to-public, and a tail-sweep line with no bullet whose shape is not recognized. Anchors are resolved by the commit, not the run.",
         "A bound row carries its CIK in the file; an unresolved row's CIK is null. Each row's `state` is what the run proposed (`inbox` or `unresolved`), not the state stored after the upsert."
       ],
       invariants: ["#9 Recall is sacred", "#12 Two tenant scopes"],
@@ -852,7 +852,7 @@ window.FLOWCHART_DATA = {
     },
     limits: [
       "A typed anchor not in the master is named in the Blueprint's `cut_notes` and in the commit's reply (`anchors_not_added`); the wizard shows the names before it opens the card.",
-      "Still uncounted: a fund launch whose series matches the terms but has no symbol on file, or whose series is flagged private-to-public, is skipped with no count. A tail-sweep line outside the bullet format is recognized by its shape (a short `Name (TICKER)` or a table row with a symbol), so an unusual format can still be missed.",
+      "Still uncounted: a fund launch whose series matches the terms but has no symbol on file, or whose series is flagged private-to-public, is skipped with no count. A tail-sweep line outside the bullet format is recognized by its shape (a short `Name (TICKER)` or a table row with a symbol), so an unusual format can still be missed: a no-ticker marker alone on a line (`Name (NO US TICKER)`) reads as a heading and makes no row, and a company named only inside a sentence makes none.",
       "Unresolved holdings with one name and no ticker share one Inbox row even when their CUSIPs differ (the Inbox keys an unbound row on ticker and name); every weight is kept on the row with its CUSIP and ISIN.",
       "A later run never re-binds an `unresolved` row: once the company binds, it gets a second row and the unresolved one stays. A manual add of it does the same.",
       "The corpus net builds one query per link, the three fixed silent links included, and never adds the card-wide terms to a query when the card has links.",

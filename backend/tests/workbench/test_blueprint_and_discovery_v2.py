@@ -688,7 +688,7 @@ def test_stratify_tier_rules_never_drop(signals: CandidateSignals, expected: int
 
 def test_run_multinet_discovery_end_to_end_with_fakes(monkeypatch):
     reset_research_state()
-    sid_t1, sid_t2, sid_t3, sid_tail = uuid4(), uuid4(), uuid4(), uuid4()
+    sid_t1, sid_t2, sid_t3, sid_tail, sid_loose = (uuid4() for _ in range(5))
     cik_t1, cik_t2, cik_t3 = "0000001001", "0000001002", "0000001003"
     today_str = market_today().isoformat()
 
@@ -755,6 +755,9 @@ def test_run_multinet_discovery_end_to_end_with_fakes(monkeypatch):
         sid_tail: Security(
             id=sid_tail, tenant_id=DATA_TENANT_ID, ticker="ADRC", name="Foreign ADR Co"
         ),
+        sid_loose: Security(
+            id=sid_loose, tenant_id=DATA_TENANT_ID, ticker="OMGQ", name="Omega Gadgets Inc"
+        ),
     }
 
     monkeypatch.setattr(
@@ -770,7 +773,9 @@ def test_run_multinet_discovery_end_to_end_with_fakes(monkeypatch):
         discovery_v2.master,
         "ids_for_tickers",
         lambda conn, tickers, tenant_id=DATA_TENANT_ID: {
-            t: sid_tail for t in tickers if t.upper() == "ADRC"
+            t: sid
+            for t, sid in {"ADRC": sid_tail, "OMGQ": sid_loose}.items()
+            if t in {x.upper() for x in tickers}
         },
     )
     monkeypatch.setattr(
@@ -796,7 +801,10 @@ def test_run_multinet_discovery_end_to_end_with_fakes(monkeypatch):
         "- Foreign ADR Co (ADRC) — European psilocybin clinic operator\n"
         "- Private Unlisted Labs — Swiss GMP API supplier (PRIVATE)\n"
         "- a clinic partner of some group (ticker unclear) — clinics\n"  # off-format: kept, counted
-        "Zeta Gadgets (ZZGQ) — a clinic supplier\n"  # no bullet: in no row, named on the report
+        "Zeta Gadgets (ZZGQ) — a clinic supplier\n"  # no bullet, not in the master: unresolved
+        "Omega Gadgets (OMGQ) — a clinic builder\n"  # no bullet, in the master: bound
+        "| Private Unlisted Labs | ZZPU | a namesake |\n"  # a bullet's name, another ticker: its own row
+        "| Foreign | ZZX | ZZY |\n"  # two symbols: unread, as a bullet that did not parse
         "Also seen: Core Example (CORE), already found."  # in the run already: not lost
     )
     decompose_llm = _FakeStructuredLlm(
@@ -852,18 +860,22 @@ def test_run_multinet_discovery_end_to_end_with_fakes(monkeypatch):
 
     assert stages == ["efts", "corpus", "radars", "enrich_and_sweep", "grounding", "done"]
     assert res.report.tier1_count == 1
-    assert res.report.tier2_count == 2  # SING (S-1) + ADRC (tail_sweep)
+    assert res.report.tier2_count == 3  # SING (S-1) + ADRC and OMGQ (tail_sweep)
     assert res.report.tier3_count == 1  # NOTE (424B2 only — collapsed, NEVER dropped!)
-    assert res.report.unresolved_count == 2  # Private Unlisted Labs + the off-format line
-    assert res.report.tail_unparsed_count == 1
+    assert res.report.unresolved_count == 5  # two bullets + three lines with no bullet
+    assert res.report.tail_unparsed_count == 2
     assert res.report.tail_unparsed_lines == [
-        "- a clinic partner of some group (ticker unclear) — clinics"
+        "- a clinic partner of some group (ticker unclear) — clinics",
+        "| Foreign | ZZX | ZZY |",
     ]
-    assert res.report.tail_left_out_count == 1
-    assert res.report.tail_left_out_lines == ["Zeta Gadgets (ZZGQ) — a clinic supplier"]
-    assert "ZZGQ" not in {
-        c.ticker for c in res.candidates
-    }  # reported only: the run finds what it found
+    assert res.report.tail_unbulleted_count == 4
+    assert res.report.tail_unbulleted_lines == [
+        "Zeta Gadgets (ZZGQ) — a clinic supplier",
+        "Omega Gadgets (OMGQ) — a clinic builder",
+        "| Private Unlisted Labs | ZZPU | a namesake |",
+        "| Foreign | ZZX | ZZY |",
+    ]
+    assert res.report.tail_left_out_count == 0  # older saved runs only
     assert res.report.business_text_unread == 0 and res.report.run_not_saved is False
     assert res.report.grounded_count == 3
 
@@ -876,8 +888,23 @@ def test_run_multinet_discovery_end_to_end_with_fakes(monkeypatch):
     assert by_ticker["NOTE"].triage_tier == 3
     assert by_ticker["NOTE"].fit_summary is None  # Tier 3 skipped in initial grounding
     assert by_ticker["ADRC"].discovery_sources == ["tail_sweep"]
-    unresolved = {c.name: c for c in res.candidates if c.state == "unresolved"}
-    assert list(unresolved) == ["Private Unlisted Labs", "a clinic partner of some group"]
+    assert by_ticker["OMGQ"].security_id == sid_loose and by_ticker["OMGQ"].state == "inbox"
+    assert by_ticker["OMGQ"].discovery_sources == ["tail_sweep"]
+    assert by_ticker["OMGQ"].evidence_json["tail_sweep_role"] == "a clinic builder"
+    assert by_ticker["ZZGQ"].state == "unresolved"
+    assert by_ticker["ZZGQ"].evidence_json["tail_sweep_line"] == (
+        "Zeta Gadgets (ZZGQ) — a clinic supplier"
+    )
+    assert by_ticker["ZZPU"].name == "Private Unlisted Labs"
+    rows = [c for c in res.candidates if c.state == "unresolved"]
+    assert [c.name for c in rows] == [
+        "Private Unlisted Labs",
+        "a clinic partner of some group",
+        "Zeta Gadgets",
+        "Private Unlisted Labs",
+        "Foreign · ZZX · ZZY",
+    ]
+    unresolved = {c.name: c for c in rows[:2]}
     assert unresolved["Private Unlisted Labs"].evidence_json == {
         "tail_sweep_role": "Swiss GMP API supplier",
         "tail_sweep_listing": "PRIVATE",

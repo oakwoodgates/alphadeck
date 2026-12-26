@@ -76,9 +76,6 @@ def build_studio_gaps(report: Any) -> list[str]:
     unread = _n(getattr(report, "tail_unparsed_count", 0))
     if unread:
         parts.append(f"{_plural(unread, 'sweep line', 'sweep lines')} not read")
-    left_out = _n(getattr(report, "tail_left_out_count", 0))
-    if left_out:
-        parts.append(f"{_plural(left_out, 'sweep line', 'sweep lines')} left out")
     # each entry is fixed words and counts (``discovery_v2``): never a term, a name or a ticker
     failed_nets = [n for n in (getattr(report, "failed_nets", None) or []) if isinstance(n, str)]
     if failed_nets:
@@ -122,6 +119,15 @@ def build_studio_gaps(report: Any) -> list[str]:
     return parts
 
 
+def _notes(report: Any) -> list[str]:
+    """Counts that are no gap, so they never make a report of their own: each of these lines is a row."""
+    unbulleted = _n(getattr(report, "tail_unbulleted_count", 0))
+    if not unbulleted:
+        return []
+    lines = _plural(unbulleted, "sweep line", "sweep lines")
+    return [f"{lines} outside the list format, each kept as a row"]
+
+
 def report_degraded(
     run: str, user_id: UUID | None, report: Any, *, missing_list_saved: bool = True
 ) -> None:
@@ -137,7 +143,10 @@ def report_degraded(
         if not gaps:
             return
         ops_issue.report(
-            "discovery_degraded", user_id=user_id, subject=run, message=" · ".join(gaps)
+            "discovery_degraded",
+            user_id=user_id,
+            subject=run,
+            message=" · ".join([*gaps, *_notes(report)]),
         )
     except Exception:  # noqa: BLE001  # quiet: the run's own stored report still shows every gap
         _log.debug("discovery issue report skipped (fail-open)", exc_info=True)

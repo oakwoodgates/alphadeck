@@ -69,7 +69,7 @@ CANDIDATE_KEYS = (
     "tail_sweep_listing",
     "tail_sweep_line",
 )
-# the tail sweep's role and listing for the name; the raw line only when discovery could not read it
+# the tail sweep's role and listing for the name; the raw line only when it was unread or had no bullet
 UNRESOLVED_KEYS = (
     "company_name",
     "ticker",
