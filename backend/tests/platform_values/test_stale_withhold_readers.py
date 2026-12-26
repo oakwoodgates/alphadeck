@@ -29,6 +29,7 @@ from domain.market_time import market_today
 from domain.scopes import DATA_TENANT_ID
 from ingest.shares import ingest_shares_outstanding
 from platform_values import stale, steward
+from tests.session_days import last_session_through
 
 STEWARD = "steward@withhold.test"
 OLD_REF = "https://www.sec.gov/Archives/edgar/data/8/000000000824000001/q.htm"
@@ -70,7 +71,8 @@ def _count(db, sid: UUID, d: date, n: float, ref: str, **ads: Any) -> UUID:
 
 @pytest.fixture
 def gone(db):
-    """A company whose last share count is 700 days old (past the age limit), with a close on the day before."""
+    """A company whose last share count is 700 days old (past the age limit), with a close on the last
+    market session before today."""
     today = market_today()
     sid = uuid4()
     with db.cursor() as cur:
@@ -81,7 +83,7 @@ def gone(db):
         )
     db.commit()
     fid = _count(db, sid, today - timedelta(days=700), OLD_COUNT, OLD_REF)
-    bar = today - timedelta(days=1)
+    bar = last_session_through(today - timedelta(days=1))
     append_fact(
         db,
         "fact_price_eod",
@@ -380,7 +382,7 @@ def test_the_market_cap_flag_reads_a_withheld_count_as_none_on_a_live_view_only(
         )
     db.commit()
     _count(db, sid, today - timedelta(days=700), OLD_COUNT, OLD_REF, ads_ratio_status="unread")
-    bar = today - timedelta(days=1)
+    bar = last_session_through(today - timedelta(days=1))
     append_fact(
         db,
         "fact_price_eod",
