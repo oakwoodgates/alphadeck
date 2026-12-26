@@ -156,6 +156,8 @@ Section 16 insider filings (`Form 4` originals and `Form 4/A` amendments) for ev
 - A filing that stored and held nothing (no Table I row) is not marked seen; every walk re-reads it from the `forms/` cache.
 - The 4/A other-issuer screen compares the issuer with the one CIK being walked, not the lineage, so a 4/A listed under one lineage CIK about another is skipped as another issuer's. Each lineage CIK's 4/As link before the next CIK's originals are stored.
 - A supersede sentence is cut at its first period and a date before the noun is not looked at, so `Jan. 20, 2026` or `the January 20, 2026 Form 4/A` reads as no date and goes to the number match. `the 1/20/2026 Form 4/A` does not match the phrase at all: it removes nothing, and is neither counted nor flagged.
+- A supersede sentence whose date matches removes the earlier 4/A only from the chain of the original the later 4/A amends. An earlier 4/A that also amends another Form 4 still counts through that one, and no card says so; with no matching date the card does name it.
+- The number match can remove one earlier 4/A row that a still-later 4/A had been replacing together with another row as a sum of lots (`match_rows`). The sum then no longer forms, so the other row stays counted; the card of the 4/A with the supersede sentence names its filing.
 - A held 4/A row (`amendment_row`) is paged once and never applied (not built).
 - A forward split missing from the split list restates pre-split bars down against an as-traded buy price, so a real pre-split buy can trip `insider_offmarket_above_high_frac`; the stale-split monitors guard the list.
 - A pre-XML-era filing never parses (`FORM4_UNPARSEABLE`); it is counted each pass and retried.
