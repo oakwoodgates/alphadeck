@@ -13,6 +13,7 @@ from datetime import date
 from pathlib import Path
 from typing import Protocol
 
+from domain.market_time import market_tz
 from ingest.prices.eod_loader import LastPrice, fetch_csv, fetch_eod, parse_stooq_csv
 
 
@@ -83,6 +84,15 @@ class VendorAnswer:
     closes: Mapping[date, float] = field(default_factory=dict)
     last_price: LastPrice | None = None
     last_price_unreadable: bool = False
+
+
+def last_price_on(answer: VendorAnswer | None, session: date) -> float | None:
+    """Yahoo's last price, when that trade was on the session's market date. A thin name's last trade is well
+    before the close and still counts; one from another day never does."""
+    last = answer.last_price if answer is not None else None
+    if last is None or last.at.astimezone(market_tz()).date() != session:
+        return None
+    return last.price
 
 
 def vendor_answer(pulled: list[dict], settled: list[dict]) -> VendorAnswer:

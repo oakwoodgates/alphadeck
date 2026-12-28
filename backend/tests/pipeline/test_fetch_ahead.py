@@ -364,7 +364,9 @@ def _walk(db, tid, *, cache_dir, seed: int, capsys, client_kw=None):
 
 
 def _comparable(results) -> list[dict]:
-    return [dataclasses.asdict(r) for r in results]
+    # less the price leg's wall time, which no two runs share
+    rows = [dataclasses.asdict(r) for r in results]
+    return [{k: v for k, v in r.items() if k != "price_seconds"} for r in rows]
 
 
 # --- the headline ------------------------------------------------------------------------------------------

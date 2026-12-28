@@ -225,11 +225,81 @@ Counts are on the run record (`massive_reread`, `pipeline/massive_reread.py`) an
 tonight, and, after several missed nights, any session but the latest previous one. With protection off, a later Yahoo
 close that matches the first read but not the update reads as a revert, and step 5 can hold it one night.
 
+### Whose bar tonight's session gets
+
+`price_session_source` (`yahoo`) says which source is asked first; the other is the check. One pure rule decides,
+`ingest/prices/session_pick.py`, over an ordered list of answers, so a third source is one more entry.
+`ingest/prices/session_plan.py` gathers the answers for the company leg and the benchmark leg. With `yahoo` nothing
+stored, flagged or shown depends on it: the answers are only labeled for the run record.
+
+1. **Each source answers** with a bar, a price alone, or nothing. Massive.com's is its row in tonight's file; no file,
+   no trade, a volume of 0 and an unreadable row are no answer, counted by reason. With `massive`, a blank Yahoo close
+   is replaced as the check by Yahoo's last price, when that trade was on the session's date at any hour (a thin
+   name's last trade can be well before the close). A last price is never stored as a bar.
+2. **The prices are put on one scale** (`on_one_scale`). Only a listed split in force is applied, its first session
+   within 20 sessions, and only to compare: the gap must be within 3% of its exact factor.
+3. **The first source with a usable bar is stored, whole.** Yahoo sends its history again every night, so its bar is
+   always usable. Massive.com's is not sent again, so it must be on the session's own scale as served: no bar is ever
+   rescaled to be stored. With no Yahoo bar beside it, it must also fit the stored history (not the factor of a listed
+   split not in force away from the last stored close) and continue a tape that has not stopped.
+4. **The other price is the check**, at `tape_crosscheck_tolerance` and more than a cent.
+5. **A gap of 1.8 times or more that no split in force explains is held**: the bar nearer the last stored close is
+   kept. When the nearer price has no bar, nothing is stored. When a split came into force since that close, or there
+   is none, Yahoo's bar is kept. With `yahoo` the label alone is also `held` for a gap within 3% of a listed split not in
+   force, at any size.
+
+| Label | What is stored with `massive` |
+|---|---|
+| `agreed` | Massive.com's bar; Yahoo's when the file lacks a listed split |
+| `disagreed` (a 12% gap, a 44% gap) | Massive.com's bar. The cross-check names it on Admin, as before |
+| `one_source` | The bar of the source that answered |
+| `held` | The bar nearer the last stored close, or nothing |
+
+**Around a split** (`ingest/prices/split_undo.py`, only with `massive`). Yahoo can re-base its close and its whole
+history the evening before a split's first session. Its series is put on the store's scale before anything reads it, so
+a listed split moves the stored prices only once it is in force. "In force" is judged on the session priced, not the
+clock: a run after midnight is still the night before.
+
+- **Undone.** A listed split that is not in force, its first session at most 2 sessions ahead or already past, has its
+  exact factor divided out when Yahoo's closes stand that factor (within 3%) from the stored ones on at least three of
+  the newest five sessions and four in five of them. A session already on the new scale is left as it is. The compare,
+  the protected bars, Yahoo's recorded answers and the cross-check all read the undone series. An undone bar is
+  compared at 0.5% of the close or 5% of the volume in the newest sessions too, so rounding rewrites nothing.
+- **In force.** Nothing is undone, and step 6 moves the company. A split under x3 waits for Yahoo's own move, as with
+  `yahoo`.
+- **Traded, but not in force** (`traded_untrusted`, one function): a `needs_review` split past its first session, or
+  one both sources show trading before its listed first session. The factor is undone, the real step stays in the
+  stored history, and the company is one Admin row a night. The card's split-night hold covers a step of x3 or more for
+  three sessions. **Open, the operator's:** whether the whole company moves that night instead.
+- **Not listed.** When Yahoo's closes stand 1.8 times or more from the stored ones and nothing listed explains it, its
+  history is left out of the pass, days missed before the session included, and the stored history stays. This lasts
+  however many sessions have traded since the step, as long as the whole history before it shares the move; a stretch
+  inside the history is Yahoo's own repair and is stored. Tonight's bar follows the rule above; a lone bar that move
+  away is not stored. One Admin row a night until a split is listed.
+
+- **A Yahoo outage** loses only the check: Massive.com's bar is stored and the fault is counted by its class name. With
+  no Massive.com bar, a symbol Yahoo does not list (404), or `yahoo` first, the price leg fails as before.
+- **What is written.** A Massive.com bar has its `price_bar_fill` row. Its reason is `session_source` when Yahoo had a
+  close or could not be read, which is no missing close; otherwise `tonight`. Yahoo's answer goes to
+  `price_bar_vendor_read`. A second run of the night leaves the bar as it is; a Yahoo bar stored earlier that night
+  gets one new version.
+- **The previous session's re-read** leaves a bar alone when the new close, or Yahoo's own, is a split away from it.
+- **What is counted.** The run record's `price_session` block: companies per label, per stored source and per reason,
+  companies waiting on a split by case (`splits`), failed Yahoo pulls by class, and the held companies by name. With
+  `massive` each company held or waiting on a split is one `price_session_held` row on Admin's Skipped filings card.
+
 ### Protecting a Massive.com bar
 
-`price_protect_massive` (off) makes a session stored from Massive.com keep that bar. A session is protected while
-the switch is on and its newest stored version has a `price_bar_fill` row, at any age, fills made before the switch
-included (`vendor_read.protected_closes`). Its whole bar stays Massive.com's.
+`price_protect_massive` (off) makes a session stored from Massive.com keep that bar; so does
+`price_session_source` set to `massive`, whatever the first switch says (`vendor_read.protecting`). A session is
+protected while either is on and its newest stored version has a `price_bar_fill` row, at any age, fills made before
+the switch included (`vendor_read.protected_bars`). Its whole bar stays Massive.com's.
+
+
+**Going back.** With `price_session_source` back on `yahoo` and `price_protect_massive` off, the protection ends. On its
+next pull Yahoo replaces each Massive.com bar that differs: any difference in the newest three sessions, and past 0.5%
+on the close or 5% on the volume in older ones. The replaced bars stay on record as earlier versions. To keep
+Massive.com's bars, set `price_protect_massive` on as well.
 
 **A split moves it with its history** (`ingest/prices/protected_scale.py`), and it stays protected. What the bar
 lacks is exact: the splits in force after it, less the ones its fill row's `factor` carries. Only such a listed
@@ -293,7 +363,16 @@ row; prod had none on 2026-12-25.
 | `pipeline.seed` | Never reached: it adds only dates with no bar |
 | `pipeline.repair_split_basis`, its `--revoke` included | Rescaled, or put back on its prior values, never replaced by Yahoo's; still protected. A `--revoke` of a write that had replaced a fill makes the bar Massive.com's again |
 
-`pipeline.dedup_identical_versions` writes no price; it deletes a version equal to the one before it.
+`pipeline.dedup_identical_versions` writes no price; it deletes a version equal to the one before it, unless a
+`price_bar_fill` row names that version.
+
+**What it reads each night.** Beside each protected bar, only the nearest stored dates that can decide its scale
+(`protected_scale.neighbors`), and Yahoo's recorded answers only for the sessions its pull covers. The cross-check
+reads the answers recorded since the last finished pass's own read, by when they were recorded and never by session,
+plus every pair still open; it reads them all when that pass made no such read, could not re-check its findings, or
+used another tolerance (`tape_crosscheck.beside_since`). Every run record has a `price_session` block
+(`pipeline/price_session.py`): the source, the companies whose price leg ran, their seconds, the stored versions and
+answers read, and [how the two sources compared](#whose-bar-tonights-session-gets). With `massive` one report line says the same.
 
 ### Cold names (onboarding)
 
@@ -402,6 +481,7 @@ it leads to stay append-only.
 | `ALPHADECK_ONBOARD_*` (fast lane, window, batch, daily cap, attempts, nightly window and cap) | `domain/settings.py` | No |
 | `ALPHADECK_PRICE_GAP_FILL` (`tonight`, `split`, `all`, `off`), `_SPLIT_SESSIONS` (20), `_MAX_NAMES` (10) | `domain/settings.py` | Yes (backend, cron) |
 | `ALPHADECK_PRICE_PROTECT_MASSIVE` (false; [what it does](#protecting-a-massivecom-bar)) | `domain/settings.py` | Yes (backend, cron) |
+| `ALPHADECK_PRICE_SESSION_SOURCE` (`yahoo`, `massive`; [what it does](#whose-bar-tonights-session-gets)) | `domain/settings.py` | Yes (backend, cron) |
 
 ## Known limits
 

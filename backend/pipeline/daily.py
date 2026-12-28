@@ -39,6 +39,7 @@ from ingest.edgar.client import RECURRING_CACHE_TTL_S, EdgarClient
 from ingest.edgar.filing_index import SKIP_REASONS as FILING_INDEX_SKIP_REASONS
 from ingest.edgar.form25 import delisted_class_is_other
 from ingest.prices.gap_fill import GapSource, default_gap_source, why_no_source
+from ingest.prices.vendor_read import protecting
 from notify import (
     ARMED_PUSH,
     CRASH_PAGE,
@@ -131,6 +132,7 @@ from pipeline.price_feed import (
     expected_miss_reasons,
     mark_acknowledged,
 )
+from pipeline.price_session import PriceSession, price_session_line, price_session_run
 from pipeline.rename_probe import RenameProbe, describe_unpriced, run_auto_adopt, run_rename_probe
 from pipeline.rename_probe import describe as describe_rename
 from pipeline.run_lock import (
@@ -1323,6 +1325,8 @@ class DailyPassOutcome:
     tape_crosscheck: TapeCrossCheck = field(default_factory=TapeCrossCheck)
     # the previous session's Massive.com file read once more (``pipeline/massive_reread.py``): what it changed
     massive_reread: RereadRun = field(default_factory=RereadRun)
+    # the pass's price legs, counted and timed (``pipeline/price_session.py``)
+    price_session: PriceSession = field(default_factory=PriceSession)
     # the pass's own steps that failed while it carried on (``pipeline/failed_steps.py``): step -> what failed
     failed_steps: dict[str, str] = field(default_factory=dict)
     # the fundamentals refresh's per-company outcome and what it pages (``pipeline/fundamentals_failures.py``),
@@ -1383,6 +1387,7 @@ class DailyPassOutcome:
             "missing_closes": self.missing_closes,
             "tape_crosscheck": self.tape_crosscheck,
             "massive_reread": self.massive_reread,
+            "price_session": self.price_session,
             "fundamentals": self.fundamentals,
             "failed_steps": self.failed_steps,
         }
@@ -1840,10 +1845,18 @@ def _run_daily_pass_locked(
         clock=perf_counter,
         tolerance=settings.tape_crosscheck_tolerance,
         enabled=settings.tape_crosscheck,
-        protecting=settings.price_protect_massive,
+        protecting=protecting(),
         reread=reread.day,
     )
     massive_reread = reread_run(reread, results, bench_results, tape_crosscheck)
+    price_session = price_session_run(
+        results,
+        tape_crosscheck,
+        bench_results,
+        session=asof,
+        source=settings.price_session_source,
+        protecting=protecting(),
+    )
     # W6-4 — MASSIVE.COM'S WORD ON THE STALE PRICE ROWS (`pipeline/massive_evidence.py`): each open stale price row
     # carries what Massive.com says of its symbol (listed, active, type, delisted date) and whether it traded
     # tonight (off the grouped day above: no request). EVIDENCE, never a class. The overview is read only for a row
@@ -2010,6 +2023,7 @@ def _run_daily_pass_locked(
         missing_closes=missing_closes,
         tape_crosscheck=tape_crosscheck,
         massive_reread=massive_reread,
+        price_session=price_session,
         massive_reference=massive_reference,
         fundamentals=fundamentals,
         failed_steps=failed_steps,
@@ -3113,6 +3127,8 @@ def main(argv: list[str] | None = None) -> None:
     for line in tape_crosscheck_report_lines(outcome.tape_crosscheck):
         print(line)
     if line := reread_line(outcome.massive_reread.payload()[MASSIVE_REREAD_KEY]):
+        print(line)
+    if line := price_session_line(outcome.price_session):
         print(line)
     # W6-4 — the Massive.com reference reads for the stale rows: one quiet line when any was read, failed or left
     # for a later pass (the evidence itself is on each stale row's line above)

@@ -21,6 +21,7 @@ import psycopg
 from domain.feed_kinds import PRICE, feed_kind
 from domain.trading_days import why_not_a_session
 from ingest.prices import gap_fill as gf
+from ingest.prices.session_pick import HELD_OTHER_SCALE, HELD_SPLIT_SIZED
 
 # A night is short, and loud the same night, when MORE than this share of the judged companies have no close.
 SHORT_NIGHT_SHARE = 0.10
@@ -50,6 +51,7 @@ _OTC_VENUES = frozenset({"OTC", "PNK", "OQB", "OQX"})
 WHY_REFRESH_FAILED = "refresh_failed"
 _SPLITS_ONLY = "the Massive.com fill is on for splits only"
 _NO_FILE = "no Massive.com file was read"
+_SPLIT_APART = "not stored: Yahoo's last price and Massive.com's close are a split apart"
 BENCHMARK_WHY: dict[str, str] = {
     WHY_REFRESH_FAILED: "the benchmark refresh failed",
     "pull_failed": "the pull from Yahoo failed",
@@ -72,6 +74,8 @@ BENCHMARK_WHY: dict[str, str] = {
     gf.WHY_OFF: "the Massive.com fill is switched off",
     gf.WHY_NO_KEY: "the Massive.com fill has no key",
     gf.WHY_NOT_STARTED: "the Massive.com fill could not start",
+    HELD_SPLIT_SIZED: _SPLIT_APART,
+    HELD_OTHER_SCALE: _SPLIT_APART,
 }
 
 _ERROR_CLIP = 200
@@ -675,11 +679,12 @@ _EDGES_SQL = """
 """
 
 # any fill of the session's own night counts, whether or not a later vendor close has since re-versioned the
-# bar; one made from the next night's re-read is counted there (``massive_reread``)
+# bar; one made from the next night's re-read is counted there (``massive_reread``), and one chosen while Yahoo
+# had a close, or could not be read, was no missing close (``price_session``)
 _FILLED_SQL = """
     SELECT DISTINCT security_id FROM price_bar_fill
      WHERE tenant_id = %(tenant_id)s AND security_id = ANY(%(ids)s) AND d = %(d)s
-       AND reason <> %(late)s
+       AND reason <> ALL(%(no_gap)s)
 """
 
 _EXCHANGE_SQL = "SELECT id, exchange FROM security_master WHERE id = ANY(%(ids)s)"
@@ -732,7 +737,12 @@ def read_facts(
             ids = [*judged, *bench.values()]
             cur.execute(
                 _FILLED_SQL,
-                {"tenant_id": tenant_id, "ids": ids, "d": session, "late": gf.REASON_REREAD},
+                {
+                    "tenant_id": tenant_id,
+                    "ids": ids,
+                    "d": session,
+                    "no_gap": [gf.REASON_REREAD, gf.REASON_SESSION],
+                },
             )
             filled = {r["security_id"] for r in cur.fetchall()}
     return Facts(

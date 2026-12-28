@@ -11,7 +11,7 @@ from __future__ import annotations
 import math
 from bisect import bisect_left, bisect_right
 from collections import Counter
-from collections.abc import Collection, Iterable, Mapping, Sequence
+from collections.abc import Callable, Collection, Iterable, Mapping, Sequence
 from dataclasses import dataclass, field
 from datetime import date
 from fractions import Fraction
@@ -67,7 +67,7 @@ def _after(d: date, in_force: Sequence[ListedSplit]) -> tuple[ListedSplit, ...]:
     return tuple(s for s in in_force if s.effective_date > d)
 
 
-def _subsets(splits: Sequence[ListedSplit]) -> list[tuple[ListedSplit, ...]]:
+def subsets(splits: Sequence[ListedSplit]) -> list[tuple[ListedSplit, ...]]:
     """Every choice of up to three of ``splits``, and all of them; smallest first, oldest splits first."""
     out = [c for r in range(min(len(splits), 3) + 1) for c in combinations(splits, r)]
     return out if len(splits) <= 3 else [*out, tuple(splits)]
@@ -79,7 +79,7 @@ def lacking(
     """The splits in force after ``d`` that a bar carrying ``factor`` lacks; ``None`` when the factor is no
     product of listed splits."""
     ahead = _after(d, in_force)
-    for lacks in reversed(_subsets(ahead)):
+    for lacks in reversed(subsets(ahead)):
         carried = [s for s in ahead if s not in lacks]
         if math.isclose(float(product(carried)), float(factor), rel_tol=1e-9):
             return lacks
@@ -97,41 +97,67 @@ def _groups(
     return out
 
 
+def _beside(
+    d: date, dates: Sequence[date], firsts: Sequence[date], n: int
+) -> tuple[Sequence[date], Sequence[date]]:
+    """The ``n`` of ``dates`` (ascending) nearest ``d`` on each side of it, no split's first session (``firsts``)
+    between."""
+    seg = bisect_right(firsts, d)
+    lo = bisect_left(dates, firsts[seg - 1]) if seg else 0
+    hi = bisect_left(dates, firsts[seg]) if seg < len(firsts) else len(dates)
+    at = bisect_left(dates, d)
+    return dates[max(lo, at - n) : at], dates[at : min(hi, at + n)]
+
+
 def neighbors(
     protected: Mapping[date, Mapping],
     plain: Iterable[date],
     in_force: Sequence[ListedSplit],
-    versions: Mapping[date, Sequence[Mapping]] | None = None,
+    versions_of: Callable[[Collection[date]], Mapping[date, Sequence[Mapping]]] | None = None,
 ) -> dict[date, tuple[date, ...]]:
     """For each protected date, the nearest of the unprotected dates ``plain`` with the same splits after
-    them. With ``versions`` (oldest first), only dates stored by the time the protected bar was."""
+    them. With ``versions_of`` (every stored version of the dates asked, oldest first), only dates stored by
+    the time the protected bar was; it is asked for the nearest dates first, and for more only while a side is
+    short of them."""
     every = sorted(plain)
     firsts = sorted({s.effective_date for s in in_force})
-    out = {}
-    for d, bar in protected.items():
-        dates = every
-        if versions is not None:
-            dates = [
-                x
-                for x in every
-                if (held := versions.get(x)) and held[0]["recorded_at"] <= bar["recorded_at"]
-            ]
-        seg = bisect_right(firsts, d)
-        lo = bisect_left(dates, firsts[seg - 1]) if seg else 0
-        hi = bisect_left(dates, firsts[seg]) if seg < len(firsts) else len(dates)
-        at = bisect_left(dates, d)
-        near = dates[max(lo, at - NEIGHBORS) : min(hi, at + NEIGHBORS)]
-        out[d] = tuple(sorted(near, key=lambda x: (abs((x - d).days), x))[:NEIGHBORS])
+    out: dict[date, tuple[date, ...]] = {}
+    waiting, n = list(protected), NEIGHBORS
+    while waiting:
+        sides = {d: _beside(d, every, firsts, n) for d in waiting}
+        held = None
+        if versions_of is not None:
+            held = versions_of({x for pair in sides.values() for side in pair for x in side})
+        for d, pair in sides.items():
+            by = protected[d].get("recorded_at")
+            left, right = (
+                [
+                    x
+                    for x in side
+                    if held is None or ((v := held.get(x)) and v[0]["recorded_at"] <= by)
+                ]
+                for side in pair
+            )
+            if any(
+                len(kept) < NEIGHBORS and len(side) == n
+                for kept, side in zip((left, right), pair, strict=True)
+                if held is not None
+            ):
+                continue  # quiet: asked again below, over more dates
+            near = [*left[-NEIGHBORS:], *right[:NEIGHBORS]]
+            out[d] = tuple(sorted(near, key=lambda x: (abs((x - d).days), x))[:NEIGHBORS])
+        waiting = [d for d in waiting if d not in out]
+        n *= 2
     return out
 
 
-def _scales(ahead: Sequence[ListedSplit]) -> set[Fraction]:
+def listed_scales(ahead: Sequence[ListedSplit]) -> set[Fraction]:
     """The same scale, or up to three listed splits (or all of them) apart, either way."""
-    listed = {product(c) for c in _subsets(ahead)}
+    listed = {product(c) for c in subsets(ahead)}
     return {ONE, *listed, *(1 / k for k in listed)}
 
 
-def _named(ratio: float, scales: Collection[Fraction]) -> Fraction | None:
+def named(ratio: float, scales: Collection[Fraction | float]) -> Fraction | float | None:
     """The scale ``ratio`` is, within the vendor's noise."""
     k = min(sorted(scales), key=lambda k: abs(math.log(ratio / k)))
     return k if abs(math.log(ratio / k)) <= math.log(1 + VENDOR_NOISE) else None
@@ -139,24 +165,25 @@ def _named(ratio: float, scales: Collection[Fraction]) -> Fraction | None:
 
 def _vote(reads: Sequence[Fraction | None]) -> Fraction | None:
     """What ``AGREE_SHARE`` of the readable sessions, and half of all of them, say."""
-    named = Counter(r for r in reads if r is not None)
-    if not named:
+    said = Counter(r for r in reads if r is not None)
+    if not said:
         return None
-    top, n = named.most_common(1)[0]
-    return top if n >= AGREE_SHARE * named.total() and 2 * n >= len(reads) else None
+    top, n = said.most_common(1)[0]
+    return top if n >= AGREE_SHARE * said.total() and 2 * n >= len(reads) else None
 
 
-def _unlisted(moves: Sequence[Move], scales: Collection[Fraction]) -> bool:
-    """Do ``MIN_SESSIONS`` or more different sessions share one move that no listed split explains?"""
+def unlisted_move(moves: Sequence[Move], scales: Collection[Fraction]) -> float | None:
+    """The one move ``MIN_SESSIONS`` or more different sessions share, when no listed split explains it."""
     if not moves:
-        return False
+        return None
     m = median(r for _, r in moves)
     near = [d for d, r in moves if abs(math.log(r / m)) <= math.log(1 + VENDOR_NOISE)]
-    return (
+    shared = (
         len(set(near)) >= MIN_SESSIONS
         and len(near) >= AGREE_SHARE * len(moves)
         and all(abs(math.log(m / k)) >= math.log(UNLISTED_MIN) for k in scales)
     )
+    return m if shared else None
 
 
 def _close(row: Mapping | None) -> float | None:
@@ -224,20 +251,20 @@ def plan_rescale(
             continue  # quiet: the first night moves the whole history, these bars with it
         if lacks is None:
             continue  # quiet: counted as revised above
-        targets = {product(c) for c in _subsets(lacks)} - {ONE}
+        targets = {product(c) for c in subsets(lacks)} - {ONE}
         beside = [m for d in days for m in _moves(d, protected, near.get(d, ()), versions, after)]
         yahoo = _yahoo_moves(days, protected, served, last)
-        by, named = beside, [_named(r, {ONE, *targets}) for _, r in beside]
-        k = _vote(named)
+        by, said = beside, [named(r, {ONE, *targets}) for _, r in beside]
+        k = _vote(said)
         # a neighbor that has not moved outweighs Yahoo: a bar moved alone would be a step of its own
-        if k is None and ONE not in named:
-            by, named = yahoo, [_named(r, {ONE, *targets}) for _, r in yahoo]
-            k = _vote(named)
-        agree = {d for (d, _), n in zip(by, named, strict=True) if n == k}
-        scales = _scales(ahead)
+        if k is None and ONE not in said:
+            by, said = yahoo, [named(r, {ONE, *targets}) for _, r in yahoo]
+            k = _vote(said)
+        agree = {d for (d, _), n in zip(by, said, strict=True) if n == k}
+        scales = listed_scales(ahead)
         if k in targets and len(agree) >= MIN_SESSIONS:
             out.factors.update(dict.fromkeys(days, k))
-        elif _unlisted(beside, scales) or _unlisted(yahoo, scales):
+        elif (unlisted_move(beside, scales) or unlisted_move(yahoo, scales)) is not None:
             out.unlisted += len(days)
         elif targets:
             out.unclear += len(days)
@@ -257,18 +284,18 @@ def answer_scales(
     out: dict[date, Fraction | None] = {}
     near = neighbors(protected, (d for d in after if d not in protected and d in served), in_force)
     for (ahead, _), days in _groups(protected, in_force).items():
-        scales = _scales(ahead)
+        scales = listed_scales(ahead)
         beside = [
-            _named(y / c, scales)
+            named(y / c, scales)
             for x in sorted({x for d in days for x in near[d]})
             if (y := _close(served.get(x))) and (c := _close(after.get(x)))
         ]
         moves = _yahoo_moves(days, protected, served, last)
-        if _unlisted(moves, scales):
+        if unlisted_move(moves, scales) is not None:
             k = None  # left off the record: the move stays readable once its split is listed
         elif not ahead:
             k = ONE  # no split after these bars, so there is only one scale
         elif (k := _vote(beside)) is None:
-            k = _vote([_named(r, scales) for _, r in moves])
+            k = _vote([named(r, scales) for _, r in moves])
         out.update(dict.fromkeys(days, k))
     return out

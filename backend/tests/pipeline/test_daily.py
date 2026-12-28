@@ -1307,6 +1307,7 @@ def test_pass_counts_INDIVIDUAL_benchmark_errors_without_failing_the_leg(monkeyp
                 fill_error=None,
                 ticker="SPY",
                 why=None,
+                session=None,
             ),
             SimpleNamespace(
                 security_id=uuid.uuid4(),
@@ -1319,6 +1320,7 @@ def test_pass_counts_INDIVIDUAL_benchmark_errors_without_failing_the_leg(monkeyp
                 fill_error=None,
                 ticker="IWM",
                 why="pull_failed",
+                session=None,
             ),
         ],
     )

@@ -31,6 +31,7 @@ from pipeline.insider_hold_scan import HoldScan
 from pipeline.massive_reread import RereadRun
 from pipeline.missing_closes import MissingCloses
 from pipeline.name_errors import NameIngestError, name_errors_of
+from pipeline.price_session import PriceSession
 from pipeline.rename_probe import RenameProbe
 from pipeline.run_files import UnreadFile, newest_first
 from pipeline.split_basis import SplitScan, defect_keys_of
@@ -344,6 +345,7 @@ def build_run_payload(
     missing_closes: MissingCloses | None = None,
     tape_crosscheck: TapeCrossCheck | None = None,
     massive_reread: RereadRun | None = None,
+    price_session: PriceSession | None = None,
     fundamentals: FundamentalsPage | None = None,
     failed_steps: Mapping[str, str] | None = None,
 ) -> dict:
@@ -431,6 +433,8 @@ def build_run_payload(
         **(tape_crosscheck or TapeCrossCheck()).payload(),
         # the previous session's Massive.com file read once more (``pipeline/massive_reread.RereadRun``): counts
         **(massive_reread or RereadRun()).payload(),
+        # the pass's price legs, counted and timed (``pipeline/price_session.PriceSession``)
+        **(price_session or PriceSession()).payload(),
         # the pass's own steps that failed while it carried on (``pipeline/failed_steps.py``): step -> what failed
         FAILED_STEPS_KEY: dict(failed_steps or {}),
         # EDGAR network pulls this run ATTEMPTED (a pull that then failed counts too) — "times we reached out".
@@ -759,6 +763,7 @@ def write_cron_run_log(
     missing_closes: MissingCloses | None = None,
     tape_crosscheck: TapeCrossCheck | None = None,
     massive_reread: RereadRun | None = None,
+    price_session: PriceSession | None = None,
     fundamentals: FundamentalsPage | None = None,
     failed_steps: Mapping[str, str] | None = None,
 ) -> Path | None:
@@ -799,6 +804,7 @@ def write_cron_run_log(
             missing_closes=missing_closes,
             tape_crosscheck=tape_crosscheck,
             massive_reread=massive_reread,
+            price_session=price_session,
             fundamentals=fundamentals,
             failed_steps=failed_steps,
         )

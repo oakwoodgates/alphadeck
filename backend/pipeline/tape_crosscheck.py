@@ -11,9 +11,9 @@ beside a protected bar, agrees.
 from __future__ import annotations
 
 import math
-from collections.abc import Callable, Collection, Iterable, Mapping, Sequence
+from collections.abc import Callable, Collection, Iterable, Iterator, Mapping, Sequence
 from dataclasses import dataclass, field, replace
-from datetime import date, timedelta
+from datetime import date, datetime, timedelta
 from decimal import Decimal
 from fractions import Fraction
 from time import perf_counter
@@ -23,7 +23,6 @@ from uuid import UUID
 import psycopg
 
 from domain.feed_kinds import PRICE, feed_kind
-from domain.market_time import market_tz
 from domain.settings import get_settings
 from domain.splits import (
     LIVE_STATUSES,
@@ -42,8 +41,9 @@ from ingest.massive_bars import (
     default_bar_source,
     massive_symbol,
 )
-from ingest.prices.gap_fill import SCOPE_OFF, recent_sessions
-from ingest.prices.source import VendorAnswer
+from ingest.prices.gap_fill import SCOPE_OFF, massive_first, recent_sessions
+from ingest.prices.session_pick import SOURCE_YAHOO, disagrees
+from ingest.prices.source import VendorAnswer, last_price_on
 from pipeline.missing_closes import candidates_of, fmt_day, is_otc
 
 STATUS_ON = "on"
@@ -56,10 +56,10 @@ STATUS_NOT_RUN = "not_run"
 KIND_DISAGREE = "disagree"
 KIND_VENDOR_GAP = "vendor_gap"
 KIND_STOPPED = "stopped_tape"
+BESIDE_BLOCK = "price_session"  # the run record block ``BesideRead`` is kept in
 _CARRIED_KINDS = (KIND_DISAGREE, KIND_VENDOR_GAP, KIND_STOPPED)
 
-# A disagreement must also be worth a cent: two sub-penny OTC prints never disagree.
-PRICE_FLOOR = 0.01
+
 # The splits that can explain a step: the live list (a set-aside split is not a split).
 _SHAPED_STATUSES = (*LIVE_STATUSES, STATUS_NEEDS_REVIEW)
 _SHOWN = 8  # names on one line before "+N more"
@@ -74,6 +74,7 @@ _SWITCHED_OFF = "ALPHADECK_TAPE_CROSSCHECK=false"
 class Name:
     """One company as this check sees it: the master ticker, the vendor price symbol (``None`` = the ticker),
     for a stale row its tape edge, and for a judged one what Yahoo answered this pass (``None`` = not pulled).
+    ``factor`` = the listed split's factor Yahoo's answer lacks, as tonight's price leg found it.
     """
 
     security_id: UUID
@@ -81,6 +82,7 @@ class Name:
     symbol: str | None = None
     edge: date | None = None
     answer: VendorAnswer | None = None
+    factor: Fraction = Fraction(1)
 
     @property
     def massive(self) -> str | None:
@@ -246,6 +248,9 @@ class TapeCrossCheck:
     reread_changed: int = 0
     reread_closed: int = 0
     duration_s: float | None = None
+    # this pass's completed read of the answers kept beside protected bars; in the record's own block
+    # (``price_session``), not this one
+    beside: BesideRead | None = None
 
     def payload(self) -> dict:
         """The artifact block (``cron_run_log.build_run_payload``). Readers use ``.get`` throughout: an artifact
@@ -297,6 +302,7 @@ def names_of(results: Iterable[Any]) -> tuple[list[Name], list[Name], dict[str, 
     candidates, excluded, _ = candidates_of(results)
     symbols: dict[UUID, str | None] = {}
     answers: dict[UUID, VendorAnswer] = {}
+    factors: dict[UUID, Fraction] = {}
     for r in results:
         for x in getattr(r, "ingested", ()) or ():
             sid = getattr(x, "security_id", None)
@@ -304,8 +310,17 @@ def names_of(results: Iterable[Any]) -> tuple[list[Name], list[Name], dict[str, 
                 symbols[sid] = x.price_symbol
             if sid is not None and getattr(x, "price_answer", None) is not None:
                 answers[sid] = x.price_answer
+            got = getattr(x, "price_session", None)
+            if sid is not None and got is not None and got.first != SOURCE_YAHOO:
+                factors[sid] = got.factor
     judged = [
-        Name(sid, c.ticker, symbols.get(sid), answer=answers.get(sid))
+        Name(
+            sid,
+            c.ticker,
+            symbols.get(sid),
+            answer=answers.get(sid),
+            factor=factors.get(sid, Fraction(1)),
+        )
         for sid, c in candidates.items()
     ]
     stale: list[Name] = []
@@ -370,28 +385,18 @@ def _order(r: CrossRow | StaleTraded) -> tuple[str, str]:
     return ((r.ticker or "").upper(), str(r.security_id))
 
 
-def _disagrees(ours: float, theirs: float, tolerance: float) -> tuple[bool, float | None]:
-    """``(disagree, ours / theirs)``: past the log tolerance and by more than ``PRICE_FLOOR``."""
-    ratio = ours / theirs if ours > 0 else None
-    off = ratio is None or abs(math.log(ratio)) > tolerance
-    return off and abs(ours - theirs) > PRICE_FLOOR, ratio
-
-
 def _yahoo_price(
     answer: VendorAnswer | None, session: date, own: float | None
 ) -> tuple[float | None, bool]:
     """``(Yahoo's price for the session, is it its last price)``: the close it served this pass, else the one
-    stored from it (``own``), else its last price when that traded on the session's market date. A thin
-    name's last trade is well before the close and still counts; one from another day never does."""
+    stored from it (``own``), else its last price that day (``last_price_on``)."""
     close = answer.closes.get(session) if answer is not None else None
     if close is None:
         close = own
     if close is not None:
         return close, False
-    last = answer.last_price if answer is not None else None
-    if last is None or last.at.astimezone(market_tz()).date() != session:
-        return None, False
-    return last.price, True
+    last = last_price_on(answer, session)
+    return last, last is not None
 
 
 def judge(
@@ -462,7 +467,8 @@ def judge(
             out.one_source += 1
             continue
         out.compared += 1
-        off, ratio = _disagrees(ours, theirs, tolerance)
+        ours *= float(n.factor)
+        off, ratio = disagrees(ours, theirs, tolerance)
         if by_quote and not off:
             out.by_quote += 1
         if off:
@@ -623,7 +629,7 @@ def on_reread(
         if f.kind == KIND_DISAGREE:
             changed.add(pair)
             if f.by_quote and f.ratio is not None and pair not in stored:
-                off, ratio = _disagrees(f.raw * f.ratio, new, tolerance)
+                off, ratio = disagrees(f.raw * f.ratio, new, tolerance)
                 if not off:
                     continue  # quiet: Yahoo's last price agrees now; counted as closed
                 moved = replace(moved, ratio=ratio)
@@ -655,7 +661,7 @@ def recheck(
         close = stored.get(pair)
         beside = (yahoo or {}).get(pair) if pair in filled else None
         if beside is not None:
-            off, ratio = _disagrees(float(beside[0]), float(beside[1]), tolerance)
+            off, ratio = disagrees(float(beside[0]), float(beside[1]), tolerance)
             ours = theirs * ratio if ratio is not None else float(beside[0])
         elif f.by_quote and (close is None or pair in filled):
             # Yahoo has still sent no close of its own; its last price follows the scale by the ratio
@@ -680,7 +686,7 @@ def recheck(
             continue  # quiet: still open, and kept in the list above
         if beside is None:
             ours = float(close)
-            off, ratio = _disagrees(ours, theirs, tolerance)
+            off, ratio = disagrees(ours, theirs, tolerance)
         if not off:
             continue  # quiet: the close judged now agrees, which closes the finding
         hit = _shaped(ratio, splits) if ratio is not None else None
@@ -723,7 +729,7 @@ def fetch_grouped(
     try:
         if enabled is None:
             s = get_settings()
-            enabled = s.tape_crosscheck or s.price_gap_fill != SCOPE_OFF
+            enabled = s.tape_crosscheck or s.price_gap_fill != SCOPE_OFF or massive_first()
     except Exception as e:  # noqa: BLE001  # quiet: the status is failed, with this error
         return GroupedFetch(asof, STATUS_FAILED, _fault(e))
     if not enabled:
@@ -746,10 +752,11 @@ def fetch_reread(
     clock: Callable[[], float] = perf_counter,
 ) -> GroupedFetch:
     """The previous session's file read once more (one request; a cache hit makes none), made while the price
-    gap fill is on. FAIL-OPEN as ``fetch_grouped``; a file with no bars is a failed read."""
+    gap fill is on or Massive.com is asked first. FAIL-OPEN as ``fetch_grouped``; a file with no bars is a failed read.
+    """
     session = previous_session(asof)
     try:
-        if get_settings().price_gap_fill == SCOPE_OFF:
+        if get_settings().price_gap_fill == SCOPE_OFF and not massive_first():
             return GroupedFetch(session, STATUS_OFF, "the price gap fill is off")
     except Exception as e:  # noqa: BLE001  # quiet: the status is failed, with this error
         return GroupedFetch(session, STATUS_FAILED, _fault(e))
@@ -885,14 +892,22 @@ def read_carried_facts(
     return stored, filled, edges, _read_splits(conn, tenant_id=tenant_id, ids=ids)
 
 
-# Yahoo's newest priced answer per session kept beside a Massive.com bar, with the fill it was read against
+# Yahoo's newest priced answer per session kept beside a Massive.com bar, with the fill it was read against.
+# ``since``: only the pairs with an answer recorded since then, and the ones asked for
 _BESIDE_SQL = """
+    WITH pairs AS (
+        SELECT security_id, d FROM price_bar_vendor_read
+         WHERE tenant_id = %(tenant_id)s
+           AND recorded_at >= coalesce(%(since)s::timestamptz, '-infinity')
+        UNION
+        SELECT * FROM unnest(%(ids)s::uuid[], %(ds)s::date[]))
     SELECT r.security_id, r.d, r.close, r.massive_close, f.raw_close, f.raw_volume, f.vendor_symbol,
            s.ticker, s.exchange
-      FROM (SELECT DISTINCT ON (security_id, d) security_id, d, close, massive_close
-              FROM price_bar_vendor_read
-             WHERE tenant_id = %(tenant_id)s AND close IS NOT NULL
-             ORDER BY security_id, d, recorded_at DESC) r
+      FROM pairs q
+      JOIN LATERAL (SELECT security_id, d, close, massive_close FROM price_bar_vendor_read
+                     WHERE tenant_id = %(tenant_id)s AND security_id = q.security_id AND d = q.d
+                       AND close IS NOT NULL
+                     ORDER BY recorded_at DESC LIMIT 1) r ON true
       JOIN security_master s ON s.id = r.security_id
       JOIN LATERAL (SELECT raw_close, raw_volume, vendor_symbol FROM price_bar_fill
                      WHERE tenant_id = %(tenant_id)s AND security_id = r.security_id AND d = r.d
@@ -900,20 +915,79 @@ _BESIDE_SQL = """
 """
 
 
+# how far before a pass's own read the next one starts: longer than any writer holds a transaction open
+_BESIDE_OVERLAP = timedelta(hours=6)
+
+
+@dataclass(frozen=True)
+class BesideRead:
+    """One completed read of the answers kept beside protected bars, for the run record: the next pass reads
+    what was recorded since ``at``. ``rows`` = the pairs read; ``full`` = every pair on record was.
+    """
+
+    at: datetime
+    tolerance: float
+    rows: int
+    full: bool
+
+    def to_json(self) -> dict:
+        return {
+            "at": self.at.isoformat(),
+            "tolerance": self.tolerance,
+            "rows": self.rows,
+            "full": self.full,
+        }
+
+
+def beside_since(doc: object, tolerance: float) -> datetime | None:
+    """Where tonight's read of the kept answers may start: the newest finished pass's own read, less an
+    overlap. ``None`` = read them all: that pass made no such read, could not re-check its findings, or judged
+    by another tolerance."""
+    if not isinstance(doc, Mapping):
+        return None
+    cross, block = doc.get("tape_crosscheck"), doc.get(BESIDE_BLOCK)
+    read = block.get("beside") if isinstance(block, Mapping) else None
+    if not isinstance(cross, Mapping) or not cross.get("carried_ok") or cross.get("carried_error"):
+        return None
+    if not isinstance(read, Mapping) or read.get("tolerance") != tolerance:
+        return None
+    try:
+        at = datetime.fromisoformat(str(read.get("at")))
+    except ValueError:  # quiet: every pair is read instead
+        return None
+    return at - _BESIDE_OVERLAP if at.tzinfo is not None else None
+
+
 def read_beside(
-    conn: psycopg.Connection, *, tenant_id: UUID, tolerance: float
+    conn: psycopg.Connection,
+    *,
+    tenant_id: UUID,
+    tolerance: float,
+    since: datetime | None = None,
+    pairs: Collection[tuple[UUID, date]] = (),
 ) -> tuple[dict[tuple[UUID, date], tuple[Decimal, Decimal]], list[OpenFinding]]:
     """``(yahoo, disagreeing)``: Yahoo's newest recorded close per protected (company, session) with the
-    Massive.com close beside it, and a finding for each pair that disagrees. One SELECT."""
+    Massive.com close beside it, and a finding for each pair that disagrees. With ``since``, only the pairs
+    with an answer recorded since then (a correction to an old session among them) and ``pairs``. One SELECT.
+    """
     yahoo: dict[tuple[UUID, date], tuple[Decimal, Decimal]] = {}
     found: list[OpenFinding] = []
+    asked = sorted(pairs) if since is not None else []
     with conn.cursor() as cur:
-        cur.execute(_BESIDE_SQL, {"tenant_id": tenant_id})
+        cur.execute(
+            _BESIDE_SQL,
+            {
+                "tenant_id": tenant_id,
+                "since": since,
+                "ids": [sid for sid, _ in asked],
+                "ds": [d for _, d in asked],
+            },
+        )
         rows = cur.fetchall()
     for r in rows:
         ours, theirs = float(r["close"]), float(r["massive_close"])
         yahoo[(r["security_id"], r["d"])] = (r["close"], r["massive_close"])
-        off, ratio = _disagrees(ours, theirs, tolerance)
+        off, ratio = disagrees(ours, theirs, tolerance)
         if off:
             found.append(
                 OpenFinding(
@@ -933,6 +1007,17 @@ def read_beside(
     return yahoo, found
 
 
+def _noting_newest(docs: Iterable[Mapping], newest: list[Mapping]) -> Iterator[Mapping]:
+    """``docs`` as they are read, the first finished live pass kept in ``newest``."""
+    from pipeline.cron_run_log import is_finished  # lazy: the artifact module imports this one
+
+    for doc in docs:
+        if not newest and isinstance(doc, Mapping) and doc.get("mode") == "live":
+            if is_finished(doc):
+                newest.append(doc)
+        yield doc
+
+
 def _carry(
     out: TapeCrossCheck,
     *,
@@ -948,8 +1033,9 @@ def _carry(
     session, plus (``protecting``) each recorded Yahoo close that disagrees. A failed re-check keeps every
     finding as it was; nothing raises."""
     unreadable: list[str] = []
+    newest: list[Mapping] = []
     try:
-        findings = open_findings(payloads(), unreadable)
+        findings = open_findings(_noting_newest(payloads(), newest), unreadable)
     except Exception as e:  # noqa: BLE001  # quiet: ``carried_error`` prints in the nightly report
         out.carried_error = _fault(e)
         return
@@ -964,9 +1050,17 @@ def _carry(
                 conn.read_only = True
                 yahoo: dict[tuple[UUID, date], tuple[Decimal, Decimal]] = {}
                 beside: list[OpenFinding] = []
-                if protecting:
-                    yahoo, beside = read_beside(conn, tenant_id=tenant_id, tolerance=tolerance)
                 known = {(f.security_id, f.session) for f in findings}
+                read: BesideRead | None = None
+                if protecting:
+                    since = (
+                        beside_since(newest[0], tolerance) if newest and not unreadable else None
+                    )
+                    yahoo, beside = read_beside(
+                        conn, tenant_id=tenant_id, tolerance=tolerance, since=since, pairs=known
+                    )
+                    at = conn.execute("SELECT now() AS at").fetchone()["at"]
+                    read = BesideRead(at, tolerance, len(yahoo), full=since is None)
                 new = {
                     (f.security_id, f.session)
                     for f in beside
@@ -1002,6 +1096,7 @@ def _carry(
                 filled=filled,
                 yahoo=yahoo,
             )
+            out.beside = read
             out.reread_changed = len(changed)
             out.reread_closed = len(changed - {(f.security_id, f.session) for f in out.carried})
         except Exception as e:  # noqa: BLE001  # quiet: in ``carried_error``; all findings stay

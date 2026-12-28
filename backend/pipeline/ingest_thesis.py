@@ -16,6 +16,7 @@ import xml.etree.ElementTree as ET
 from collections.abc import Collection, Iterable, Mapping
 from dataclasses import dataclass, field
 from datetime import date, datetime
+from time import perf_counter
 from typing import TYPE_CHECKING
 from uuid import UUID
 
@@ -75,6 +76,7 @@ from ingest.prices.eod_loader import latest_bar_date
 from ingest.prices.gap_fill import GapSource
 from ingest.prices.ingest_security import BarsResult, ingest_bars_for_security, reread_skipped
 from ingest.prices.refused_close import report_refused
+from ingest.prices.session_plan import SessionOutcome, report_held
 from ingest.prices.source import PriceSource, VendorAnswer, YahooPriceSource
 from ingest.prices.split_normalize import (
     DIVIDE_BACK_REASONS,
@@ -168,6 +170,12 @@ class NameResult:
     # what the previous session's re-read did to its bar (``BarsResult.reread``), counted for the pass
     # (``massive_reread``)
     price_reread: str | None = None
+    # the price leg's wall time (None = it did not run) and the stored bar versions it read back
+    # (``BarsResult.version_rows``), added up for the pass (``pipeline/price_session.py``)
+    price_seconds: float | None = None
+    price_version_rows: int = 0
+    # whose bar tonight's session has, and how the sources compared (``BarsResult.session``)
+    price_session: SessionOutcome | None = None
     # what the price vendor itself answered, before any fill (``BarsResult.answer``), for the tape cross-check;
     # None = the leg did not run or failed. Never stored, never on the run artifact
     price_answer: VendorAnswer | None = None
@@ -617,6 +625,7 @@ def price_skips(bars: BarsResult, sec: Security) -> tuple[Skip, ...]:
     tally: SkipTally[Skip] = SkipTally()
     skips = tally.reporter(security_id=sec.id, ticker=sec.ticker)
     report_refused(skips, bars.refused_closes)
+    report_held(skips, bars.session, name)
     for u in bars.scale_unread:
         which, why = _SCALE_WORDS[u.why]
         skips.skip(
@@ -1107,6 +1116,9 @@ def _ingest_one(
     px_answer: VendorAnswer | None = None
     px_reread: str | None = None
     px_not_found = False
+    px_version_rows = 0
+    px_session: SessionOutcome | None = None
+    px_t0 = perf_counter()
     try:
         bars = timed("price")(ingest_bars_for_security)(  # the price leg's wall time
             conn,
@@ -1137,6 +1149,7 @@ def _ingest_one(
         px_answer = bars.answer
         conn.commit()
         px_reread = bars.reread
+        px_version_rows, px_session = bars.version_rows, bars.session
         skips.extend(price_skips(bars, sec))
     except Exception as e:  # noqa: BLE001
         conn.rollback()
@@ -1144,6 +1157,7 @@ def _ingest_one(
         leg_errs.append(("price", str(e)))
         px_not_found = _is_not_found(e)  # a FACT (the vendor 404'd), judged in pipeline.daily
         px_reread = reread_skipped(conn, sec.id, gap_source, tenant_id=tenant_id)
+    px_seconds = perf_counter() - px_t0
     # THE TAPE EDGE: read AFTER the price leg so an appended tail counts, and OUTSIDE its
     # try/except so a name whose price leg FAILED still reports where its stored tape actually ends (a
     # failing name and a dead tape are different facts; the monitor must see both). See `_tape_edge`.
@@ -1203,6 +1217,9 @@ def _ingest_one(
         price_fill_error=px_fill_error,
         price_answer=px_answer,
         price_reread=px_reread,
+        price_seconds=px_seconds,
+        price_version_rows=px_version_rows,
+        price_session=px_session,
         fund_shares_appended=fs_appended,
         fund_shares_reversioned=fs_reversioned,
         form8k_appended=f8k_appended,

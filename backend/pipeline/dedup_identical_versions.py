@@ -1,7 +1,7 @@
 """Repair CLI: delete byte-identical bitemporal re-versions of a fact.
 
-A row whose payload equals the version just before it is a copy. The earliest of each run is kept,
-so no as-of read can observe the delete; a row a self-referencing FK points at is kept too.
+A row equal to the version just before it is a copy. The earliest of each run is kept, so no as-of
+read can observe the delete; so are a row a self-FK points at and a bar a ``price_bar_fill`` names.
 ``--verify-asof`` rolls back a table whose delete changes any canonical call.
 
     python -m pipeline.dedup_identical_versions                                  # dry-run (default)
@@ -145,7 +145,7 @@ def _candidates_select(
     conn: psycopg.Connection, table: str, tenant_id: UUID | None
 ) -> tuple[sql.Composed, dict, list[str]]:
     """The per-row flags every query below is built on: ``is_dup`` (payload matches the predecessor
-    in its partition) and ``is_referenced`` (another row's self-FK points at it). Returns ``(select,
+    in its partition) and ``is_referenced`` (a self-FK, or a ``price_bar_fill`` row, points at it). Returns ``(select,
     params, partition_cols)``. ``is_referenced`` is a ``LEFT JOIN``, never ``IN (SELECT ...)``,
     which can degrade to a per-row scan.
     """
@@ -158,13 +158,23 @@ def _candidates_select(
     inner = _is_dup_select(table, payload_cols, partition_cols, where)
     partition = sql.SQL(", ").join(sql.Identifier(c) for c in partition_cols)
     fk_cols = self_referencing_fk_columns(conn, table)
-    if fk_cols:
-        referenced = sql.SQL(" UNION ").join(
-            sql.SQL("SELECT DISTINCT {c} AS rid FROM {t} WHERE {c} IS NOT NULL").format(
-                c=sql.Identifier(c), t=sql.Identifier(table)
-            )
-            for c in fk_cols
+    pointers: list[sql.Composable] = [
+        sql.SQL("SELECT DISTINCT {c} AS rid FROM {t} WHERE {c} IS NOT NULL").format(
+            c=sql.Identifier(c), t=sql.Identifier(table)
         )
+        for c in fk_cols
+    ]
+    if table == "fact_price_eod":
+        # by (company, day, stamp), which is unique: no FK says so
+        pointers.append(
+            sql.SQL(
+                "SELECT p.id AS rid FROM price_bar_fill f JOIN fact_price_eod p "
+                "ON p.tenant_id = f.tenant_id AND p.security_id = f.security_id "
+                "AND p.d = f.d AND p.recorded_at = f.bar_recorded_at"
+            )
+        )
+    if pointers:
+        referenced = sql.SQL(" UNION ").join(pointers)
         select = sql.SQL(
             "SELECT y.id, {partition}, y.is_dup, (r.rid IS NOT NULL) AS is_referenced "
             "FROM ({inner}) y LEFT JOIN ({referenced}) r ON r.rid = y.id"
@@ -183,7 +193,7 @@ class Candidates:
 
     table: str
     deletable_ids: list[UUID]  # payload-duplicate AND unreferenced — safe to delete
-    referenced_ids: list[UUID]  # payload-duplicate but referenced by a self-FK pointer — KEPT
+    referenced_ids: list[UUID]  # payload-duplicate but referenced by another row — KEPT
 
     @property
     def identical_copies(self) -> int:
@@ -297,7 +307,7 @@ class TableReport:
     rows: int
     distinct_facts: int
     identical_copies: int  # payload-duplicate rows, total (referenced_kept + deletable)
-    referenced_kept: int  # of those, pinned by a supersedes-style self-FK pointer — KEPT
+    referenced_kept: int  # of those, pinned by another row that points at it — KEPT
     deletable: int  # of those, safe to delete
     top_partitions: list[dict] = field(default_factory=list)
     size_bytes: int = 0

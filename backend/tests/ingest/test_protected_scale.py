@@ -181,7 +181,7 @@ def test_one_or_two_sessions_moving_by_a_lacked_factor_rescale_nothing():
 
 def test_only_dates_stored_by_the_bars_own_time_are_its_neighbors():
     held = {d: [{"close": 10.0, "recorded_at": OLD if d < D[6] else NEW}] for d in D if d != D[6]}
-    assert neighbors({D[6]: _bar()}, held, [], held) == {D[6]: tuple(D[5:0:-1])}
+    assert neighbors({D[6]: _bar()}, held, [], lambda _: held) == {D[6]: tuple(D[5:0:-1])}
     assert D[7] in neighbors({D[6]: _bar()}, held, [])[D[6]]
 
 

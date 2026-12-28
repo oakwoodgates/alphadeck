@@ -4,7 +4,7 @@ Appends bars newer than the latest stored one; an overlap bar the vendor restate
 version (``restatement``; a revert is held until a later pull agrees). Only settled, session-dated
 bars are written. Bars before a split in force go on the store's scale (``split_normalize``),
 and pre-split writes land all-or-nothing at one stamp (``_guard``). A ``gap_source`` fills a
-missing close from Massive.com (``gap_fill``; protection: ``vendor_read``).
+missing close (``gap_fill``); ``session_plan`` picks tonight's source.
 """
 
 from __future__ import annotations
@@ -37,6 +37,7 @@ from ingest.prices.eod_loader import (
 )
 from ingest.prices.gap_fill import (
     REASON_REREAD,
+    REASON_SESSION,
     REREAD_FILLED,
     REREAD_NO_BAR,
     REREAD_SKIPPED,
@@ -50,6 +51,7 @@ from ingest.prices.gap_fill import (
 )
 from ingest.prices.protected_scale import (
     RescalePlan,
+    YahooRead,
     answer_scales,
     neighbors,
     plan_rescale,
@@ -62,6 +64,14 @@ from ingest.prices.restatement import (
     decide,
     restated_old,
     trailing_window_start,
+)
+from ingest.prices.session_plan import (
+    SessionOutcome,
+    plan_tonight,
+    pull_bars,
+    read_yahoo,
+    recent,
+    split_apart,
 )
 from ingest.prices.settle import withhold_closed_days, withhold_unsettled
 from ingest.prices.source import PriceSource, VendorAnswer, YahooPriceSource, vendor_answer
@@ -149,6 +159,10 @@ class BarsResult:
     # what the previous session's re-read did here (``gap_fill.REREAD_*``); a bar it filled is not in
     # ``filled_dates``
     reread: str | None = None
+    # tonight's session: whose bar, and how the sources compared (``session_plan``); ``None`` = no fill context
+    session: SessionOutcome | None = None
+    # the stored bar versions read beside the protected bars
+    version_rows: int = 0
 
     @property
     def total(self) -> int:
@@ -205,11 +219,12 @@ def plan_overlap(
     *,
     last: date,
     window_rows: list[dict] | None = None,
+    undone: Collection[date] = (),
 ) -> OverlapPlan:
-    """Split the fresh pull's overlap (``d <= last``) against the latest stored version per date
-    (pure). A bar in the trailing window (``restatement.trailing_window_start``) is compared
-    exactly, an older one under the tolerance. ``window_rows`` (default ``fresh``) are the rows the
-    window is counted over: the vendor's own bars when ``fresh`` carries fills."""
+    """Split the fresh pull's overlap (``d <= last``) against the latest stored version per date (pure).
+    The trailing window is compared exactly, older bars under the tolerance. ``window_rows`` (default
+    ``fresh``): the rows it is counted over, the vendor's own when ``fresh`` carries fills. ``undone``:
+    days a split's factor was divided out of, always under the tolerance."""
     window = trailing_window_start(fresh if window_rows is None else window_rows)
     holes: list[dict] = []
     recent: list[dict] = []
@@ -223,7 +238,7 @@ def plan_overlap(
             # restatement, but the same honest append)
             holes.append(r)
         elif window is not None and r["d"] >= window:
-            if _restated(r, prior):
+            if (restated_old if r["d"] in undone else _restated)(r, prior):
                 recent.append(r)
         elif restated_old(r, prior):
             old.append(r)
@@ -304,7 +319,14 @@ def ingest_bars_for_security(
     price_symbol = sec.price_symbol or sec.ticker
     # settled bars only, BEFORE the tail/overlap split: an in-progress bar must neither append nor
     # re-version a stored one
-    pulled = src.get_bars(price_symbol, allow_live=allow_live, force_refresh=force_refresh)
+    pulled, fault = pull_bars(
+        src,
+        price_symbol,
+        gap_source,
+        clock=lambda: now,
+        allow_live=allow_live,
+        force_refresh=force_refresh,
+    )
     fresh, withheld = withhold_unsettled(pulled, now=now)
     # a bar dated a day with no session (a weekend, an NYSE closure) is never a close: dropped
     # before every write path, counted, never stored (``settle.withhold_closed_days``)
@@ -318,15 +340,38 @@ def ingest_bars_for_security(
     # back to an unadjusted basis as no change at all (``split_normalize``)
     split_normalized: dict[str, int] = {}
     split_first_night: tuple[str, ...] = ()
-    day = now.astimezone(market_tz()).date()
     listed = listed_splits(conn, sec.id, tenant_id=tenant_id)
-    in_force = applicable(listed, on=day)
+    # Yahoo's series on the store's scale before anything reads it, while Massive.com is asked first
+    yahoo, day = read_yahoo(gap_source, fresh, answer, stored, listed, symbol=price_symbol, now=now)
+    fresh, answer, in_force = yahoo.bars, yahoo.answer, yahoo.in_force
     # a session filled from Massive.com's raw bar joins the vendor's settled pull HERE: after the
     # settle / closed-day guards, BEFORE the normalizer (which reads it as the post-split tail and
     # never rescales it). ``vendor`` keeps the vendor's own bars for the compare's trailing window
     # and the held-revert covered dates. Fail-open: a Massive.com fault costs only the fill.
     vendor = fresh
-    fill, fill_error = plan_fills(gap_source, fresh, stored, listed, symbol=price_symbol, now=now)
+    # with Yahoo unread no session is known to be a gap
+    fill, fill_error = plan_fills(
+        gap_source if fault is None else None,
+        fresh,
+        stored,
+        listed,
+        symbol=price_symbol,
+        now=now,
+        on=day,
+    )
+    tonight = plan_tonight(
+        conn,
+        sec.id,
+        gap_source,
+        yahoo,
+        stored,
+        fill,
+        symbol=price_symbol,
+        now=now,
+        tenant_id=tenant_id,
+        fault=fault,
+    )
+    fresh, stored = tonight.fresh, dict(tonight.stored)
     # a protected session's vendor bar leaves the write path here, BEFORE the normalizer; the stored bar
     # follows its history onto a split's scale below (``_plan_protected``)
     if protected := protected_bars(conn, sec.id, tenant_id=tenant_id):
@@ -359,7 +404,7 @@ def ingest_bars_for_security(
     filled_dates = {f.d for f in fill.fills}
     if last is not None and any(r["d"] <= last for r in vendor):
         own = [r for r in fresh if r["d"] not in filled_dates]  # the vendor's bars, normalized
-        plan = plan_overlap(fresh, stored, last=last, window_rows=vendor)
+        plan = plan_overlap(fresh, stored, last=last, window_rows=vendor, undone=yahoo.undone)
         old: list[dict] = []
         if plan.old or refreshed:
             old, held = _resolve_older(
@@ -370,9 +415,9 @@ def ingest_bars_for_security(
         # the vendor served nothing inside the stored window: a fill there is a hole, stored as one
         overlap_rows = [f.bar() for f in fill.fills if f.d <= last]
 
-    moves, protected_rows = RescalePlan(), []
+    moves, protected_rows, version_rows = RescalePlan(), [], 0
     if protected:
-        moves, protected_rows = _plan_protected(
+        moves, protected_rows, version_rows = _plan_protected(
             conn,
             sec,
             protected,
@@ -471,6 +516,8 @@ def ingest_bars_for_security(
         reversioned += ingest_prices(conn, sec.id, [newer.bar()], tenant_id=tenant_id, reread=True)
         record_fills(conn, sec.id, [newer], tenant_id=tenant_id)
     late = {f.d for f in fill.fills if f.reason == REASON_REREAD}
+    # the closes Yahoo had none for: not the re-read's, and not one chosen over Yahoo's
+    gaps = filled_dates - late - {f.d for f in fill.fills if f.reason == REASON_SESSION}
     if refreshed:  # a cached answer is not a new one
         written = [*tail_rows, *overlap_rows, *(guarded.stamped if guarded else [])]
         _, answers_unscaled = record_vendor_reads(
@@ -478,9 +525,10 @@ def ingest_bars_for_security(
             sec.id,
             vendor,
             tenant_id=tenant_id,
-            scales=_answer_scales(
-                conn, sec, in_force, stored, written, vendor, tenant_id=tenant_id
-            ),
+            scales={
+                **_answer_scales(conn, sec, in_force, stored, written, vendor, tenant_id=tenant_id),
+                **tonight.answer_scale,
+            },
         )
 
     return BarsResult(
@@ -491,8 +539,8 @@ def ingest_bars_for_security(
         closed_day=closed_day,
         split_normalized=split_normalized,
         split_first_night=split_first_night,
-        filled_dates=tuple(sorted(filled_dates - late)),
-        fill_split=fill.split_label if filled_dates - late else None,
+        filled_dates=tuple(sorted(gaps)),
+        fill_split=fill.split_label if gaps else None,
         fill_deferred=fill.deferred,
         fill_error=fill_error,
         split_vendor_rebased=guarded.vendor_rebased if guarded and not guarded.refused else (),
@@ -509,6 +557,8 @@ def ingest_bars_for_security(
         answers_unscaled=answers_unscaled,
         answer=answer,
         reread=REREAD_FILLED if late else reread,
+        session=tonight.outcome,
+        version_rows=version_rows,
     )
 
 
@@ -536,9 +586,8 @@ def plan_reread(
     moved: bool = False,
 ) -> tuple[str | None, FillBar | None]:
     """The previous session's bar brought up to date with its re-read file: ``(outcome, the new version to
-    write)``. Only a bar whose newest version is Massive.com's, and that the vendor's own does not replace
-    tonight. ``kept``: the protected sessions. ``moved``: the history moved by a factor no listed split
-    has, which a new version would hide.
+    write)``. Only a bar that is Massive.com's and stays so tonight. ``kept``: the protected sessions.
+    ``moved``: the history moved by a factor no listed split has.
     """
     day = gap_source.reread if gap_source is not None else None
     if day is None or day.session not in stored:
@@ -552,6 +601,12 @@ def plan_reread(
     bar = day.get(held["vendor_symbol"])
     if bar is None or bar.volume <= 0:
         return REREAD_NO_BAR, None
+    if gap_source.session_first:
+        yahoo = next((float(b["close"]) for b in vendor if b["d"] == s and b["close"]), None)
+        if split_apart(
+            recent(gap_source, in_force, s), float(bar.close), float(stored[s]["close"]), yahoo
+        ):
+            return REREAD_SPLIT, None
     newer = FillBar(
         d=s,
         open=bar.open,
@@ -580,16 +635,22 @@ def _plan_protected(
     vendor: list[dict],
     *,
     tenant_id: UUID,
-) -> tuple[RescalePlan, list[dict]]:
-    """Which protected bars follow their history onto a split's scale tonight, and those bars rescaled from
-    the store. ``writes``: what the pass would write before the guard; ``vendor``: Yahoo's settled pull.
+) -> tuple[RescalePlan, list[dict], int]:
+    """Which protected bars follow their history onto a split's scale tonight, those bars rescaled from
+    the store, and the stored versions read to decide. ``writes``: what the pass would write before the guard; ``vendor``: Yahoo's settled pull.
     A first night's own rescale of a protected bar (``Normalized.from_store``) is taken over here, so no
     split is applied to it twice."""
     if norm is not None:
         for d in protected:
             norm.from_store.pop(d, None)
     plain = [d for d in stored if d not in protected]
-    versions = bar_versions(conn, sec.id, plain, tenant_id=tenant_id)
+    versions: dict[date, list[dict]] = {}
+
+    def versions_of(days: Collection[date]) -> dict[date, list[dict]]:
+        unread = [d for d in days if d not in versions]
+        versions.update(bar_versions(conn, sec.id, unread, tenant_id=tenant_id))
+        return versions
+
     after: dict[date, Mapping] = {**stored, **{r["d"]: r for r in writes}}
     for d, k in (norm.from_store if norm is not None else {}).items():
         after[d] = {"close": float(stored[d]["close"]) * k}
@@ -597,15 +658,23 @@ def _plan_protected(
         protected,
         in_force,
         first_night=norm.applied if norm is not None else (),
-        near=neighbors(protected, plain, in_force, versions),
+        near=neighbors(protected, plain, in_force, versions_of),
         versions=versions,
         after=after,
         served={b["d"]: b for b in vendor},
-        last=last_reads(conn, sec.id, tenant_id=tenant_id),
+        last=_last_reads(conn, sec, vendor, tenant_id=tenant_id),
     )
-    return plan, [
-        sr.repaired_bar(protected[d], as_decimal(k)) for d, k in sorted(plan.factors.items())
-    ]
+    rows = [sr.repaired_bar(protected[d], as_decimal(k)) for d, k in sorted(plan.factors.items())]
+    return plan, rows, sum(len(v) for v in versions.values())
+
+
+def _last_reads(
+    conn: psycopg.Connection, sec: Security, vendor: list[dict], *, tenant_id: UUID
+) -> dict[date, YahooRead]:
+    """Yahoo's newest recorded answers for the sessions its pull covers, the only ones read against it."""
+    if not vendor:
+        return {}
+    return last_reads(conn, sec.id, tenant_id=tenant_id, since=min(b["d"] for b in vendor))
 
 
 def _answer_scales(
@@ -627,7 +696,7 @@ def _answer_scales(
         in_force,
         after={**stored, **{r["d"]: r for r in written}},
         served={b["d"]: b for b in vendor},
-        last=last_reads(conn, sec.id, tenant_id=tenant_id),
+        last=_last_reads(conn, sec, vendor, tenant_id=tenant_id),
     )
 
 
@@ -878,21 +947,21 @@ def plan_fills(
     *,
     symbol: str,
     now: datetime,
+    on: date,
 ) -> tuple[FillPlan, str | None]:
-    """One tape's fills under the split list as of ``now``'s market day, and what went wrong reading them.
+    """One tape's fills under the splits in force ``on`` a day, and what went wrong reading them.
     The companies and the benchmarks both fill through here. Never raises: a fault is an empty plan.
     """
     if gap_source is None:
         return FillPlan(), None
-    day = now.astimezone(market_tz()).date()
     try:
         fill = gap_source.plan(
             fresh,
             stored,
-            applicable(listed, on=day),
+            applicable(listed, on=on),
             symbol=symbol,
             now=now,
-            pending=pending_splits(listed, on=day),
+            pending=pending_splits(listed, on=on),
         )
     except Exception as e:  # noqa: BLE001  # quiet: the caller reports the returned error
         return FillPlan(), f"{type(e).__name__}: {e}"[:200]

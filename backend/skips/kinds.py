@@ -39,6 +39,7 @@ PRICE_CLOSE_REFUSED = "price_close_refused"
 PRICE_FILL_UNREAD = "price_fill_unread"
 PRICE_SCALE_UNREAD = "price_scale_unread"
 PRICE_PROTECTED_SCALE = "price_protected_scale"
+PRICE_SESSION_HELD = "price_session_held"
 REVENUE_Q4_REJECTED = "revenue_q4_rejected"
 SHARE_ROW_UNREAD = "share_row_unread"
 DISCOVERY_NO_ENTRY = "discovery_no_entry"
@@ -226,6 +227,18 @@ KINDS: dict[str, SkipKind] = {
             "A price kept from Massive.com stands beside history that may have been adjusted for a split, and it "
             "was left as it is, or Yahoo's own price for that day was not recorded. Check the company's split "
             "list and its chart. It is checked again every night. One that stays on this list needs the operator's split repair.",
+            LOSS,
+            RUN_REPORT,
+            NIGHTLY_ISSUES,
+        ),
+        _kind(
+            PRICE_SESSION_HELD,
+            "Prices waiting on a split",
+            "A split leaves the stored price in question. Either Yahoo's and Massive.com's prices for the night "
+            "differ by the size of a split that is not in force; or a listed split has traded and still needs "
+            "review; or one traded before its listed first session; or Yahoo moved its history by the size of a "
+            "split that is not listed. The stored history was kept. Check the company's split list. The row "
+            "leaves this list once the split list explains the prices.",
             LOSS,
             RUN_REPORT,
             NIGHTLY_ISSUES,

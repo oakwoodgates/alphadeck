@@ -595,6 +595,13 @@ class Settings(BaseSettings):
     # ALPHADECK_PRICE_PROTECT_MASSIVE, injected into the backend AND the cron by docker-compose at this default
     # (pinned by test).
     price_protect_massive: bool = False
+    # THE SOURCE ASKED FIRST FOR TONIGHT'S BAR: ``"yahoo"`` or ``"massive"``; the other is the check
+    # (``ingest/prices/session_pick.py``). ``"massive"`` also reads Massive.com's files whatever the fill's scope,
+    # and protects every bar stored from it whatever ``price_protect_massive`` says
+    # (``ingest/prices/vendor_read.protecting``). Turning it on is the operator's.
+    # ALPHADECK_PRICE_SESSION_SOURCE, injected into the backend AND the cron by docker-compose at this default
+    # (pinned by test).
+    price_session_source: Literal["yahoo", "massive"] = "yahoo"
     openfigi_url: str = "https://api.openfigi.com/v3/mapping"  # the fixed POST endpoint
     usaspending_api_base: str = "https://api.usaspending.gov/api/v2"
     usaspending_award_url_base: str = (
