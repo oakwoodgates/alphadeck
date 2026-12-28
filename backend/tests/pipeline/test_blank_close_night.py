@@ -420,7 +420,7 @@ def test_a_leg_that_raised_or_a_pass_with_no_fill_is_the_reason_for_both(monkeyp
     assert reasons(ok, no_fill="no_key", file_status="on") == {"SPY": "no_key", "IWM": "no_key"}
     assert reasons(ok, no_fill=None, file_status="on") == {}
 
-    settings = SimpleNamespace(price_gap_fill="off")
+    settings = SimpleNamespace(price_gap_fill="off", price_session_source="yahoo")
     monkeypatch.setattr(gf, "get_settings", lambda: settings)
     assert gf.why_no_source() == gf.WHY_OFF
     settings.price_gap_fill = SCOPE_TONIGHT
