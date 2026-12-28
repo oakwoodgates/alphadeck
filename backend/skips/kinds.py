@@ -233,11 +233,12 @@ KINDS: dict[str, SkipKind] = {
         ),
         _kind(
             PRICE_SESSION_HELD,
-            "Nights Yahoo's and Massive.com's prices are a split apart",
-            "The two prices for the night differ by the size of a split, and no split in force explains it. "
-            "Yahoo's price was kept when it sent a close, because Yahoo corrects its own history on a later "
-            "night; with no Yahoo close the night has no price. Check the company's split list. The row leaves "
-            "this list after a night whose prices agree.",
+            "Prices waiting on a split",
+            "A split leaves the stored price in question. Either Yahoo's and Massive.com's prices for the night "
+            "differ by the size of a split that is not in force; or a listed split has traded and still needs "
+            "review; or one traded before its listed first session; or Yahoo moved its history by the size of a "
+            "split that is not listed. The stored history was kept. Check the company's split list. The row "
+            "leaves this list once the split list explains the prices.",
             LOSS,
             RUN_REPORT,
             NIGHTLY_ISSUES,

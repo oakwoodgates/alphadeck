@@ -10,7 +10,6 @@ from collections.abc import Callable, Iterable, Mapping, Sequence
 from dataclasses import dataclass, field, replace
 from datetime import date, datetime
 from fractions import Fraction
-from functools import cached_property
 from typing import Any
 from uuid import UUID
 
@@ -19,18 +18,13 @@ import psycopg
 from domain.market_time import market_tz
 from domain.settings import get_settings
 from domain.splits import (
-    LIVE_STATUSES,
-    STATUS_NEEDS_REVIEW,
     ListedSplit,
     applicable,
-    pending,
-    scale_after,
     session_distance,
 )
 from ingest import CacheMiss
 from ingest.massive_bars import massive_symbol
 from ingest.prices import vendor_read as vr
-from ingest.prices.eod_loader import bar_versions
 from ingest.prices.gap_fill import (
     REASON_SESSION,
     REASON_TONIGHT,
@@ -39,37 +33,51 @@ from ingest.prices.gap_fill import (
     WHY_NO_TAPE,
     WHY_NO_TRADE,
     WHY_NOT_READ,
+    WHY_PENDING_SPLIT,
     WHY_STOPPED_TAPE,
     WHY_UNREADABLE,
     FillBar,
     FillPlan,
     GapSource,
     Refused,
-    scale_unsure,
     settled_session,
     tape_stopped,
 )
-from ingest.prices.protected_scale import NEIGHBORS, ONE, listed_scales, unlisted_move
+from ingest.prices.protected_scale import ONE, listed_scales, named
 from ingest.prices.session_pick import (
     HELD,
+    HELD_SPLIT_SIZED,
     ONE_SOURCE,
     ORDERS,
     SOURCE_YAHOO,
     Answer,
-    Scales,
     alone,
     on_one_scale,
     pick,
 )
 from ingest.prices.source import PriceSource, VendorAnswer, last_price_on
+from ingest.prices.split_undo import (
+    STEP_LEFT,
+    TRADED_EARLY,
+    UNLISTED,
+    YahooSeries,
+    last_close,
+    nearest,
+    on_store_scale,
+)
 from skips.kinds import PRICE_SESSION_HELD
 from skips.tally import SkipReporter
 
 # what a held row says, by whose bar the session now has
 _HELD_WORDS = {
     SOURCE_YAHOO: "Yahoo's price was kept",
-    SOURCE_MASSIVE: "Massive.com's price was stored earlier and was left as it is",
+    SOURCE_MASSIVE: "Massive.com's price was kept",
     None: "no price was stored",
+}
+_NOTE_WORDS = {
+    STEP_LEFT: "a listed split has traded and still needs review: its price step stays in the stored history",
+    TRADED_EARLY: "both sources show a listed split trading before its listed first session: check its date",
+    UNLISTED: "Yahoo moved its history by the size of a split that is not listed: the stored history was kept",
 }
 
 
@@ -77,7 +85,8 @@ _HELD_WORDS = {
 class SessionOutcome:
     """One tape's ``session``. ``first`` = the source asked first; ``label``: ``session_pick.LABELS``, ``None`` =
     no price, or a lone bar refused; ``source`` = whose bar it has; ``why`` = the code for no Massive.com bar;
-    ``fault`` = a failed Yahoo pull's class name; ``factor`` puts Yahoo's price on Massive.com's scale.
+    ``fault`` = a failed Yahoo pull's class name; ``factor`` puts Yahoo's price on Massive.com's scale;
+    ``note``: ``split_undo``'s word on the company.
     """
 
     session: date
@@ -87,6 +96,7 @@ class SessionOutcome:
     why: str | None = None
     fault: str | None = None
     factor: Fraction = ONE
+    note: str | None = None
 
 
 @dataclass
@@ -98,44 +108,7 @@ class TonightPlan:
     fresh: list[dict]
     stored: Mapping[date, dict]
     outcome: SessionOutcome | None = None
-    scales: Scales | None = None
     answer_scale: dict[date, Fraction] = field(default_factory=dict)
-    history: YahooMove | None = None
-
-
-@dataclass
-class YahooMove:
-    """The factor no listed split has that Yahoo moved its own history by tonight. Read from the store only when
-    a gap needs it; ``rows`` counts the versions read."""
-
-    conn: psycopg.Connection
-    security_id: UUID
-    vendor: Sequence[Mapping]
-    stored: Mapping[date, Mapping]
-    session: date
-    in_force: Sequence[ListedSplit]
-    tenant_id: UUID
-    rows: int = field(default=0, init=False)
-
-    @cached_property
-    def factor(self) -> float | None:
-        served = {b["d"]: float(b["close"]) for b in self.vendor if b.get("close")}
-        before = sorted(d for d in self.stored if d < self.session)
-        days = [d for d in before if d in served][-NEIGHBORS:]
-        if not days:
-            return None
-        held = bar_versions(
-            self.conn, self.security_id, {*days, before[-1]}, tenant_id=self.tenant_id
-        )
-        self.rows += sum(len(v) for v in held.values())
-        # the store as it stood before tonight, so a second run the same night still sees the move
-        stamp = held[before[-1]][0]["recorded_at"]
-        moves = []
-        for d in days:
-            was = next((v["close"] for v in reversed(held[d]) if v["recorded_at"] <= stamp), None)
-            if was:
-                moves.append((d, served[d] / float(was)))
-        return unlisted_move(moves, listed_scales(self.in_force))
 
 
 def _is_not_found(e: Exception) -> bool:
@@ -165,84 +138,91 @@ def pull_bars(
         return [], e  # quiet: raised again, or counted by its class on the session's outcome
 
 
+def read_yahoo(
+    gap_source: GapSource | None,
+    bars: list[dict],
+    answer: VendorAnswer,
+    stored: Mapping[date, dict],
+    listed: Sequence[ListedSplit],
+    *,
+    symbol: str,
+    now: datetime,
+) -> tuple[YahooSeries, date]:
+    """Yahoo's settled bars as the pass may use them, and the day its splits are in force on. While Massive.com is
+    asked first that day is the session's, not the clock's: a run after midnight is still the night before.
+    """
+    day = now.astimezone(market_tz()).date()
+    s = settled_session(now)
+    if gap_source is None or not gap_source.session_first or s is None:
+        return YahooSeries(bars, answer, applicable(listed, on=day)), day
+    theirs, _ = _massive(gap_source, s, symbol)
+    close = theirs.price if theirs is not None else None
+    return on_store_scale(bars, answer, stored, listed, s, theirs=close), s
+
+
 def plan_tonight(
     conn: psycopg.Connection,
     security_id: UUID,
     gap_source: GapSource | None,
-    vendor: list[dict],
+    yahoo: YahooSeries,
     stored: Mapping[date, dict],
     fill: FillPlan,
-    listed: Sequence[ListedSplit],
     *,
-    answer: VendorAnswer,
     symbol: str,
     now: datetime,
     tenant_id: UUID,
     fault: Exception | None = None,
 ) -> TonightPlan:
-    """Tonight's bar by the rule. ``fill`` = the pass's planned gap fills, changed in place: a chosen Massive.com
-    bar is one of them. A session already stored from Massive.com and protected is left as it is. Raises
-    ``fault`` when no Massive.com bar stands in for the failed pull."""
+    """Tonight's bar by the rule. ``yahoo``: ``read_yahoo``'s. ``fill`` = the pass's planned gap fills, changed in
+    place: a chosen Massive.com bar is one of them. A session already stored from Massive.com and protected is
+    left as it is. Raises ``fault`` when no Massive.com bar stands in for the failed pull."""
+    vendor = yahoo.bars
     out = TonightPlan(list(vendor), stored)
     if gap_source is None:
         return out
     s = settled_session(now)
-    day = now.astimezone(market_tz()).date()
     first = SOURCE_MASSIVE if gap_source.session_first else SOURCE_YAHOO
-    in_force = applicable(listed, on=day)
-
-    def near(splits: Iterable[ListedSplit]) -> list[ListedSplit]:
-        n = gap_source.split_sessions
-        return [x for x in splits if abs(session_distance(x.effective_date, s)) < n]
-
-    out.history = YahooMove(conn, security_id, vendor, stored, s, in_force, tenant_id)
-    out.scales = Scales(
-        near(in_force),
-        near(
-            x
-            for x in listed
-            if x.status in (*LIVE_STATUSES, STATUS_NEEDS_REVIEW) and x not in in_force
-        ),
-        lambda: out.history.factor,
-    )
+    in_force = recent(gap_source, yahoo.in_force, s)
     ours = s in stored and vr.stored_fill(conn, security_id, s, tenant_id=tenant_id) is not None
     served = next((r for r in vendor if r["d"] == s), None)
     leave = ours and (served is None or vr.protecting())
-    yahoo = _yahoo(served or (None if ours else stored.get(s)), answer, s, first)
+    theirs = _yahoo(served or (None if ours else stored.get(s)), yahoo.answer, s, first)
     planned = next((f for f in fill.fills if f.d == s), None)
+    last = last_close(stored, s)
     no_bar: str | None = None
     if leave:
         massive = Answer(SOURCE_MASSIVE, stored[s], float(stored[s]["close"]))
-    elif planned is not None:
-        massive = Answer(SOURCE_MASSIVE, planned, float(planned.close))
     else:
         massive, no_bar = _massive(gap_source, s, symbol)
-        if massive is not None:
-            have = [*vendor, *(f.bar() for f in fill.fills)]
-            f = max((x.effective_date for x in in_force), default=None)
+        if planned is not None:
+            massive, no_bar = Answer(SOURCE_MASSIVE, planned, float(planned.close)), None
+        if massive is not None and first == SOURCE_MASSIVE:
+            have = [r for r in (*vendor, *(f.bar() for f in fill.fills)) if r["d"] != s]
             massive = replace(
                 massive,
-                scale=scale_after(in_force, s, through=day),
-                doubt=(
-                    alone(
-                        scale_unsure(s, f, pending(listed, on=day)),
-                        None if have or stored else WHY_NO_TAPE,
-                        (
-                            WHY_STOPPED_TAPE
-                            if tape_stopped(have, stored, s, gap_source.stale_days)
-                            else None
-                        ),
-                    )
-                    if first == SOURCE_MASSIVE
-                    # Yahoo first: a blank is a gap, and the fill rule has already refused it
-                    else next((r.why for r in fill.refused if r.d == s), WHY_NOT_READ)
+                doubt=alone(
+                    _misfit(massive.price, last, yahoo, recent(gap_source, yahoo.waiting, s)),
+                    None if have or stored else WHY_NO_TAPE,
+                    (
+                        WHY_STOPPED_TAPE
+                        if tape_stopped(have, stored, s, gap_source.stale_days)
+                        else None
+                    ),
                 ),
             )
-    by_source = {SOURCE_YAHOO: yahoo, SOURCE_MASSIVE: massive}
+        elif massive is not None and planned is None:
+            # Yahoo first: a blank is a gap, and the fill rule has already refused it
+            why = next((r.why for r in fill.refused if r.d == s), WHY_NOT_READ)
+            massive = replace(massive, doubt=why)
+    # a held night compares with the last stored close, unless a split came into force since: the store may be on
+    # either side of it
+    crossed = last is not None and any(last[0] < x.effective_date <= s for x in in_force)
+    by_source = {SOURCE_YAHOO: theirs, SOURCE_MASSIVE: massive}
     got = pick(
         [a for name in ORDERS[first] if (a := by_source[name]) is not None],
-        out.scales,
+        in_force,
         tolerance=get_settings().tape_crosscheck_tolerance,
+        last=last[1] if last and not crossed and first == SOURCE_MASSIVE else None,
     )
     source = SOURCE_MASSIVE if leave else got.source
     if fault is not None and source != SOURCE_MASSIVE:
@@ -256,26 +236,56 @@ def plan_tonight(
         why=got.why or no_bar,
         fault=type(fault).__name__ if fault is not None else None,
         factor=y / m,
+        note=yahoo.note,
     )
     if source == SOURCE_MASSIVE and y != ONE:
         out.answer_scale = {s: 1 / y}
     if leave:
         return out
     if source == SOURCE_MASSIVE:
+        fill.refused = [r for r in fill.refused if r.d != s]
         if planned is None:
-            gap = yahoo is None or yahoo.bar is None
+            gap = theirs is None or theirs.bar is None
             reason = REASON_TONIGHT if gap and fault is None else REASON_SESSION
             fill.fills.append(replace(got.bar, reason=reason))
         out.fresh = [r for r in vendor if r["d"] != s]
         out.stored = {d: r for d, r in stored.items() if d != s}
-    elif source is None and first == SOURCE_MASSIVE:
+    elif first == SOURCE_MASSIVE:
         fill.fills = [f for f in fill.fills if f.d != s]
         why = out.outcome.why
+        if source is not None:
+            return out
         if why == WHY_UNREADABLE:
             fill.unreadable = tuple(sorted({*fill.unreadable, s}))
         elif why is not None and all(r.d != s for r in fill.refused):
             fill.refused.append(Refused(s, why))
     return out
+
+
+def recent(
+    gap_source: GapSource, splits: Iterable[ListedSplit], session: date
+) -> list[ListedSplit]:
+    """The splits near enough ``session`` to be why two prices of it differ."""
+    n = gap_source.split_sessions
+    return [x for x in splits if abs(session_distance(x.effective_date, session)) < n]
+
+
+def _misfit(
+    price: float,
+    last: tuple[date, float] | None,
+    yahoo: YahooSeries,
+    waiting: Sequence[ListedSplit],
+) -> str | None:
+    """Why a lone Massive.com bar does not fit the stored history: it is a factor away from the last stored close
+    that a split not in force has, or that Yahoo moved its history by."""
+    if last is None:
+        return None
+    ratio = price / last[1]
+    if named(ratio, listed_scales(waiting)) not in (None, ONE):
+        return WHY_PENDING_SPLIT
+    if yahoo.unlisted and nearest(ratio, (1.0, yahoo.unlisted)) != 1.0:
+        return HELD_SPLIT_SIZED
+    return None
 
 
 def _yahoo(row: Mapping | None, answer: VendorAnswer, s: date, first: str) -> Answer | None:
@@ -314,33 +324,40 @@ def _massive(gap_source: GapSource, s: date, symbol: str) -> tuple[Answer | None
     return Answer(SOURCE_MASSIVE, row, float(bar.close)), None
 
 
-def split_apart(scales: Scales, new: float, held: float, yahoo: float | None) -> bool:
+def split_apart(
+    in_force: Sequence[ListedSplit], new: float, held: float, yahoo: float | None
+) -> bool:
     """May the re-read's close ``new`` not replace the stored ``held``: they are a split apart, or Yahoo's own
     close is one from ``held`` that no listed split explains?"""
     tolerance = get_settings().tape_crosscheck_tolerance
     ours = Answer(SOURCE_MASSIVE, price=held)
-    again = on_one_scale([Answer("again", price=new), ours], scales, tolerance)
-    if again.held or set(again.factors.values()) != {ONE}:
+    again = on_one_scale([Answer("again", price=new), ours], in_force, tolerance)
+    if again is None or set(again.values()) != {ONE}:
         return True
     if not yahoo:
         return False
-    return on_one_scale([Answer(SOURCE_YAHOO, price=yahoo), ours], scales, tolerance).held
+    return on_one_scale([Answer(SOURCE_YAHOO, price=yahoo), ours], in_force, tolerance) is None
 
 
 def report_held(skips: SkipReporter, outcome: SessionOutcome | None, name: str) -> None:
-    """A held session as a skip row; only while Massive.com is asked first."""
-    if outcome is None or outcome.first != SOURCE_MASSIVE or outcome.label != HELD:
+    """The company's one skip row for a held session, or for a split its stored prices wait on
+    (``SessionOutcome.note``); only while Massive.com is asked first."""
+    if outcome is None or outcome.first != SOURCE_MASSIVE:
         return
-    skips.skip(
-        PRICE_SESSION_HELD,
-        f"price of {name} for {outcome.session.isoformat()}",
-        f"Yahoo's and Massive.com's prices are a split apart: {_HELD_WORDS[outcome.source]}",
-    )
+    if outcome.note is not None:
+        reason = _NOTE_WORDS[outcome.note]
+    elif outcome.label == HELD:
+        reason = (
+            f"Yahoo's and Massive.com's prices are a split apart: {_HELD_WORDS[outcome.source]}"
+        )
+    else:
+        return
+    skips.skip(PRICE_SESSION_HELD, f"price of {name} for {outcome.session.isoformat()}", reason)
 
 
 def tally(outcomes: Iterable[tuple[Any, str, SessionOutcome | None]]) -> dict[str, Any]:
     """The run record's counts over ``(company id, name, outcome)``, each company once: per label, whose bar was
-    stored, why Massive.com's was not, failed Yahoo pulls by class, and the held companies by name.
+    stored, why Massive.com's was not, the companies waiting on a split, failed Yahoo pulls by class, and the held companies by name.
     """
     once = {}
     for sid, name, o in outcomes:
@@ -351,6 +368,7 @@ def tally(outcomes: Iterable[tuple[Any, str, SessionOutcome | None]]) -> dict[st
         "labels": dict(sorted(Counter(o.label or "none" for o in seen).items())),
         "stored": dict(sorted(Counter(o.source or "none" for o in seen).items())),
         "reasons": dict(sorted(Counter(o.why for o in seen if o.why).items())),
+        "splits": dict(sorted(Counter(o.note for o in seen if o.note).items())),
         "yahoo_faults": dict(sorted(Counter(o.fault for o in seen if o.fault).items())),
         "held": [
             {"security_id": str(sid), "ticker": name, "stored": o.source}

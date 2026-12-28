@@ -4,13 +4,13 @@
 2. A listed split's factor puts the prices on one scale (``on_one_scale``).
 3. The first source in the order with a usable bar is stored, whole and as served.
 4. The other prices are the check: agreed, disagreed, or one source.
-5. Prices on no one scale are held.
+5. Prices on no one scale are held (``nearer``).
 """
 
 from __future__ import annotations
 
 import math
-from collections.abc import Callable, Collection, Mapping, Sequence
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field
 from fractions import Fraction
 from typing import Any
@@ -43,20 +43,14 @@ PRICE_FLOOR = 0.01
 @dataclass(frozen=True)
 class Answer:
     """One source's answer. ``price`` = its bar's close, or a price without a bar, which checks and is never
-    stored. ``resends`` = it sends its whole history again every night. ``scale`` = the listed factor it is
-    known to lack beforehand. ``doubt`` = why its bar may not stand alone (``alone``)."""
+    stored. ``resends`` = it sends its whole history again every night. ``doubt`` = why its bar may not stand
+    alone (``alone``)."""
 
     source: str
     bar: Any = None
     price: float | None = None
     resends: bool = False
-    scale: Fraction = ONE
     doubt: str | None = None
-
-    @property
-    def at(self) -> float:
-        """The price on the session's scale, as far as is known before comparing."""
-        return (self.price or 0.0) * float(self.scale)
 
 
 @dataclass(frozen=True)
@@ -72,63 +66,38 @@ class Pick:
     factors: Mapping[str, Fraction] = field(default_factory=dict)
 
 
-@dataclass(frozen=True)
-class Scales:
-    """What may explain a gap between two prices of one session: ``in_force`` = the recent splits in force, the
-    only ones whose factor is applied; ``waiting`` = the ones listed but not in force; ``moved`` = the factor
-    Yahoo's own history moved by tonight, asked for only when nothing listed explains the gap."""
-
-    in_force: Sequence[ListedSplit] = ()
-    waiting: Sequence[ListedSplit] = ()
-    moved: Callable[[], float | None] = lambda: None
-
-
-@dataclass(frozen=True)
-class OneScale:
-    """``on_one_scale``'s answer. ``factors`` = the listed factor each source's price lacks (1 = none);
-    ``held`` = no factor puts them on one scale, and ``keep`` is then the answer whose bar is stored.
-    """
-
-    factors: Mapping[str, Fraction]
-    held: bool = False
-    keep: Answer | None = None
-
-
-def on_one_scale(priced: Sequence[Answer], scales: Scales, tolerance: float) -> OneScale:
-    """Which answers are on the session's own scale, and what a gap the size of a split means. The one place
-    that decides it.
-
-    OPEN CHOICE, the operator's: the evening before a listed split's first session Yahoo may already serve its
-    close and history on the new scale, beside an as-traded price on the old. Held here: Yahoo's bar stays.
-    """
-    lead = priced[0]
+def on_one_scale(
+    priced: Sequence[Answer], in_force: Sequence[ListedSplit], tolerance: float
+) -> dict[str, Fraction] | None:
+    """The listed factor each source's price lacks beside the others' (1 = none), or ``None``: a gap the size of
+    a split that no split in force explains. Yahoo's price arrives here on the store's scale
+    (``split_undo``)."""
+    lead = priced[0].price
     to_lead = {a.source: ONE for a in priced}  # what puts each price on the first one's scale
-    to_new = {product(c) for c in subsets(scales.in_force)}  # a listed factor turns old into new
-    keep = next((a for a in priced if a.bar is not None and a.resends), None)
-    held = OneScale(to_lead, True, keep)
+    to_new = {product(c) for c in subsets(in_force)}  # a listed factor turns old into new
     for other in priced[1:]:
-        ratio = lead.at / other.at
+        ratio = lead / other.price
         if abs(math.log(ratio)) <= tolerance:
             continue  # quiet: the same scale
-        k = named(ratio, listed_scales(scales.in_force))
-        if k is not None:
-            if k != ONE and k in to_new and 1 / k in to_new:
-                return (
-                    held  # two listed splits undo each other: which price lacks one cannot be told
-                )
-            to_lead[other.source] = k
-            continue  # quiet: a listed split explains the gap
-        if tape_can_tell(ratio) or named(ratio, listed_scales(scales.waiting)) not in (None, ONE):
-            return held
-        moved = scales.moved()
-        if moved is not None and _nearest(ratio, (1.0, moved, 1 / moved)) != 1.0:
-            return held
+        k = named(ratio, listed_scales(in_force))
+        if k is None:
+            if tape_can_tell(ratio):
+                return None
+            continue  # quiet: an ordinary gap, judged by the caller
+        if k != ONE and k in to_new and 1 / k in to_new:
+            return None  # two listed splits undo each other: which price lacks one cannot be told
+        to_lead[other.source] = k
     lacks = next((1 / k for k in to_lead.values() if k not in to_new), ONE)
-    return OneScale({s: k * lacks for s, k in to_lead.items()})
+    return {s: k * lacks for s, k in to_lead.items()}
 
 
-def _nearest(ratio: float, scales: Collection[float]) -> float:
-    return min(scales, key=lambda k: abs(math.log(ratio / k)))
+def nearer(priced: Sequence[Answer], last: float | None) -> Answer | None:
+    """Whose bar a held night keeps: the price nearer the ``last`` stored close, when it has a bar; with no close
+    to compare, the bar of the source that sends its history again."""
+    if last is None:
+        return next((a for a in priced if a.bar is not None and a.resends), None)
+    a = min(priced, key=lambda a: abs(math.log(a.price / last)))
+    return a if a.bar is not None else None
 
 
 def disagrees(ours: float, theirs: float, tolerance: float) -> tuple[bool, float | None]:
@@ -138,25 +107,32 @@ def disagrees(ours: float, theirs: float, tolerance: float) -> tuple[bool, float
     return off and abs(ours - theirs) > PRICE_FLOOR, ratio
 
 
-def pick(answers: Sequence[Answer], scales: Scales, *, tolerance: float) -> Pick:
-    """The rule in the module docstring. ``answers``: in the order asked."""
+def pick(
+    answers: Sequence[Answer],
+    in_force: Sequence[ListedSplit] = (),
+    *,
+    tolerance: float,
+    last: float | None = None,
+) -> Pick:
+    """The rule in the module docstring. ``answers``: in the order asked. ``in_force``: the recent splits in
+    force. ``last``: see ``nearer``."""
     priced = [a for a in answers if a.price is not None and a.price > 0]
     if not priced:
         return Pick()
-    one = on_one_scale(priced, scales, tolerance)
-    if one.held:
-        kept = one.keep or Answer("")
+    factors = on_one_scale(priced, in_force, tolerance)
+    if factors is None:
+        kept = nearer(priced, last) or Answer("")
         return Pick(kept.source or None, kept.bar, HELD, HELD_SPLIT_SIZED)
-    at = [a.at * float(one.factors[a.source]) for a in priced]
+    at = [a.price * float(factors[a.source]) for a in priced]
     off = any(disagrees(at[0], x, tolerance)[0] for x in at[1:])
     label = ONE_SOURCE if len(priced) == 1 else DISAGREED if off else AGREED
     bars = [a for a in priced if a.bar is not None]
     why = None
     for a in bars:
-        why = _unusable(a, one.factors[a.source], lone=len(bars) == 1)
+        why = _unusable(a, factors[a.source], lone=len(bars) == 1)
         if why is None:
-            return Pick(a.source, a.bar, label, None, one.factors)
-    return Pick(None, None, HELD if why == HELD_OTHER_SCALE else None, why, one.factors)
+            return Pick(a.source, a.bar, label, None, factors)
+    return Pick(None, None, HELD if why == HELD_OTHER_SCALE else None, why, factors)
 
 
 def _unusable(a: Answer, factor: Fraction, *, lone: bool) -> str | None:
@@ -167,10 +143,10 @@ def _unusable(a: Answer, factor: Fraction, *, lone: bool) -> str | None:
         return None
     if lone and a.doubt is not None:
         return a.doubt
-    return HELD_OTHER_SCALE if a.scale * factor != ONE else None
+    return HELD_OTHER_SCALE if factor != ONE else None
 
 
 def alone(*tests: str | None) -> str | None:
-    """``Answer.doubt`` from the tests a lone bar must pass, each ``None`` when it does: that its scale is the
-    store's, and that the tape is live, so the bar hides no hole before it."""
+    """``Answer.doubt`` from the tests a lone bar must pass, each ``None`` when it does: that it fits the
+    stored history, and that the tape is live, so the bar hides no hole before it."""
     return next((why for why in tests if why is not None), None)

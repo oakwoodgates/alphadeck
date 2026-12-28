@@ -22,7 +22,7 @@ from ingest.prices import session_pick as sp
 from ingest.prices import session_plan as plan_mod
 from ingest.prices import vendor_read as vr
 from ingest.prices.eod_loader import LastPrice, YahooBars
-from ingest.prices.session_pick import AGREED, DISAGREED, HELD, ONE_SOURCE, Answer, Scales, pick
+from ingest.prices.session_pick import AGREED, DISAGREED, HELD, ONE_SOURCE, Answer, pick
 from pipeline import tape_crosscheck as tc
 from pipeline.ingest_benchmarks import ingest_benchmarks
 from pipeline.ingest_thesis import NameResult, price_skips
@@ -67,7 +67,7 @@ def _split(frm, to=1, first=THU, status="confirmed"):
     )
 
 
-def _pick(yahoo, massive, *, order=M, last=None, doubt=None, **scales):
+def _pick(yahoo, massive, *, order=M, last=None, doubt=None, in_force=()):
     answers = {
         Y: (
             Answer(Y, "yahoo bar", yahoo, resends=True)
@@ -76,48 +76,42 @@ def _pick(yahoo, massive, *, order=M, last=None, doubt=None, **scales):
         ),
         M: Answer(M, "massive bar" if massive is not None else None, massive, doubt=doubt),
     }
-    got = pick([answers[s] for s in sp.ORDERS[order]], Scales(**scales), tolerance=TOL)
+    got = pick([answers[s] for s in sp.ORDERS[order]], in_force, tolerance=TOL)
     assert (got.bar is None) == (got.source is None)
     return got.label, got.source
 
 
 @pytest.mark.parametrize(
-    ("yahoo", "massive", "scales", "label", "by_massive", "by_yahoo"),
+    ("yahoo", "massive", "in_force", "label", "by_massive", "by_yahoo"),
     [
-        (10.0, 10.1, {}, AGREED, M, Y),
-        (10.0, 11.2, {}, DISAGREED, M, Y),  # 12%: first source's, whole
-        (10.0, 14.4, {}, DISAGREED, M, Y),  # 44%: still under the size of a split
-        (11.8, 1.18, {}, HELD, Y, Y),  # 10x, nothing listed
-        (1.18, 11.8, {}, HELD, Y, Y),
+        (10.0, 10.1, [], AGREED, M, Y),
+        (10.0, 11.2, [], DISAGREED, M, Y),  # 12%: first source's, whole
+        (10.0, 14.4, [], DISAGREED, M, Y),  # 44%: still under the size of a split
+        (11.8, 1.18, [], HELD, Y, Y),  # 10x, nothing listed
+        (1.18, 11.8, [], HELD, Y, Y),
         # 1:10 reverse: a listed factor turns the old price (1.18) into the new one (11.80)
-        (11.8, 1.18, {"in_force": [_split(10)]}, AGREED, Y, Y),  # the file lacks it
-        (1.18, 11.8, {"in_force": [_split(10)]}, AGREED, M, Y),  # Yahoo lacks it
-        (11.8, 1.05, {"in_force": [_split(10)]}, HELD, Y, Y),  # 10x and 12% more
-        (11.8, 1.151, {"in_force": [_split(10)]}, DISAGREED, Y, Y),  # 10x and 2.5% more
+        (11.8, 1.18, [_split(10)], AGREED, Y, Y),  # the file lacks it
+        (1.18, 11.8, [_split(10)], AGREED, M, Y),  # Yahoo lacks it
+        (11.8, 1.05, [_split(10)], HELD, Y, Y),  # 10x and 12% more
+        (11.8, 1.151, [_split(10)], DISAGREED, Y, Y),  # 10x and 2.5% more
         # 3:2 forward: 15 becomes 10
-        (10.0, 15.0, {"in_force": [_split(2, 3)]}, AGREED, Y, Y),
-        (15.0, 10.0, {"in_force": [_split(2, 3)]}, AGREED, M, Y),
-        (10.0, 15.0, {"waiting": [_split(2, 3)]}, HELD, Y, Y),
-        (15.0, 10.0, {"waiting": [_split(2, 3)]}, HELD, Y, Y),
-        (10.0, 15.0, {"moved": lambda: 1 / 1.5}, HELD, Y, Y),
-        (15.0, 10.0, {"moved": lambda: 1.5}, HELD, Y, Y),
-        (10.0, 15.0, {}, DISAGREED, M, Y),
-        (10.0, 11.2, {"moved": lambda: 1.5}, DISAGREED, M, Y),  # nearer 1 than the move
-        # 2x is the size of a split whether or not one is waiting
-        (10.0, 20.0, {"in_force": [_split(1, 2)]}, AGREED, Y, Y),
-        (20.0, 10.0, {"in_force": [_split(1, 2)]}, AGREED, M, Y),
-        (10.0, 20.0, {}, HELD, Y, Y),
-        (20.0, 10.0, {}, HELD, Y, Y),
+        (10.0, 15.0, [_split(2, 3)], AGREED, Y, Y),
+        (15.0, 10.0, [_split(2, 3)], AGREED, M, Y),
+        (10.0, 15.0, [], DISAGREED, M, Y),
+        (10.0, 20.0, [_split(1, 2)], AGREED, Y, Y),
+        (20.0, 10.0, [_split(1, 2)], AGREED, M, Y),
+        (10.0, 20.0, [], HELD, Y, Y),
+        (20.0, 10.0, [], HELD, Y, Y),
         # two listed splits that undo each other cannot say who lacks which
-        (11.8, 1.18, {"in_force": [_split(10), _split(1, 10)]}, HELD, Y, Y),
+        (11.8, 1.18, [_split(10), _split(1, 10)], HELD, Y, Y),
         # under a cent apart is no disagreement, but a split's size is asked first
-        (0.01, 0.011, {}, AGREED, M, Y),
-        (0.001, 0.002, {}, HELD, Y, Y),
+        (0.01, 0.011, [], AGREED, M, Y),
+        (0.001, 0.002, [], HELD, Y, Y),
     ],
 )
-def test_two_answers(yahoo, massive, scales, label, by_massive, by_yahoo):
-    assert _pick(yahoo, massive, **scales) == (label, by_massive)
-    assert _pick(yahoo, massive, order=Y, **scales) == (label, by_yahoo)
+def test_two_answers(yahoo, massive, in_force, label, by_massive, by_yahoo):
+    assert _pick(yahoo, massive, in_force=in_force) == (label, by_massive)
+    assert _pick(yahoo, massive, order=Y, in_force=in_force) == (label, by_yahoo)
 
 
 def test_one_answer_or_none():
@@ -141,26 +135,27 @@ def test_a_last_price_checks_and_is_never_stored():
 def test_a_third_source_is_one_more_entry():
     third = Answer("third", "third bar", 10.05)
     yahoo, massive = Answer(Y, "yahoo bar", 10.0, resends=True), Answer(M, "massive bar", 10.1)
-    assert pick([third, massive, yahoo], Scales(), tolerance=TOL).source == "third"
-    got = pick([Answer(M), third, yahoo], Scales(), tolerance=TOL)
+    assert pick([third, massive, yahoo], tolerance=TOL).source == "third"
+    got = pick([Answer(M), third, yahoo], tolerance=TOL)
     assert (got.label, got.source) == (AGREED, "third")
     # the first source lacks a listed split both others have
     new = [Answer(M, "massive bar", 100.0), Answer(Y, "yahoo bar", 100.0, resends=True)]
-    got = pick([Answer("third", "third bar", 10.0), *new], Scales([_split(10)]), tolerance=TOL)
+    got = pick([Answer("third", "third bar", 10.0), *new], [_split(10)], tolerance=TOL)
     assert (got.label, got.source, got.factors) == (AGREED, M, {"third": 10, M: 1, Y: 1})
     far = Answer(Y, "yahoo bar", 100.0, resends=True)
-    got = pick([third, massive, far], Scales(), tolerance=TOL)
+    got = pick([third, massive, far], tolerance=TOL)
     assert (got.label, got.source) == (HELD, Y)
 
 
-def test_the_history_is_asked_only_when_nothing_else_explains_the_gap():
-    def never():
-        raise AssertionError("read for nothing")
-
-    for y, m in ((10.0, 10.1), (10.0, 100.0)):
-        _pick(y, m, moved=never)
-    _pick(11.8, 1.18, in_force=[_split(10)], moved=never)
-    _pick(10.0, 15.0, waiting=[_split(2, 3)], moved=never)
+def test_a_held_night_keeps_the_bar_nearer_the_last_stored_close():
+    bars = [Answer(M, "massive bar", 1.0), Answer(Y, "yahoo bar", 10.0, resends=True)]
+    for last, want in ((1.1, M), (9.0, Y), (None, Y)):
+        got = pick(bars, tolerance=TOL, last=last)
+        assert (got.label, got.source) == (HELD, want)
+    # the price that fits has no bar: nothing is stored
+    alone = [bars[0], Answer(Y, price=10.0, resends=True)]
+    assert pick(alone, tolerance=TOL, last=9.0).source is None
+    assert pick(alone, tolerance=TOL, last=1.1).source == M
 
 
 # --- the price leg --------------------------------------------------------------------------------------------
@@ -348,6 +343,7 @@ def _waiting(db, sec, first, frm, to, status):  # noqa: F811
             "ratio_from": Decimal(frm),
             "ratio_to": Decimal(to),
             "status": status,
+            "confirmed_via": "operator" if status == "confirmed" else None,
             "value_source": "both",
             "valid_from": first,
         },
@@ -355,45 +351,6 @@ def _waiting(db, sec, first, frm, to, status):  # noqa: F811
         author="test",
     )
     db.commit()
-
-
-@pytest.mark.parametrize("status", ["needs_review", "announced"])
-def test_a_split_not_in_force_holds_a_gap_its_size(db, sec, source, status):  # noqa: F811
-    _night_of(db, sec, WED, file=_file(WED, 10.0))
-    _waiting(db, sec, FRI, 2, 3, status)
-    got = _night_of(db, sec, THU, file=_file(THU, 15.0))
-    assert (got.session.label, got.session.source) == (HELD, Y)
-
-
-@pytest.mark.parametrize("status", ["needs_review", "announced"])
-def test_the_evening_before_a_listed_split_yahoo_is_on_the_new_scale_already(
-    db, sec, source, status  # noqa: F811
-):
-    """The open choice (``session_pick.on_one_scale``): Yahoo re-bases its close and its history an evening early
-    and the file has the as-traded close. The night is held and the store follows Yahoo."""
-    source(Y)
-    _night_of(db, sec, WED, base=1.0)
-    source(M)
-    _waiting(db, sec, FRI, 10, 1, status)
-    got = _night_of(db, sec, THU, file=_file(THU, 1.0), base=10.0)
-    assert (got.session.label, got.session.source) == (HELD, Y)
-    assert (_close(db, sec.id, WED), _close(db, sec.id)) == (10.0, 10.0)
-    assert _again(db, sec, 1.0, base=10.0).session.label == HELD
-    # on the first session's own night the two are on one scale
-    got = _night_of(db, sec, FRI, file=_file(FRI, 10.0), base=10.0)
-    assert (got.session.label, got.session.source) == (AGREED, M)
-
-
-def test_a_history_yahoo_just_moved_holds_a_gap_its_size_on_both_runs(
-    db, sec, source  # noqa: F811
-):
-    _night_of(db, sec, WED, file=None)
-    moved = _bars(THU, base=15.0)
-    for _ in range(2):
-        got = _night_of(db, sec, THU, file=_file(THU, 10.0), yahoo=_Yahoo(moved))
-        assert (got.session.label, got.session.source) == (HELD, Y)
-        assert got.version_rows > 0
-    assert _close(db, sec.id) == 15.0
 
 
 def test_yahoo_blank_is_one_source_and_counts_as_a_filled_gap(db, sec, source):  # noqa: F811
@@ -408,7 +365,7 @@ def test_yahoo_blank_is_one_source_and_counts_as_a_filled_gap(db, sec, source): 
     [
         (11.1, THU, (AGREED, M)),
         (12.5, THU, (DISAGREED, M)),
-        (110.0, THU, (HELD, None)),
+        (110.0, THU, (HELD, M)),  # Massive.com's fits the stored history
         (110.0, WED, (ONE_SOURCE, M)),  # another day's trade is no answer
     ],
 )
@@ -421,7 +378,7 @@ def test_yahoos_last_price_is_the_check_when_it_has_no_close(
     assert _close(db, sec.id) == (11.0 if want[1] else None)
     held = [s for s in price_skips(got, sec) if s.kind == PRICE_SESSION_HELD]
     assert len(held) == (want[0] == HELD)
-    assert all(s.reason.endswith("no price was stored") for s in held)
+    assert all(s.reason.endswith("Massive.com's price was kept") for s in held)
     _again(db, sec, 11.0, yahoo=yahoo)
 
 
@@ -452,24 +409,6 @@ def test_a_lone_massive_bar_needs_a_live_tape_and_a_settled_scale(db, sec, sourc
     # with Yahoo's own bar beside it the tape restarts
     got = _night_of(db, sec, THU, file=_file(THU, 10.1))
     assert (got.session.label, got.session.source) == (AGREED, M)
-
-
-def test_a_session_before_a_split_in_force_never_takes_massives_bar(db, sec, source):  # noqa: F811
-    """After midnight the pass's day is the split's first session, and the store is on its scale."""
-    _night_of(db, sec, WED, file=_file(WED, 1.0), base=1.0)
-    _list_split(db, sec, FRI, 10)
-    got = isec.ingest_bars_for_security(
-        db,
-        sec,
-        tenant_id=DATA_TENANT_ID,
-        force_refresh=True,
-        source=_Yahoo(_bars(THU, base=10.0)),
-        now=datetime.combine(FRI, time(0, 30), tzinfo=timezone(timedelta(hours=-5))),
-        gap_source=_gap(tonight=_file(THU, 1.0)),
-    )
-    db.commit()
-    assert (got.session.session, got.session.label, got.session.source) == (THU, AGREED, Y)
-    assert _close(db, sec.id) == 10.0
 
 
 class _Http(RuntimeError):
@@ -594,7 +533,7 @@ def test_the_benchmarks_follow_the_same_rule(db, source):
 
 def test_a_benchmark_whose_only_prices_are_a_split_apart_says_so(db, source):
     _bench(db, WED, 10.0)
-    out = _bench(db, THU, 10.0, yahoo=_Last(_bars(THU, {THU: None}), 100.0, THU))
+    out = _bench(db, THU, 100.0, yahoo=_Last(_bars(THU, {THU: None}), 10.0, THU))
     assert {(r.why, r.bars_appended) for r in out} == {(sp.HELD_SPLIT_SIZED, 0)}
 
 

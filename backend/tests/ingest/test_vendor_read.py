@@ -234,7 +234,8 @@ def test_switched_off_the_overlap_plan_is_the_one_yahoos_own_bars_give(db, sec, 
     seen = []
     plan_overlap = isec.plan_overlap
 
-    def spy(fresh, stored, *, last, window_rows):
+    def spy(fresh, stored, *, last, window_rows, undone):
+        assert not undone
         got = plan_overlap(fresh, stored, last=last, window_rows=window_rows)
         own = [r for r in fresh if r["d"] != THU]
         seen.append(

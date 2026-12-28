@@ -11,7 +11,7 @@ the vendor lacks from Massive.com's files. One benchmark's error never aborts an
 from __future__ import annotations
 
 import argparse
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from datetime import date, datetime
 from uuid import UUID
 
@@ -20,9 +20,7 @@ import psycopg
 from db.clock import db_now
 from db.session import DEFAULT_TENANT_ID, connect
 from db.write_lock import CompanyLockBusy, acquire_company_lock
-from domain.market_time import market_tz
 from domain.settings import get_settings
-from domain.splits import applicable
 from ingest.prices.eod_loader import ingest_prices, stored_bars
 from ingest.prices.gap_fill import (
     REASON_REREAD,
@@ -43,7 +41,14 @@ from ingest.prices.ingest_security import (
     reread_skipped,
 )
 from ingest.prices.refused_close import refused_sessions, report_refused
-from ingest.prices.session_plan import SessionOutcome, plan_tonight, pull_bars, report_held
+from ingest.prices.restatement import restated_old
+from ingest.prices.session_plan import (
+    SessionOutcome,
+    plan_tonight,
+    pull_bars,
+    read_yahoo,
+    report_held,
+)
 from ingest.prices.settle import withhold_closed_days, withhold_unsettled
 from ingest.prices.source import PriceSource, YahooPriceSource, vendor_answer
 from ingest.prices.vendor_read import protected_closes, record_vendor_reads
@@ -198,8 +203,27 @@ def ingest_benchmarks(
             # read AFTER the pull: the stamp must not predate the moment the bars were in hand
             stamp = now or db_now(conn)
             stored = stored_bars(conn, sid, tenant_id=tenant_id)
-            plan = plan_benchmark_bars(fresh, stored, now=stamp, window_sessions=window)
             listed = listed_splits(conn, sid, tenant_id=tenant_id) if files is not None else []
+            plan = plan_benchmark_bars(fresh, stored, now=stamp, window_sessions=window)
+            yahoo, day = read_yahoo(
+                files,
+                plan.settled,
+                vendor_answer(fresh, plan.settled),
+                stored,
+                listed,
+                symbol=ticker,
+                now=stamp,
+            )
+            if yahoo.note or yahoo.undone:  # its bars are no longer the ones planned from
+                again = plan_benchmark_bars(yahoo.bars, stored, now=stamp, window_sessions=window)
+                revised = [
+                    r
+                    for r in again.restated
+                    if r["d"] not in yahoo.undone or restated_old(r, stored[r["d"]])
+                ]
+                plan = replace(
+                    again, restated=revised, withheld=plan.withheld, closed_day=plan.closed_day
+                )
             fill, fill_error = plan_fills(
                 files if fault is None else None,
                 plan.settled,
@@ -207,16 +231,15 @@ def ingest_benchmarks(
                 listed,
                 symbol=ticker,
                 now=stamp,
+                on=day,
             )
             tonight = plan_tonight(
                 conn,
                 sid,
                 files,
-                plan.settled,
+                yahoo,
                 stored,
                 fill,
-                listed,
-                answer=vendor_answer(fresh, plan.settled),
                 symbol=ticker,
                 now=stamp,
                 tenant_id=tenant_id,
@@ -245,10 +268,9 @@ def ingest_benchmarks(
                 files,
                 plan.settled,
                 stored,
-                applicable(listed, on=stamp.astimezone(market_tz()).date()),
+                yahoo.in_force,
                 kept=kept,
                 tenant_id=tenant_id,
-                scales=tonight.scales if files is not None and files.session_first else None,
             )
             # a restatement is news learned NOW — never backdated (a backdated correction would also
             # collide with a backdated original on the (security, d, recorded_at) key)
