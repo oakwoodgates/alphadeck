@@ -5,6 +5,7 @@ from __future__ import annotations
 import uuid
 from datetime import date, datetime, timezone
 
+from ingest.prices.session_plan import tally
 from pipeline import price_session as ps
 from pipeline import tape_crosscheck as tc
 from pipeline.daily import ThesisRunResult
@@ -39,6 +40,7 @@ def test_the_legs_are_added_up_and_a_reused_walk_adds_nothing():
             "seconds": 1.75,
             "version_rows": 10,
             "beside": {"at": at.isoformat(), "tolerance": 0.02, "rows": 7, "full": False},
+            **tally(()),
         }
     }
     assert "beside" not in cross.payload()["tape_crosscheck"]

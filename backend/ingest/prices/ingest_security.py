@@ -4,7 +4,7 @@ Appends bars newer than the latest stored one; an overlap bar the vendor restate
 version (``restatement``; a revert is held until a later pull agrees). Only settled, session-dated
 bars are written. Bars before a split in force go on the store's scale (``split_normalize``),
 and pre-split writes land all-or-nothing at one stamp (``_guard``). A ``gap_source`` fills a
-missing close from Massive.com (``gap_fill``; protection: ``vendor_read``).
+missing close (``gap_fill``); ``session_plan`` picks tonight's source.
 """
 
 from __future__ import annotations
@@ -37,6 +37,7 @@ from ingest.prices.eod_loader import (
 )
 from ingest.prices.gap_fill import (
     REASON_REREAD,
+    REASON_SESSION,
     REREAD_FILLED,
     REREAD_NO_BAR,
     REREAD_SKIPPED,
@@ -64,6 +65,8 @@ from ingest.prices.restatement import (
     restated_old,
     trailing_window_start,
 )
+from ingest.prices.session_pick import Scales
+from ingest.prices.session_plan import SessionOutcome, plan_tonight, pull_bars, split_apart
 from ingest.prices.settle import withhold_closed_days, withhold_unsettled
 from ingest.prices.source import PriceSource, VendorAnswer, YahooPriceSource, vendor_answer
 from ingest.prices.split_guard import NO_RAW_PRINTS, judge, must_judge
@@ -150,7 +153,9 @@ class BarsResult:
     # what the previous session's re-read did here (``gap_fill.REREAD_*``); a bar it filled is not in
     # ``filled_dates``
     reread: str | None = None
-    # the stored bar versions read beside the protected bars
+    # tonight's session: whose bar, and how the sources compared (``session_plan``); ``None`` = no fill context
+    session: SessionOutcome | None = None
+    # the stored bar versions read beside the protected bars, and to explain a gap between two sources
     version_rows: int = 0
 
     @property
@@ -307,7 +312,14 @@ def ingest_bars_for_security(
     price_symbol = sec.price_symbol or sec.ticker
     # settled bars only, BEFORE the tail/overlap split: an in-progress bar must neither append nor
     # re-version a stored one
-    pulled = src.get_bars(price_symbol, allow_live=allow_live, force_refresh=force_refresh)
+    pulled, fault = pull_bars(
+        src,
+        price_symbol,
+        gap_source,
+        clock=lambda: now,
+        allow_live=allow_live,
+        force_refresh=force_refresh,
+    )
     fresh, withheld = withhold_unsettled(pulled, now=now)
     # a bar dated a day with no session (a weekend, an NYSE closure) is never a close: dropped
     # before every write path, counted, never stored (``settle.withhold_closed_days``)
@@ -329,7 +341,25 @@ def ingest_bars_for_security(
     # never rescales it). ``vendor`` keeps the vendor's own bars for the compare's trailing window
     # and the held-revert covered dates. Fail-open: a Massive.com fault costs only the fill.
     vendor = fresh
-    fill, fill_error = plan_fills(gap_source, fresh, stored, listed, symbol=price_symbol, now=now)
+    # with Yahoo unread no session is known to be a gap
+    fill, fill_error = plan_fills(
+        gap_source if fault is None else None, fresh, stored, listed, symbol=price_symbol, now=now
+    )
+    tonight = plan_tonight(
+        conn,
+        sec.id,
+        gap_source,
+        vendor,
+        stored,
+        fill,
+        listed,
+        answer=answer,
+        symbol=price_symbol,
+        now=now,
+        tenant_id=tenant_id,
+        fault=fault,
+    )
+    fresh, stored = tonight.fresh, dict(tonight.stored)
     # a protected session's vendor bar leaves the write path here, BEFORE the normalizer; the stored bar
     # follows its history onto a split's scale below (``_plan_protected``)
     if protected := protected_bars(conn, sec.id, tenant_id=tenant_id):
@@ -397,6 +427,7 @@ def ingest_bars_for_security(
         kept=protected,
         tenant_id=tenant_id,
         moved=moves.unlisted > 0,
+        scales=tonight.scales if gap_source is not None and gap_source.session_first else None,
     )
 
     # the all-or-nothing gate for a guarded split's pre-split writes (``split_guard``)
@@ -474,6 +505,8 @@ def ingest_bars_for_security(
         reversioned += ingest_prices(conn, sec.id, [newer.bar()], tenant_id=tenant_id, reread=True)
         record_fills(conn, sec.id, [newer], tenant_id=tenant_id)
     late = {f.d for f in fill.fills if f.reason == REASON_REREAD}
+    # the closes Yahoo had none for: not the re-read's, and not one chosen over Yahoo's
+    gaps = filled_dates - late - {f.d for f in fill.fills if f.reason == REASON_SESSION}
     if refreshed:  # a cached answer is not a new one
         written = [*tail_rows, *overlap_rows, *(guarded.stamped if guarded else [])]
         _, answers_unscaled = record_vendor_reads(
@@ -481,9 +514,10 @@ def ingest_bars_for_security(
             sec.id,
             vendor,
             tenant_id=tenant_id,
-            scales=_answer_scales(
-                conn, sec, in_force, stored, written, vendor, tenant_id=tenant_id
-            ),
+            scales={
+                **_answer_scales(conn, sec, in_force, stored, written, vendor, tenant_id=tenant_id),
+                **tonight.answer_scale,
+            },
         )
 
     return BarsResult(
@@ -494,8 +528,8 @@ def ingest_bars_for_security(
         closed_day=closed_day,
         split_normalized=split_normalized,
         split_first_night=split_first_night,
-        filled_dates=tuple(sorted(filled_dates - late)),
-        fill_split=fill.split_label if filled_dates - late else None,
+        filled_dates=tuple(sorted(gaps)),
+        fill_split=fill.split_label if gaps else None,
         fill_deferred=fill.deferred,
         fill_error=fill_error,
         split_vendor_rebased=guarded.vendor_rebased if guarded and not guarded.refused else (),
@@ -512,7 +546,8 @@ def ingest_bars_for_security(
         answers_unscaled=answers_unscaled,
         answer=answer,
         reread=REREAD_FILLED if late else reread,
-        version_rows=version_rows,
+        session=tonight.outcome,
+        version_rows=version_rows + (tonight.history.rows if tonight.history else 0),
     )
 
 
@@ -538,11 +573,11 @@ def plan_reread(
     kept: Collection[date],
     tenant_id: UUID,
     moved: bool = False,
+    scales: Scales | None = None,
 ) -> tuple[str | None, FillBar | None]:
     """The previous session's bar brought up to date with its re-read file: ``(outcome, the new version to
-    write)``. Only a bar whose newest version is Massive.com's, and that the vendor's own does not replace
-    tonight. ``kept``: the protected sessions. ``moved``: the history moved by a factor no listed split
-    has, which a new version would hide.
+    write)``. Only a bar that is Massive.com's and stays so tonight. ``kept``: the protected sessions.
+    ``moved``: the history moved by a factor no listed split has. ``scales``: see ``split_apart``.
     """
     day = gap_source.reread if gap_source is not None else None
     if day is None or day.session not in stored:
@@ -556,6 +591,10 @@ def plan_reread(
     bar = day.get(held["vendor_symbol"])
     if bar is None or bar.volume <= 0:
         return REREAD_NO_BAR, None
+    if scales is not None:
+        yahoo = next((float(b["close"]) for b in vendor if b["d"] == s and b["close"]), None)
+        if split_apart(scales, float(bar.close), float(stored[s]["close"]), yahoo):
+            return REREAD_SPLIT, None
     newer = FillBar(
         d=s,
         open=bar.open,

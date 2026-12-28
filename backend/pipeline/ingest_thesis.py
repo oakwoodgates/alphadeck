@@ -76,6 +76,7 @@ from ingest.prices.eod_loader import latest_bar_date
 from ingest.prices.gap_fill import GapSource
 from ingest.prices.ingest_security import BarsResult, ingest_bars_for_security, reread_skipped
 from ingest.prices.refused_close import report_refused
+from ingest.prices.session_plan import SessionOutcome, report_held
 from ingest.prices.source import PriceSource, VendorAnswer, YahooPriceSource
 from ingest.prices.split_normalize import (
     DIVIDE_BACK_REASONS,
@@ -173,6 +174,8 @@ class NameResult:
     # (``BarsResult.version_rows``), added up for the pass (``pipeline/price_session.py``)
     price_seconds: float | None = None
     price_version_rows: int = 0
+    # whose bar tonight's session has, and how the sources compared (``BarsResult.session``)
+    price_session: SessionOutcome | None = None
     # what the price vendor itself answered, before any fill (``BarsResult.answer``), for the tape cross-check;
     # None = the leg did not run or failed. Never stored, never on the run artifact
     price_answer: VendorAnswer | None = None
@@ -622,6 +625,7 @@ def price_skips(bars: BarsResult, sec: Security) -> tuple[Skip, ...]:
     tally: SkipTally[Skip] = SkipTally()
     skips = tally.reporter(security_id=sec.id, ticker=sec.ticker)
     report_refused(skips, bars.refused_closes)
+    report_held(skips, bars.session, name)
     for u in bars.scale_unread:
         which, why = _SCALE_WORDS[u.why]
         skips.skip(
@@ -1113,6 +1117,7 @@ def _ingest_one(
     px_reread: str | None = None
     px_not_found = False
     px_version_rows = 0
+    px_session: SessionOutcome | None = None
     px_t0 = perf_counter()
     try:
         bars = timed("price")(ingest_bars_for_security)(  # the price leg's wall time
@@ -1144,7 +1149,7 @@ def _ingest_one(
         px_answer = bars.answer
         conn.commit()
         px_reread = bars.reread
-        px_version_rows = bars.version_rows
+        px_version_rows, px_session = bars.version_rows, bars.session
         skips.extend(price_skips(bars, sec))
     except Exception as e:  # noqa: BLE001
         conn.rollback()
@@ -1214,6 +1219,7 @@ def _ingest_one(
         price_reread=px_reread,
         price_seconds=px_seconds,
         price_version_rows=px_version_rows,
+        price_session=px_session,
         fund_shares_appended=fs_appended,
         fund_shares_reversioned=fs_reversioned,
         form8k_appended=f8k_appended,

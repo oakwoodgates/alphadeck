@@ -595,9 +595,10 @@ class Settings(BaseSettings):
     # ALPHADECK_PRICE_PROTECT_MASSIVE, injected into the backend AND the cron by docker-compose at this default
     # (pinned by test).
     price_protect_massive: bool = False
-    # THE SOURCE OF TONIGHT'S BAR: ``"yahoo"`` or ``"massive"``. ``"massive"`` protects every bar stored from
-    # Massive.com whatever ``price_protect_massive`` says (``ingest/prices/vendor_read.protecting``). It does NOT
-    # choose tonight's bar: Yahoo's is still stored wherever Yahoo has a close. Turning it on is the operator's.
+    # THE SOURCE ASKED FIRST FOR TONIGHT'S BAR: ``"yahoo"`` or ``"massive"``; the other is the check
+    # (``ingest/prices/session_pick.py``). ``"massive"`` also reads Massive.com's files whatever the fill's scope,
+    # and protects every bar stored from it whatever ``price_protect_massive`` says
+    # (``ingest/prices/vendor_read.protecting``). Turning it on is the operator's.
     # ALPHADECK_PRICE_SESSION_SOURCE, injected into the backend AND the cron by docker-compose at this default
     # (pinned by test).
     price_session_source: Literal["yahoo", "massive"] = "yahoo"

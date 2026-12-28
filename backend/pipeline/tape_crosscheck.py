@@ -23,7 +23,6 @@ from uuid import UUID
 import psycopg
 
 from domain.feed_kinds import PRICE, feed_kind
-from domain.market_time import market_tz
 from domain.settings import get_settings
 from domain.splits import (
     LIVE_STATUSES,
@@ -42,8 +41,9 @@ from ingest.massive_bars import (
     default_bar_source,
     massive_symbol,
 )
-from ingest.prices.gap_fill import SCOPE_OFF, recent_sessions
-from ingest.prices.source import VendorAnswer
+from ingest.prices.gap_fill import SCOPE_OFF, massive_first, recent_sessions
+from ingest.prices.session_pick import SOURCE_YAHOO, disagrees
+from ingest.prices.source import VendorAnswer, last_price_on
 from pipeline.missing_closes import candidates_of, fmt_day, is_otc
 
 STATUS_ON = "on"
@@ -59,8 +59,7 @@ KIND_STOPPED = "stopped_tape"
 BESIDE_BLOCK = "price_session"  # the run record block ``BesideRead`` is kept in
 _CARRIED_KINDS = (KIND_DISAGREE, KIND_VENDOR_GAP, KIND_STOPPED)
 
-# A disagreement must also be worth a cent: two sub-penny OTC prints never disagree.
-PRICE_FLOOR = 0.01
+
 # The splits that can explain a step: the live list (a set-aside split is not a split).
 _SHAPED_STATUSES = (*LIVE_STATUSES, STATUS_NEEDS_REVIEW)
 _SHOWN = 8  # names on one line before "+N more"
@@ -75,6 +74,7 @@ _SWITCHED_OFF = "ALPHADECK_TAPE_CROSSCHECK=false"
 class Name:
     """One company as this check sees it: the master ticker, the vendor price symbol (``None`` = the ticker),
     for a stale row its tape edge, and for a judged one what Yahoo answered this pass (``None`` = not pulled).
+    ``factor`` = the listed split's factor Yahoo's answer lacks, as tonight's price leg found it.
     """
 
     security_id: UUID
@@ -82,6 +82,7 @@ class Name:
     symbol: str | None = None
     edge: date | None = None
     answer: VendorAnswer | None = None
+    factor: Fraction = Fraction(1)
 
     @property
     def massive(self) -> str | None:
@@ -301,6 +302,7 @@ def names_of(results: Iterable[Any]) -> tuple[list[Name], list[Name], dict[str, 
     candidates, excluded, _ = candidates_of(results)
     symbols: dict[UUID, str | None] = {}
     answers: dict[UUID, VendorAnswer] = {}
+    factors: dict[UUID, Fraction] = {}
     for r in results:
         for x in getattr(r, "ingested", ()) or ():
             sid = getattr(x, "security_id", None)
@@ -308,8 +310,17 @@ def names_of(results: Iterable[Any]) -> tuple[list[Name], list[Name], dict[str, 
                 symbols[sid] = x.price_symbol
             if sid is not None and getattr(x, "price_answer", None) is not None:
                 answers[sid] = x.price_answer
+            got = getattr(x, "price_session", None)
+            if sid is not None and got is not None and got.first != SOURCE_YAHOO:
+                factors[sid] = got.factor
     judged = [
-        Name(sid, c.ticker, symbols.get(sid), answer=answers.get(sid))
+        Name(
+            sid,
+            c.ticker,
+            symbols.get(sid),
+            answer=answers.get(sid),
+            factor=factors.get(sid, Fraction(1)),
+        )
         for sid, c in candidates.items()
     ]
     stale: list[Name] = []
@@ -374,28 +385,18 @@ def _order(r: CrossRow | StaleTraded) -> tuple[str, str]:
     return ((r.ticker or "").upper(), str(r.security_id))
 
 
-def _disagrees(ours: float, theirs: float, tolerance: float) -> tuple[bool, float | None]:
-    """``(disagree, ours / theirs)``: past the log tolerance and by more than ``PRICE_FLOOR``."""
-    ratio = ours / theirs if ours > 0 else None
-    off = ratio is None or abs(math.log(ratio)) > tolerance
-    return off and abs(ours - theirs) > PRICE_FLOOR, ratio
-
-
 def _yahoo_price(
     answer: VendorAnswer | None, session: date, own: float | None
 ) -> tuple[float | None, bool]:
     """``(Yahoo's price for the session, is it its last price)``: the close it served this pass, else the one
-    stored from it (``own``), else its last price when that traded on the session's market date. A thin
-    name's last trade is well before the close and still counts; one from another day never does."""
+    stored from it (``own``), else its last price that day (``last_price_on``)."""
     close = answer.closes.get(session) if answer is not None else None
     if close is None:
         close = own
     if close is not None:
         return close, False
-    last = answer.last_price if answer is not None else None
-    if last is None or last.at.astimezone(market_tz()).date() != session:
-        return None, False
-    return last.price, True
+    last = last_price_on(answer, session)
+    return last, last is not None
 
 
 def judge(
@@ -466,7 +467,8 @@ def judge(
             out.one_source += 1
             continue
         out.compared += 1
-        off, ratio = _disagrees(ours, theirs, tolerance)
+        ours *= float(n.factor)
+        off, ratio = disagrees(ours, theirs, tolerance)
         if by_quote and not off:
             out.by_quote += 1
         if off:
@@ -627,7 +629,7 @@ def on_reread(
         if f.kind == KIND_DISAGREE:
             changed.add(pair)
             if f.by_quote and f.ratio is not None and pair not in stored:
-                off, ratio = _disagrees(f.raw * f.ratio, new, tolerance)
+                off, ratio = disagrees(f.raw * f.ratio, new, tolerance)
                 if not off:
                     continue  # quiet: Yahoo's last price agrees now; counted as closed
                 moved = replace(moved, ratio=ratio)
@@ -659,7 +661,7 @@ def recheck(
         close = stored.get(pair)
         beside = (yahoo or {}).get(pair) if pair in filled else None
         if beside is not None:
-            off, ratio = _disagrees(float(beside[0]), float(beside[1]), tolerance)
+            off, ratio = disagrees(float(beside[0]), float(beside[1]), tolerance)
             ours = theirs * ratio if ratio is not None else float(beside[0])
         elif f.by_quote and (close is None or pair in filled):
             # Yahoo has still sent no close of its own; its last price follows the scale by the ratio
@@ -684,7 +686,7 @@ def recheck(
             continue  # quiet: still open, and kept in the list above
         if beside is None:
             ours = float(close)
-            off, ratio = _disagrees(ours, theirs, tolerance)
+            off, ratio = disagrees(ours, theirs, tolerance)
         if not off:
             continue  # quiet: the close judged now agrees, which closes the finding
         hit = _shaped(ratio, splits) if ratio is not None else None
@@ -727,7 +729,7 @@ def fetch_grouped(
     try:
         if enabled is None:
             s = get_settings()
-            enabled = s.tape_crosscheck or s.price_gap_fill != SCOPE_OFF
+            enabled = s.tape_crosscheck or s.price_gap_fill != SCOPE_OFF or massive_first()
     except Exception as e:  # noqa: BLE001  # quiet: the status is failed, with this error
         return GroupedFetch(asof, STATUS_FAILED, _fault(e))
     if not enabled:
@@ -750,10 +752,11 @@ def fetch_reread(
     clock: Callable[[], float] = perf_counter,
 ) -> GroupedFetch:
     """The previous session's file read once more (one request; a cache hit makes none), made while the price
-    gap fill is on. FAIL-OPEN as ``fetch_grouped``; a file with no bars is a failed read."""
+    gap fill is on or Massive.com is asked first. FAIL-OPEN as ``fetch_grouped``; a file with no bars is a failed read.
+    """
     session = previous_session(asof)
     try:
-        if get_settings().price_gap_fill == SCOPE_OFF:
+        if get_settings().price_gap_fill == SCOPE_OFF and not massive_first():
             return GroupedFetch(session, STATUS_OFF, "the price gap fill is off")
     except Exception as e:  # noqa: BLE001  # quiet: the status is failed, with this error
         return GroupedFetch(session, STATUS_FAILED, _fault(e))
@@ -984,7 +987,7 @@ def read_beside(
     for r in rows:
         ours, theirs = float(r["close"]), float(r["massive_close"])
         yahoo[(r["security_id"], r["d"])] = (r["close"], r["massive_close"])
-        off, ratio = _disagrees(ours, theirs, tolerance)
+        off, ratio = disagrees(ours, theirs, tolerance)
         if off:
             found.append(
                 OpenFinding(

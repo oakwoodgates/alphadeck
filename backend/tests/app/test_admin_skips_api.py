@@ -71,7 +71,7 @@ def test_no_pass_yet_reads_every_kind_at_zero(client):
     assert r.status_code == 200
     body = r.json()
     assert body["asof"] is None
-    assert [k["total"] for k in body["kinds"]] == [0] * 20
+    assert [k["total"] for k in body["kinds"]] == [0] * 21
     assert (body["discovery_runs"], body["discovery_newest"]) == (0, None)
     rows = client.get(f"/admin/skips/{FORM4_UNPARSEABLE}").json()
     assert rows["rows"] == [] and rows["rows_recorded"] is False
@@ -113,6 +113,7 @@ def test_one_line_per_kind_and_the_sorted_filtered_paged_list(client, db, cron_r
         "price_fill_unread",
         "price_scale_unread",
         "price_protected_scale",
+        "price_session_held",
         "revenue_q4_rejected",
         "share_row_unread",
         FORM4_OTHER_ISSUER,

@@ -26,6 +26,7 @@ from domain.splits import applicable
 from ingest.prices.eod_loader import ingest_prices, stored_bars
 from ingest.prices.gap_fill import (
     REASON_REREAD,
+    REASON_SESSION,
     REREAD_FILLED,
     WHY_FAULT,
     WHY_NO_TAPE,
@@ -42,8 +43,9 @@ from ingest.prices.ingest_security import (
     reread_skipped,
 )
 from ingest.prices.refused_close import refused_sessions, report_refused
+from ingest.prices.session_plan import SessionOutcome, plan_tonight, pull_bars, report_held
 from ingest.prices.settle import withhold_closed_days, withhold_unsettled
-from ingest.prices.source import PriceSource, YahooPriceSource
+from ingest.prices.source import PriceSource, YahooPriceSource, vendor_answer
 from ingest.prices.vendor_read import protected_closes, record_vendor_reads
 from securities.benchmarks import seed_benchmarks
 from skips.tally import Skip, SkipTally
@@ -79,7 +81,9 @@ class BenchmarkResult:
     why: str | None = None
     # what the previous session's re-read did (``gap_fill.REREAD_*``); its fill is not in ``filled_dates``
     reread: str | None = None
-    # the closes of zero or less Yahoo sent, for the pass's skip list (``ingest.prices.refused_close``)
+    # tonight's session: whose bar, and how the sources compared (``session_plan``)
+    session: SessionOutcome | None = None
+    # what the leg refused or held, for the pass's skip list
     ingest_skips: tuple[Skip, ...] = ()
 
 
@@ -182,21 +186,43 @@ def ingest_benchmarks(
             continue
         pulled = False
         try:
-            fresh = src.get_bars(ticker, allow_live=allow_live, force_refresh=force_refresh)
-            pulled = True
+            fresh, fault = pull_bars(
+                src,
+                ticker,
+                files,
+                clock=lambda: now or db_now(conn),
+                allow_live=allow_live,
+                force_refresh=force_refresh,
+            )
+            pulled = fault is None
             # read AFTER the pull: the stamp must not predate the moment the bars were in hand
             stamp = now or db_now(conn)
             stored = stored_bars(conn, sid, tenant_id=tenant_id)
             plan = plan_benchmark_bars(fresh, stored, now=stamp, window_sessions=window)
             listed = listed_splits(conn, sid, tenant_id=tenant_id) if files is not None else []
             fill, fill_error = plan_fills(
-                files,
+                files if fault is None else None,
                 plan.settled,
                 stored,
                 listed,
                 symbol=ticker,
                 now=stamp,
             )
+            tonight = plan_tonight(
+                conn,
+                sid,
+                files,
+                plan.settled,
+                stored,
+                fill,
+                listed,
+                answer=vendor_answer(fresh, plan.settled),
+                symbol=ticker,
+                now=stamp,
+                tenant_id=tenant_id,
+                fault=fault,
+            )
+            pulled = True
             why = None
             if files is not None and files.tonight is not None:
                 why = _why_no_fill(
@@ -207,7 +233,9 @@ def ingest_benchmarks(
                 )
             if fill.unreadable:
                 fill_error = fill_error or "its row in Massive.com's file could not be read"
-            rows = plan.tail + plan.holes + [f.bar() for f in fill.fills]
+            kept_days = {r["d"] for r in tonight.fresh}
+            own = [r for r in plan.tail + plan.holes if r["d"] in kept_days]
+            rows = own + [f.bar() for f in fill.fills]
             appended = ingest_prices(conn, sid, rows, tenant_id=tenant_id, recorded_at=stamp)
             record_fills(conn, sid, fill.fills, tenant_id=tenant_id, recorded_at=stamp)
             kept = protected_closes(conn, sid, tenant_id=tenant_id)
@@ -220,6 +248,7 @@ def ingest_benchmarks(
                 applicable(listed, on=stamp.astimezone(market_tz()).date()),
                 kept=kept,
                 tenant_id=tenant_id,
+                scales=tonight.scales if files is not None and files.session_first else None,
             )
             # a restatement is news learned NOW — never backdated (a backdated correction would also
             # collide with a backdated original on the (security, d, recorded_at) key)
@@ -231,13 +260,21 @@ def ingest_benchmarks(
                 )
                 record_fills(conn, sid, [newer], tenant_id=tenant_id, recorded_at=stamp)
             late = {f.d for f in fill.fills if f.reason == REASON_REREAD}
+            no_gap = late | {f.d for f in fill.fills if f.reason == REASON_SESSION}
             if force_refresh and allow_live:  # a cached answer is not a new one
-                record_vendor_reads(conn, sid, plan.settled, tenant_id=tenant_id, recorded_at=stamp)
+                record_vendor_reads(
+                    conn,
+                    sid,
+                    plan.settled,
+                    tenant_id=tenant_id,
+                    recorded_at=stamp,
+                    scales=tonight.answer_scale,
+                )
             conn.commit()
             skips: SkipTally[Skip] = SkipTally()
-            report_refused(
-                skips.reporter(security_id=sid, ticker=ticker), refused_sessions(fresh, now=stamp)
-            )
+            reporter = skips.reporter(security_id=sid, ticker=ticker)
+            report_refused(reporter, refused_sessions(fresh, now=stamp))
+            report_held(reporter, tonight.outcome, ticker)
             results.append(
                 BenchmarkResult(
                     ticker,
@@ -246,10 +283,11 @@ def ingest_benchmarks(
                     bars_restated=restated,
                     bars_withheld=plan.withheld,
                     bars_closed_day=plan.closed_day,
-                    filled_dates=tuple(d for d in fill.dates if d not in late),
+                    filled_dates=tuple(d for d in fill.dates if d not in no_gap),
                     fill_error=fill_error,
                     why=why,
                     reread=REREAD_FILLED if late else reread,
+                    session=tonight.outcome,
                     ingest_skips=skips.rows(),
                 )
             )

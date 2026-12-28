@@ -1852,6 +1852,7 @@ def _run_daily_pass_locked(
     price_session = price_session_run(
         results,
         tape_crosscheck,
+        bench_results,
         session=asof,
         source=settings.price_session_source,
         protecting=protecting(),

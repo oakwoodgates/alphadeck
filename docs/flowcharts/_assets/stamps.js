@@ -85,6 +85,7 @@ window.FLOWCHART_STAMPS = {
     "changed": [
       "backend/pipeline/cron_run_log.py",
       "backend/pipeline/daily.py",
+      "backend/pipeline/missing_closes.py",
       "backend/pipeline/tape_crosscheck.py"
     ]
   },
@@ -93,9 +94,12 @@ window.FLOWCHART_STAMPS = {
     "date": "2026-12-25",
     "count": 59,
     "changed": [
+      "backend/ingest/prices/gap_fill.py",
       "backend/pipeline/cron_run_log.py",
       "backend/pipeline/daily.py",
+      "backend/pipeline/ingest_benchmarks.py",
       "backend/pipeline/ingest_thesis.py",
+      "backend/pipeline/missing_closes.py",
       "backend/pipeline/tape_crosscheck.py",
       "backend/pipeline/walk_memo.py"
     ]
@@ -106,8 +110,10 @@ window.FLOWCHART_STAMPS = {
     "count": 30,
     "changed": [
       "backend/ingest/prices/ingest_security.py",
+      "backend/ingest/prices/source.py",
       "backend/pipeline/daily.py",
       "backend/pipeline/ingest_thesis.py",
+      "backend/pipeline/missing_closes.py",
       "backend/pipeline/walk_memo.py"
     ]
   },
@@ -128,7 +134,7 @@ window.FLOWCHART_STAMPS = {
   "price-data": {
     "state": "verified",
     "date": "2026-12-27",
-    "count": 55,
+    "count": 57,
     "changed": []
   },
   "product-map": {
