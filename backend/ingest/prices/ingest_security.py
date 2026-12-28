@@ -307,13 +307,12 @@ def ingest_bars_for_security(
     gap_source: GapSource | None = None,
     settle: Settle | None = None,
 ) -> BarsResult:
-    """Ingest a security's EOD bars (see the module docstring); idempotent, and the caller commits.
-    A ticker-less security contributes nothing.
+    """Ingest a security's EOD bars; idempotent, and the caller commits. A ticker-less security
+    contributes nothing.
 
     ``now`` (aware; default UTC wall clock) is the settle guard's clock and the held-revert pull
     date. Only a real re-fetch (``force_refresh`` with ``allow_live``) may start, confirm or clear a
-    hold. ``gap_source`` ``None`` means no fill. ``settle`` (the nightly only): the split list's
-    confirm of a split tonight's prices show (``session_plan.settle_traded``)."""
+    hold. ``gap_source`` ``None`` means no fill; ``settle``: ``session_plan.settle_traded``."""
     if not sec.ticker:
         return BarsResult(0, 0)
     now = now or datetime.now(timezone.utc)

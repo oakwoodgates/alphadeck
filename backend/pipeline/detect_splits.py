@@ -1,9 +1,9 @@
 """Find new splits every night and write them to the split list.
 
-Three sources: the company's SEC filings, Massive.com's split reference, and prices as a confirming
-source only (the tape, and in the nightly the price leg's own reading, ``SplitDetector.settle``). A
-split is confirmed only when independent sources agree, otherwise ``needs_review``. A split the operator decided is never touched; a filing the list cannot
-place is listed on the run artifact, never dropped.
+Three sources: SEC filings, Massive.com's split reference, and prices as a confirming source only (the
+tape; in the nightly, ``SplitDetector.settle``). A split is confirmed only when independent sources
+agree, otherwise ``needs_review``. A split the operator decided is never touched; a filing the list
+cannot place is listed on the run artifact, never dropped.
 
     python -m pipeline.detect_splits            # dry run over the basket union
     python -m pipeline.detect_splits --apply

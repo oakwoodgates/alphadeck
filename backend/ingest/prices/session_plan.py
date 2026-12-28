@@ -104,10 +104,10 @@ _NOTE_WORDS = {
 
 @dataclass(frozen=True)
 class SessionOutcome:
-    """One tape's ``session``. ``first`` = the source asked first; ``label``: ``session_pick.LABELS``, ``None`` =
+    """One tape's ``session``. ``first`` = the source asked first; ``label``: ``session_pick.LABELS``, ``None``:
     no price, or a lone bar refused; ``source`` = whose bar it has; ``why`` = the code for no Massive.com bar;
     ``fault`` = a failed Yahoo pull's class name; ``factor`` puts Yahoo's price on Massive.com's scale;
-    ``note``: ``split_undo``'s word on the company, or the condition a split in review fails.
+    ``note``: ``split_undo``'s word, or the condition a split in review fails.
     """
 
     session: date
