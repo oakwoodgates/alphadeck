@@ -2,12 +2,10 @@
 // cites. Never edit by hand. CI runs `--check`.
 window.FLOWCHART_STAMPS = {
   "breakout-to-call": {
-    "state": "stale",
-    "date": "2026-12-25",
+    "state": "verified",
+    "date": "2026-12-28",
     "count": 33,
-    "changed": [
-      "backend/pipeline/daily.py"
-    ]
+    "changed": []
   },
   "call-assembly": {
     "state": "verified",
@@ -16,21 +14,16 @@ window.FLOWCHART_STAMPS = {
     "changed": []
   },
   "companyfacts-xbrl": {
-    "state": "stale",
-    "date": "2026-12-25",
+    "state": "verified",
+    "date": "2026-12-28",
     "count": 54,
-    "changed": [
-      "backend/domain/settings.py",
-      "backend/pipeline/daily.py"
-    ]
+    "changed": []
   },
   "daily-index": {
-    "state": "stale",
-    "date": "2026-12-26",
+    "state": "verified",
+    "date": "2026-12-28",
     "count": 32,
-    "changed": [
-      "backend/pipeline/daily.py"
-    ]
+    "changed": []
   },
   "discovery-to-basket": {
     "state": "verified",
@@ -45,32 +38,22 @@ window.FLOWCHART_STAMPS = {
     "changed": []
   },
   "form-25-and-15": {
-    "state": "stale",
-    "date": "2026-12-25",
+    "state": "verified",
+    "date": "2026-12-28",
     "count": 24,
-    "changed": [
-      "backend/domain/settings.py",
-      "backend/pipeline/cron_run_log.py",
-      "backend/pipeline/daily.py",
-      "backend/pipeline/ingest_thesis.py"
-    ]
+    "changed": []
   },
   "form-4-and-4a": {
-    "state": "stale",
-    "date": "2026-12-26",
+    "state": "verified",
+    "date": "2026-12-28",
     "count": 66,
-    "changed": [
-      "backend/pipeline/daily.py",
-      "backend/pipeline/ingest_thesis.py"
-    ]
+    "changed": []
   },
   "form-8k": {
-    "state": "stale",
-    "date": "2026-12-25",
+    "state": "verified",
+    "date": "2026-12-28",
     "count": 59,
-    "changed": [
-      "backend/pipeline/ingest_thesis.py"
-    ]
+    "changed": []
   },
   "form-nport": {
     "state": "verified",
@@ -79,43 +62,22 @@ window.FLOWCHART_STAMPS = {
     "changed": []
   },
   "monitors-to-admin": {
-    "state": "stale",
-    "date": "2026-12-26",
+    "state": "verified",
+    "date": "2026-12-28",
     "count": 29,
-    "changed": [
-      "backend/pipeline/cron_run_log.py",
-      "backend/pipeline/daily.py",
-      "backend/pipeline/missing_closes.py",
-      "backend/pipeline/tape_crosscheck.py"
-    ]
+    "changed": []
   },
   "nightly-pass": {
-    "state": "stale",
-    "date": "2026-12-25",
+    "state": "verified",
+    "date": "2026-12-28",
     "count": 59,
-    "changed": [
-      "backend/ingest/prices/gap_fill.py",
-      "backend/pipeline/cron_run_log.py",
-      "backend/pipeline/daily.py",
-      "backend/pipeline/ingest_benchmarks.py",
-      "backend/pipeline/ingest_thesis.py",
-      "backend/pipeline/missing_closes.py",
-      "backend/pipeline/tape_crosscheck.py",
-      "backend/pipeline/walk_memo.py"
-    ]
+    "changed": []
   },
   "onboarding": {
-    "state": "stale",
-    "date": "2026-12-26",
+    "state": "verified",
+    "date": "2026-12-28",
     "count": 30,
-    "changed": [
-      "backend/ingest/prices/ingest_security.py",
-      "backend/ingest/prices/source.py",
-      "backend/pipeline/daily.py",
-      "backend/pipeline/ingest_thesis.py",
-      "backend/pipeline/missing_closes.py",
-      "backend/pipeline/walk_memo.py"
-    ]
+    "changed": []
   },
   "periodic-filings": {
     "state": "verified",
@@ -124,12 +86,10 @@ window.FLOWCHART_STAMPS = {
     "changed": []
   },
   "platform-values": {
-    "state": "stale",
-    "date": "2026-12-25",
+    "state": "verified",
+    "date": "2026-12-28",
     "count": 42,
-    "changed": [
-      "backend/pipeline/daily.py"
-    ]
+    "changed": []
   },
   "price-data": {
     "state": "verified",
@@ -138,33 +98,22 @@ window.FLOWCHART_STAMPS = {
     "changed": []
   },
   "product-map": {
-    "state": "stale",
-    "date": "2026-12-26",
+    "state": "verified",
+    "date": "2026-12-28",
     "count": 40,
-    "changed": [
-      "backend/ingest/prices/ingest_security.py",
-      "backend/pipeline/daily.py",
-      "backend/pipeline/ingest_thesis.py"
-    ]
+    "changed": []
   },
   "record-and-push": {
-    "state": "stale",
-    "date": "2026-12-25",
+    "state": "verified",
+    "date": "2026-12-28",
     "count": 13,
-    "changed": [
-      "backend/pipeline/cron_run_log.py",
-      "backend/pipeline/daily.py"
-    ]
+    "changed": []
   },
   "schedule-13d-13g": {
-    "state": "stale",
-    "date": "2026-12-25",
+    "state": "verified",
+    "date": "2026-12-28",
     "count": 34,
-    "changed": [
-      "backend/pipeline/daily.py",
-      "backend/pipeline/ingest_thesis.py",
-      "backend/pipeline/walk_memo.py"
-    ]
+    "changed": []
   },
   "scoreboard": {
     "state": "verified",
@@ -185,12 +134,10 @@ window.FLOWCHART_STAMPS = {
     "changed": []
   },
   "side-flows": {
-    "state": "stale",
-    "date": "2026-12-26",
+    "state": "verified",
+    "date": "2026-12-28",
     "count": 44,
-    "changed": [
-      "backend/pipeline/daily.py"
-    ]
+    "changed": []
   },
   "sign-in-and-workspaces": {
     "state": "verified",
@@ -199,14 +146,10 @@ window.FLOWCHART_STAMPS = {
     "changed": []
   },
   "submissions-json": {
-    "state": "stale",
-    "date": "2026-12-26",
+    "state": "verified",
+    "date": "2026-12-28",
     "count": 40,
-    "changed": [
-      "backend/pipeline/daily.py",
-      "backend/pipeline/ingest_thesis.py",
-      "backend/pipeline/walk_memo.py"
-    ]
+    "changed": []
   },
   "views-and-decisions": {
     "state": "verified",
