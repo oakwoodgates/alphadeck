@@ -13,7 +13,7 @@
 window.FLOWCHART_DATA = {
   verified: {
     date: "2026-12-28",
-    fingerprint: "26e2073af266f0bd",
+    fingerprint: "bffae7c7334af365",
     files: {
       "backend/app/routers/admin.py": "152f878b9305",
       "backend/app/routers/admin_issues.py": "ed5806d79c6b",
@@ -34,14 +34,14 @@ window.FLOWCHART_DATA = {
       "backend/pipeline/cron_steps.py": "591582756d54",
       "backend/pipeline/daily.py": "e487316edfdd",
       "backend/pipeline/daily_job.py": "d428a1e584e0",
-      "backend/pipeline/detect_splits.py": "40edc3bc1a4e",
+      "backend/pipeline/detect_splits.py": "c18ae3816417",
       "backend/pipeline/edgar_coverage.py": "c97aa05a3232",
       "backend/pipeline/flag_inputs.py": "f0bab71aeb18",
       "backend/pipeline/fund_shares_ahead.py": "a7ea737a2e5e",
       "backend/pipeline/ingest_benchmarks.py": "b042be1fc678",
       "backend/pipeline/ingest_fundamentals.py": "cb647e90f6b4",
       "backend/pipeline/ingest_skips.py": "451daf68b855",
-      "backend/pipeline/ingest_thesis.py": "0a57024c1bac",
+      "backend/pipeline/ingest_thesis.py": "c93437e3f803",
       "backend/pipeline/insider_amendment_scan.py": "5817926fc90d",
       "backend/pipeline/insider_hold_scan.py": "d8fdc53d907d",
       "backend/pipeline/massive_evidence.py": "0422bcde5288",
@@ -474,7 +474,7 @@ window.FLOWCHART_DATA = {
       sub: "SplitDetector.start",
       summary: "The pass's one Massive.com split-reference request; each company is then checked inside its own ingest, after its 8-K leg and before its price leg.",
       details: [
-        "Fail-open: off, failed or uncached is a status on the outcome and one report line.",
+        "Fail-open: off, failed or uncached is a status on the outcome and one report line.", "While `price_session_source` is `massive`, a company's price leg can hand the detector what its prices show, and the detector confirms a split still in review (`SplitDetector.settle`), in the price leg's transaction.",
         "Detail: the `price-data` chart, stage 2."
       ],
       invariants: [],

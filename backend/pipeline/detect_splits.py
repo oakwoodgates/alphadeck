@@ -1,9 +1,9 @@
 """Find new splits every night and write them to the split list.
 
-Three sources: the company's SEC filings, Massive.com's split reference, and the price tape as a
-confirming source only. A split is confirmed only when two independent sources agree exactly,
-otherwise ``needs_review``. A split the operator decided is never touched; a filing the list cannot
-place is listed on the run artifact, never dropped.
+Three sources: SEC filings, Massive.com's split reference, and prices as a confirming source only (the
+tape; in the nightly, ``SplitDetector.settle``). A split is confirmed only when independent sources
+agree, otherwise ``needs_review``. A split the operator decided is never touched; a filing the list
+cannot place is listed on the run artifact, never dropped.
 
     python -m pipeline.detect_splits            # dry run over the basket union
     python -m pipeline.detect_splits --apply
@@ -50,8 +50,10 @@ from domain.splits import (
     STATUS_NEEDS_REVIEW,
     STATUS_REJECTED,
     STEP_WINDOW_SESSIONS,
+    VIA_YAHOO_PRICE,
     Bracket,
     PolygonEvidence,
+    RebaseEvidence,
     SecEvidence,
     SplitDecision,
     TapeEvidence,
@@ -68,6 +70,7 @@ from domain.splits import (
     superseded_said,
     supersedes,
     window_sessions,
+    with_rebase,
     with_tape,
 )
 from ingest import CacheMiss
@@ -79,6 +82,7 @@ from pipeline.backfill_splits import (
     SecReader,
     _conflicting,
     _group,
+    _window,
     calloff_demote_forms,
     confirmed_of,
     confirmed_splits,
@@ -123,6 +127,8 @@ KEPT = "kept"
 CALLED_OFF = "called off"
 # why one gets it when Massive.com stops listing it (``plan_against``'s ``withdrawn``)
 VENDOR_WITHDRAWN = "withdrawn by Massive.com"
+# only the note's wording differs (another path phrased the same evidence): not a version
+SAME_EVIDENCE = "same evidence"
 # a demoted split stands until the steward decides: no system run versions it again
 DEMOTED_STANDS = "demoted: the steward's to decide"
 # How many complete Massive.com pulls in a row must leave out a listed split's row before it counts
@@ -394,6 +400,11 @@ class SecurityDetection:
     # every filing the check read, once each (``_read_once``): what the demote matches after the
     # late decide
     read: list[SecEvidence] = field(default_factory=list)
+    # is the company's filing index readable (or has it no SEC side)?
+    indexed: bool = True
+    # the first sessions where one source contradicts itself: Massive.com rows of different ratios on one
+    # date, or SEC filings restating their own date
+    unsettled: set[date] = field(default_factory=set)
 
 
 # an abstain that is no news: a filing restating a PAST split or with no ratio at all
@@ -485,6 +496,8 @@ def detect_security(
                 states_ratio(s.calloff, group[0].split_from, group[0].split_to) for s in g.read
             )
         )
+        if len(group) > 1 and _conflicting(group):
+            out.unsettled.add(d.effective_date)
         if d.status == STATUS_NEEDS_REVIEW and settled_alone:
             d = with_tape(
                 d,
@@ -503,6 +516,7 @@ def detect_security(
     out.filings_read = sum(1 for a in seen if reader.evidence[a] is not None)
     out.filings_unread = sum(1 for a in seen if reader.evidence[a] is None)
     out.read = _read_once(reader)
+    out.indexed = not m.cik or reader.submissions.get(m.cik) is not None
     # the newest filing wins (``domain.splits.current``): a filing a later one supersedes is no candidate, and the
     # candidate that superseded it names it on its note
     live = current(read)
@@ -513,6 +527,8 @@ def detect_security(
         said = superseded_said([*g, *(s for s in gone if any(supersedes(t, s) for t in g))])
         if said:
             d = replace(d, note=d.note + said)
+        if restated(g, restate_days=restate_days):
+            out.unsettled.add(d.effective_date)
         # the tape never picks between the company's own dates (``restated``: never true at 0)
         if d.effective_date <= asof and not restated(g, restate_days=restate_days):
             d = with_tape(
@@ -587,6 +603,8 @@ def _sources(d: SplitDecision) -> str:
         parts.append(d.sec.form)
     if d.polygon is not None:
         parts.append("Massive.com")
+    if via == VIA_YAHOO_PRICE:
+        parts.append("Yahoo + price")
     return " + ".join(parts) or "no source"
 
 
@@ -750,8 +768,7 @@ def plan_against(
             if _material(d, v):
                 out.append(Planned(detection.member, d, v, APPEND, "updated"))
             else:
-                # only the note's wording differs (another path phrased the same evidence): not a version
-                out.append(Planned(detection.member, d, v, UNCHANGED, "same evidence"))
+                out.append(Planned(detection.member, d, v, UNCHANGED, SAME_EVIDENCE))
         elif _same_values(d, v):
             # tonight's (narrower) evidence states what the list already holds: nothing to tell
             out.append(Planned(detection.member, d, v, UNCHANGED, why))
@@ -919,6 +936,21 @@ class Detected:
         }.get(self.status, self.status)
         again = f"; {self.verb}" if self.verb in ("updated", CALLED_OFF, VENDOR_WITHDRAWN) else ""
         return f"{who} {self.label} {what} ({self.sources}{again})"
+
+
+def _detected(sec: Any, d: SplitDecision, verb: str) -> Detected:
+    return Detected(
+        security_id=sec.id,
+        ticker=sec.ticker,
+        key_date=d.key_date,
+        effective_date=d.effective_date,
+        label=ratio_label(d.ratio_from, d.ratio_to),
+        status=d.status,
+        confirmed_via=d.confirmed_via,
+        sources=_sources(d),
+        verb=verb,
+        note=d.note[:600],
+    )
 
 
 @dataclass(frozen=True)
@@ -1109,6 +1141,48 @@ def called_off_splits(
     return sorted(out, key=lambda x: (x.ticker or "", str(x.security_id), x.key_date))
 
 
+@dataclass(frozen=True)
+class Reviewable:
+    """A listed split still in review after tonight's check, with what ``SplitDetector.settle`` weighs.
+    ``filings`` = those filed in its window."""
+
+    decision: SplitDecision
+    filings: tuple[SecEvidence, ...]
+    called_off: bool
+    unread: bool
+
+
+def reviewable(det: SecurityDetection, p: Planned, *, asof: date) -> Reviewable | None:
+    """What the price leg may still confirm of plan ``p`` tonight; ``None`` = never: its first session is ahead, a
+    person or a demote decided it, a source is missing tonight or contradicts itself."""
+    d, v = p.decision, p.stored
+    if (
+        d.status != STATUS_NEEDS_REVIEW
+        or p.demoted is not None
+        or d.effective_date > asof
+        or d.effective_date in det.unsettled
+        or not (p.action == APPEND or (p.action == UNCHANGED and p.reason in ("", SAME_EVIDENCE)))
+        or (
+            v is not None
+            and (v.author not in (AUTHOR_BACKFILL, AUTHOR_DETECT) or v.action == ACTION_DEMOTE)
+        )
+    ):
+        return None
+    lo, hi = _window(d.effective_date)
+    filings = tuple(s for s in det.read if lo <= s.filed <= hi)
+    return Reviewable(
+        d,
+        filings,
+        # a call-off stating another ratio is another plan's
+        called_off=any(
+            s.calloff is not None
+            and (not s.calloff.has_ratio or states_ratio(s.calloff, d.ratio_from, d.ratio_to))
+            for s in filings
+        ),
+        unread=det.filings_unread > 0 or not det.indexed,
+    )
+
+
 @dataclass
 class SplitDetection:
     """One pass's detection outcome — what rides the run artifact (``payload``) and the report (one line)."""
@@ -1293,6 +1367,10 @@ class SplitDetector:
         self.calloff_demote_forms = calloff_demote_forms()
         self.planned: list[Planned] = []
         self.detections: list[SecurityDetection] = []
+        # per listed version still in review, what the price leg's evidence may settle (``settle``)
+        self._reviewable: dict[UUID, Reviewable] = {}
+        # confirmed by ``settle`` in a price leg not committed yet
+        self._settled: dict[UUID, list[Detected]] = defaultdict(list)
         # the filings read without some of their parts
         self.left_out: list[Skip] = []
 
@@ -1484,12 +1562,15 @@ class SplitDetector:
                             "tonight": p.decision.note[:400],
                         }
                     )
+            for p in plan:
+                if p.action == UNCHANGED and p.stored is not None:
+                    self._keep(det, p, p.stored.id)
             todo = [p for p in plan if p.action == APPEND]
             if not self.apply or not todo:
                 return 0
             before = _count(conn, tenant_id, sec.id)
             for p in todo:
-                split_repo.append_version(
+                v = split_repo.append_version(
                     conn,
                     tenant_id=tenant_id,
                     security_id=sec.id,
@@ -1498,27 +1579,14 @@ class SplitDetector:
                     action=p.version_action,
                     author=AUTHOR_DETECT,
                 )
+                self._keep(det, p, v.id)
             after = _count(conn, tenant_id, sec.id)
             if after - before != len(todo):
                 raise RuntimeError(
                     f"the split list grew by {after - before} rows for {sec.ticker}, the plan was {len(todo)}"
                 )
             for p in todo:
-                d = p.decision
-                self.result.appended.append(
-                    Detected(
-                        security_id=sec.id,
-                        ticker=sec.ticker,
-                        key_date=d.key_date,
-                        effective_date=d.effective_date,
-                        label=ratio_label(d.ratio_from, d.ratio_to),
-                        status=d.status,
-                        confirmed_via=d.confirmed_via,
-                        sources=_sources(d),
-                        verb=p.reason,
-                        note=d.note[:600],
-                    )
-                )
+                self.result.appended.append(_detected(sec, p.decision, p.reason))
             return len(todo)
         finally:
             # also when the check raised: a filing's reading is kept on disk and reports nothing again
@@ -1526,6 +1594,45 @@ class SplitDetector:
             if self.apply:  # a dry run prints them
                 ops_issue.report_filings(reader.skips)
             self.result.duration_s += perf_counter() - t0
+
+    def _keep(self, det: SecurityDetection, p: Planned, version_id: UUID) -> None:
+        r = reviewable(det, p, asof=self.asof)
+        if r is not None:
+            self._reviewable[version_id] = r
+
+    def settle(
+        self, conn: psycopg.Connection, sec: Any, version_id: UUID, seen: RebaseEvidence
+    ) -> tuple[bool, str | None]:
+        """The price leg's evidence on listed version ``version_id``: ``domain.splits.with_rebase``, and the one write
+        when it confirms. ``(confirmed, the first condition that failed)``; ``(False, None)`` = not this rule's to
+        decide. In the price leg's transaction: the caller then calls ``landed`` or rolls back.
+        """
+        r = self._reviewable.get(version_id)
+        if not self.apply or r is None:
+            return False, None
+        d, why = with_rebase(r.decision, seen, r.filings, called_off=r.called_off, unread=r.unread)
+        if why is not None:
+            return False, why
+        v = split_repo.locked_if_newest(conn, version_id, tenant_id=sec.tenant_id)
+        if v is None:
+            return False, None
+        split_repo.append_version(
+            conn,
+            tenant_id=v.tenant_id,
+            security_id=v.security_id,
+            key_date=v.key_date,
+            values=decision_values(d),
+            action=ACTION_DETECT,
+            author=AUTHOR_DETECT,
+        )
+        self._settled[sec.id].append(_detected(sec, d, "updated"))
+        return True, None
+
+    def landed(self, sec: Any, *, committed: bool = True) -> None:
+        """The price leg ended: what ``settle`` confirmed in it is on the record, or was rolled back."""
+        done = self._settled.pop(sec.id, [])
+        if committed:
+            self.result.appended.extend(done)
 
     def fault(self, sec: Any, exc: BaseException) -> None:
         """Record a check that raised (the caller rolled it back): on the artifact and the report, never a name

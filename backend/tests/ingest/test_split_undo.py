@@ -229,7 +229,10 @@ def test_a_split_under_three_waits_for_yahoo(db, sec, source, frm, to, moves):  
         assert _on(_tape(db, sec), k) == want[d]
 
 
-# --- a split the list does not trust yet (``traded_untrusted``) -----------------------------------------------
+# --- a split the list does not trust yet -----------------------------------------------
+
+
+STAYS = "a listed split has traded and still needs review, so its price step stays in the stored history"
 
 
 @ratios
@@ -242,9 +245,7 @@ def test_needs_review_keeps_the_real_step_until_confirmed(db, sec, source, frm, 
         got = _run(db, sec, d, k, moved=True)
         assert (got.session.label, got.session.source, got.reversioned) == (AGREED, M, 0)
         assert _on(_tape(db, sec), k) == "old"
-        assert _held_rows(got, sec) == [
-            "a listed split has traded and still needs review: its price step stays in the stored history"
-        ]
+        assert _held_rows(got, sec) == [STAYS]
         assert (_call_side(db, sec, d) is not None) == (max(k, 1 / k) >= 3)
     _waiting(db, sec, FRI, frm, to, "confirmed")
     got = _run(db, sec, TUE, k, moved=True)
@@ -252,12 +253,14 @@ def test_needs_review_keeps_the_real_step_until_confirmed(db, sec, source, frm, 
     assert got.split_refused == () and _held_rows(got, sec) == []
 
 
-def test_needs_review_is_quiet_while_yahoo_has_not_moved(db, sec, source):  # noqa: F811
+def test_needs_review_is_told_while_its_step_stands_though_yahoo_has_not_moved(
+    db, sec, source  # noqa: F811
+):
     _start(db, sec, source)
     _waiting(db, sec, FRI, 10, 1, "needs_review")
     for d in NIGHTS:
         got = _run(db, sec, d, 10.0, moved=False)
-        assert (got.session.label, _held_rows(got, sec)) == (AGREED, [])
+        assert (got.session.label, _held_rows(got, sec)) == (AGREED, [] if d == THU else [STAYS])
 
 
 @ratios
@@ -290,19 +293,6 @@ def test_a_split_that_traded_early_moves_once_the_list_has_its_date(db, sec, sou
     _dated(db, sec, FRI, THU)
     got = _run(db, sec, MON, k, moved=True, first=THU)
     assert got.split_refused == () and _on(_tape(db, sec), k, first=THU) == "new"
-
-
-def test_the_open_choice_is_one_function(db, sec, source, monkeypatch):  # noqa: F811
-    """Returning the split from ``traded_untrusted`` moves the whole company, protected bars too."""
-    k = 10.0
-    _start(db, sec, source)
-    _waiting(db, sec, FRI, 10, 1, "needs_review")
-    _run(db, sec, THU, k, moved=True)
-    now = su.traded_untrusted
-    monkeypatch.setattr(su, "traded_untrusted", lambda s, first: (now(s, first)[0], s))
-    got = _run(db, sec, FRI, k, moved=True)
-    assert got.split_refused == () and _on(_tape(db, sec), k) == "new"
-    assert _call_side(db, sec, FRI) is None
 
 
 # --- what is not undone ---------------------------------------------------------------------------------------

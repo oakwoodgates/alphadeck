@@ -415,6 +415,19 @@ def _current(conn: psycopg.Connection, version_id: UUID, *, tenant_id: UUID) -> 
     return v
 
 
+def locked_if_newest(
+    conn: psycopg.Connection, version_id: UUID, *, tenant_id: UUID
+) -> SplitVersion | None:
+    """The split at ``version_id``, locked until the transaction ends; ``None`` when a newer version exists."""
+    try:
+        return _current(conn, version_id, tenant_id=tenant_id)
+    except (
+        SplitConflict,
+        LookupError,
+    ):  # quiet: someone decided since; the caller says why it waits
+        return None
+
+
 def _carry(v: SplitVersion, **changes: Any) -> dict[str, Any]:
     """``v``'s content and evidence (its Massive.com label rides every verb), with ``changes`` applied."""
     vals = {c: getattr(v, c) for c in (*CONTENT_COLUMNS, *EVIDENCE_COLUMNS)}

@@ -13,7 +13,7 @@
 window.FLOWCHART_DATA = {
   verified: {
     date: "2026-12-28",
-    fingerprint: "12e3f956fb81dfcf",
+    fingerprint: "9e1c500c63ed694f",
     files: {
       "backend/app/deps.py": "32b0df9e01a8",
       "backend/dashboards/filings.py": "ca12f7fd64ad",
@@ -40,11 +40,11 @@ window.FLOWCHART_DATA = {
       "backend/pipeline/backfill_predecessor_filings.py": "2b485766a78f",
       "backend/pipeline/backfill_splits.py": "32be1f757517",
       "backend/pipeline/daily.py": "e487316edfdd",
-      "backend/pipeline/detect_splits.py": "40edc3bc1a4e",
+      "backend/pipeline/detect_splits.py": "c18ae3816417",
       "backend/pipeline/edgar_coverage.py": "c97aa05a3232",
       "backend/pipeline/fetch_ahead.py": "981c7df5d5dd",
       "backend/pipeline/ingest_fundamentals.py": "cb647e90f6b4",
-      "backend/pipeline/ingest_thesis.py": "0a57024c1bac",
+      "backend/pipeline/ingest_thesis.py": "c93437e3f803",
       "backend/pipeline/onboarding.py": "620e0736cbb7",
       "backend/pipeline/rename_probe.py": "8a1fef44a48f",
       "backend/pipeline/tape_health.py": "e99bd2035003",
@@ -303,7 +303,7 @@ window.FLOWCHART_DATA = {
     {
       id: "L_SPLITS", stage: "S3", kind: "process", x: 950, y: 1218, w: 264, h: 86,
       kicker: "SPLIT DETECTION · PRE-PRICE", title: "Split Filings Enumeration", sub: "SecReader.index -> 6-K, Reg A & wide forms",
-      summary: "Nightly only (`pipeline/daily.py` passes a `SplitDetector`; other walks pass none). Runs in `_ingest_one` right after the filing-index leg and BEFORE the price leg so a split confirmed today is in force before EOD bars normalize. `SecReader.index` reads the current CIK's submissions once per company check; predecessor CIKs are not read here.",
+      summary: "Nightly only (`pipeline/daily.py` passes a `SplitDetector`; other walks pass none). Runs in `_ingest_one` right after the filing-index leg and BEFORE the price leg so a split confirmed today is in force before EOD bars normalize (the price leg can confirm one more through `SplitDetector.settle`, the price-data chart). `SecReader.index` reads the current CIK's submissions once per company check; predecessor CIKs are not read here.",
       details: [
         "Enumerates `SEC_FORMS` from `filings.recent` (`6-K`, `6-K/A`, Reg A `1-A`/`1-A/A`/`1-A POS`/`1-U`, and `8-K`/`8-K/A` with a split item or unresolved items) alongside the stored 8-Ks with a split item (`SPLIT_8K_ITEMS`).",
         "The targeted wide forms (`WIDE_FORMS`: periodic reports, ADR registrations, prospectuses) are read only for a split whose window holds no agreeing filing, never for every company.",

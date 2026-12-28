@@ -1036,7 +1036,8 @@ export function SplitList() {
             </ul>
             <div className="adm-sub">
               A split is confirmed on its own only when two independent sources agree on it (the SEC filing and
-              Massive.com exactly, or either one with the price tape). Confirmed splits are read by the price loader, the
+              Massive.com exactly, either one with the price tape, or either one with Yahoo's adjusted history and
+              Massive.com's price together). Confirmed splits are read by the price loader, the
               insider price screen and the market cap, and a confirmed split lifts the split-night hold on that
               company's price triggers. A confirmed split can be revoked and a rejected one restored. When neither
               source states the split right, confirm it with the values from a document you cite; the stored tape is

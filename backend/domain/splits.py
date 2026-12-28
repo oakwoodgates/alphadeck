@@ -588,11 +588,13 @@ def distribution_reason(
 
 VIA_SEC_TAPE = "auto:sec+tape"
 VIA_POLYGON_TAPE = "auto:polygon+tape"
-AUTO_VIAS = (VIA_AUTO, VIA_SEC_TAPE, VIA_POLYGON_TAPE)
+VIA_YAHOO_PRICE = "auto:yahoo+price"
+AUTO_VIAS = (VIA_AUTO, VIA_SEC_TAPE, VIA_POLYGON_TAPE, VIA_YAHOO_PRICE)
 AUTO_VIA_LABELS = {
     VIA_AUTO: "auto: SEC + Massive.com",
     VIA_SEC_TAPE: "auto: SEC + tape",
     VIA_POLYGON_TAPE: "auto: Massive.com + tape",
+    VIA_YAHOO_PRICE: "auto: Yahoo + price",
 }
 
 # THE TAPE TOLERANCE, read on each bar's FIRST-SERVED version (what the vendor served the night it
@@ -729,6 +731,93 @@ def with_tape(d: SplitDecision, tape: TapeEvidence | None) -> SplitDecision:
         status=STATUS_CONFIRMED,
         confirmed_via=via,
         note=f"{note} The tape confirms {src} first session and ratio.",
+    )
+
+
+# --- a split Yahoo's history and Massive.com's price both show
+#
+# The price leg sees two things the list cannot: whether Yahoo moved its history by the listed ratio,
+# and Massive.com's as-traded price across the first session. A crash moves no history, so unlike the
+# tape rule this one also confirms a forward split.
+
+# the first condition that failed (``with_rebase``)
+REBASE_NOT_MOVED = "yahoo_not_moved"
+REBASE_NO_PRICE = "no_massive_price"
+REBASE_NO_STEP = "price_did_not_step"
+REBASE_TOO_SMALL = "ratio_too_small"
+REBASE_SEC_DIFFERS = "sec_ratio_differs"
+REBASE_CALLED_OFF = "called_off"
+REBASE_UNREAD = "filing_unread"
+
+
+@dataclass(frozen=True)
+class RebaseEvidence:
+    """What the price leg saw around a listed split. ``moved`` = Yahoo's closes before it stand the exact
+    factor from the stored ones. ``prior_close`` = the last stored close before the split; ``close`` = Massive.com's
+    as-traded close on ``session``, ``None`` when it has none."""
+
+    session: date
+    moved: bool
+    prior: date
+    prior_close: float
+    close: float | None
+
+
+def steps_by(step: float, k: Fraction | float) -> bool:
+    """Is a close-to-close ``step`` about the factor ``k``: within ``TAPE_TOLERANCE`` of it, and nearer it
+    than 1?"""
+    kf = float(k)
+    if step <= 0 or kf <= 0:
+        return False
+    off = abs(math.log(step / kf))
+    return off <= TAPE_TOLERANCE and off < abs(math.log(step))
+
+
+def with_rebase(
+    d: SplitDecision,
+    seen: RebaseEvidence,
+    filings: Sequence[SecEvidence],
+    *,
+    called_off: bool,
+    unread: bool,
+) -> tuple[SplitDecision, str | None]:
+    """Confirm needs-review decision ``d`` when Yahoo's history moved by its ratio, Massive.com's price stepped by about
+    it on its listed first session, and no filing in its window (``filings``) states another ratio, calls it off
+    or is unread. Else ``d`` unchanged and the first condition that failed. The listed date and ratio are kept.
+    """
+    k = price_factor(d.ratio_from, d.ratio_to)
+    why = None
+    if not seen.moved:
+        why = REBASE_NOT_MOVED
+    elif seen.close is None or seen.session != d.effective_date:
+        why = REBASE_NO_PRICE
+    elif not steps_by(seen.close / seen.prior_close, k):
+        why = REBASE_NO_STEP
+    elif not tape_can_tell(k):
+        why = REBASE_TOO_SMALL
+    elif any(
+        s.has_ratio and not same_ratio(s.ratio_from, s.ratio_to, d.ratio_from, d.ratio_to)  # type: ignore[arg-type]
+        for s in current(filings)
+    ):
+        why = REBASE_SEC_DIFFERS
+    elif called_off:
+        why = REBASE_CALLED_OFF
+    elif unread:
+        why = REBASE_UNREAD
+    if why is not None or d.status != STATUS_NEEDS_REVIEW:
+        return d, why
+    return (
+        replace(
+            d,
+            status=STATUS_CONFIRMED,
+            confirmed_via=VIA_YAHOO_PRICE,
+            note=(
+                f"{d.note} Yahoo moved its history by the listed ratio, and Massive.com's close stepped "
+                f"x{seen.close / seen.prior_close:.3g} from {seen.prior.isoformat()} to "  # type: ignore[operator]
+                f"{seen.session.isoformat()}: confirmed."
+            ),
+        ),
+        None,
     )
 
 

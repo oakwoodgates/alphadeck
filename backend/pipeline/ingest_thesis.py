@@ -1129,6 +1129,7 @@ def _ingest_one(
             source=source,
             now=now,
             gap_source=gap_source,
+            settle=split_detector.settle if split_detector is not None else None,
         )
         px_appended, px_reversioned, px_withheld, px_held = (
             bars.appended,
@@ -1148,11 +1149,15 @@ def _ingest_one(
         px_fill_deferred, px_fill_error = bars.fill_deferred, bars.fill_error
         px_answer = bars.answer
         conn.commit()
+        if split_detector is not None:
+            split_detector.landed(sec)
         px_reread = bars.reread
         px_version_rows, px_session = bars.version_rows, bars.session
         skips.extend(price_skips(bars, sec))
     except Exception as e:  # noqa: BLE001
         conn.rollback()
+        if split_detector is not None:
+            split_detector.landed(sec, committed=False)
         errs.append(f"price: {e}")
         leg_errs.append(("price", str(e)))
         px_not_found = _is_not_found(e)  # a FACT (the vendor 404'd), judged in pipeline.daily

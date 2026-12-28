@@ -13,7 +13,7 @@
 window.FLOWCHART_DATA = {
   verified: {
     date: "2026-12-28",
-    fingerprint: "66712d14c17b06a4",
+    fingerprint: "797f9c32e1b91344",
     files: {
       "backend/app/routers/admin_price_feed.py": "1ce77740a7b2",
       "backend/app/routers/admin_splits.py": "4cac06e3cfdf",
@@ -34,7 +34,7 @@ window.FLOWCHART_DATA = {
       "backend/domain/edgar_forms.py": "bff7acf28266",
       "backend/domain/enums.py": "17f7332e87be",
       "backend/domain/split_calloffs.py": "352bc326a475",
-      "backend/domain/splits.py": "4025ad10d40d",
+      "backend/domain/splits.py": "4087bf764912",
       "backend/gardener/detectors.py": "f356263a9a26",
       "backend/ingest/edgar/acceptance.py": "5d7597cbc941",
       "backend/ingest/edgar/client.py": "295e18489286",
@@ -49,9 +49,9 @@ window.FLOWCHART_DATA = {
       "backend/notify/__init__.py": "4cbdd060d400",
       "backend/pipeline/backfill_predecessor_filings.py": "2b485766a78f",
       "backend/pipeline/backfill_splits.py": "32be1f757517",
-      "backend/pipeline/detect_splits.py": "40edc3bc1a4e",
+      "backend/pipeline/detect_splits.py": "c18ae3816417",
       "backend/pipeline/fetch_ahead.py": "981c7df5d5dd",
-      "backend/pipeline/ingest_thesis.py": "0a57024c1bac",
+      "backend/pipeline/ingest_thesis.py": "c93437e3f803",
       "backend/pipeline/onboarding.py": "620e0736cbb7",
       "backend/pipeline/rename_probe.py": "8a1fef44a48f",
       "backend/pipeline/repair_filing_dates.py": "c24b0a04ed32",
@@ -66,7 +66,7 @@ window.FLOWCHART_DATA = {
       "backend/replay/key1.py": "4acf9b20e9b0",
       "backend/replay/run.py": "ad187c20f50e",
       "backend/repositories/predecessor_link_repo.py": "03e01c85fdd0",
-      "backend/repositories/split_repo.py": "2f77672c481c",
+      "backend/repositories/split_repo.py": "d570fbe21ec0",
       "backend/scoreboard/overlays.py": "ad5d3cd6b89b",
       "backend/securities/cik_lineage.py": "cfe27837ce39",
       "backend/signals/common.py": "3791dab9f4ab",
@@ -495,7 +495,7 @@ window.FLOWCHART_DATA = {
     {
       id: "SP_DEC", stage: "S4", kind: "decision", x: 600, y: 2066, w: 344, h: 80,
       kicker: "DECISION · TWO-SOURCE RULE", title: "Two-Source Exact Agreement?", sub: "decide() · with_tape() · refuse_called_off()",
-      summary: "Auto-confirms ONLY when two independent sources agree on the exact ratio (as fractions) and first session (exact for `trading` dates; within `SESSION_TOLERANCE` for `legal` dates), and no call-off demotes it.",
+      summary: "Auto-confirms when two independent sources agree on the exact ratio (as fractions) and first session (exact for `trading` dates; within `SESSION_TOLERANCE` for `legal` dates), and no call-off demotes it. One source with prices can also confirm: the tape rule, and in the nightly the price leg's reading (`auto:yahoo+price`, the price-data chart).",
       details: [
         "SEC only (the 8-K and no Massive.com row): `decide_sec_only` always lands `needs_review`. Once its first session has passed, the tape may confirm it (`auto:sec+tape`) only when the filing states the first TRADING session, the close steps by about the split's factor on exactly that session with volume moving the other way, the split is a reverse one, and the company has not restated the date (`with_tape`, `tape_agreement`, `pipeline/detect_splits.py`). Otherwise it waits on the steward on Admin Splits.",
         "Newer filings supersede earlier ones (`domain.splits.current` / `supersedes`). Late 8-Ks arriving after Massive.com's 30-day pull still match the stored Massive.com row (`plan_against`).",
@@ -508,7 +508,7 @@ window.FLOWCHART_DATA = {
     {
       id: "SP_CONF", stage: "S4", kind: "store", x: 92, y: 2066, w: 324, h: 80,
       kicker: "APPEND-ONLY SPLIT LIST", title: "Confirmed / Announced", sub: "security_split · applied by price leg tonight",
-      summary: "Appends `status='confirmed'` (`effective_date <= asof`) or `'announced'` (future session) with `confirmed_via` (`auto:sec+polygon`, `auto:sec+tape`, or `auto:polygon+tape`) to `security_split` (`no_update` + `no_delete`).",
+      summary: "Appends `status='confirmed'` (`effective_date <= asof`) or `'announced'` (future session) with `confirmed_via` (`auto:sec+polygon`, `auto:sec+tape`, `auto:polygon+tape`, or `auto:yahoo+price` from the nightly's price leg) to `security_split` (`no_update` + `no_delete`).",
       details: [
         "Runs BEFORE the price leg in `_ingest_one` so confirmed splits rescale pre-split bars on night one, inform insider price screens (`tape_scale`), adjust market cap, and lift the split-night hold.",
         "This is where a split 8-K reaches a call: never as a signal of its own, only through the bars every price-path detector reads and the split-night hold (`docs/CALL_LOGIC.md` section 2b)."
@@ -717,7 +717,7 @@ window.FLOWCHART_DATA = {
     { stage: "Succession", name: "Predecessor-link relevance", cond: "Unlinked successor: age, prior `PERIODIC_FORMS`, `EXIT_FORMS` / `CARRY_ON_FORMS`, or steward ack", out: "`wrong_direction` stays loud (`recommended=None`); `stale_report`, `own_history`, or acked rows move to Admin quiet fold; owed new rows page once", dial: "Settings.predecessor_link_relevance_days", node: "D_REL" },
     { stage: "Splits", name: "Split extraction screen", cond: "`screen_of`: 8-K items `3.03`/`5.03` or `NULL`, or a 6-K; `7.01`/`8.01` catch-all 8-K; any other form", out: "Restatement screen (`extract_split_screened`); catch-all -> `extract_split(filed=...)`; any other form (Reg A, a stored succession report) -> no screen; all know `known_for` confirmed splits", dial: "Fixed (HISTORICAL_GAP_DAYS)", node: "SP_SEL" },
     { stage: "Splits", name: "Call-off & abstain screen", cond: "`split_calloff.read_sentence` matches, or 0 / >1 operative ratios", out: "Abstains (`CALLED_OFF` / unplaced on artifact); blocks tape confirm for stated ratio; warns/demotes listed splits under call-off rule", dial: "Settings.split_calloff_*", node: "SP_CO" },
-    { stage: "Splits", name: "Two-source split match & demote", cond: "Exact ratio + session match across 2 independent sources, not called off or withdrawn", out: "`confirmed` (`<= asof`) or `announced` (future); single source, disagreement, or demote -> `needs_review` on Admin Splits (the tape may still confirm a past SEC-only reverse split that states its trading session, `auto:sec+tape`); small vendor-only forward splits auto-set-aside", dial: "Settings.split_distribution_*, split_sec_restate_days, split_legal_date_next_session, split_calloff_demote", node: "SP_DEC" }
+    { stage: "Splits", name: "Two-source split match & demote", cond: "Exact ratio + session match across 2 independent sources, not called off or withdrawn", out: "`confirmed` (`<= asof`) or `announced` (future); single source, disagreement, or demote -> `needs_review` on Admin Splits (the tape may still confirm a past SEC-only reverse split that states its trading session, `auto:sec+tape`; while `price_session_source` is `massive` the nightly's price leg may confirm one Yahoo's history and Massive.com's price both show, `auto:yahoo+price`, the price-data chart); small vendor-only forward splits auto-set-aside", dial: "Settings.split_distribution_*, split_sec_restate_days, split_legal_date_next_session, split_calloff_demote", node: "SP_DEC" }
   ],
   codeRows: [
     { resp: "8-K family form constants", mod: "backend/domain/edgar_forms.py", sym: "ORDINARY_8K_FORMS, SUCCESSION_8K_FORMS, CORPORATE_EVENT_FORMS, is_succession_8k", node: "E3" },
