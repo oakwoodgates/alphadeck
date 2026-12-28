@@ -16,6 +16,7 @@ from datetime import date, datetime, time, timedelta, timezone
 from decimal import Decimal
 from pathlib import Path
 
+import httpx
 import pytest
 
 from db.session import DEFAULT_TENANT_ID, connect
@@ -53,8 +54,22 @@ def _night(d: date) -> datetime:
     return datetime.combine(d, time(22, 30), tzinfo=EST)
 
 
-def _yahoo(session: date):
+def _failed(status: int) -> Exception:
+    req = httpx.Request("GET", "https://example.invalid/chart")
+    return httpx.HTTPStatusError(
+        f"{status}", request=req, response=httpx.Response(status, request=req)
+    )
+
+
+# one night Yahoo's pull fails: a server error, no such symbol, and a benchmark's timeout
+FAILED_NIGHT = date(2026, 12, 18)
+FAULTS = {AGREE: _failed(500), APART: _failed(404), "SPY": httpx.ReadTimeout("timed out")}
+
+
+def _yahoo(session: date, faults: dict[str, Exception] | None = None):
     def chart(tk: str):
+        if faults and tk in faults:
+            raise faults[tk]
         days = [d for d in DAYS if d <= session]
         closes, vols = {d: 10.0 for d in days}, {d: 1000 for d in days}
         if tk in (QUOTE, BLANK):
@@ -144,14 +159,14 @@ def _seed(db) -> uuid.UUID:
     return tid
 
 
-def _pass(db, monkeypatch, tid, session, docs) -> dict:
+def _pass(db, monkeypatch, tid, session, docs, faults=None) -> dict:
     """One night: the file and its re-read, the benchmark leg, the walk, the two monitors. What it said."""
     src = _Massive()
     grouped = tc.fetch_grouped(asof=session, allow_live=True, source=src, clock=lambda: 0.0)
     reread = tc.fetch_reread(asof=session, allow_live=True, source=src, clock=lambda: 0.0)
     monkeypatch.setattr(gf, "default_bar_source", lambda: src)
     gap = daily.build_gap_source(grouped, allow_live=True, reread=reread)
-    prices = _FakePriceSource(_yahoo(session))
+    prices = _FakePriceSource(_yahoo(session, faults))
     bench = ingest_benchmarks(
         db, force_refresh=True, source=prices, now=_night(session), gap_source=gap
     )
@@ -277,8 +292,9 @@ def _plain(v, name):
     return repr(v)
 
 
+@pytest.mark.parametrize("failed", [False, True], ids=["every_pull", "a_failed_night"])
 @pytest.mark.parametrize("protect", [False, True], ids=["protect_off", "protect_on"])
-def test_yahoo_as_the_source_changes_nothing(db, monkeypatch, tmp_path, protect):
+def test_yahoo_as_the_source_changes_nothing(db, monkeypatch, tmp_path, protect, failed):
     monkeypatch.setattr(isec, "PROVENANCE_DIR", tmp_path)
     monkeypatch.setattr(IT, "fetch_submissions", lambda client, cik: _subs([]))
     monkeypatch.setenv("ALPHADECK_PRICE_PROTECT_MASSIVE", str(protect).lower())
@@ -287,7 +303,10 @@ def test_yahoo_as_the_source_changes_nothing(db, monkeypatch, tmp_path, protect)
     try:
         tid = _seed(db)
         docs: list[dict] = []
-        said = [_pass(db, monkeypatch, tid, n, docs) for n in [*NIGHTS, NIGHTS[-1]]]
+        said = [
+            _pass(db, monkeypatch, tid, n, docs, FAULTS if failed and n == FAILED_NIGHT else None)
+            for n in [*NIGHTS, NIGHTS[-1]]
+        ]
     finally:
         monkeypatch.undo()
         get_settings.cache_clear()
@@ -297,7 +316,7 @@ def test_yahoo_as_the_source_changes_nothing(db, monkeypatch, tmp_path, protect)
     text = json.dumps(got).replace(json.dumps(str(tmp_path) + os.sep)[1:-1], "TMP/")
     text = re.sub(r"20\d{6}T\d{6}Z", "STAMP", text)
     got = json.loads(re.sub(r"20\d\d-\d\d-\d\dT\d\d:\d\d:\d\d[^\"\s]*", "STAMP", text))
-    key = "protect_on" if protect else "protect_off"
+    key = ("protect_on" if protect else "protect_off") + ("_failed_night" if failed else "")
     if os.environ.get("ALPHADECK_WRITE_YAHOO_NIGHTS"):
         FIXTURE.parent.mkdir(exist_ok=True)
         doc = json.loads(FIXTURE.read_text("utf-8")) if FIXTURE.exists() else {}
