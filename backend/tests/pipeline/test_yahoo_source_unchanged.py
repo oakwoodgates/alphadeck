@@ -315,6 +315,8 @@ def test_yahoo_as_the_source_changes_nothing(db, monkeypatch, tmp_path, protect,
     # a stamp in a message or a file's name is the run's own clock
     text = json.dumps(got).replace(json.dumps(str(tmp_path) + os.sep)[1:-1], "TMP/")
     text = re.sub(r"20\d{6}T\d{6}Z", "STAMP", text)
+    # how long a late close took runs to the real clock too
+    text = re.sub(r'("lag_h": |\(median )[\d.]+', r"\g<1>0", text)
     got = json.loads(re.sub(r"20\d\d-\d\d-\d\dT\d\d:\d\d:\d\d[^\"\s]*", "STAMP", text))
     key = ("protect_on" if protect else "protect_off") + ("_failed_night" if failed else "")
     if os.environ.get("ALPHADECK_WRITE_YAHOO_NIGHTS"):
