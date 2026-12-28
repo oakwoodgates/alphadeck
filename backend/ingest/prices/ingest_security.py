@@ -14,7 +14,7 @@ import logging
 import math
 import re
 from collections.abc import Collection, Mapping
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from datetime import date, datetime, timezone
 from decimal import Decimal
 from fractions import Fraction
@@ -67,10 +67,12 @@ from ingest.prices.restatement import (
 )
 from ingest.prices.session_plan import (
     SessionOutcome,
+    Settle,
     plan_tonight,
     pull_bars,
     read_yahoo,
     recent,
+    settle_traded,
     split_apart,
 )
 from ingest.prices.settle import withhold_closed_days, withhold_unsettled
@@ -303,13 +305,15 @@ def ingest_bars_for_security(
     source: PriceSource | None = None,
     now: datetime | None = None,
     gap_source: GapSource | None = None,
+    settle: Settle | None = None,
 ) -> BarsResult:
     """Ingest a security's EOD bars (see the module docstring); idempotent, and the caller commits.
     A ticker-less security contributes nothing.
 
     ``now`` (aware; default UTC wall clock) is the settle guard's clock and the held-revert pull
     date. Only a real re-fetch (``force_refresh`` with ``allow_live``) may start, confirm or clear a
-    hold. ``gap_source`` ``None`` means no fill."""
+    hold. ``gap_source`` ``None`` means no fill. ``settle`` (the nightly only): the split list's
+    confirm of a split tonight's prices show (``session_plan.settle_traded``)."""
     if not sec.ticker:
         return BarsResult(0, 0)
     now = now or datetime.now(timezone.utc)
@@ -343,6 +347,16 @@ def ingest_bars_for_security(
     listed = listed_splits(conn, sec.id, tenant_id=tenant_id)
     # Yahoo's series on the store's scale before anything reads it, while Massive.com is asked first
     yahoo, day = read_yahoo(gap_source, fresh, answer, stored, listed, symbol=price_symbol, now=now)
+    if settle is not None and yahoo.traded:
+        confirmed, yahoo = settle_traded(conn, sec, yahoo, settle)
+        if confirmed:  # in force from here on, as if it had been listed so before the pass
+            listed = listed_splits(conn, sec.id, tenant_id=tenant_id)
+            note = yahoo.note
+            yahoo, day = read_yahoo(
+                gap_source, fresh, answer, stored, listed, symbol=price_symbol, now=now
+            )
+            if yahoo.traded:
+                yahoo = replace(yahoo, note=note)
     fresh, answer, in_force = yahoo.bars, yahoo.answer, yahoo.in_force
     # a session filled from Massive.com's raw bar joins the vendor's settled pull HERE: after the
     # settle / closed-day guards, BEFORE the normalizer (which reads it as the post-split tail and

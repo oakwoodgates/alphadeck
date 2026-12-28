@@ -1001,6 +1001,12 @@ class _Recorder:
     def fault(self, sec, exc):
         self.faults.append((sec.ticker, str(exc)))
 
+    def settle(self, conn, sec, version_id, seen):
+        raise AssertionError("no listed split traded")
+
+    def landed(self, sec, *, committed=True):
+        assert committed
+
 
 def test_the_ingest_checks_a_company_after_its_8k_leg_and_before_its_price_leg(
     db, security_id, monkeypatch

@@ -243,8 +243,9 @@ in `domain/config.py`).
 
 ## Split filings
 
-The split list (`security_split`) confirms a split only when two independent sources, the company's own filing
-and Massive.com's split reference, agree exactly on ratio and first session (`domain/splits.decide`). The filings
+The split list (`security_split`) confirms a split when two independent sources, the company's own filing
+and Massive.com's split reference, agree exactly on ratio and first session (`domain/splits.decide`), or when prices
+bear out a listed one (below). The filings
 read: 8-Ks under items 3.03 and 5.03 (a charter amendment) and 7.01 and 8.01 (without
 one) or with items not yet resolved, 6-Ks and Reg A forms (`backfill_splits.SPLIT_8K_ITEMS`, `SEC_FORMS`). The
 stored 8-K tape is read by item, not form, so a stored succession report with a split item is read too. Each is
@@ -279,12 +280,22 @@ located passage verbatim.
   state the ADS ratio its factor converts (an exact ratio, or an "on a N-for-M basis" pair), the factor is one
   the tape can tell, and the tape does not step that session both as first served and as stored. AZN's
   2026-02-02 "1-for-2 reverse split" is the case. A ratio change is never set aside: it is the ADS's own split.
+- **Confirmed from prices** (`domain.splits.with_rebase`, label "auto: Yahoo + price"; only in the nightly, while
+  `price_session_source` is `massive`). A split in review is confirmed on its listed ratio and date when Yahoo moved
+  its history before it by exactly that ratio (within 3%, on at least three of the newest five sessions); Massive.com's
+  close stepped by about it on the listed first session (within x1.65, nearer it than no move, 1.8 times or more);
+  every filing read in its window (120 days before to 10 after) states no other ratio and calls nothing off; and none
+  was unread. The SEC and Massive.com may disagree on the date: the listed one stands, because the step landed on it.
+  Forward splits count too, since a crash moves no history. Never: two Massive.com ratios on one date, a filing
+  restating its own date, a demoted split, one a person decided, or one that traded before its listed date.
+  `SplitDetector.settle` writes it, in the price leg's transaction. It counts from the same public instant as any
+  confirm: 06:00 ET on the earliest date the split carries.
 - **Demote** (`split_calloff_demote`): a live system-listed split goes back to review (action `demote`, never
   versioned by the system again) on a call-off stating its ratio by its first session, or when Massive.com omits it
   from `VENDOR_WITHDRAWN_PULLS` complete pulls in a row (`split_vendor_pull`; a failed pull writes no mark). A
   steward's split is marked on Splits instead.
 - **Who runs it.** `pipeline/detect_splits.py` runs in each company's nightly ingest, before its price leg; the
-  stored tape confirms a split only beside one documentary source. Unplaced filings go on the run artifact with
+  stored tape, and prices, confirm a split only beside one documentary source. Unplaced filings go on the run artifact with
   link, passage and ratio (`--record` keeps a long-window run's), as does one contradicting that night's plan
   (and a new row's note). `pipeline/split_history.py` backfills an onboarding company's splits;
   `pipeline.backfill_splits` is the operator's CLI. Nothing a steward decided is overwritten; stewards review

@@ -267,10 +267,16 @@ clock: a run after midnight is still the night before.
   compared at 0.5% of the close or 5% of the volume in the newest sessions too, so rounding rewrites nothing.
 - **In force.** Nothing is undone, and step 6 moves the company. A split under x3 waits for Yahoo's own move, as with
   `yahoo`.
-- **Traded, but not in force** (`traded_untrusted`, one function): a `needs_review` split past its first session, or
-  one both sources show trading before its listed first session. The factor is undone, the real step stays in the
-  stored history, and the company is one Admin row a night. The card's split-night hold covers a step of x3 or more for
-  three sessions. **Open, the operator's:** whether the whole company moves that night instead.
+- **Traded, but in review.** Prices never move for a `needs_review` split. In the nightly the price leg first puts
+  what it sees to the split list, which may confirm the split by itself
+  ([FILINGS](FILINGS.md#split-filings), "Confirmed from prices"). If it does, the split is in force for the rest of
+  the pass and the company moves that night. The confirm and the prices are one transaction: a failed price leg leaves
+  neither. If it does not, the factor is undone, the real step stays in the stored history, and the company is one
+  Admin row a night, naming the first condition that failed, for as long as the stored closes step by about the listed
+  ratio there. With no such step the prices are right and there is no row. The card's split-night hold covers a step of
+  x3 or more for three sessions.
+- **Traded early.** A split both sources show trading before its listed first session is undone too, and stays one
+  Admin row a night until its date is corrected.
 - **Not listed.** When Yahoo's closes stand 1.8 times or more from the stored ones and nothing listed explains it, its
   history is left out of the pass, days missed before the session included, and the stored history stays. This lasts
   however many sessions have traded since the step, as long as the whole history before it shares the move; a stretch
@@ -332,6 +338,9 @@ Limits:
   recorded answer is from before its re-base. Fix the split list first.
 - When one split's first night and Yahoo's re-base for another fall on the same night, the bar takes the first-night
   split only and then waits as unclear.
+- A split that is revoked or rejected after it moved the prices is not undone. While Yahoo keeps its scale the prices
+  stay moved; if Yahoo goes back, the unprotected bars follow it a night later and the protected ones do not, so the
+  store holds two scales. Either way the protected bars are counted `protected_revised` every night.
 - A benchmark's protected bar is neither rescaled nor counted when the bars beside it are restated; only the
   cross-check shows it.
 

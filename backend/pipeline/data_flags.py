@@ -75,6 +75,7 @@ from domain.splits import (
     VIA_OPERATOR,
     VIA_POLYGON_TAPE,
     VIA_SEC_TAPE,
+    VIA_YAHOO_PRICE,
     ListedSplit,
     direction,
     is_applicable,
@@ -137,6 +138,7 @@ _CONFIRMED_BY = {
     VIA_AUTO: "the SEC filing and Massive.com agree",
     VIA_SEC_TAPE: "the SEC filing and the price tape agree",
     VIA_POLYGON_TAPE: "Massive.com and the price tape agree",
+    VIA_YAHOO_PRICE: "Yahoo's adjusted history and Massive.com's price both show it",
     VIA_OPERATOR: "you confirmed it",
 }
 

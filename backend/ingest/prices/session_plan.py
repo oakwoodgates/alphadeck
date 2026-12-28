@@ -16,9 +16,18 @@ from uuid import UUID
 import psycopg
 
 from domain.market_time import market_tz
+from domain.security import Security
 from domain.settings import get_settings
 from domain.splits import (
+    REBASE_CALLED_OFF,
+    REBASE_NO_PRICE,
+    REBASE_NO_STEP,
+    REBASE_NOT_MOVED,
+    REBASE_SEC_DIFFERS,
+    REBASE_TOO_SMALL,
+    REBASE_UNREAD,
     ListedSplit,
+    RebaseEvidence,
     applicable,
     session_distance,
 )
@@ -69,14 +78,25 @@ from ingest.prices.split_undo import (
 from skips.kinds import PRICE_SESSION_HELD
 from skips.tally import SkipReporter
 
+# the split list's one automatic confirm from prices (``pipeline.detect_splits.SplitDetector.settle``)
+Settle = Callable[[psycopg.Connection, Security, UUID, RebaseEvidence], tuple[bool, str | None]]
+
 # what a held row says, by whose bar the session now has
 _HELD_WORDS = {
     SOURCE_YAHOO: "Yahoo's price was kept",
     SOURCE_MASSIVE: "Massive.com's price was kept",
     None: "no price was stored",
 }
+_IN_REVIEW = "a listed split has traded and still needs review, so its price step stays in the stored history"
 _NOTE_WORDS = {
-    STEP_LEFT: "a listed split has traded and still needs review: its price step stays in the stored history",
+    STEP_LEFT: _IN_REVIEW,
+    REBASE_NOT_MOVED: f"{_IN_REVIEW}: Yahoo's history has not been seen to move by its ratio",
+    REBASE_NO_PRICE: f"{_IN_REVIEW}: Massive.com has no price for its listed first session",
+    REBASE_NO_STEP: f"{_IN_REVIEW}: Massive.com's price did not step by its ratio",
+    REBASE_TOO_SMALL: f"{_IN_REVIEW}: its ratio is too small to tell from a day's move",
+    REBASE_SEC_DIFFERS: f"{_IN_REVIEW}: an SEC filing states another ratio",
+    REBASE_CALLED_OFF: f"{_IN_REVIEW}: an SEC filing calls a split off",
+    REBASE_UNREAD: f"{_IN_REVIEW}: an SEC filing that could settle it was not read",
     TRADED_EARLY: "both sources show a listed split trading before its listed first session: check its date",
     UNLISTED: "Yahoo moved its history by the size of a split that is not listed: the stored history was kept",
 }
@@ -87,7 +107,7 @@ class SessionOutcome:
     """One tape's ``session``. ``first`` = the source asked first; ``label``: ``session_pick.LABELS``, ``None`` =
     no price, or a lone bar refused; ``source`` = whose bar it has; ``why`` = the code for no Massive.com bar;
     ``fault`` = a failed Yahoo pull's class name; ``factor`` puts Yahoo's price on Massive.com's scale;
-    ``note``: ``split_undo``'s word on the company.
+    ``note``: ``split_undo``'s word on the company, or the condition a split in review fails.
     """
 
     session: date
@@ -160,6 +180,25 @@ def read_yahoo(
     theirs, _ = _massive(gap_source, s, symbol)
     close = theirs.price if theirs is not None else None
     return on_store_scale(bars, answer, stored, listed, s, theirs=close), s
+
+
+def settle_traded(
+    conn: psycopg.Connection, sec: Security, yahoo: YahooSeries, settle: Settle
+) -> tuple[bool, YahooSeries]:
+    """Puts each split of ``yahoo.traded`` to the split list (``SplitDetector.settle``). ``True``: one was
+    confirmed, so the list is to be read again. Else ``yahoo``, its note the condition that failed.
+    """
+    confirmed, note = False, yahoo.note
+    for t in yahoo.traded:
+        close = t.tonight
+        # a later night: the stored first session, when Massive.com supplied it
+        if close is None and vr.stored_fill(conn, sec.id, t.first, tenant_id=sec.tenant_id):
+            close = t.close
+        seen = RebaseEvidence(t.first, t.moved, t.prior, t.prior_close, close)
+        done, why = settle(conn, sec, UUID(t.split.version_id), seen)
+        confirmed |= done
+        note = why or note
+    return confirmed, replace(yahoo, note=note)
 
 
 def plan_tonight(

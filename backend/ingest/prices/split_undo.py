@@ -21,6 +21,7 @@ from domain.splits import (
     ListedSplit,
     applicable,
     session_distance,
+    steps_by,
     tape_can_tell,
 )
 from ingest.prices.protected_scale import (
@@ -44,10 +45,25 @@ UNLISTED = (
 
 
 @dataclass(frozen=True)
+class Traded:
+    """A listed split past its first session and not in force, whose real step stands in the stored closes: from
+    ``prior`` to ``first``, the first bar on or after its listed first session. ``moved`` = Yahoo's history has
+    moved by its factor; ``tonight`` = Massive.com's close, when ``first`` is the session priced."""
+
+    split: ListedSplit
+    moved: bool
+    prior: date
+    prior_close: float
+    first: date
+    close: float
+    tonight: float | None = None
+
+
+@dataclass(frozen=True)
 class YahooSeries:
     """Yahoo's settled bars and answer as the pass may use them. ``undone``: the days a factor was divided out
-    of. ``in_force``: the splits applied; ``waiting``: the near ones that are not. ``unlisted``: the held
-    factor; ``bars`` then has the session's bar at most."""
+    of. ``in_force``: the splits applied; ``waiting``: the near ones that are not; ``traded``: those of them that
+    traded. ``unlisted``: the held factor; ``bars`` then has the session's bar at most."""
 
     bars: list[dict]
     answer: VendorAnswer
@@ -56,14 +72,7 @@ class YahooSeries:
     undone: frozenset[date] = frozenset()
     note: str | None = None
     unlisted: float | None = None
-
-
-def traded_untrusted(split: ListedSplit, first: date) -> tuple[str, ListedSplit | None]:
-    """THE OPEN CHOICE, the operator's: a listed split not in force has traded since ``first`` and Yahoo's history
-    has moved by its factor. Returns what Admin says, and the split to apply tonight, or ``None``: the real
-    step stays in the store. To move the company tonight, return ``replace(split, effective_date=first)``.
-    """
-    return (TRADED_EARLY if first < split.effective_date else STEP_LEFT), None
+    traded: tuple[Traded, ...] = ()
 
 
 def not_in_force(
@@ -111,27 +120,30 @@ def on_store_scale(
     last = last_close(stored, session)
     undone: set[date] = set()
     note = None
+    traded = []
     for x in waiting:
         reads = _reads(out, stored, x, since, session)
-        if not _moved(reads, x.factor):
+        moved = _moved(reads, x.factor)
+        if x.effective_date <= session:
+            t = _traded(out, answer, stored, x, session, moved=moved, theirs=theirs)
+            if t is not None:
+                traded.append(t)
+                note = STEP_LEFT
+            elif moved and next(reversed(reads.values())) == ONE:
+                note = TRADED_EARLY  # its newest sessions before the listed one are already on one scale
+        if not moved:
             continue  # quiet: Yahoo does not show this split, so there is nothing to undo
         lacks = _by_day(out, reads, x)
-        first = x.effective_date if x.effective_date <= session else None
-        if first is None:
+        if x.effective_date > session:
             y = _price(out, answer, session)
             as_served = y is not None and _as_served(y, x, reads, last, theirs)
             if as_served:
                 lacks.discard(session)
                 old = float(stored[max(d for d, k in reads.items() if k == x.factor)]["close"])
                 if theirs and nearest(theirs / old, (1.0, float(x.factor))) != 1.0:
-                    first = session
+                    note = TRADED_EARLY
             elif y is not None:
                 answer = _answer_over(answer, x.factor)
-        if first is not None:
-            note, applied = traded_untrusted(x, first)
-            if applied is not None:
-                in_force = [*in_force, applied]
-                continue  # quiet: named by the note, and moved by the pass as a split in force
         out = [_scale(b, 1 / float(x.factor)) if b["d"] in lacks else b for b in out]
         undone |= lacks & {b["d"] for b in out}
     closes = {b["d"]: float(b["close"]) for b in out if b["d"] in answer.closes and b.get("close")}
@@ -142,9 +154,34 @@ def on_store_scale(
         tuple(waiting),
         frozenset(undone),
         note,
+        traded=tuple(traded),
     )
     m = _unlisted(out, stored, listed, in_force, session)
     return got if m is None else _held(got, m, session, last, theirs)
+
+
+def _traded(
+    bars: Sequence[Mapping],
+    answer: VendorAnswer,
+    stored: Mapping[date, Mapping],
+    split: ListedSplit,
+    session: date,
+    *,
+    moved: bool,
+    theirs: float | None,
+) -> Traded | None:
+    """The split's step in the closes as stored once tonight's is; ``None`` when they do not step by about it."""
+    closes = {d: float(r["close"]) for d, r in stored.items() if d < session and r.get("close")}
+    held = stored.get(session)
+    tonight = theirs or (held.get("close") if held else None) or _price(bars, answer, session)
+    if tonight:
+        closes[session] = float(tonight)
+    prior = max((d for d in closes if d < split.effective_date), default=None)
+    first = min((d for d in closes if d >= split.effective_date), default=None)
+    if prior is None or first is None or not steps_by(closes[first] / closes[prior], split.factor):
+        return None
+    ours = theirs if first == session else None
+    return Traded(split, moved, prior, closes[prior], first, closes[first], ours)
 
 
 def _reads(
@@ -275,4 +312,4 @@ def _held(
     y = _price(bars, got.answer, session)
     if not theirs and last and y and nearest(y / last[1], (1.0, m)) != 1.0:
         bars = []
-    return replace(got, bars=bars, undone=frozenset(), note=UNLISTED, unlisted=m)
+    return replace(got, bars=bars, undone=frozenset(), note=UNLISTED, unlisted=m, traded=())

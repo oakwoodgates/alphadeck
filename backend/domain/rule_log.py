@@ -330,6 +330,20 @@ RULE_LOG: tuple[RuleEntry, ...] = (
             "match still applies."
         ),
     ),
+    RuleEntry(
+        id="2026-12-split-yahoo-and-price",
+        date=date(2026, 12, 28),
+        label="the split list trusts a split that Yahoo's history and Massive.com's price both show",
+        description=(
+            "While Massive.com is asked first for prices, the nightly confirms a listed split by itself when "
+            "Yahoo moved its whole history by the listed ratio, Massive.com's price stepped by about that "
+            "ratio on the listed first session, and every SEC filing in the split's window was read and none "
+            "states another ratio or calls it off. Prices, insider prices and the split hold then follow "
+            "it as any confirmed split. It never confirms a split whose sources state different ratios, one "
+            "the list itself sent back to review, one a person has decided, one under 1.8 times, or one that "
+            "traded before its listed first session."
+        ),
+    ),
 )
 
 
