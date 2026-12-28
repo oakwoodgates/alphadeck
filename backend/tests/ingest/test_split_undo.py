@@ -7,7 +7,7 @@ real price legs on the test database. Every company and price is made up.
 from __future__ import annotations
 
 import inspect
-from datetime import datetime, time, timedelta, timezone
+from datetime import date, datetime, time, timedelta, timezone
 from decimal import Decimal
 from types import SimpleNamespace
 
@@ -15,6 +15,7 @@ import pytest
 
 from domain.scopes import DATA_TENANT_ID
 from domain.split_hold import hold_for
+from domain.trading_days import is_scheduled_day
 from ingest.prices import gap_fill as gf
 from ingest.prices import ingest_security as isec
 from ingest.prices import split_undo as su
@@ -42,7 +43,6 @@ from tests.ingest.test_session_pick import (  # noqa: F401  (fixtures)
     source,
 )
 from tests.ingest.test_vendor_read import (  # noqa: F401  (fixtures)
-    DAYS,
     FRI,
     LATER,
     THU,
@@ -55,6 +55,9 @@ from tests.ingest.test_vendor_read import (  # noqa: F401  (fixtures)
 )
 
 MON, TUE = LATER[0], LATER[1]
+DAYS = [
+    d for d in (date(2026, 11, 30) + timedelta(days=i) for i in range(45)) if is_scheduled_day(d)
+]
 NIGHTS = [THU, FRI, MON]
 TUE_BEFORE = DAYS[DAYS.index(WED) - 1]
 
@@ -332,6 +335,81 @@ def test_an_unlisted_split_that_really_trades_is_stored_as_traded(db, sec, sourc
     _waiting(db, sec, FRI, 10, 1, "confirmed")
     got = _run(db, sec, MON, 10.0, moved=True)
     assert _on(_tape(db, sec), 10.0) == "new" and _held_rows(got, sec) == []
+
+
+def _cross(db, sec, got, d, k):  # noqa: F811
+    """The night's cross-check over this one company."""
+    name = NameResult(TK, sec.id, 0, 0, None, 0, tape_edge=d)
+    name.price_answer, name.price_session = got.answer, got.session
+    judged, _, _ = tc.names_of([type("R", (), {"ingested": [name], "tape_stale": ()})])
+    out = tc.judge(
+        session=d,
+        asof=d,
+        judged=judged,
+        stale=(),
+        stored={sec.id: _traded(d, k)[0]},
+        massive=_file(d, _traded(d, k)[0]),
+        listed={sec.id: isec.listed_splits(db, sec.id, tenant_id=DATA_TENANT_ID)},
+        tolerance=0.02,
+        filled={sec.id},
+    )
+    db.commit()
+    return out
+
+
+@pytest.mark.parametrize(("frm", "to"), [(10, 1), (1, 10), (2, 1)])
+@pytest.mark.parametrize("protected", [True, False], ids=["protected", "plain"])
+def test_an_unlisted_split_is_held_until_it_is_listed(
+    db, sec, source, frm, to, protected  # noqa: F811
+):
+    k = frm / to
+    _start(db, sec, source, protected=protected)
+    before = _tape(db, sec)
+    nights = DAYS[DAYS.index(THU) :][:12]  # the night before, the first session, then ten more
+    for d in nights:
+        got = _run(db, sec, d, k, moved=True)
+        want = (HELD if d == THU else AGREED, M, 1, 0)
+        assert (got.session.label, got.session.source, got.appended, got.reversioned) == want
+        assert [s.kind for s in price_skips(got, sec)] == [PRICE_SESSION_HELD]
+        assert _held_rows(got, sec) == [UNLISTED_ROW]
+        assert (got.protected_unlisted, got.protected_unclear, got.protected_revised) == (0, 0, 0)
+        cross = _cross(db, sec, got, d, k)
+        assert (cross.compared, len(cross.disagree)) == (1, d == THU)
+        tape = _tape(db, sec)
+        assert {x: tape[x] for x in before} == before
+        assert tape[d] == pytest.approx(_traded(d, k)[0])
+    _waiting(db, sec, FRI, frm, to, "confirmed")
+    late = DAYS[DAYS.index(nights[-1]) + 1]
+    got = _run(db, sec, late, k, moved=True)
+    assert got.split_refused == () and price_skips(got, sec) == ()
+    assert _on(_tape(db, sec), k) == "new"
+    bars = len(_rows(db, "fact_price_eod", sec.id))
+    got = _run(db, sec, DAYS[DAYS.index(late) + 1], k, moved=True)
+    assert (got.appended, got.reversioned) == (1, 0) and price_skips(got, sec) == ()
+    assert len(_rows(db, "fact_price_eod", sec.id)) == bars + 1
+
+
+def _old_difference(scale, listed=(), session=THU):
+    """Yahoo's pull over a store that stands ``scale(i)`` from it on its ``i``-th session."""
+    bars = _yahoo(session, 1.0, moved=False).bars
+    stored = {b["d"]: b | {"close": b["close"] / scale(i)} for i, b in enumerate(bars[:-1])}
+    return su.on_store_scale(bars, VendorAnswer(), stored, listed, session, theirs=None).unlisted
+
+
+def test_an_old_difference_is_not_held():
+    # Yahoo repairs a stretch inside its history: sessions before it never moved
+    assert _old_difference(lambda i: 10 if 3 <= i < 8 else 1) is None
+    # a split in force that Yahoo lacks, or has twice, before its first session
+    split = [_split(10, first=DAYS[6])]
+    for off in (10, 0.1):
+        assert _old_difference(lambda i, off=off: off if i < 6 else 1, split) is None
+        # the same step is held when that split is not what explains it
+        assert _old_difference(lambda i, off=off: off if i < 6 else 1) == pytest.approx(off)
+    # an earlier split of the same size explains nothing after it
+    first = [_split(10, first=DAYS[2])]
+    assert _old_difference(lambda i: 10 if i < 8 else 1, first) == pytest.approx(10)
+    # one bad session since the step does not end the hold
+    assert _old_difference(lambda i: 10 if i < 6 else 5 if i == 10 else 1) == pytest.approx(10)
 
 
 @pytest.mark.parametrize("alone", ["yahoo", "massive"])

@@ -230,7 +230,9 @@ def _unlisted(
     in_force: Sequence[ListedSplit],
     session: date,
 ) -> float | None:
-    """The split-sized factor Yahoo's newest closes stand from the stored ones, when nothing listed explains it."""
+    """The split-sized factor Yahoo's closes stand from the stored ones before some session, when nothing listed
+    explains it. Sessions traded since are on one scale and say nothing. When there are any, the whole history
+    before them must share the move: a stretch inside it is Yahoo's own repair."""
     moves = [
         (b["d"], float(b["close"]) / float(prior["close"]))
         for b in sorted(bars, key=lambda b: b["d"])
@@ -238,14 +240,26 @@ def _unlisted(
         and b.get("close")
         and (prior := stored.get(b["d"]))
         and prior.get("close")
-    ][-NEIGHBORS:]
-    if not moves:
-        return None
-    scales = listed_scales([x for x in in_force if x.effective_date > moves[0][0]])
+    ]
     # a store that took a split too early goes back as any restatement does
     back = {1 / x.factor for x in listed if x not in in_force}
-    m = unlisted_move(moves, scales | back)
-    return m if m is not None and tape_can_tell(m) else None
+
+    def explained(d: date, ratio: float) -> bool:
+        scales = listed_scales([x for x in in_force if x.effective_date > d])
+        return named(ratio, scales | back) is not None
+
+    off = [(d, r) for d, r in moves if tape_can_tell(r) and not explained(d, r)]
+    m = unlisted_move(off[-NEIGHBORS:], {ONE})
+    if m is None:
+        return None
+    step = max(d for d, r in off if named(r, {m}) is not None)
+    # an older split in force may have left another scale before it
+    start = max((x.effective_date for x in in_force if x.effective_date <= step), default=date.min)
+    before = [d for d, _ in moves if start <= d <= step]
+    if step == moves[-1][0]:
+        before = before[-NEIGHBORS:]
+    n = sum(d in before for d, _ in off)
+    return m if n >= AGREE_SHARE * len(before) else None
 
 
 def _held(

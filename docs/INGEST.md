@@ -271,9 +271,11 @@ clock: a run after midnight is still the night before.
   one both sources show trading before its listed first session. The factor is undone, the real step stays in the
   stored history, and the company is one Admin row a night. The card's split-night hold covers a step of x3 or more for
   three sessions. **Open, the operator's:** whether the whole company moves that night instead.
-- **Not listed.** When Yahoo's newest closes share a move of 1.8 times or more that nothing listed explains, its
-  history is left out of the pass, days missed before the session included, and the stored history stays. Tonight's
-  bar follows the rule above; a lone bar that move away is not stored. One Admin row a night until a split is listed.
+- **Not listed.** When Yahoo's closes stand 1.8 times or more from the stored ones and nothing listed explains it, its
+  history is left out of the pass, days missed before the session included, and the stored history stays. This lasts
+  however many sessions have traded since the step, as long as the whole history before it shares the move; a stretch
+  inside the history is Yahoo's own repair and is stored. Tonight's bar follows the rule above; a lone bar that move
+  away is not stored. One Admin row a night until a split is listed.
 
 - **A Yahoo outage** loses only the check: Massive.com's bar is stored and the fault is counted by its class name. With
   no Massive.com bar, a symbol Yahoo does not list (404), or `yahoo` first, the price leg fails as before.
