@@ -30,8 +30,22 @@ _HELPER = _SCRIPTS / "clear-webhooks.sh"
 _BASH = find_shell("bash")
 needs_bash = pytest.mark.skipif(_BASH is None, reason=NO_SHELL_REASON)
 
+# The psql stand-in prints what psql 16 prints: a statement that returns no rows (the DO block) puts its command tag
+# on stdout unless psql is quiet (-q); -t and -A do not suppress it.
 _FAKE_DOCKER = r"""#!/usr/bin/env bash
 echo "docker $*" >> "$SHIM_LOG"
+psql_is_quiet() {
+  local a
+  for a in "$@"; do
+    case "$a" in
+      --quiet) return 0 ;;
+      --*) ;;
+      -*q*) return 0 ;;
+      *" "*) return 1 ;;  # the SQL itself: the options are over
+    esac
+  done
+  return 1
+}
 case "$1" in
   compose)
     case " $* " in
@@ -51,6 +65,7 @@ case "$1" in
         echo "${FAKE_CLEARED:-3}" ;;
       *"DELETE FROM ops_issue"*)
         [ -z "${FAKE_EMPTY_FAIL-}" ] || { echo 'ERROR:  canceling statement' >&2; exit 1; }
+        psql_is_quiet "$@" || echo "DO"
         if [ -n "${FAKE_NO_ISSUE_TABLE-}" ]; then echo "none"; else echo "${FAKE_EMPTIED:-4}"; fi ;;
       *"FROM thesis"*) echo "5" ;;
       *"FROM calls"*)  echo "7" ;;
@@ -218,6 +233,16 @@ def test_a_database_without_the_issue_log_table_still_refreshes(stage):
     (stmt,) = r.deletes()
     assert "to_regclass('public.ops_issue') IS NULL" in stmt
     assert stmt.index("to_regclass") < stmt.index("DELETE FROM ops_issue")
+
+
+@needs_bash
+@pytest.mark.parametrize("printed", ["DO4", "DO", "4 rows"])
+def test_an_issue_log_answer_that_is_not_a_count_fails_the_refresh(stage, printed):
+    """The parse stays strict: a command tag, or any other text, is never read as a count."""
+    r = stage("refresh-dev.sh", FAKE_PG_PROJECT="alphadeck_dev", FAKE_EMPTIED=printed)
+    assert r.code == 1, r.out
+    assert f"printed '{printed.replace(' ', '')}', not a count" in r.out
+    assert "OK: " not in r.out
 
 
 @needs_bash
