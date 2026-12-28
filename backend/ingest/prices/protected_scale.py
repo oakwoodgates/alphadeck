@@ -11,7 +11,7 @@ from __future__ import annotations
 import math
 from bisect import bisect_left, bisect_right
 from collections import Counter
-from collections.abc import Collection, Iterable, Mapping, Sequence
+from collections.abc import Callable, Collection, Iterable, Mapping, Sequence
 from dataclasses import dataclass, field
 from datetime import date
 from fractions import Fraction
@@ -97,31 +97,57 @@ def _groups(
     return out
 
 
+def _beside(
+    d: date, dates: Sequence[date], firsts: Sequence[date], n: int
+) -> tuple[Sequence[date], Sequence[date]]:
+    """The ``n`` of ``dates`` (ascending) nearest ``d`` on each side of it, no split's first session (``firsts``)
+    between."""
+    seg = bisect_right(firsts, d)
+    lo = bisect_left(dates, firsts[seg - 1]) if seg else 0
+    hi = bisect_left(dates, firsts[seg]) if seg < len(firsts) else len(dates)
+    at = bisect_left(dates, d)
+    return dates[max(lo, at - n) : at], dates[at : min(hi, at + n)]
+
+
 def neighbors(
     protected: Mapping[date, Mapping],
     plain: Iterable[date],
     in_force: Sequence[ListedSplit],
-    versions: Mapping[date, Sequence[Mapping]] | None = None,
+    versions_of: Callable[[Collection[date]], Mapping[date, Sequence[Mapping]]] | None = None,
 ) -> dict[date, tuple[date, ...]]:
     """For each protected date, the nearest of the unprotected dates ``plain`` with the same splits after
-    them. With ``versions`` (oldest first), only dates stored by the time the protected bar was."""
+    them. With ``versions_of`` (every stored version of the dates asked, oldest first), only dates stored by
+    the time the protected bar was; it is asked for the nearest dates first, and for more only while a side is
+    short of them."""
     every = sorted(plain)
     firsts = sorted({s.effective_date for s in in_force})
-    out = {}
-    for d, bar in protected.items():
-        dates = every
-        if versions is not None:
-            dates = [
-                x
-                for x in every
-                if (held := versions.get(x)) and held[0]["recorded_at"] <= bar["recorded_at"]
-            ]
-        seg = bisect_right(firsts, d)
-        lo = bisect_left(dates, firsts[seg - 1]) if seg else 0
-        hi = bisect_left(dates, firsts[seg]) if seg < len(firsts) else len(dates)
-        at = bisect_left(dates, d)
-        near = dates[max(lo, at - NEIGHBORS) : min(hi, at + NEIGHBORS)]
-        out[d] = tuple(sorted(near, key=lambda x: (abs((x - d).days), x))[:NEIGHBORS])
+    out: dict[date, tuple[date, ...]] = {}
+    waiting, n = list(protected), NEIGHBORS
+    while waiting:
+        sides = {d: _beside(d, every, firsts, n) for d in waiting}
+        held = None
+        if versions_of is not None:
+            held = versions_of({x for pair in sides.values() for side in pair for x in side})
+        for d, pair in sides.items():
+            by = protected[d].get("recorded_at")
+            left, right = (
+                [
+                    x
+                    for x in side
+                    if held is None or ((v := held.get(x)) and v[0]["recorded_at"] <= by)
+                ]
+                for side in pair
+            )
+            if any(
+                len(kept) < NEIGHBORS and len(side) == n
+                for kept, side in zip((left, right), pair, strict=True)
+                if held is not None
+            ):
+                continue  # quiet: asked again below, over more dates
+            near = [*left[-NEIGHBORS:], *right[:NEIGHBORS]]
+            out[d] = tuple(sorted(near, key=lambda x: (abs((x - d).days), x))[:NEIGHBORS])
+        waiting = [d for d in waiting if d not in out]
+        n *= 2
     return out
 
 

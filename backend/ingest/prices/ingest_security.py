@@ -50,6 +50,7 @@ from ingest.prices.gap_fill import (
 )
 from ingest.prices.protected_scale import (
     RescalePlan,
+    YahooRead,
     answer_scales,
     neighbors,
     plan_rescale,
@@ -149,6 +150,8 @@ class BarsResult:
     # what the previous session's re-read did here (``gap_fill.REREAD_*``); a bar it filled is not in
     # ``filled_dates``
     reread: str | None = None
+    # the stored bar versions read beside the protected bars
+    version_rows: int = 0
 
     @property
     def total(self) -> int:
@@ -370,9 +373,9 @@ def ingest_bars_for_security(
         # the vendor served nothing inside the stored window: a fill there is a hole, stored as one
         overlap_rows = [f.bar() for f in fill.fills if f.d <= last]
 
-    moves, protected_rows = RescalePlan(), []
+    moves, protected_rows, version_rows = RescalePlan(), [], 0
     if protected:
-        moves, protected_rows = _plan_protected(
+        moves, protected_rows, version_rows = _plan_protected(
             conn,
             sec,
             protected,
@@ -509,6 +512,7 @@ def ingest_bars_for_security(
         answers_unscaled=answers_unscaled,
         answer=answer,
         reread=REREAD_FILLED if late else reread,
+        version_rows=version_rows,
     )
 
 
@@ -580,16 +584,22 @@ def _plan_protected(
     vendor: list[dict],
     *,
     tenant_id: UUID,
-) -> tuple[RescalePlan, list[dict]]:
-    """Which protected bars follow their history onto a split's scale tonight, and those bars rescaled from
-    the store. ``writes``: what the pass would write before the guard; ``vendor``: Yahoo's settled pull.
+) -> tuple[RescalePlan, list[dict], int]:
+    """Which protected bars follow their history onto a split's scale tonight, those bars rescaled from
+    the store, and the stored versions read to decide. ``writes``: what the pass would write before the guard; ``vendor``: Yahoo's settled pull.
     A first night's own rescale of a protected bar (``Normalized.from_store``) is taken over here, so no
     split is applied to it twice."""
     if norm is not None:
         for d in protected:
             norm.from_store.pop(d, None)
     plain = [d for d in stored if d not in protected]
-    versions = bar_versions(conn, sec.id, plain, tenant_id=tenant_id)
+    versions: dict[date, list[dict]] = {}
+
+    def versions_of(days: Collection[date]) -> dict[date, list[dict]]:
+        unread = [d for d in days if d not in versions]
+        versions.update(bar_versions(conn, sec.id, unread, tenant_id=tenant_id))
+        return versions
+
     after: dict[date, Mapping] = {**stored, **{r["d"]: r for r in writes}}
     for d, k in (norm.from_store if norm is not None else {}).items():
         after[d] = {"close": float(stored[d]["close"]) * k}
@@ -597,15 +607,23 @@ def _plan_protected(
         protected,
         in_force,
         first_night=norm.applied if norm is not None else (),
-        near=neighbors(protected, plain, in_force, versions),
+        near=neighbors(protected, plain, in_force, versions_of),
         versions=versions,
         after=after,
         served={b["d"]: b for b in vendor},
-        last=last_reads(conn, sec.id, tenant_id=tenant_id),
+        last=_last_reads(conn, sec, vendor, tenant_id=tenant_id),
     )
-    return plan, [
-        sr.repaired_bar(protected[d], as_decimal(k)) for d, k in sorted(plan.factors.items())
-    ]
+    rows = [sr.repaired_bar(protected[d], as_decimal(k)) for d, k in sorted(plan.factors.items())]
+    return plan, rows, sum(len(v) for v in versions.values())
+
+
+def _last_reads(
+    conn: psycopg.Connection, sec: Security, vendor: list[dict], *, tenant_id: UUID
+) -> dict[date, YahooRead]:
+    """Yahoo's newest recorded answers for the sessions its pull covers, the only ones read against it."""
+    if not vendor:
+        return {}
+    return last_reads(conn, sec.id, tenant_id=tenant_id, since=min(b["d"] for b in vendor))
 
 
 def _answer_scales(
@@ -627,7 +645,7 @@ def _answer_scales(
         in_force,
         after={**stored, **{r["d"]: r for r in written}},
         served={b["d"]: b for b in vendor},
-        last=last_reads(conn, sec.id, tenant_id=tenant_id),
+        last=_last_reads(conn, sec, vendor, tenant_id=tenant_id),
     )
 
 

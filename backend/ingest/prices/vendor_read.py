@@ -1,7 +1,7 @@
 """Protect a bar stored from Massive.com, and keep Yahoo's answer for its session beside it.
 
-A session is protected while ``price_protect_massive`` is on and its newest stored version is a
-Massive.com fill (``price_bar_fill``). Yahoo's answers go to ``price_bar_vendor_read``, append-only;
+A session is protected while ``protecting`` and its newest stored version is a Massive.com fill
+(``price_bar_fill``). Yahoo's answers go to ``price_bar_vendor_read``, append-only;
 this module is its one writer. A rescaled fill keeps its fill row (``carry_fills``, switch on or off),
 so it stays Massive.com's and stays protected.
 """
@@ -31,8 +31,9 @@ class ProtectedBar(ValueError):
 
 
 def protecting() -> bool:
-    """Is the protection switched on?"""
-    return get_settings().price_protect_massive
+    """Is the protection on: by its own switch, or because Massive.com is the session source?"""
+    s = get_settings()
+    return s.price_protect_massive or s.price_session_source == "massive"
 
 
 def as_decimal(k: Fraction | Decimal) -> Decimal:
@@ -43,11 +44,15 @@ def as_decimal(k: Fraction | Decimal) -> Decimal:
 
 
 def protected_bars(
-    conn: psycopg.Connection, security_id: UUID, *, tenant_id: UUID
+    conn: psycopg.Connection,
+    security_id: UUID,
+    *,
+    tenant_id: UUID,
+    days: Collection[date] | None = None,
 ) -> dict[date, dict[str, Any]]:
-    """The protected sessions of one company: each stored Massive.com bar (OHLCV), its ``recorded_at`` and
-    the split ``factor`` its fill row says it carries. Empty, with no query, while the protection is off.
-    """
+    """The protected sessions of one company (of ``days``, when given): each stored Massive.com bar (OHLCV), its
+    ``recorded_at`` and the split ``factor`` its fill row says it carries. Empty, with no query, while the
+    protection is off."""
     if not protecting():
         return {}
     with conn.cursor() as cur:
@@ -56,10 +61,11 @@ def protected_bars(
             "FROM price_bar_fill f JOIN fact_price_eod p "
             "ON p.tenant_id = f.tenant_id AND p.security_id = f.security_id AND p.d = f.d "
             "AND p.recorded_at = f.bar_recorded_at "
-            "WHERE f.tenant_id = %s AND f.security_id = %s AND NOT EXISTS ("
+            "WHERE f.tenant_id = %s AND f.security_id = %s "
+            "AND (%s::date[] IS NULL OR f.d = ANY(%s::date[])) AND NOT EXISTS ("
             "SELECT 1 FROM fact_price_eod n WHERE n.tenant_id = p.tenant_id "
             "AND n.security_id = p.security_id AND n.d = p.d AND n.recorded_at > p.recorded_at)",
-            (tenant_id, security_id),
+            (tenant_id, security_id, *[None if days is None else sorted(days)] * 2),
         )
         return {r["d"]: dict(r) for r in cur.fetchall()}
 
@@ -133,15 +139,16 @@ def carry_fills(
 
 
 def last_reads(
-    conn: psycopg.Connection, security_id: UUID, *, tenant_id: UUID
+    conn: psycopg.Connection, security_id: UUID, *, tenant_id: UUID, since: date | None = None
 ) -> dict[date, YahooRead]:
-    """Yahoo's newest priced answer on record per session, with the Massive.com close beside it."""
+    """Yahoo's newest priced answer on record per session (from ``since`` on), with the Massive.com close beside
+    it."""
     with conn.cursor() as cur:
         cur.execute(
             "SELECT DISTINCT ON (d) d, close, massive_close FROM price_bar_vendor_read "
             "WHERE tenant_id = %s AND security_id = %s AND close > 0 AND massive_close > 0 "
-            "ORDER BY d, recorded_at DESC",
-            (tenant_id, security_id),
+            "AND d >= coalesce(%s::date, '-infinity') ORDER BY d, recorded_at DESC",
+            (tenant_id, security_id, since),
         )
         return {
             r["d"]: YahooRead(float(r["close"]), float(r["massive_close"])) for r in cur.fetchall()
@@ -154,7 +161,7 @@ def refuse_protected(
     """Raise ``ProtectedBar`` when any of ``days`` is protected."""
     if not days:
         return
-    if hit := set(days) & set(protected_closes(conn, security_id, tenant_id=tenant_id)):
+    if hit := protected_bars(conn, security_id, tenant_id=tenant_id, days=days):
         raise ProtectedBar(len(hit))
 
 
@@ -180,9 +187,9 @@ def record_vendor_reads(
     with conn.cursor() as cur:
         cur.execute(
             "SELECT DISTINCT ON (d) d, close, volume, massive_close FROM price_bar_vendor_read "
-            "WHERE tenant_id = %s AND security_id = %s "
+            "WHERE tenant_id = %s AND security_id = %s AND d >= %s "
             "ORDER BY d, (close IS NULL), recorded_at DESC",
-            (tenant_id, security_id),
+            (tenant_id, security_id, since),
         )
         last = {r["d"]: r for r in cur.fetchall()}  # the newest priced row, else the blank one
         added = left_out = 0

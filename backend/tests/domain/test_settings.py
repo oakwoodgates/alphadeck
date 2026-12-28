@@ -632,6 +632,26 @@ def test_the_massive_bar_protection_is_off_and_compose_injects_it_into_BOTH_serv
     assert Settings().price_protect_massive is True
 
 
+def test_yahoo_is_the_session_source_and_compose_injects_it_into_BOTH_services(monkeypatch):
+    from pathlib import Path
+
+    from pydantic import ValidationError
+
+    monkeypatch.delenv("ALPHADECK_PRICE_SESSION_SOURCE", raising=False)
+    assert Settings().price_session_source == "yahoo"
+    compose = (Path(__file__).resolve().parents[3] / "docker-compose.yml").read_text(
+        encoding="utf-8"
+    )
+    line = "ALPHADECK_PRICE_SESSION_SOURCE: ${ALPHADECK_PRICE_SESSION_SOURCE:-yahoo}"
+    for service in ("backend", "cron"):
+        assert _compose_service_block(compose, service).count(line) == 1
+    monkeypatch.setenv("ALPHADECK_PRICE_SESSION_SOURCE", "massive")
+    assert Settings().price_session_source == "massive"
+    monkeypatch.setenv("ALPHADECK_PRICE_SESSION_SOURCE", "both")
+    with pytest.raises(ValidationError):
+        Settings()
+
+
 # --- the late-read rule (D5): the 3 env-toggled vars, monkeypatched AFTER import ---
 
 

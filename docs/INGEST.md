@@ -227,9 +227,18 @@ close that matches the first read but not the update reads as a revert, and step
 
 ### Protecting a Massive.com bar
 
-`price_protect_massive` (off) makes a session stored from Massive.com keep that bar. A session is protected while
-the switch is on and its newest stored version has a `price_bar_fill` row, at any age, fills made before the switch
-included (`vendor_read.protected_closes`). Its whole bar stays Massive.com's.
+`price_protect_massive` (off) makes a session stored from Massive.com keep that bar; so does
+`price_session_source` set to `massive`, whatever the first switch says (`vendor_read.protecting`). A session is
+protected while either is on and its newest stored version has a `price_bar_fill` row, at any age, fills made before
+the switch included (`vendor_read.protected_bars`). Its whole bar stays Massive.com's.
+
+**`price_session_source` (`yahoo`) only protects so far.** Set to `massive` it does not choose tonight's bar: Yahoo's
+is still stored wherever Yahoo has a close.
+
+**Going back.** With `price_session_source` back on `yahoo` and `price_protect_massive` off, the protection ends. On its
+next pull Yahoo replaces each Massive.com bar that differs: any difference in the newest three sessions, and past 0.5%
+on the close or 5% on the volume in older ones. The replaced bars stay on record as earlier versions. To keep
+Massive.com's bars, set `price_protect_massive` on as well.
 
 **A split moves it with its history** (`ingest/prices/protected_scale.py`), and it stays protected. What the bar
 lacks is exact: the splits in force after it, less the ones its fill row's `factor` carries. Only such a listed
@@ -293,7 +302,16 @@ row; prod had none on 2026-12-25.
 | `pipeline.seed` | Never reached: it adds only dates with no bar |
 | `pipeline.repair_split_basis`, its `--revoke` included | Rescaled, or put back on its prior values, never replaced by Yahoo's; still protected. A `--revoke` of a write that had replaced a fill makes the bar Massive.com's again |
 
-`pipeline.dedup_identical_versions` writes no price; it deletes a version equal to the one before it.
+`pipeline.dedup_identical_versions` writes no price; it deletes a version equal to the one before it, unless a
+`price_bar_fill` row names that version.
+
+**What it reads each night.** Beside each protected bar, only the nearest stored dates that can decide its scale
+(`protected_scale.neighbors`), and Yahoo's recorded answers only for the sessions its pull covers. The cross-check
+reads the answers recorded since the last finished pass's own read, by when they were recorded and never by session,
+plus every pair still open; it reads them all when that pass made no such read, could not re-check its findings, or
+used another tolerance (`tape_crosscheck.beside_since`). Every run record has a `price_session` block
+(`pipeline/price_session.py`): the source, the companies whose price leg ran, their seconds and the stored versions and
+answers read. With `massive` one report line says the same.
 
 ### Cold names (onboarding)
 
@@ -402,6 +420,7 @@ it leads to stay append-only.
 | `ALPHADECK_ONBOARD_*` (fast lane, window, batch, daily cap, attempts, nightly window and cap) | `domain/settings.py` | No |
 | `ALPHADECK_PRICE_GAP_FILL` (`tonight`, `split`, `all`, `off`), `_SPLIT_SESSIONS` (20), `_MAX_NAMES` (10) | `domain/settings.py` | Yes (backend, cron) |
 | `ALPHADECK_PRICE_PROTECT_MASSIVE` (false; [what it does](#protecting-a-massivecom-bar)) | `domain/settings.py` | Yes (backend, cron) |
+| `ALPHADECK_PRICE_SESSION_SOURCE` (`yahoo`, `massive`; [what it does](#protecting-a-massivecom-bar)) | `domain/settings.py` | Yes (backend, cron) |
 
 ## Known limits
 

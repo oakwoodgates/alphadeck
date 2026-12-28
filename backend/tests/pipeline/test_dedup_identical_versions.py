@@ -506,3 +506,29 @@ def test_require_database_url_refuses_when_unset(monkeypatch):
     monkeypatch.delenv("DATABASE_URL", raising=False)
     with pytest.raises(SystemExit, match="DATABASE_URL"):
         dedup.require_database_url()
+
+
+def test_a_bar_a_fill_row_names_is_kept(db, security_id):
+    """Massive.com's bar equal to the Yahoo bar before it is a copy, but it is what the fill row points at."""
+    t = datetime(2026, 1, 6, tzinfo=timezone.utc)
+    stamps = [t + timedelta(hours=i) for i in range(3)]
+    ids = [_append_price(db, security_id, close=10, recorded_at=s) for s in stamps]
+    with db.cursor() as cur:
+        cur.execute(
+            "INSERT INTO price_bar_fill (tenant_id, security_id, d, bar_recorded_at, source, "
+            "vendor_symbol, raw_close, raw_volume, factor, reason) "
+            "VALUES (%s, %s, %s, %s, 'massive', 'ZQPB', 10, 1000, 1, 'tonight')",
+            (DEFAULT_TENANT_ID, security_id, _D, stamps[1]),
+        )
+    db.commit()
+    got = dedup.fetch_candidates(db, "fact_price_eod")
+    assert (got.referenced_ids, got.deletable_ids) == ([ids[1]], [ids[2]])
+    dedup.apply_table(db, "fact_price_eod")
+    db.commit()
+    assert _count(db, "fact_price_eod") == 2
+    with db.cursor() as cur:
+        cur.execute(
+            "SELECT count(*) AS n FROM price_bar_fill f JOIN fact_price_eod p "
+            "ON p.security_id = f.security_id AND p.d = f.d AND p.recorded_at = f.bar_recorded_at"
+        )
+        assert cur.fetchone()["n"] == 1

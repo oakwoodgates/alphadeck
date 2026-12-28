@@ -1,6 +1,6 @@
 # Price data flowchart
 
-> **Verified against code, 2026-12-25.** The 55 backend files this chart cites are unchanged since that check (docstrings, comments and whitespace aside).
+> **Verified against code, 2026-12-27.** The 55 backend files this chart cites are unchanged since that check (docstrings, comments and whitespace aside).
 
 How an end-of-day price bar gets into Alpha Deck and becomes readable by a detector, traced from the code. Bars come from Yahoo's chart API. Massive.com is not the bar source: it supplies the split reference, fills tonight's session (and an older one near a split) where Yahoo served no close, and cross-checks tonight's closes. The nightly pass updates the split list before each company's price leg; the price leg then stores only settled session bars, on the split list's scale, as append-only versions. The chart ends where the bars are readable on the public clock; the `breakout-to-call` chart starts there.
 
@@ -86,7 +86,7 @@ How an end-of-day price bar gets into `fact_price_eod` and becomes readable by a
 | First night | No stored bar on or after the split, store RAW across it, factor x3 or more | Whole pre-split history rescaled, guarded | `FIRSTN` |
 | Restatement compare | Newest 3 sessions exact; older past 0.5% close or 5% volume | New version; a revert set is held whole | `DOVER` |
 | Protected bar and a split | A split in force after the bar whose factor its `price_bar_fill` row does not carry. Only an observed move rescales it: a first night of x3 or more; else the unprotected bars beside it, each one's close now against its own version when the protected bar's current version was stored; else, unless one of those is seen not to have moved, Yahoo's close tonight for the protected sessions against its last recorded answer. The move must be within 3% of an exact product of the splits the bar lacks, four in five of the readable moves must agree, and they must come from at least three different sessions | Every bar that lacks the same splits is rescaled from the store by the exact listed factor, judged with the other pre-split writes where the split is guarded, and stays protected. Otherwise it is left as it is and counted on Admin (`price_protected_scale`). Yahoo or a neighbor standing a split apart from the bar, with no move seen, rescales nothing | `DGUARD` |
-| Protected bar | `price_protect_massive` on (off by default) and the session's newest stored version is a Massive.com fill | Yahoo's bar for that session leaves the pull before the compare and is kept in `price_bar_vendor_read`; the stored bar stays. Off: Yahoo's next differing close or volume replaces the fill as a new version | `DOVER` |
+| Protected bar | `price_protect_massive` on, or `price_session_source` set to `massive` (both off by default; the second does not choose tonight's bar), and the session's newest stored version is a Massive.com fill | Yahoo's bar for that session leaves the pull before the compare and is kept in `price_bar_vendor_read`; the stored bar stays. Off: Yahoo's next differing close or volume replaces the fill as a new version | `DOVER` |
 | All or nothing | Pre-split writes leave one scale, no split-sized step, the split-basis rules clean, provenance written | One stamp, or none of tonight's pre-split writes | `DGUARD` |
 | Cross-check disagreement | Log ratio of Yahoo's close (or its last price that day) to Massive.com's raw close past the tolerance | `disagree` row, display only | `MON` |
 | A finding and the re-read | An open finding of the previous session whose Massive.com close the re-read changed | Judged on the new close; the row names the first one, and the run counts those judged again and closed. Yahoo's own close, stored or recorded, is what is judged; its last price counts only while the session has no stored close. On a bar that is itself Massive.com's, with no Yahoo close recorded, the finding stays open and shows the updated close beside Yahoo's last price: Massive.com never settles its own finding | `MON` |
@@ -144,7 +144,7 @@ How an end-of-day price bar gets into `fact_price_eod` and becomes readable by a
 | `ALPHADECK_YAHOO_RATE_PER_SEC` | `backend/domain/settings.py` | Yes (backend, cron) |
 | `MASSIVE_API_KEY` | `backend/domain/settings.py` (`polygon_api_key`) | Yes (backend, cron) |
 | `ALPHADECK_PRICE_GAP_FILL`, `ALPHADECK_PRICE_GAP_FILL_SPLIT_SESSIONS`, `ALPHADECK_PRICE_GAP_FILL_MAX_NAMES` | `backend/domain/settings.py` | Yes (backend, cron) |
-| `ALPHADECK_PRICE_PROTECT_MASSIVE` | `backend/domain/settings.py` | Yes (backend, cron) |
+| `ALPHADECK_PRICE_PROTECT_MASSIVE`, `ALPHADECK_PRICE_SESSION_SOURCE` | `backend/domain/settings.py` | Yes (backend, cron) |
 | `ALPHADECK_TAPE_CROSSCHECK`, `ALPHADECK_TAPE_CROSSCHECK_TOLERANCE` | `backend/domain/settings.py` | Yes (backend, cron) |
 | `ALPHADECK_SPLIT_DISTRIBUTION_*`, `ALPHADECK_SPLIT_SEC_RESTATE_DAYS`, `ALPHADECK_SPLIT_LEGAL_DATE_NEXT_SESSION`, `ALPHADECK_SPLIT_CALLOFF_*` | `backend/domain/settings.py` | Yes (backend, cron) |
 | `ALPHADECK_POLYGON_SPLITS_PATH`, `ALPHADECK_MASSIVE_REFERENCE_MAX_NAMES` | `backend/domain/settings.py` | Yes (backend, cron) |
