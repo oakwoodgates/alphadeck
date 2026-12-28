@@ -11,6 +11,7 @@ import pytest
 
 from app.routers import build_studio
 from domain.splits import STATUS_CONFIRMED, ListedSplit
+from domain.trading_days import is_scheduled_day
 from platform_values.market_cap import cap_of
 
 CLOSE_DAY = date(2026, 11, 27)
@@ -128,7 +129,9 @@ def _inbox_row(db, security_id, monkeypatch, flag: str | None):
         event_date=date(2025, 12, 31),
         ratified_by="operator",
     )
-    _bar(db, security_id, asof - timedelta(days=3), 5.0, 1_000_000.0)
+    # the session before today's: a bar dated a market holiday is no price
+    session = next(d for n in range(1, 10) if is_scheduled_day(d := asof - timedelta(days=n)))
+    _bar(db, security_id, session, 5.0, 1_000_000.0)
     db.commit()
     flags = {security_id: flag} if flag is not None else {}
     monkeypatch.setattr(build_studio, "price_flag_reasons", lambda *a, **k: dict(flags))
@@ -164,6 +167,8 @@ def test_a_stated_large_cap_sits_in_1b(db, security_id, monkeypatch):
 
 def test_a_cap_a_price_flag_withholds_is_no_cap_in_the_inbox_split(db, security_id, monkeypatch):
     """A withheld cap carries no number: the row says withheld and why, and the split reads no cap, so 1A."""
+    # the same row unflagged has a cap, so the flag is what withholds it
+    assert _inbox_row(db, security_id, monkeypatch, None).market_cap_usd == 50_000_000_000.0
     row = _inbox_row(db, security_id, monkeypatch, "price feed stopped")
     assert row.market_cap_usd is None and row.cap_tier is None
     assert row.market_cap_gap == "flagged"

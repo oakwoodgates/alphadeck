@@ -353,6 +353,20 @@ def _waiting(db, sec, first, frm, to, status):  # noqa: F811
     db.commit()
 
 
+@pytest.mark.parametrize("status", ["announced", "needs_review"])
+def test_with_yahoo_first_a_small_listed_split_yahoo_took_early_is_held(
+    db, sec, source, status  # noqa: F811
+):
+    """3-for-2, under the size a gap alone can tell: the label comes from the list. Yahoo's bar is stored."""
+    source(Y)
+    _night_of(db, sec, WED, base=15.0)
+    _waiting(db, sec, FRI, 2, 3, status)
+    got = _night_of(db, sec, THU, file=_file(THU, 15.0), base=10.0)
+    assert (got.session.label, got.session.why) == (HELD, sp.HELD_SPLIT_SIZED)
+    assert (got.session.source, _close(db, sec.id)) == (Y, 10.0)
+    assert price_skips(got, sec) == ()
+
+
 def test_yahoo_blank_is_one_source_and_counts_as_a_filled_gap(db, sec, source):  # noqa: F811
     out, got = _thursday(db, sec, 11.0, closes={THU: None})
     assert out == (ONE_SOURCE, M) and got.filled_dates == (THU,)

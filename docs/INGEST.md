@@ -245,7 +245,8 @@ stored, flagged or shown depends on it: the answers are only labeled for the run
 4. **The other price is the check**, at `tape_crosscheck_tolerance` and more than a cent.
 5. **A gap of 1.8 times or more that no split in force explains is held**: the bar nearer the last stored close is
    kept. When the nearer price has no bar, nothing is stored. When a split came into force since that close, or there
-   is none, Yahoo's bar is kept.
+   is none, Yahoo's bar is kept. With `yahoo` the label alone is also `held` for a gap within 3% of a listed split not in
+   force, at any size.
 
 | Label | What is stored with `massive` |
 |---|---|

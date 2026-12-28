@@ -63,6 +63,7 @@ from ingest.prices.split_undo import (
     YahooSeries,
     last_close,
     nearest,
+    not_in_force,
     on_store_scale,
 )
 from skips.kinds import PRICE_SESSION_HELD
@@ -154,7 +155,8 @@ def read_yahoo(
     day = now.astimezone(market_tz()).date()
     s = settled_session(now)
     if gap_source is None or not gap_source.session_first or s is None:
-        return YahooSeries(bars, answer, applicable(listed, on=day)), day
+        in_force = applicable(listed, on=day)
+        return YahooSeries(bars, answer, in_force, tuple(not_in_force(listed, in_force))), day
     theirs, _ = _massive(gap_source, s, symbol)
     close = theirs.price if theirs is not None else None
     return on_store_scale(bars, answer, stored, listed, s, theirs=close), s
@@ -183,6 +185,7 @@ def plan_tonight(
     s = settled_session(now)
     first = SOURCE_MASSIVE if gap_source.session_first else SOURCE_YAHOO
     in_force = recent(gap_source, yahoo.in_force, s)
+    waiting = recent(gap_source, yahoo.waiting, s)
     ours = s in stored and vr.stored_fill(conn, security_id, s, tenant_id=tenant_id) is not None
     served = next((r for r in vendor if r["d"] == s), None)
     leave = ours and (served is None or vr.protecting())
@@ -201,7 +204,7 @@ def plan_tonight(
             massive = replace(
                 massive,
                 doubt=alone(
-                    _misfit(massive.price, last, yahoo, recent(gap_source, yahoo.waiting, s)),
+                    _misfit(massive.price, last, yahoo, waiting),
                     None if have or stored else WHY_NO_TAPE,
                     (
                         WHY_STOPPED_TAPE
@@ -223,6 +226,7 @@ def plan_tonight(
         in_force,
         tolerance=get_settings().tape_crosscheck_tolerance,
         last=last[1] if last and not crossed and first == SOURCE_MASSIVE else None,
+        waiting=waiting if first == SOURCE_YAHOO else (),
     )
     source = SOURCE_MASSIVE if leave else got.source
     if fault is not None and source != SOURCE_MASSIVE:

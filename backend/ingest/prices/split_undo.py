@@ -66,6 +66,14 @@ def traded_untrusted(split: ListedSplit, first: date) -> tuple[str, ListedSplit 
     return (TRADED_EARLY if first < split.effective_date else STEP_LEFT), None
 
 
+def not_in_force(
+    listed: Sequence[ListedSplit], in_force: Sequence[ListedSplit]
+) -> list[ListedSplit]:
+    """The listed splits that may still come into force: a rejected or revoked one is none."""
+    live = (*LIVE_STATUSES, STATUS_NEEDS_REVIEW)
+    return [x for x in listed if x.status in live and x not in in_force]
+
+
 def nearest(ratio: float, scales: Collection[float]) -> float:
     return min(scales, key=lambda k: abs(math.log(ratio / k)))
 
@@ -92,11 +100,8 @@ def on_store_scale(
     waiting = sorted(
         (
             x
-            for x in listed
-            if x.status in (*LIVE_STATUSES, STATUS_NEEDS_REVIEW)
-            and x not in in_force
-            and x.factor != ONE
-            and session_distance(session, x.effective_date) <= SESSION_TOLERANCE
+            for x in not_in_force(listed, in_force)
+            if x.factor != ONE and session_distance(session, x.effective_date) <= SESSION_TOLERANCE
         ),
         key=lambda x: x.effective_date,
         reverse=True,

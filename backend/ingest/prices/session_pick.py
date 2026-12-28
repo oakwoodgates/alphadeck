@@ -67,11 +67,15 @@ class Pick:
 
 
 def on_one_scale(
-    priced: Sequence[Answer], in_force: Sequence[ListedSplit], tolerance: float
+    priced: Sequence[Answer],
+    in_force: Sequence[ListedSplit],
+    tolerance: float,
+    waiting: Sequence[ListedSplit] = (),
 ) -> dict[str, Fraction] | None:
     """The listed factor each source's price lacks beside the others' (1 = none), or ``None``: a gap the size of
-    a split that no split in force explains. Yahoo's price arrives here on the store's scale
-    (``split_undo``)."""
+    a split that no split in force explains. ``waiting``: listed splits not in force, whose factor is such a gap
+    at any size; given only when Yahoo's price was not put on the store's scale first (``split_undo``).
+    """
     lead = priced[0].price
     to_lead = {a.source: ONE for a in priced}  # what puts each price on the first one's scale
     to_new = {product(c) for c in subsets(in_force)}  # a listed factor turns old into new
@@ -81,7 +85,7 @@ def on_one_scale(
             continue  # quiet: the same scale
         k = named(ratio, listed_scales(in_force))
         if k is None:
-            if tape_can_tell(ratio):
+            if tape_can_tell(ratio) or named(ratio, listed_scales(waiting)) not in (None, ONE):
                 return None
             continue  # quiet: an ordinary gap, judged by the caller
         if k != ONE and k in to_new and 1 / k in to_new:
@@ -113,13 +117,14 @@ def pick(
     *,
     tolerance: float,
     last: float | None = None,
+    waiting: Sequence[ListedSplit] = (),
 ) -> Pick:
     """The rule in the module docstring. ``answers``: in the order asked. ``in_force``: the recent splits in
-    force. ``last``: see ``nearer``."""
+    force. ``last``: see ``nearer``; ``waiting``: see ``on_one_scale``."""
     priced = [a for a in answers if a.price is not None and a.price > 0]
     if not priced:
         return Pick()
-    factors = on_one_scale(priced, in_force, tolerance)
+    factors = on_one_scale(priced, in_force, tolerance, waiting)
     if factors is None:
         kept = nearer(priced, last) or Answer("")
         return Pick(kept.source or None, kept.bar, HELD, HELD_SPLIT_SIZED)
