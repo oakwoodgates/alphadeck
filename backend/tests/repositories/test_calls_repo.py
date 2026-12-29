@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 import uuid
-from datetime import date, datetime, timezone
+from datetime import date, datetime, timedelta, timezone
 
 import psycopg
 import pytest
@@ -457,6 +457,25 @@ def test_latest_at_or_before_equals_the_old_whole_history_expression(db):
     assert calls_repo.latest_at_or_before(db, thesis.id, d2).verdict is Verdict.NOT_YET
     assert calls_repo.latest_at_or_before(db, thesis.id, date(2026, 6, 4)).asof == d3
     assert calls_repo.latest_at_or_before(db, thesis.id, d5).verdict is Verdict.NOT_YET
+
+
+def test_latest_at_or_before_can_read_the_log_as_it_stood(db):
+    """``recorded_before`` drops the later re-run of a night, then falls back to an earlier night."""
+    thesis = _persist_minimal_thesis(db)
+    d1, d2 = date(2026, 6, 1), date(2026, 6, 2)
+    first = datetime(2026, 6, 2, 2, 45, tzinfo=timezone.utc)
+    second = datetime(2026, 6, 3, 2, 45, tzinfo=timezone.utc)
+    _insert_call_at(db, thesis, asof=d1, recorded_at=first)
+    _insert_call_at(db, thesis, asof=d2, recorded_at=second)
+
+    def read(cut):
+        card = calls_repo.latest_at_or_before(db, thesis.id, d2, recorded_before=cut)
+        return card.asof if card is not None else None
+
+    assert read(None) == d2
+    assert read(second + timedelta(seconds=1)) == d2
+    assert read(second) == d1  # exclusive
+    assert read(first) is None
 
 
 def _nightly_prior(db, card):

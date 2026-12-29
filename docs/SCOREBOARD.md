@@ -209,8 +209,10 @@ as-of are ignored.
   headline episode.
 - No decision: `operator` stays null, the visible capture gap.
 - Off-record spans: a span that answers no episode rides `operator_spans` with the stance frozen on its take
-  row; `override` is true when that stance was neither armed nor managing. A thesis-level take stays
-  unpriced, never guessed onto a name.
+  row, the call that stood for its date ([BOARD](BOARD.md), "Decision capture"); `override` is true when that
+  stance was neither armed nor managing. A thesis-level take stays unpriced, never guessed onto a name.
+- Known edge: a take dated the arm date answers the episode even if it was made before that night's pass armed
+  the card, because a date alone cannot tell the two apart.
 - Anomalies: a log shape the API should have prevented surfaces as `decision_anomaly`; the pairing never
   repairs the log.
 

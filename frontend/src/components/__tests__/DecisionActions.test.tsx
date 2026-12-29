@@ -1,4 +1,4 @@
-import { render, screen } from "@testing-library/react";
+import { fireEvent, render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -76,6 +76,31 @@ describe("DecisionActions — decision capture on the CallCard", () => {
     await user.click(screen.getByRole("button", { name: "Log take" }));
     expect(h.mutate).toHaveBeenCalledTimes(1);
     expect(h.mutate.mock.calls[0][0]).toMatchObject({ action: "take", decision_date: TODAY });
+  });
+
+  it("a back-dated take names the call of that date, never today's verdict", async () => {
+    const user = userEvent.setup();
+    render(<DecisionActions thesisId="t1" card={base} />);
+    await user.click(screen.getByRole("button", { name: /Override — log an early entry/ }));
+    fireEvent.change(screen.getByLabelText("decision date"), { target: { value: "2026-10-14" } });
+    expect(screen.getByText(/logged with the call that stood on that date/)).toBeInTheDocument();
+    expect(screen.queryByText(/logging this take as an override/)).toBeNull();
+  });
+
+  it("a refusal shows the server's reason and keeps the form", async () => {
+    const user = userEvent.setup();
+    const { rerender } = render(<DecisionActions thesisId="t1" card={base} />);
+    await user.click(screen.getByRole("button", { name: /Override — log an early entry/ }));
+    h.post = {
+      isPending: false,
+      isError: true,
+      error: { detail: "that company is not on this card" },
+    };
+    rerender(<DecisionActions thesisId="t1" card={base} />);
+    expect(
+      screen.getByText("Couldn't log — that company is not on this card."),
+    ).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Log take" })).toBeInTheDocument();
   });
 
   it("armed shows the loud act; the name select defaults to the platform's headline", async () => {

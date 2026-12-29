@@ -1280,7 +1280,7 @@
           "theses"
         ],
         "summary": "Post Decision",
-        "description": "APPEND one operator decision (take / pass / close / void) to the decision-capture log.\n\nAdvisory only (#5): this LOGS a fill or pass the operator made elsewhere \u2014 nothing routes, nothing\nblocks. A take against a not-yet verdict is logged with the platform's stance riding the row; that\nrecord IS the v1 gate (the UI shows friction copy \u2014 the disagreement is written down, never\nenforced). One open position per thesis (v1): take requires flat, close requires open. A mistake\nis corrected by ``void`` (an append pointing at the mistaken row \u2014 reversibility, never a delete).\nThe append feeds the Managing state on the next call read (the position derives from this log).",
+        "description": "APPEND one operator decision (take / pass / close / void) to the decision-capture log.\n\nAdvisory only: this LOGS a fill or pass the operator made elsewhere; nothing routes, and a take is\nnever refused for the card's state or verdict. The row carries the call that stood: the newest\ncall of record for a decision dated today, else the newest one for a night before the decision\ndate as recorded by the end of that date. Only an impossible record is refused (422): a future\ndate; a take while a position is open or a close while none is; a take or close dated before the\ncard's latest one; a company that is not on the card; a close naming a different company from its\ntake (a close naming none stores the take's). A mistake is corrected by ``void``, an append\npointing at the mistaken row; takes and closes are voided newest first. The position derives from\nthis log, so the append feeds the Managing state on the next call read.",
         "operationId": "post_decision_theses__thesis_id__decisions_post",
         "parameters": [
           {
@@ -30781,7 +30781,7 @@
           "recorded_at"
         ],
         "title": "DecisionOut",
-        "description": "One logged decision. ``call_state``/``call_verdict`` are the platform's stance when it was\nlogged (display denormalization \u2014 attribution re-derives from the calls-log join); ``voided``\nmarks a row a later ``void`` points at (the strip grays it \u2014 visible, never hidden)."
+        "description": "One logged decision. ``call_state``/``call_verdict`` are the call of record that stood for the\ndecision, frozen on the row (null = none stood); the Scoreboard reads them to mark a take an\noverride. ``voided`` marks a row a later ``void`` points at (the strip grays it \u2014 visible, never hidden)."
       },
       "DigestBuyCardOut": {
         "properties": {

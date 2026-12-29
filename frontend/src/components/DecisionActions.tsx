@@ -133,7 +133,12 @@ export function DecisionActions({
 
       {form && (
         <div className="dc-form">
-          {form === "take" && against && (
+          {form === "take" && date !== today && (
+            <div className="dc-friction">
+              earlier date: this take is logged with the call that stood on that date
+            </div>
+          )}
+          {form === "take" && date === today && against && (
             <div className="dc-friction">
               the platform's verdict is {card.verdict.replace(/_/g, "-")} — logging this take as an
               override

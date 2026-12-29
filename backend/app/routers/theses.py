@@ -8,7 +8,7 @@ import psycopg
 from fastapi import APIRouter, Depends, HTTPException, Query
 from pydantic import BaseModel
 
-from app import call_cache, warm_hook, workspace_caps
+from app import call_cache, decision_log, warm_hook, workspace_caps
 from app.auth import CurrentUser, require_user
 from app.deps import get_conn, get_thesis_or_404, get_workspace
 from app.routers.data_flags import MemberDataFlagsOut, read_member_data_flags
@@ -835,59 +835,40 @@ def post_decision(
 ) -> DecisionOut:
     """APPEND one operator decision (take / pass / close / void) to the decision-capture log.
 
-    Advisory only (#5): this LOGS a fill or pass the operator made elsewhere — nothing routes, nothing
-    blocks. A take against a not-yet verdict is logged with the platform's stance riding the row; that
-    record IS the v1 gate (the UI shows friction copy — the disagreement is written down, never
-    enforced). One open position per thesis (v1): take requires flat, close requires open. A mistake
-    is corrected by ``void`` (an append pointing at the mistaken row — reversibility, never a delete).
-    The append feeds the Managing state on the next call read (the position derives from this log).
+    Advisory only: this LOGS a fill or pass the operator made elsewhere; nothing routes, and a take is
+    never refused for the card's state or verdict. The row carries the call that stood: the newest
+    call of record for a decision dated today, else the newest one for a night before the decision
+    date as recorded by the end of that date. Only an impossible record is refused (422): a future
+    date; a take while a position is open or a close while none is; a take or close dated before the
+    card's latest one; a company that is not on the card; a close naming a different company from its
+    take (a close naming none stores the take's). A mistake is corrected by ``void``, an append
+    pointing at the mistaken row; takes and closes are voided newest first. The position derives from
+    this log, so the append feeds the Managing state on the next call read.
     """
-    if body.decision_date > market_today():
-        raise HTTPException(
-            status_code=422,
-            detail="decision_date cannot be in the future — the log records decisions already made",
-        )
-    open_pos = decisions_repo.effective_position(conn, thesis, asof=market_today())
-    if body.action == "take" and open_pos is not None:
-        raise HTTPException(
-            status_code=422,
-            detail="an open position already exists for this thesis (one per thesis in v1) — "
-            "close it before logging a new take",
-        )
-    if body.action == "close" and open_pos is None:
-        raise HTTPException(status_code=422, detail="no open position to close on this thesis")
-    if body.action == "void":
-        if body.voids is None:
-            raise HTTPException(
-                status_code=422, detail="void requires `voids` — the id of the row to void"
-            )
-        rows = decisions_repo.list_for_thesis(conn, thesis.id, tenant_id=thesis.tenant_id)
-        target = next((r for r in rows if r["id"] == body.voids), None)
-        if target is None:
-            raise HTTPException(status_code=422, detail="voids: no such decision on this thesis")
-        if target["action"] == "void":
-            raise HTTPException(
-                status_code=422,
-                detail="a void cannot be voided — append a fresh take/pass/close instead",
-            )
-        if any(r["action"] == "void" and r["voids"] == body.voids for r in rows):
-            raise HTTPException(status_code=422, detail="that decision is already voided")
-    # the platform's stance at logging time — display denormalization only (attribution re-derives
-    # from the calls-log join); None on a thesis with no call-of-record yet
-    latest = calls_repo.latest_for_thesis(conn, thesis.id)
+    today = market_today()
+    decision_log.lock_card(conn, thesis)
+    security_id = decision_log.check(
+        body,
+        thesis=thesis,
+        rows=decisions_repo.list_for_thesis(conn, thesis.id, tenant_id=thesis.tenant_id),
+        open_pos=decisions_repo.effective_position(conn, thesis, asof=today),
+        today=today,
+    )
+    # frozen on the row: the Scoreboard reads it to tell an override from a take on an armed card
+    stance = decision_log.standing_call(conn, thesis.id, body.decision_date, today=today)
     row = decisions_repo.append(
         conn,
         thesis_id=thesis.id,
         tenant_id=thesis.tenant_id,
         action=body.action,
         decision_date=body.decision_date,
-        security_id=body.security_id,
+        security_id=security_id,
         shares=body.shares,
         price=body.price,
         reason=body.reason,
         voids=body.voids,
-        call_state=latest[0].state.value if latest else None,
-        call_verdict=latest[0].verdict.value if latest else None,
+        call_state=stance.state.value if stance else None,
+        call_verdict=stance.verdict.value if stance else None,
     )
     conn.commit()
     return _decision_out(row, voided=False)

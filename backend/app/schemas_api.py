@@ -998,7 +998,9 @@ class DecisionIn(BaseModel):
 
     action: Literal["take", "pass", "close", "void"]
     decision_date: RequestDate  # VALID time — the day the fill/decision happened (the route: never after today)
-    security_id: UUID | None = None  # the name acted on (defaults to thesis-level for a pass)
+    security_id: UUID | None = (
+        None  # a company on the card; None = the whole card, and on a close the take's company
+    )
     shares: DecisionAmount | None = None
     price: DecisionAmount | None = None
     reason: Prose | None = None
@@ -1006,9 +1008,10 @@ class DecisionIn(BaseModel):
 
 
 class DecisionOut(BaseModel):
-    """One logged decision. ``call_state``/``call_verdict`` are the platform's stance when it was
-    logged (display denormalization — attribution re-derives from the calls-log join); ``voided``
-    marks a row a later ``void`` points at (the strip grays it — visible, never hidden)."""
+    """One logged decision. ``call_state``/``call_verdict`` are the call of record that stood for the
+    decision, frozen on the row (null = none stood); the Scoreboard reads them to mark a take an
+    override. ``voided`` marks a row a later ``void`` points at (the strip grays it — visible, never hidden).
+    """
 
     id: UUID
     action: Literal["take", "pass", "close", "void"]
