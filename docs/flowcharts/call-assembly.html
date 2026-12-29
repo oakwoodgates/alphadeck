@@ -12,10 +12,11 @@
 <script>
 window.FLOWCHART_DATA = {
   verified: {
-    date: "2026-12-17",
-    fingerprint: "51fa71c8f2d11290",
+    date: "2026-12-29",
+    fingerprint: "acdb670775121ede",
     files: {
-      "backend/app/routers/theses.py": "66ff24e4d508",
+      "backend/app/decision_log.py": "856f7f403557",
+      "backend/app/routers/theses.py": "8f29d99a07a9",
       "backend/calls/assembler.py": "13c37d59e279",
       "backend/calls/confidence.py": "6e01537aeed2",
       "backend/calls/counter_case.py": "9ed7c5d2e304",
@@ -497,12 +498,12 @@ window.FLOWCHART_DATA = {
       kicker: "ADVISORY GATE · INVARIANT 5", title: "The Go-Signal, Given or Withheld", sub: "post_decision logs the stance · never blocks",
       summary: "The gate is not a separate check; it is the card. Only an Armed card gives the go-signal; any other state withholds it. Nothing blocks the user: a take against a card that is not Armed is appended like any other, with the latest recorded call's state and verdict on the row, and the Scoreboard counts it as an override.",
       details: [
-        "`post_decision` refuses only a future date, a second open take on the thesis, a close with nothing open and a bad void; it never reads the call to refuse, and it does not check that the take's `security_id` is on the card.",
-        "The stance comes from the latest `calls` row of record, not a fresh assembly; a thesis with no record stores none.",
+        "`post_decision` refuses only what could not have happened: a future date, a second open take on the thesis, a close with nothing open, a take or close dated before the card's latest one, a company that is not on the card and a bad void; it never reads the call to refuse.",
+        "The stance comes from the `calls` log, not a fresh assembly: the newest row of record for a decision dated today, else the newest one for a night before its date, as recorded by the end of that date; a thesis with no record stores none.",
         "`attach_operator_track` marks an override when a take answered no armed episode and its stance was neither `armed` nor `managing`."
       ],
       invariants: ["#5 Advisory only", "#7 Inverse loudness"],
-      code: ["backend/app/routers/theses.py::post_decision", "backend/scoreboard/decisions.py::attach_operator_track", "backend/scoreboard/decisions.py::_ARMED_STANCES"]
+      code: ["backend/app/routers/theses.py::post_decision", "backend/app/decision_log.py::check", "backend/app/decision_log.py::standing_call", "backend/scoreboard/decisions.py::attach_operator_track", "backend/scoreboard/decisions.py::_ARMED_STANCES"]
     }
   ],
   edges: [
@@ -717,7 +718,7 @@ window.FLOWCHART_DATA = {
       rows: [
         ["Assembling a card (every card read, the nightly, replay, editions, backtest)", "Machine", "`pipeline.core.assemble_from_pit`; no person or model sets a trigger, grade or state"],
         ["A counting catalyst entry (Key 1 on named members, or the theme conviction)", "The card's user, own workspace", "`docs/CALL_LOGIC.md`, section 3c"],
-        ["Logging a take, pass, close or void: an open take makes the card Managing, and each row stores the latest recorded call's state and verdict", "The card's user, own workspace", "`post_decision` in `app/routers/theses.py`"],
+        ["Logging a take, pass, close or void: an open take makes the card Managing, and each row stores the state and verdict of the call that stood for its date", "The card's user, own workspace", "`post_decision` in `app/routers/theses.py`"],
         ["Changing a dial", "Operator, by PR with a rule-log entry", "`domain/config.py`, `domain/rule_log.py`; the editions cut"]
       ]
     },
@@ -748,7 +749,7 @@ window.FLOWCHART_DATA = {
       "`dilution_clock` and `share_creep` share kind `dilution_risk`, so a card carrying both takes one setup-strength haircut for them.",
       "The dilution veto reads `fact_dilution`, which only the demo seed writes; on real data the risks that can withhold are the 8-K items 4.02 and 1.03.",
       "`missing[]` names the absent second key \"Volume-confirmed breakout\" even though a laggard or a momentum-only breakout also turns it.",
-      "The gate records the stance from the latest `calls` row of record, not a fresh assembly of the card."
+      "The gate records the stance from the `calls` log (the call that stood for the decision's date), not a fresh assembly of the card."
     ],
     questions: [
       "Which detectors turn Key 1 and which turn Key 2, and which single detector is assigned to a key by its name rather than its kind?",

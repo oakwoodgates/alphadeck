@@ -1,6 +1,6 @@
 # Call assembly flowchart
 
-> **Verified against code, 2026-12-17.** The 34 backend files this chart cites are unchanged since that check (docstrings, comments and whitespace aside).
+> **Verified against code, 2026-12-29.** The 35 backend files this chart cites are unchanged since that check (docstrings, comments and whitespace aside).
 
 How one card's call is assembled from signals, traced from the code: the point-in-time view, the 13 registered detectors run on every voting member, the theme broadcast and the laggard, the two keys, the risk veto and the de-arm, and how the card's state, grades, verdict, `exit_by`, setup strength and counter-case are decided, ending at the returned `CallCard` and the advisory gate. Read this companion beside the interactive chart, [call-assembly.html](./call-assembly.html); the owning docs are `docs/CALL_LOGIC.md` and `docs/DETECTORS.md`.
 
@@ -124,7 +124,7 @@ How one card's call is assembled from signals, end to end, on every read and eve
 |---|---|---|
 | Assembling a card (every card read, the nightly, replay, editions, backtest) | Machine | `pipeline.core.assemble_from_pit`; no person or model sets a trigger, grade or state |
 | A counting catalyst entry (Key 1 on named members, or the theme conviction) | The card's user, own workspace | `docs/CALL_LOGIC.md`, section 3c |
-| Logging a take, pass, close or void: an open take makes the card Managing, and each row stores the latest recorded call's state and verdict | The card's user, own workspace | `post_decision` in `app/routers/theses.py` |
+| Logging a take, pass, close or void: an open take makes the card Managing, and each row stores the state and verdict of the call that stood for its date | The card's user, own workspace | `post_decision` in `app/routers/theses.py` |
 | Changing a dial | Operator, by PR with a rule-log entry | `domain/config.py`, `domain/rule_log.py`; the editions cut |
 
 ## Settings
@@ -155,7 +155,7 @@ How one card's call is assembled from signals, end to end, on every read and eve
 - `dilution_clock` and `share_creep` share kind `dilution_risk`, so a card carrying both takes one setup-strength haircut for them.
 - The dilution veto reads `fact_dilution`, which only the demo seed writes; on real data the risks that can withhold are the 8-K items 4.02 and 1.03.
 - `missing[]` names the absent second key "Volume-confirmed breakout" even though a laggard or a momentum-only breakout also turns it.
-- The gate records the stance from the latest `calls` row of record, not a fresh assembly of the card.
+- The gate records the stance from the `calls` log (the call that stood for the decision's date), not a fresh assembly of the card.
 
 ## Acceptance questions
 

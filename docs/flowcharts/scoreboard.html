@@ -12,8 +12,8 @@
 <script>
 window.FLOWCHART_DATA = {
   verified: {
-    date: "2026-12-22",
-    fingerprint: "a39fbb6e81ec5bec",
+    date: "2026-12-29",
+    fingerprint: "0c3f5a68fa991a30",
     files: {
       "backend/app/routers/dashboards/track_record.py": "1d03e966d114",
       "backend/app/routers/record.py": "f13cb380c489",
@@ -25,7 +25,7 @@ window.FLOWCHART_DATA = {
       "backend/replay/episodes.py": "ce741e0e2413",
       "backend/replay/metrics.py": "e81de16fb948",
       "backend/replay/scoring.py": "73f0a3fb0304",
-      "backend/repositories/calls_repo.py": "df306e0be381",
+      "backend/repositories/calls_repo.py": "a3398772b0b6",
       "backend/repositories/decisions_repo.py": "1092c321f29c",
       "backend/repositories/editions_repo.py": "0bf5a37eb259",
       "backend/repositories/thesis_repo.py": "3607d6258681",
@@ -411,7 +411,7 @@ window.FLOWCHART_DATA = {
     {
       id: "DLOG", stage: "S6", kind: "external", x: 84, y: 2190, w: 400, h: 90,
       kicker: "UPSTREAM · RECORD-AND-PUSH CHART", title: "operator_decision", sub: "append-only take, pass, close and void rows",
-      summary: "Each row carries the action, `decision_date`, company (or none for the thesis), shares, price, reason, `voids`, and the stance frozen at logging: the thesis's newest recorded state and verdict when the row is logged, not the live card and not the card of a backdated `decision_date`.",
+      summary: "Each row carries the action, `decision_date`, company (or none for the thesis), shares, price, reason, `voids`, and the stance frozen at logging: the recorded state and verdict of the call that stood for its date (the newest row for a decision dated today, else the newest one for a night before `decision_date`, as recorded by the end of that date), never the live card.",
       details: [],
       invariants: ["#5 Advisory only", "#12 Two tenant scopes"],
       code: ["backend/repositories/decisions_repo.py::list_for_theses"]
@@ -459,7 +459,7 @@ window.FLOWCHART_DATA = {
       summary: "The span rides `operator_spans` with the stance frozen on its take row. It is an override when that stance was recorded and was neither armed nor managing; `n_overrides` counts only these off-record overrides. A take on a company is priced by the same rule as a matched take (a logged fill, else the close, flagged `inferred`); a take with no company stays unpriced. The span's return is shown, never fed to a metric.",
       details: [
         "The gate never blocked the take; the disagreement is written down and scored here.",
-        "The stance is the newest recorded row when the take was logged, not the card on its `decision_date`: a back-dated take is judged by the later stance, and a take on a thesis with no recorded call is never an override."
+        "The stance is the call that stood for the take's date: a back-dated take is judged by the call recorded for a night before it, and a take on a thesis with no recorded call is never an override. A take dated the arm date answers the episode even if it was made before that night's pass armed the card."
       ],
       invariants: ["#5 Advisory only", "#6 Explainability"],
       code: ["backend/scoreboard/schema.py::OperatorSpan", "backend/scoreboard/decisions.py::attach_operator_track"]
