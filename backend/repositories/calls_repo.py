@@ -288,15 +288,26 @@ def latest_for_thesis(
         return [row_to_call(r) for r in cur.fetchall()]
 
 
-def latest_at_or_before(conn: psycopg.Connection, thesis_id: UUID, asof: date) -> CallCard | None:
+def latest_at_or_before(
+    conn: psycopg.Connection,
+    thesis_id: UUID,
+    asof: date,
+    *,
+    recorded_before: datetime | None = None,
+) -> CallCard | None:
     """The one newest call of record at or before ``asof`` for a thesis, or ``None``: the first row
     of ``latest_for_thesis``'s default read at or before ``asof``, without fetching the whole
-    history. Read-only."""
+    history. ``recorded_before`` drops the rows written at or after that instant first, so the
+    answer is what the log said then. Read-only."""
+    cut_sql, cut_params = (
+        ("", ()) if recorded_before is None else (" AND recorded_at < %s", (recorded_before,))
+    )
     with conn.cursor() as cur:
         cur.execute(
-            "SELECT card FROM calls WHERE thesis_id = %s AND asof <= %s "
-            "ORDER BY asof DESC, seq DESC LIMIT 1",
-            (thesis_id, asof),
+            "SELECT card FROM calls WHERE thesis_id = %s AND asof <= %s"
+            + cut_sql
+            + " ORDER BY asof DESC, seq DESC LIMIT 1",
+            (thesis_id, asof, *cut_params),
         )
         row = cur.fetchone()
     return None if row is None else row_to_call(row)

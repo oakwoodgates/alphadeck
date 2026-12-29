@@ -96,8 +96,10 @@ different names.
 
 **Managing** comes from the decisions log (`operator_decision`): a take opens a position, a close closes it, a
 void undoes an append. `decisions_repo.effective_position` reads it on both time axes (the decision date and
-when it was recorded), so a replayed past night never sees a later fill. Alpha Deck then monitors the thesis;
-it does not manage the position. A take logged on a name also attributes that member (section 4).
+when it was recorded), so a replayed past night never sees a later fill. The log refuses only what could not
+have happened, such as a close dated before its take ([BOARD](BOARD.md), "Decision capture"). Alpha Deck then
+monitors the thesis; it does not manage the position. A take logged on a name also attributes that member
+(section 4).
 
 **The risk veto.** A risk signal with no `dearm_grade` and a score at or above `risk_block_severity` withholds
 the member it is on, at any grade. It vetoes timing, never the thesis. Each risk that withholds or de-arms a

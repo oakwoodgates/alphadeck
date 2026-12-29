@@ -1,6 +1,6 @@
 # Record and push flowchart
 
-> **Verified against code, 2026-12-28.** The 13 backend files this chart cites are unchanged since that check (docstrings, comments and whitespace aside).
+> **Verified against code, 2026-12-29.** The 14 backend files this chart cites are unchanged since that check (docstrings, comments and whitespace aside).
 
 What happens to an assembled call, traced from the code: which nights and theses a pass records, the recording gate, what `calls_repo.record_if_changed` counts as a change, how a state or verdict move, a newly armed name or an Armed first call becomes a loud, quiet or never-posted push, the pass-end digest, where each workspace's pushes go, and how the live card, the record and the user's decision log relate. Read this companion beside the interactive chart, [record-and-push.html](./record-and-push.html); the owning docs are `docs/FEED_LOOP.md` and `docs/BOARD.md`.
 
@@ -16,7 +16,7 @@ What happens to a `CallCard` once it is assembled. The nightly pass (`pipeline.d
 
 - The `calls` log of record: one appended row per thesis per recorded night (more only when a same-night re-run changes the card), with `ingest_fresh`, `ingest_errors`, `config_hash`, `code_sha` and `run_kind` stamped beside the card.
 - Pushes: a `TransitionEvent` per state or verdict move, newly armed name on an Armed card, or Armed first call (loud `armed` / `upgrade`, quiet `downgrade` / `mixed` / `changed`, never-posted `record_only`), and one quiet pass-end digest per workspace of names newly armed in already-Armed cards and of theses that left Armed.
-- The decision log (`operator_decision`): append-only take, pass, close and void rows, each carrying the latest recorded state and verdict at logging time.
+- The decision log (`operator_decision`): append-only take, pass, close and void rows, each carrying the state and verdict of the call that stood for its date.
 - When a night records: A session night, not refused, not a catch-up no-op; per thesis, not skipped by a catch-up and not withheld (`--no-live`, or an ingest that raised or errored on every name)
 - What "changed" means: No row yet for (thesis, as-of), or `_canonical(card)` differs from that night's latest row; the provenance stamps are never compared
 - Loud: Into Armed from any state, an Armed first call, or Armed to Armed with grade or armed-name count up and nothing down
@@ -64,7 +64,7 @@ What happens to a `CallCard` once it is assembled. The nightly pass (`pipeline.d
   - `RECREAD` The Record in Effect: The nightly call of record in effect at D for each thesis: the row with the greatest (asof ...
   - `DECIDE` Log a Take, Pass, Close or Void: Logs a decision the user made elsewhere; nothing routes or blocks.
   - `D_OVERRIDE` A Take While the Card Is Not Armed?: The server has no override action and never checks the state: a take is accepted in any state.
-  - `OVERRIDE` Take with a Not-Armed Stance: Like every decision row, the take stores the state and verdict of the latest call of record at ...
+  - `OVERRIDE` Take with a Not-Armed Stance: Like every decision row, the take stores the state and verdict of the call that stood (reconstructed rows ...
   - `DLOG` operator_decision: One row per decision under the thesis's workspace: action, `decision_date` (valid time), security, shares, price, reason, `voids`, the ...
   - `POSITION` Open Position -> Managing: The latest non-voided take or close with `decision_date <= asof` and `recorded_at <= known_at` decides: a take is an open position, a ...
 
@@ -82,7 +82,7 @@ What happens to a `CallCard` once it is assembled. The nightly pass (`pipeline.d
 | Digest line | Baseline and card both Armed; a name armed now and not on the baseline; not already listed by a loud push | One name on the workspace's pass-end digest | `DIGEST` |
 | Left-armed line | Baseline Armed and the card neither Armed nor Managing; or both Armed, no event built, and a name de-armed | One line under the digest's "No longer armed" heading: the move (or "still armed") and each name with its breakdown label | `DIGEST` |
 | Destination | Users' own webhooks; else the operator's URL if the workspace has an enabled super admin; else the log only | Slack adapter or log only | `DEST` |
-| Decision validity | Date not in the future; take needs flat, close needs open; void needs a real, unvoided, non-void target | Row appended, else 422 | `DECIDE` |
+| Decision validity | Date not in the future and not before the card's latest take or close; take needs flat, close needs open; the company is on the card; a void needs a real, unvoided, non-void target, and for a take or close the latest one | Row appended, else 422 | `DECIDE` |
 
 ## Scenarios
 
@@ -108,7 +108,7 @@ What happens to a `CallCard` once it is assembled. The nightly pass (`pipeline.d
 | Push class | `backend/notify/policy.py` | `classify, LOUD_KINDS, grade_rank` | `D_CLASS` |
 | Events, notifiers, delivery | `backend/notify/__init__.py` | `TransitionEvent, DigestEvent, DigestLeft, SlackNotifier, LogNotifier, notifier_for_workspace, deliver` | `DEST` |
 | Destinations and last delivery | `backend/repositories/user_meta_repo.py` | `webhooks_by_workspace, record_slack_delivery` | `DELIV` |
-| Live read, record read, decisions | `backend/app/routers/theses.py` | `get_call, read_call, list_theses, post_decision, list_decisions` | `LIVE` |
+| Live read, record read, decisions | `backend/app/routers/theses.py, backend/app/decision_log.py` | `get_call, read_call, list_theses, post_decision, list_decisions, lock_card, check, standing_call` | `LIVE` |
 | Live card cache | `backend/app/call_cache.py` | `CallCache` | `LIVE` |
 | Serve clock | `backend/domain/market_time.py` | `serve_view, serve_decisions_asof, market_clock` | `LIVE` |
 | Decision log and position | `backend/repositories/decisions_repo.py` | `append, list_for_thesis, derived_position, effective_position` | `DLOG` |
@@ -142,7 +142,7 @@ What happens to a `CallCard` once it is assembled. The nightly pass (`pipeline.d
 - A first call is judged against no row at or before its as-of: an Armed one is pushed loud, any other is not.
 - Every move to a non-Armed state is record-only; leaving Armed reaches the user only as a digest line, save Armed to Managing after a logged take, which only the card and the record show.
 - A push is sent after its record commits; a process that dies in between loses that push, and the next pass does not resend it (the baseline is the committed row).
-- The decision row's stance is the newest recorded row, which can lag the live card the user acted on until the next pass.
+- The decision row's stance is a recorded row, which can lag the live card the user acted on until the next pass. A back-dated decision takes the row that stood for its date; a date alone cannot place a fill before or after that night's pass.
 - The server has no override action and never checks the state on a take; the gate is the UI's friction copy plus the stance on the row.
 - The live card is never the record: it reads today's knowledge for a live as-of and can differ from the night's row.
 

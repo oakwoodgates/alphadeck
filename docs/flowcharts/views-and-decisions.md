@@ -1,6 +1,6 @@
 # Views and decisions flowchart
 
-> **Verified against code, 2026-12-25.** The 27 backend files this chart cites are unchanged since that check (docstrings, comments and whitespace aside).
+> **Verified against code, 2026-12-29.** The 28 backend files this chart cites are unchanged since that check (docstrings, comments and whitespace aside).
 
 What each screen a user reads is built from and when, traced from the code: the request and its workspace, the Board and a card's live call against the record, the call cache and what moves it, the member panel, display signals and data flags, how a dashboard registers, computes, caches and is warmed, the MCP tools' reads, and what a user writes back from these screens. Read this companion beside the interactive chart, [views-and-decisions.html](./views-and-decisions.html); the owning docs are `docs/BOARD.md`, `docs/DASHBOARDS.md` and `docs/AGENT_TOOLS.md`.
 
@@ -65,7 +65,7 @@ What each screen a user reads is built from, and when. Every screen (the Board, 
 - **6. What a User Writes From These Screens** (theses.py::post_decision · archive · catalysts · kill-criteria · exclusions · app/routers/value_flags.py)
   - `DECIDE` Log a Take, Pass, Close or Void: Logs a decision the user made elsewhere; nothing routes or blocks.
   - `D_OVERRIDE` A Take on a Card Not Armed?: The server never checks the state; a take is accepted on any card.
-  - `OVERRIDE` Latest Recorded State and Verdict: Every decision row (not only an override) stores the newest recorded call's state and verdict at logging time ...
+  - `OVERRIDE` The Call That Stood: Every decision row (not only an override) stores the state and verdict of the call that stood: the ...
   - `POSITION` The Position, Then Managing: The latest non-voided take or close decides the position.
   - `DLOG` operator_decision: One row per decision under the card's workspace; a mistake is undone by a void row, never a ...
   - `EDITS` Card Edits: Archive (never delete) and restore; the meta index switch; the catalyst list (full replace, a counting row cannot ...
@@ -113,7 +113,7 @@ What each screen a user reads is built from, and when. Every screen (the Board, 
 | Nightly warm-up | `backend/pipeline/warm_dashboards.py` | `main, http_fetch` | `WARM_CRON` |
 | Ticker Lookup | `backend/app/routers/dashboards/ticker_lookup.py` | `ticker_lookup, ticker_lookup_resolve, read_live_entries` | `TICKER` |
 | MCP endpoint, verifier, registry, client | `backend/agent_tools/hosted.py, backend/agent_tools/server.py, backend/agent_tools/client.py` | `build_hosted, MeVerifier, register_tool, build_server, ApiClient` | `MCP_VERIFY` |
-| Decision log and position | `backend/repositories/decisions_repo.py` | `append, effective_position` | `DLOG` |
+| Decision log and position | `backend/repositories/decisions_repo.py, backend/app/decision_log.py` | `append, effective_position, lock_card, check, standing_call` | `DLOG` |
 | Record reads | `backend/repositories/calls_repo.py` | `in_effect_for, latest_for_thesis` | `RECORD` |
 | Caps and flags | `backend/app/workspace_caps.py, backend/app/routers/value_flags.py` | `check, raise_flag` | `CAPS` |
 
@@ -147,7 +147,7 @@ What each screen a user reads is built from, and when. Every screen (the Board, 
 - The `GET /theses/{id}/call` docstring still names `pipeline.run` as the writer of the `calls` log; the nightly record is written by `pipeline.daily`.
 - Both caches live in the one API process; a second worker would hold its own copy.
 - The dashboards' soft generation reads every workspace's live cards, so a rename or an archive in one workspace clears every workspace's cached pages (never their data).
-- A decision's `security_id` is stored as sent; the server does not check it is on the card.
+- A decision's company is checked against the card only when it is logged; a close keeps its take's company even after that company leaves the card.
 - `GET /workbench/securities/{id}/extract` spends an allowance unit on a GET, so the MCP `get_extract` tool spends one too.
 - The dashboard generation does not watch `calls`: a row appended outside a cron run (`pipeline.run`, which records by default, or `pipeline.backfill`) reaches the record-reading pages only at the next cron run or `data_repair` row.
 - Every MCP dashboard tool labels its reply `source: "live"` (`agent_tools/views/dashboards/common.py`), though most dashboard pages read the `calls` record.

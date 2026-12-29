@@ -657,12 +657,15 @@ export interface paths {
          * Post Decision
          * @description APPEND one operator decision (take / pass / close / void) to the decision-capture log.
          *
-         *     Advisory only (#5): this LOGS a fill or pass the operator made elsewhere — nothing routes, nothing
-         *     blocks. A take against a not-yet verdict is logged with the platform's stance riding the row; that
-         *     record IS the v1 gate (the UI shows friction copy — the disagreement is written down, never
-         *     enforced). One open position per thesis (v1): take requires flat, close requires open. A mistake
-         *     is corrected by ``void`` (an append pointing at the mistaken row — reversibility, never a delete).
-         *     The append feeds the Managing state on the next call read (the position derives from this log).
+         *     Advisory only: this LOGS a fill or pass the operator made elsewhere; nothing routes, and a take is
+         *     never refused for the card's state or verdict. The row carries the call that stood: the newest
+         *     call of record for a decision dated today, else the newest one for a night before the decision
+         *     date as recorded by the end of that date. Only an impossible record is refused (422): a future
+         *     date; a take while a position is open or a close while none is; a take or close dated before the
+         *     card's latest one; a company that is not on the card; a close naming a different company from its
+         *     take (a close naming none stores the take's). A mistake is corrected by ``void``, an append
+         *     pointing at the mistaken row; takes and closes are voided newest first. The position derives from
+         *     this log, so the append feeds the Managing state on the next call read.
          */
         post: operations["post_decision_theses__thesis_id__decisions_post"];
         delete?: never;
@@ -13821,9 +13824,9 @@ export interface components {
         };
         /**
          * DecisionOut
-         * @description One logged decision. ``call_state``/``call_verdict`` are the platform's stance when it was
-         *     logged (display denormalization — attribution re-derives from the calls-log join); ``voided``
-         *     marks a row a later ``void`` points at (the strip grays it — visible, never hidden).
+         * @description One logged decision. ``call_state``/``call_verdict`` are the call of record that stood for the
+         *     decision, frozen on the row (null = none stood); the Scoreboard reads them to mark a take an
+         *     override. ``voided`` marks a row a later ``void`` points at (the strip grays it — visible, never hidden).
          */
         DecisionOut: {
             /**

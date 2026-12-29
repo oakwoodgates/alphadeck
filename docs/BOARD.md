@@ -224,10 +224,21 @@ The action row (`DecisionActions.tsx`) logs decisions the user made elsewhere; n
 
 - Armed: "Act — log the fill" (the name defaults to the headline) and "Pass (logged)". Managing: "Log exit"
   and "Note a pass". Other states show the gate: friction copy and "Override — log an early entry".
-- `POST /theses/{id}/decisions` appends take, pass, close or void. One open position per card; a future
-  date is refused. Undo appends a void; voided rows gray and stay.
-- A row's stance comes from the latest call of record at logging time, which can lag the live card until
-  the next pass: the record, not the recompute, is attribution's source ([SCOREBOARD](SCOREBOARD.md)).
+- `POST /theses/{id}/decisions` appends take, pass, close or void. One open position per card. Undo appends a
+  void; voided rows gray and stay.
+- Only an impossible record is refused, never a take for the card's state or verdict (`app/decision_log.py`):
+  a future date; a take or close dated before the card's latest one that is not voided; a company neither in
+  the basket (silent links included) nor on the exclusion list. A decision may name no company. A close is for
+  the open take's company, stored for it when the close names none. Takes and closes are undone newest first;
+  a pass at any time. The form shows the reason and stays open.
+- Posts on one card run one at a time; one that waits too long answers "Try again in a moment". The nightly
+  pass never holds one up.
+- A row's stance is a call of record, frozen on it. Dated today: the newest call at logging time, which can lag
+  the live card until the next pass. Dated earlier: the newest call for a night before that date, as recorded
+  by the end of that date; none stood, no stance. The record, not the recompute, is attribution's source
+  ([SCOREBOARD](SCOREBOARD.md)).
+- Limit: a date carries no time, so a back-dated entry made after that evening's pass is stamped with the
+  night before's call.
 - A take moves the card to Managing on the next read; a take on a name makes it the Managing member.
 
 ### Notifications

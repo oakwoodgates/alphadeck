@@ -15,10 +15,15 @@ from __future__ import annotations
 import uuid
 from datetime import date, datetime, timedelta, timezone
 
-from db.session import DEFAULT_TENANT_ID
-from domain.thesis import Position, Thesis
+import pytest
+
+from app import decision_log
+from db.session import DEFAULT_TENANT_ID, connect
+from domain.scopes import DATA_TENANT_ID
+from domain.thesis import BasketMember, ExcludedName, Position, Thesis
 from pipeline.call_for_thesis import call_for_thesis
 from repositories import decisions_repo, thesis_repo
+from tests.scoreboard.helpers import keys_fired, on_time, persist_thesis, record_day
 
 # "Today" is the `pinned_today` fixture (tests/conftest.py): the PRODUCTION clock, not the ambient one,
 # AND pinned for the test so the decision-date guard and the call read in `app/routers/theses.py`
@@ -28,19 +33,25 @@ from repositories import decisions_repo, thesis_repo
 # midnight ET (2026-10-16/17: seven failures here).
 
 
-def _thesis(db, position: Position | None = None) -> Thesis:
+def _thesis(
+    db, position: Position | None = None, basket: list[BasketMember] | None = None
+) -> Thesis:
     t = Thesis(
         id=uuid.uuid4(),
         tenant_id=DEFAULT_TENANT_ID,
         name="decision capture",
         narrative="x",
         segments=[],
-        basket=[],
+        basket=basket or [],
         position=position,
     )
     thesis_repo.upsert(db, t)
     db.commit()
     return t
+
+
+def _member(sid, ticker: str = "DEVCO", segment: str | None = None) -> BasketMember:
+    return BasketMember(ticker=ticker, role="made up", security_id=sid, segment=segment)
 
 
 def _call_state(client, tid, asof: date) -> str:
@@ -286,7 +297,7 @@ def test_take_on_a_name_attributes_managing_per_member(client, db, security_id, 
     """A take logged ON a name threads its security_id through the derived position into the member
     menu: the held member's call leads armed_members with verdict=managing (confidence null), its
     ticker resolved through the master like any member."""
-    t = _thesis(db)
+    t = _thesis(db, basket=[_member(security_id)])
     r = _post(client, t.id, pinned_today, action="take", price=10.0, security_id=str(security_id))
     assert r.status_code == 200
     card = client.get(f"/theses/{t.id}/call", params={"asof": str(pinned_today)}).json()
@@ -315,3 +326,261 @@ def test_tenant_isolation_on_the_log(db, pinned_today):
     db.commit()
     assert decisions_repo.list_for_thesis(db, t.id, tenant_id=uuid.uuid4()) == []
     assert len(decisions_repo.list_for_thesis(db, t.id, tenant_id=DEFAULT_TENANT_ID)) == 1
+
+
+# --- the log holds only what could have happened ----------------------------------------------------------
+
+
+def _count(db, tid) -> int:
+    with db.cursor() as cur:
+        cur.execute("SELECT count(*) AS n FROM operator_decision WHERE thesis_id = %s", (tid,))
+        return cur.fetchone()["n"]
+
+
+def _refused(client, db, tid, today, text: str, **body) -> None:
+    before = _count(db, tid)
+    r = _post(client, tid, today, **body)
+    assert r.status_code == 422, r.text
+    assert text in r.json()["detail"]
+    assert _count(db, tid) == before
+
+
+def _ok(client, tid, today, **body) -> dict:
+    r = _post(client, tid, today, **body)
+    assert r.status_code == 200, r.text
+    return r.json()
+
+
+def test_takes_and_closes_run_forward_in_time(client, db, pinned_today):
+    t = _thesis(db)
+    d = [str(pinned_today - timedelta(days=n)) for n in range(10)]
+    _ok(client, t.id, pinned_today, action="take", decision_date=d[5])
+    _refused(client, db, t.id, pinned_today, d[5], action="close", decision_date=d[6])
+    _ok(client, t.id, pinned_today, action="close", decision_date=d[5])  # the same day is possible
+    _refused(client, db, t.id, pinned_today, d[5], action="take", decision_date=d[7])
+    _ok(client, t.id, pinned_today, action="pass", decision_date=d[7])  # a pass has no order
+    _ok(client, t.id, pinned_today, action="take", decision_date=d[4])
+    assert _call_state(client, t.id, pinned_today) == "managing"
+
+
+def test_a_voided_row_no_longer_bounds_the_dates(client, db, pinned_today):
+    t = _thesis(db)
+    wrong = _ok(client, t.id, pinned_today, action="take")
+    _ok(client, t.id, pinned_today, action="void", voids=wrong["id"])
+    earlier = str(pinned_today - timedelta(days=9))
+    _ok(client, t.id, pinned_today, action="take", decision_date=earlier)
+
+
+def test_a_close_cannot_predate_a_stored_position(client, db, pinned_today):
+    t = _thesis(db, position=Position(entry_price=10.0, opened_on=date(2026, 1, 5)))
+    _refused(
+        client, db, t.id, pinned_today, "2026-01-05", action="close", decision_date="2026-01-02"
+    )
+
+
+def test_undo_runs_newest_first(client, db, pinned_today):
+    t = _thesis(db)
+    passed = _ok(client, t.id, pinned_today, action="pass")
+    take = _ok(client, t.id, pinned_today, action="take")
+    close = _ok(client, t.id, pinned_today, action="close")
+    later = "undo the later take or close first"
+    _refused(client, db, t.id, pinned_today, later, action="void", voids=take["id"])
+    _ok(client, t.id, pinned_today, action="void", voids=passed["id"])  # a pass orders nothing
+    _ok(client, t.id, pinned_today, action="void", voids=close["id"])
+    assert _call_state(client, t.id, pinned_today) == "managing"
+    _ok(client, t.id, pinned_today, action="void", voids=take["id"])
+    assert _call_state(client, t.id, pinned_today) == "incubating"
+
+
+@pytest.mark.parametrize("action", ["take", "pass", "close"])
+def test_only_a_void_names_another_row(client, db, pinned_today, action):
+    t = _thesis(db)
+    passed = _ok(client, t.id, pinned_today, action="pass")
+    _refused(client, db, t.id, pinned_today, "only a void", action=action, voids=passed["id"])
+
+
+# --- the company is on the card ---------------------------------------------------------------------------
+
+
+@pytest.fixture
+def other_id(db, security_id):
+    sid = uuid.uuid4()
+    with db.cursor() as cur:
+        cur.execute(
+            "INSERT INTO security_master (id, tenant_id, ticker, cik, valid_from) "
+            "VALUES (%s, %s, %s, %s, %s)",
+            (sid, DATA_TENANT_ID, "MADEUP", "0007654321", "2026-01-01"),
+        )
+    db.commit()
+    return sid
+
+
+def test_a_company_off_the_card_is_refused(client, db, security_id, other_id, pinned_today):
+    t = _thesis(db, basket=[_member(security_id)])
+    for action in ("take", "pass"):
+        _refused(
+            client,
+            db,
+            t.id,
+            pinned_today,
+            "not on this card",
+            action=action,
+            security_id=str(other_id),
+        )
+    assert _ok(client, t.id, pinned_today, action="pass")["security_id"] is None
+
+
+def test_a_silent_or_excluded_company_is_on_the_card(
+    client, db, security_id, other_id, pinned_today
+):
+    t = _thesis(db, basket=[_member(security_id, segment="Context")])
+    thesis_repo.set_exclusions(
+        db, t.id, [ExcludedName(security_id=other_id, ticker="MADEUP")], tenant_id=t.tenant_id
+    )
+    db.commit()
+    for sid in (security_id, other_id):
+        _ok(client, t.id, pinned_today, action="pass", security_id=str(sid))
+
+
+def test_a_close_stores_the_takes_company(client, db, security_id, other_id, pinned_today):
+    t = _thesis(db, basket=[_member(security_id), _member(other_id, "MADEUP")])
+    _ok(client, t.id, pinned_today, action="take", security_id=str(security_id))
+    _refused(
+        client,
+        db,
+        t.id,
+        pinned_today,
+        "in a different company",
+        action="close",
+        security_id=str(other_id),
+    )
+    # the held company leaves the card: its position can still be closed
+    thesis_repo.upsert(db, t.model_copy(update={"basket": [_member(other_id, "MADEUP")]}))
+    db.commit()
+    assert _ok(client, t.id, pinned_today, action="close")["security_id"] == str(security_id)
+
+
+def test_a_close_of_a_card_level_take_names_no_company(client, db, security_id, pinned_today):
+    t = _thesis(db, basket=[_member(security_id)])
+    _ok(client, t.id, pinned_today, action="take")
+    _refused(
+        client,
+        db,
+        t.id,
+        pinned_today,
+        "for the whole card",
+        action="close",
+        security_id=str(security_id),
+    )
+    assert _ok(client, t.id, pinned_today, action="close")["security_id"] is None
+
+
+# --- the call a decision is stamped with ------------------------------------------------------------------
+
+_THU, _FRI = date(2026, 10, 29), date(2026, 10, 30)
+_FRI_MORNING = datetime(2026, 10, 30, 13, 0, tzinfo=timezone.utc)  # 09:00 EDT
+
+
+def _armed_on_thursday(db, security_id) -> Thesis:
+    """Incubating on Monday, Tuesday and Wednesday nights, Armed on Thursday night."""
+    t = persist_thesis(db, security_id)
+    for d in (_MON, _TUE, _WED):
+        record_day(db, t, [], d)
+    record_day(
+        db, t, list(keys_fired(security_id, _THU, conv_liveness=120, conf_liveness=120)), _THU
+    )
+    return t
+
+
+def test_a_take_dated_today_carries_the_newest_call(client, db, security_id, monkeypatch):
+    _pin_clock(monkeypatch, _FRI_MORNING)
+    t = _armed_on_thursday(db, security_id)
+    r = _ok(client, t.id, _FRI, action="take", security_id=str(security_id))
+    assert (r["call_state"], r["call_verdict"] is not None) == ("armed", True)
+
+
+def test_a_take_dated_today_after_the_pass_carries_tonights_call(
+    client, db, security_id, monkeypatch
+):
+    _pin_clock(monkeypatch, datetime(2026, 10, 30, 3, 0, tzinfo=timezone.utc))  # 23:00 Thursday
+    t = _armed_on_thursday(db, security_id)
+    assert _ok(client, t.id, _THU, action="take")["call_state"] == "armed"
+
+
+def test_a_take_logged_late_is_judged_by_the_call_that_stood(client, db, security_id, monkeypatch):
+    """Logged on Friday for Tuesday: Monday night's card was Incubating, so it is an override, though
+    the newest call by then is Armed."""
+    _pin_clock(monkeypatch, _FRI_MORNING)
+    t = _armed_on_thursday(db, security_id)
+    r = _ok(client, t.id, _TUE, action="take", security_id=str(security_id), price=10.0)
+    assert r["call_state"] == "incubating"
+    body = client.get("/scoreboard", params={"asof": str(_FRI)}).json()
+    (thesis,) = body["theses"]
+    (span,) = thesis["operator_spans"]
+    assert span["override"] is True and span["call_state_at_take"] == "incubating"
+    assert body["summary"]["n_overrides"] == 1
+
+
+def test_a_back_dated_take_on_the_arm_date_carries_the_night_before(
+    client, db, security_id, monkeypatch
+):
+    _pin_clock(monkeypatch, _FRI_MORNING)
+    t = _armed_on_thursday(db, security_id)
+    assert _ok(client, t.id, _THU, action="take")["call_state"] == "incubating"
+
+
+@pytest.mark.parametrize(
+    ("recorded_at", "stands"),
+    [
+        (datetime(2026, 10, 28, 3, 59, tzinfo=timezone.utc), "armed"),  # 23:59 EDT Tuesday
+        (datetime(2026, 10, 28, 4, 0, tzinfo=timezone.utc), "incubating"),  # midnight: too late
+    ],
+)
+@pytest.mark.parametrize("reconstructed", [False, True])
+def test_a_later_row_for_the_same_night_counts_only_if_recorded_by_the_end_of_the_date(
+    client, db, security_id, monkeypatch, recorded_at, stands, reconstructed
+):
+    _pin_clock(monkeypatch, _FRI_MORNING)
+    t = persist_thesis(db, security_id)
+    record_day(db, t, [], _MON, recorded_at=on_time(_MON))
+    record_day(
+        db,
+        t,
+        list(keys_fired(security_id, _MON, conv_liveness=120, conf_liveness=120)),
+        _MON,
+        recorded_at=recorded_at,
+        reconstructed=reconstructed,
+    )
+    assert _ok(client, t.id, _TUE, action="take")["call_state"] == stands
+
+
+def test_a_date_before_the_first_call_carries_none(client, db, security_id, monkeypatch):
+    _pin_clock(monkeypatch, _FRI_MORNING)
+    t = _armed_on_thursday(db, security_id)
+    r = _ok(client, t.id, _MON, action="take")
+    assert r["call_state"] is None and r["call_verdict"] is None
+
+
+# --- two posts on one card --------------------------------------------------------------------------------
+
+
+def test_a_post_answers_try_again_while_the_card_is_held(client, db, pinned_today, monkeypatch):
+    monkeypatch.setattr(decision_log, "LOCK_WAIT_MS", 100)
+    t = _thesis(db)
+    with connect() as other:
+        other.execute("SELECT 1 FROM thesis WHERE id = %s FOR NO KEY UPDATE", (t.id,))
+        r = _post(client, t.id, pinned_today, action="take")
+        other.rollback()
+    assert r.status_code == 503 and "Try again in a moment" in r.json()["detail"]
+    assert _count(db, t.id) == 0
+    _ok(client, t.id, pinned_today, action="take")
+
+
+def test_a_post_does_not_wait_on_a_night_being_recorded(client, db, pinned_today, monkeypatch):
+    """The nightly's uncommitted ``calls`` insert holds a key-share lock on the thesis row."""
+    monkeypatch.setattr(decision_log, "LOCK_WAIT_MS", 100)
+    t = _thesis(db)
+    with connect() as nightly:
+        call_for_thesis(nightly, t.id, pinned_today, record=True)
+        _ok(client, t.id, pinned_today, action="take")
+        nightly.rollback()
