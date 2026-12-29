@@ -83,9 +83,9 @@ the store (`repositories/editions_repo.py`) serves only the current generation, 
 
 The operator resets as often as they like. Each `edition_reset` row names its generation, its time and the
 editions it retired, so each retired set stays distinguishable (`editions_repo.resets`, `last_reset`). A
-reset with no current edition writes nothing. It is the operator's, dry run first and after a backup; it takes
-the editions lock (exit 75 while held), and exits 2 for an unknown tenant or one that is not a user workspace
-(the data tenant). Tests: `tests/app/test_editions_reset.py`.
+reset with no current edition writes nothing. A reset row is never updated or deleted (0242, 0249). It is the
+operator's, dry run first and after a backup; it takes the editions lock (exit 75 while held), and exits 2 for an
+unknown tenant or one that is not a user workspace (the data tenant). Tests: `tests/app/test_editions_reset.py`.
 
 ### Purging retired editions
 
@@ -162,7 +162,9 @@ backup; `editions/nightly.py` holds the contract.
   write, so it never delays a pass. When that lock cannot be read the answer is unknown and the job refuses the same
   way (exit 75, nothing written), saying it could not tell whether a pass, backfill or repair is running
   ([FEED_LOOP](FEED_LOOP.md), "Concurrency and locks"). Why: for the automatic cut this read is the only guard against
-  a backfill or repair in flight.
+  a backfill or repair in flight. The nightly and the hand cut run one workspace after another, so a refusal partway
+  leaves the earlier ones written: the printed line names each earlier workspace by id, says whether anything was
+  written for it, and says what was not written for the refused one. The later ones are not run.
 - Pages: per thesis, every real session after its newest page; tonight's is `nightly`, a missed one
   `catchup`. The roster per night is the latest `basket_snapshot` by that night's cap; an archived thesis
   gets no page. Appends are idempotent: a second run the same night adds no row.
@@ -266,7 +268,8 @@ These rules hold when the operator runs `editions.run cut` or `publish` on produ
 - Tables: `edition`, `edition_event`, `edition_entry`, `edition_call` (migration 0063), `edition_outcome`
   (0064), `data_repair` and `edition_cause` (0065), `edition_reset` and `edition.generation` (0242),
   `edition_purge` (0243). The edition tables are WORKSPACE scope and `data_repair` DATA scope
-  (`domain/scopes.py`). All are append-only (`no_update` triggers), and nothing deletes from the editions store
+  (`domain/scopes.py`). All are append-only (`no_update` triggers; `edition_reset` and `edition_purge`
+  also `no_delete`), and nothing deletes from the editions store
   but the operator's purge of retired editions (invariant 12).
 - Never `calls`: an edition only reads the log, and `pipeline/daily.py`, `pipeline/daily_job.py` and `calls/`
   import nothing from `editions/` (`tests/editions/test_import_graph.py`).

@@ -31,6 +31,29 @@ def _gate(table: str, clock: Clock) -> sql.Composable:
     return sql.SQL("recorded_at <= %(k)s")
 
 
+def load_own_ciks(
+    conn: psycopg.Connection,
+    security_ids: Collection[UUID],
+    *,
+    tenant_id: UUID | Sequence[UUID],
+) -> list[tuple[UUID, str]]:
+    """Each security's CIK lineage as ``(security_id, cik)``, the resolver's ``own_ciks``: the CIKs a
+    row's issuer may carry and still be this company."""
+    with conn.cursor() as cur:
+        cur.execute(
+            "SELECT id AS security_id, cik FROM security_master "
+            "WHERE tenant_id = ANY(%(t)s) AND id = ANY(%(ids)s) AND cik IS NOT NULL "
+            # the standing predecessors: the prior CIK of a successor-CIK adopt and a confirmed
+            # predecessor link, each only while no undo reverses it (an undone adopt's or link's
+            # filings leave the read; the rows stay stored). Rule
+            # 2026-12-undone-cik-adopt-leaves-insider-read
+            "UNION SELECT l.security_id, l.cik FROM (" + STANDING_PREDECESSOR_SQL + ") l "
+            "WHERE l.tenant_id = ANY(%(t)s) AND l.security_id = ANY(%(ids)s)",
+            {"t": list(as_tenants(tenant_id)), "ids": list(security_ids)},
+        )
+        return [(r["security_id"], r["cik"]) for r in cur.fetchall()]
+
+
 def load_inputs(
     conn: psycopg.Connection,
     security_ids: Collection[UUID],
@@ -78,18 +101,6 @@ def load_inputs(
             p,
         )
         decisions = cur.fetchall()
-        cur.execute(
-            "SELECT id AS security_id, cik FROM security_master "
-            "WHERE tenant_id = ANY(%(t)s) AND id = ANY(%(ids)s) AND cik IS NOT NULL "
-            # the standing predecessors: the prior CIK of a successor-CIK adopt and a confirmed
-            # predecessor link, each only while no undo reverses it (an undone adopt's or link's
-            # filings leave the read; the rows stay stored). Rule
-            # 2026-12-undone-cik-adopt-leaves-insider-read
-            "UNION SELECT l.security_id, l.cik FROM (" + STANDING_PREDECESSOR_SQL + ") l "
-            "WHERE l.tenant_id = ANY(%(t)s) AND l.security_id = ANY(%(ids)s)",
-            p,
-        )
-        ciks = [(r["security_id"], r["cik"]) for r in cur.fetchall()]
         # rule 2026-11-insider-rows-dated-after-filing — the Form 4 holds (0082) and the steward's decisions
         # about them (0083): a hold counts from its filing's acceptance on the public clock (else when we held
         # it), a decision from when the steward made it. ``accepted`` is the RESOLVED acceptance (rule
@@ -113,4 +124,5 @@ def load_inputs(
             p,
         )
         hold_decisions = cur.fetchall()
+    ciks = load_own_ciks(conn, ids, tenant_id=tenant_id)
     return group_inputs(amendments, links, decisions, ciks, holds, hold_decisions)

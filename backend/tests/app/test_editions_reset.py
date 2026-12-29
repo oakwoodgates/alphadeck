@@ -11,6 +11,7 @@ from __future__ import annotations
 import uuid
 from datetime import date, datetime, timedelta, timezone
 
+import psycopg
 import pytest
 
 from app.auth import CurrentUser, require_super_admin, require_user
@@ -250,12 +251,17 @@ def test_an_unknown_tenant_and_the_data_tenant_are_refused(db):
 def test_the_reset_row_is_append_only(db, seeded):
     thesis, _ = seeded
     reset_cli.run_reset(db, tenant_id=thesis.tenant_id, apply=True)
-    with pytest.raises(Exception):
-        with db.cursor() as cur:
-            cur.execute(
-                "UPDATE edition_reset SET detail = '{}' WHERE tenant_id = %s", (thesis.tenant_id,)
-            )
-    db.rollback()
+    for stmt in ("UPDATE edition_reset SET detail = '{}'", "DELETE FROM edition_reset"):
+        with pytest.raises(psycopg.errors.RaiseException, match="append-only"):
+            with db.cursor() as cur:
+                cur.execute(stmt)
+        db.rollback()
+    assert _counts(db)["edition_reset"] == 1
+    # the fixture's own reset of the table: a TRUNCATE fires no row trigger
+    with db.cursor() as cur:
+        cur.execute("TRUNCATE edition_reset")
+    db.commit()
+    assert _counts(db)["edition_reset"] == 0
 
 
 def test_over_the_wire_a_reset_workspace_reads_edition_0(client, db, seeded):
