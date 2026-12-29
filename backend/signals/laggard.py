@@ -105,7 +105,7 @@ def detect(
     cfg: CallConfig = DEFAULT_CONFIG,
 ) -> list[SignalEvent]:
     """Emit a flip ``Kind.LAGGARD`` confirmation for each lagging-but-uptrend basket member while a
-    DIFFERENT member has a live breakout. Pure over the point-in-time view + the assembled member
+    DIFFERENT member has a live breakout whose laggard window is still open. Pure over the point-in-time view + the assembled member
     stream."""
     # Leaders = members with a live volume_breakout in the stream. A present, fired breakout event is
     # already live: ``volume_breakout`` only reports a breakout still inside its alpha-liveness window,
@@ -116,6 +116,10 @@ def detect(
         return []
     leader_secs = {e.security_id for e in breakouts}
     leader_date = max(e.asof for e in breakouts)
+    # A leader's breakout can stay live longer than a laggard's window (the 52-week one does), and a
+    # laggard is dated at that breakout: past the window it would be created already expired.
+    if not laggard_window(cfg).is_live(leader_date, asof):
+        return []
 
     # One price read per resolved member -> its trailing return (for the basket median) + its trend SMA.
     bars = priced_bars(pit, thesis, cfg)

@@ -190,8 +190,10 @@ None: the parameter ranges, windows and decimals are catalog constants, and `SEE
 - A company with no stored bars reads "no price bars"; a lookup fetches nothing.
 - A value can differ in its last decimal from a charting site, because of the windowed seed.
 - Long windows (EMA 200 needs 600 bars) read n/a on a two-year tape.
-- Stored open, high and low are scaled with the close but are not checked on their own the way close and volume
-  are, and a gap-filled bar can come from the second vendor, Massive.com. ATR rests on the high and low columns.
+- Stored open, high and low are scaled with the close. A new bar whose range cannot be right is stored without it
+  ([INGEST](INGEST.md), "The price write path"), so ATR, which rests on the high and low, reads n/a while such a
+  bar is in its window. They are not re-read on their own the way close and volume are, and a gap-filled bar can
+  come from the second vendor, Massive.com.
 - The Scoreboard and company-drawer charts still read `price-window` (the newest stored version of each bar, no
   split view-scale), so at a past as-of they can differ from the Ticker Lookup chart.
 - The read floor is counted in calendar days, so a tape with many missing sessions can read n/a at the left edge of

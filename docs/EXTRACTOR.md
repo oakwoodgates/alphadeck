@@ -141,6 +141,7 @@ tag lists are constants in `ingest/edgar/extract.py`, pinned by
 | `_NOT_CASH` | generic long-term investments, often stakes in other companies: never cash, named in the note |
 | `_COMBINED` | the combined cash-and-short-term line: a check, never an addend |
 
+- Two filings of one figure on one filing date: the amendment's is read (`ingest/edgar/filing_order.py`).
 - A balance sheet is one date: an investment tag that stopped before the cash date is left out and named, no flag.
 - Never read: equity securities, restricted investments, `AvailableForSaleSecurities` and `MarketableSecurities` (they
   can hold equity stakes), `DepositsAssetsCurrent` (it also holds deposits paid to vendors).

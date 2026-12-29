@@ -351,19 +351,7 @@ def _massive(gap_source: GapSource, s: date, symbol: str) -> tuple[Answer | None
         return None, WHY_NOT_READ
     if bar is None or bar.volume <= 0:
         return None, WHY_NO_TRADE
-    row = FillBar(
-        d=s,
-        open=bar.open,
-        high=bar.high,
-        low=bar.low,
-        close=bar.close,
-        volume=bar.volume,
-        raw_close=bar.close,
-        raw_volume=bar.volume,
-        vendor_symbol=sym,
-        factor=ONE,
-        reason=REASON_SESSION,
-    )
+    row = FillBar.of(bar, s, vendor_symbol=sym, reason=REASON_SESSION, factor=ONE)
     return Answer(SOURCE_MASSIVE, row, float(bar.close)), None
 
 

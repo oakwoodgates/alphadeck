@@ -13,7 +13,7 @@
 window.FLOWCHART_DATA = {
   verified: {
     date: "2026-12-29",
-    fingerprint: "83c22f8506e53939",
+    fingerprint: "efbffe046c8bb6c8",
     files: {
       "backend/app/decision_log.py": "856f7f403557",
       "backend/app/routers/theses.py": "8f29d99a07a9",
@@ -42,7 +42,7 @@ window.FLOWCHART_DATA = {
       "backend/signals/horizons.py": "f088099ad0a3",
       "backend/signals/insider_conviction.py": "23c8d6f73636",
       "backend/signals/insider_sell.py": "650d295aa53c",
-      "backend/signals/laggard.py": "919aadc4311f",
+      "backend/signals/laggard.py": "f89d24e68e5b",
       "backend/signals/registry.py": "a088c40af99f",
       "backend/signals/revenue_acceleration.py": "f25300c5fd04",
       "backend/signals/share_creep.py": "ee823492d10f",
@@ -292,7 +292,7 @@ window.FLOWCHART_DATA = {
       kicker: "DECISION · NEXT-SESSION RULE", title: "Entry Trigger Still Live?", sub: "next_scheduled_day(asof) <= fire date + window",
       summary: "An entry trigger counts only while the first market session after tonight is on or before its window end, because the call is recorded after the close. One function (`entry_signal_is_live`) serves both keys and every detector's own freshness.",
       details: [
-        "Most detectors already apply the same rule and stop emitting a stale trigger; this filter is the backstop, and it is what drops a laggard anchored on a leader breakout older than 15 days.",
+        "Most detectors already apply the same rule and stop emitting a stale trigger; this filter is the backstop. The laggard check applies it too: it names no one once its leader's breakout is older than 15 days.",
         "A fired entry trigger with no window raises: every entry trigger must carry one.",
         "Risks are not filtered here; each risk detector enforces its own freshness."
       ],

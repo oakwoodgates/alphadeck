@@ -59,7 +59,10 @@ MAX_NIGHTS_PER_RUN = 30
 
 class NightlyRefused(Exception):
     """The job did not run (another editions job, or a pass / backfill / repair holds the call-of-record
-    lock). Nothing was written. The CLI exits ``EXIT_ALREADY_RUNNING`` (75)."""
+    lock). No page was written; ``check_recorded`` = the automatic cut's no-change event was, before the
+    refusal. The CLI exits ``EXIT_ALREADY_RUNNING`` (75)."""
+
+    check_recorded: bool = False
 
 
 # --- the gate ---------------------------------------------------------------------------------------------
@@ -471,6 +474,16 @@ class NightlyResult:
     tenant_id: UUID | None = None
     batch_id: str | None = None
 
+    @property
+    def wrote(self) -> bool:
+        """Did this run append a row to the editions store?"""
+        return self.mode == edition_run_log.MODE_APPLY and bool(
+            self.n_pages
+            or self.entries_appended
+            or self.ink.get("inked")
+            or self.cut.get("status") in ("cut", "no_change")
+        )
+
     def admin_line(self) -> str:
         return admin_line(self)
 
@@ -643,8 +656,8 @@ def run_nightly(
 ) -> NightlyResult:
     """One nightly run (the module docstring). ``end`` bypasses the gate (a manual run through that night).
     ``trial_workers`` = the automatic cut's workers (default ``editions.cut.TRIAL_WORKERS``, never fewer than
-    ``workers``); ``cut_runs_dir`` = where a cut keeps its run directory. Raises ``NightlyRefused`` (nothing
-    written, no artifact) on a held lock."""
+    ``workers``); ``cut_runs_dir`` = where a cut keeps its run directory. Raises ``NightlyRefused`` (no page,
+    no artifact) on a held lock."""
     mode = edition_run_log.MODE_APPLY if apply else edition_run_log.MODE_DRY_RUN
     started = datetime.now(timezone.utc)
     t_all = time.perf_counter()
@@ -762,7 +775,7 @@ def run_nightly(
             if holder:
                 raise NightlyRefused(
                     f"{held_words(holder, 'a daily pass started while the pages were computed')}; "
-                    "nothing written"
+                    "no page written"
                 )
             result.n_pages = _write_pages(conn, result, edition, pages, plan, tenant_id=tenant_id)
         else:
@@ -797,6 +810,9 @@ def run_nightly(
         result.timings["self_check_s"] = round(time.perf_counter() - t0, 1)
         result.counts_after = editions_repo.table_counts(conn)
         conn.commit()
+    except NightlyRefused as exc:
+        exc.check_recorded = apply and result.cut.get("status") == "no_change"
+        raise
     finally:
         if conn.info.transaction_status != psycopg.pq.TransactionStatus.IDLE:
             conn.rollback()
@@ -865,12 +881,12 @@ def _write_pages(
     tenant_id: UUID,
 ) -> int:
     """ONE transaction: the new join dates, the pages, and (when anything was appended) a ``paged`` event.
-    Refused when the edition was closed meanwhile (nothing written). Returns the pages written."""
+    Refused when the edition was closed meanwhile (no page written). Returns the pages written."""
     try:
         now_current = editions_repo.current_edition(conn, tenant_id=tenant_id)
         if now_current is None or now_current.id != edition.id:
             raise NightlyRefused(
-                f"Edition {edition.number} is no longer the current edition; nothing written"
+                f"Edition {edition.number} is no longer the current edition; no page written"
             )
         result.entries_appended = editions_repo.append_entries(
             conn,

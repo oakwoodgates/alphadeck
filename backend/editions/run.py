@@ -453,6 +453,38 @@ def _print_publish(s: dict[str, Any]) -> None:
         print(f"  {k:14} {s['counts_before'][k]:>7} -> {s['counts_after'][k]:>7}")
 
 
+def _ids(workspaces: list[UUID]) -> str:
+    return ", ".join(str(w) for w in workspaces)
+
+
+def _refused_line(
+    job: str,
+    exc: Exception,
+    *,
+    exit_code: int,
+    workspace: UUID,
+    wrote: list[UUID],
+    idle: list[UUID],
+    failed: list[UUID] | None = None,
+) -> str:
+    """The sentence a per-workspace job prints when ``workspace`` is refused: what was written for it
+    and for each workspace the job reached before it. Workspaces are named by id only."""
+    if getattr(exc, "check_recorded", False):
+        said = f"No page was written for workspace {workspace}; its trial's no-change check was recorded"
+    elif not (wrote or idle or failed):
+        return f"{job}: REFUSED — {exc}. Nothing was written (exit {exit_code})"
+    else:
+        said = f"Nothing was written for workspace {workspace}"
+    parts = [said]
+    if wrote:
+        parts.append(f"Already done and written: {_ids(wrote)}")
+    if idle:
+        parts.append(f"Already done, nothing to write: {_ids(idle)}")
+    if failed:
+        parts.append(f"Failed before it (reported above): {_ids(failed)}")
+    return f"{job}: REFUSED — {exc}. {'. '.join(parts)} (exit {exit_code})"
+
+
 def _main_nightly(args: argparse.Namespace) -> None:
     """The ``nightly`` subcommand: exit 0 = ran (or the gate said not tonight), 75 = refused (a lock), any
     other = it failed (a ``crashed`` artifact says so on the Admin page). Imported here, not at the top, so
@@ -465,6 +497,7 @@ def _main_nightly(args: argparse.Namespace) -> None:
     if not args.apply:
         conn.read_only = True
     results = []
+    failed: list[UUID] = []
     first_error: Exception | None = None
     try:
         # the editions store is per WORKSPACE: every kind='workspace' tenant gets its own pass, never a default
@@ -485,7 +518,15 @@ def _main_nightly(args: argparse.Namespace) -> None:
                 )
             except nightly.NightlyRefused as exc:
                 print(
-                    f"editions nightly: REFUSED — {exc}. Nothing was written (exit {nightly.EXIT_ALREADY_RUNNING})"
+                    _refused_line(
+                        "editions nightly",
+                        exc,
+                        exit_code=nightly.EXIT_ALREADY_RUNNING,
+                        workspace=workspace,
+                        wrote=[r.tenant_id for r in results if r.wrote],
+                        idle=[r.tenant_id for r in results if not r.wrote],
+                        failed=failed,
+                    )
                 )
                 raise SystemExit(nightly.EXIT_ALREADY_RUNNING) from None
             except (
@@ -511,6 +552,7 @@ def _main_nightly(args: argparse.Namespace) -> None:
                 print(
                     f"editions nightly: FAILED for workspace {workspace} — {type(exc).__name__}: {exc}"
                 )
+                failed.append(workspace)
                 if first_error is None:
                     first_error = exc
     except Exception as exc:
@@ -581,7 +623,14 @@ def _main_cut(args: argparse.Namespace) -> None:
                 )
         except cut.CutRefused as exc:
             print(
-                f"editions cut: REFUSED — {exc}. Nothing was written (exit {EXIT_ALREADY_RUNNING})"
+                _refused_line(
+                    "editions cut",
+                    exc,
+                    exit_code=EXIT_ALREADY_RUNNING,
+                    workspace=workspace,
+                    wrote=[w for w, r in results if r.wrote],
+                    idle=[w for w, r in results if not r.wrote],
+                )
             )
             raise SystemExit(EXIT_ALREADY_RUNNING) from None
     finally:

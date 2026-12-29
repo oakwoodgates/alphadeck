@@ -154,7 +154,7 @@ After the per-thesis loop, the nightly pass runs its scans (the order is the `ni
 
 ## Known limits
 
-- A Yahoo close of zero or less is refused by the price reader and is a loss kind on the Skipped filings card (`price_close_refused`): one row per company and session, SPY's and IWM's included, loud on the night it is new and quiet while it stands. No scan raises it; the price leg reports it to the pass's skip tally (the `price-data` chart).
+- A Yahoo close of zero or less is refused by the price reader and is a loss kind on the Skipped filings card (`price_close_refused`): one row per company and session, SPY's and IWM's included, loud on the night it is new and quiet while it stands. No scan raises it; the price leg reports it to the pass's skip tally (the `price-data` chart). A bar whose open, high or low could not be right is the same kind of row (`price_range_refused`): those figures are stored blank, the close is kept, and the row names Yahoo or Massive.com.
 - The short-night share counts only judged companies. A vendor outage long enough to age tapes past `tape_stale_days` moves them onto the stale-feed page and out of the count.
 - The tape cross-check re-checks an earlier finding against the Massive.com close read on its own night, or read again by the next pass (on a bar that is Massive.com's own the finding stays open and shows the updated close): a close Massive.com revises after that is not read. What that second read changed is one quiet line in Record freshness, under the missing closes. No click closes a finding, and one on a company that left every basket stays listed.
 - A failed auto-adopt shows only its error's class name on Admin; the full text is in the artifact and the cron log.

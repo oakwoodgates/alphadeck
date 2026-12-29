@@ -3,7 +3,7 @@ from __future__ import annotations
 import csv
 import json
 import math
-from collections.abc import Iterable
+from collections.abc import Iterable, Mapping
 from dataclasses import dataclass
 from datetime import date, datetime, timedelta, timezone
 from io import StringIO
@@ -16,8 +16,10 @@ from db.bitemporal import append_fact
 from db.session import DEFAULT_TENANT_ID
 from domain.coerce import to_float
 from domain.settings import get_settings
+from domain.trading_days import NYSE_CLOSURES
 from ingest import CacheMiss, write_atomic
 from ingest.http import polite_get, yahoo_limiter
+from ingest.prices.bar_range import checked_range
 from ingest.prices.vendor_read import refuse_protected
 
 # Free EOD source. Stooq's free CSV is now apikey/captcha-gated, so the live default is Yahoo Finance
@@ -89,7 +91,8 @@ class LastPrice:
 class YahooBars(list[dict]):
     """The bars of one chart answer, with the answer's last price: evidence for the tape cross-check,
     never a bar. ``last_price_unreadable`` = the answer carried one that could not be read;
-    ``refused_closes`` = the days, ascending, left with no bar by a close of zero or less."""
+    ``refused_closes`` = the days, ascending, left with no bar by a close of zero or less;
+    ``refused_ranges`` = the days whose bar had a field blanked, each with why (``bar_range``)."""
 
     def __init__(
         self,
@@ -98,11 +101,13 @@ class YahooBars(list[dict]):
         last_price: LastPrice | None = None,
         last_price_unreadable: bool = False,
         refused_closes: Iterable[date] = (),
+        refused_ranges: Mapping[date, str] | None = None,
     ) -> None:
         super().__init__(bars)
         self.last_price = last_price
         self.last_price_unreadable = last_price_unreadable
         self.refused_closes = tuple(refused_closes)
+        self.refused_ranges = dict(refused_ranges or {})
 
 
 def _last_price(meta: object) -> tuple[LastPrice | None, bool]:
@@ -126,8 +131,8 @@ def _last_price(meta: object) -> tuple[LastPrice | None, bool]:
 
 def parse_yahoo_chart(payload: dict) -> YahooBars:
     """Parse a Yahoo Finance chart JSON payload into ascending EOD bar rows. A bar with no close, or a close
-    of zero or less, is left out. The days a refusal left with no bar and the answer's last price ride the result
-    (``YahooBars``)."""
+    of zero or less, is left out; an open, high or low that cannot be right is blanked (``checked_range``).
+    The refused days and the answer's last price ride the result (``YahooBars``)."""
     results = payload.get("chart", {}).get("result") or []
     if not results:
         return YahooBars()
@@ -141,6 +146,7 @@ def parse_yahoo_chart(payload: dict) -> YahooBars:
     vols = quote.get("volume") or []
     by_date: dict[date, dict] = {}
     refused: set[date] = set()
+    ranges: dict[date, str] = {}
     for i, t in enumerate(ts):
         if (
             t is None
@@ -160,11 +166,20 @@ def parse_yahoo_chart(payload: dict) -> YahooBars:
         if float(close) <= 0:
             refused.add(d)
             continue
+        ohl = checked_range(
+            opens[i] if i < len(opens) else None,
+            highs[i] if i < len(highs) else None,
+            lows[i] if i < len(lows) else None,
+            close,
+        )
+        ranges.pop(d, None)  # Yahoo can send one day twice: the later bar is the one kept
+        if ohl.why is not None:
+            ranges[d] = ohl.why
         by_date[d] = {
             "d": d,
-            "open": opens[i] if i < len(opens) else None,
-            "high": highs[i] if i < len(highs) else None,
-            "low": lows[i] if i < len(lows) else None,
+            "open": ohl.open,
+            "high": ohl.high,
+            "low": ohl.low,
             "close": close,
             "volume": vols[i] if i < len(vols) else None,
         }
@@ -174,6 +189,7 @@ def parse_yahoo_chart(payload: dict) -> YahooBars:
         last_price=last,
         last_price_unreadable=unreadable,
         refused_closes=sorted(refused - by_date.keys()),
+        refused_ranges=ranges,
     )
 
 
@@ -350,7 +366,8 @@ def recent_distinct_bar_counts(
     window_days: int = 365,
 ) -> dict[UUID, int]:
     """Map each security id to its count of distinct stored bar dates in the ``window_days`` ending
-    at ``asof`` (the thin-history measure; ``d <= asof``). Ids with no bars in the window are
+    at ``asof`` (the thin-history measure; ``d <= asof``), a bar dated an NYSE closure never
+    counted, as in the price reads. Ids with no bars in the window are
     omitted; read a missing id as 0. One query for the batch."""
     ids = list({sid for sid in security_ids})
     if not ids:
@@ -360,8 +377,8 @@ def recent_distinct_bar_counts(
         cur.execute(
             "SELECT security_id, count(DISTINCT d) AS n FROM fact_price_eod "
             "WHERE tenant_id = %s AND security_id = ANY(%s) AND d > %s AND d <= %s "
-            "GROUP BY security_id",
-            (tenant_id, ids, since, asof),
+            "AND d <> ALL(%s) GROUP BY security_id",
+            (tenant_id, ids, since, asof, list(NYSE_CLOSURES)),
         )
         return {r["security_id"]: r["n"] for r in cur.fetchall()}
 

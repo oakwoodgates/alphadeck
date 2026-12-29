@@ -28,9 +28,16 @@ from ingest.massive_bars import default_bar_source
 from ingest.prices.eod_loader import latest_bar_date, stored_bars
 from ingest.prices.gap_fill import SCOPE_OFF, SCOPES, FillPlan, GapSource
 from ingest.prices.ingest_security import BarsResult, ingest_bars_for_security, listed_splits
-from ingest.prices.refused_close import refused_sessions, report_refused
+from ingest.prices.refused_close import (
+    RefusedRange,
+    refused_ranges,
+    refused_sessions,
+    report_ranges,
+    report_refused,
+)
 from ingest.prices.settle import withhold_closed_days, withhold_unsettled
 from ingest.prices.source import PriceSource, YahooPriceSource
+from ingest.prices.vendor_read import protected_bars
 from pipeline.backfill_splits import Member, member_of, union_members
 from pipeline.onboarding import window_bounds
 from pipeline.schedule import parse_run_at
@@ -48,6 +55,7 @@ class NamePlan:
     plan: FillPlan | None = None
     written: BarsResult | None = None
     refused_closes: tuple[date, ...] = ()  # the sessions Yahoo gave a close of zero or less for
+    refused_ranges: tuple[RefusedRange, ...] = ()  # ...and those with an open, high or low blanked
     error: str | None = None
 
 
@@ -79,10 +87,10 @@ def plan_one(
     source: PriceSource,
     now: datetime,
     allow_live: bool,
-) -> tuple[FillPlan, tuple[date, ...]]:
+) -> tuple[FillPlan, tuple[date, ...], tuple[RefusedRange, ...]]:
     """A dry run for one company: the price leg's own inputs (the vendor's settled, session-dated pull; the
-    store; the split list) through the fill rule, and the sessions whose close was refused. SELECTs only.
-    """
+    store; the split list) through the fill rule, and the sessions whose close, then whose range, was refused. SELECTs
+    only."""
     symbol = m.price_symbol or m.ticker
     pulled = source.get_bars(symbol, allow_live=allow_live)
     fresh, _ = withhold_unsettled(pulled, now=now)
@@ -99,7 +107,9 @@ def plan_one(
         now=now,
         pending=pending_splits(listed, on=day),
     )
-    return plan, refused_sessions(pulled, now=now)
+    kept = protected_bars(conn, m.security_id, tenant_id=m.tenant_id)
+    ranges = refused_ranges(pulled, plan.fills, now=now, kept=kept)
+    return plan, refused_sessions(pulled, now=now), ranges
 
 
 def apply_one(
@@ -163,8 +173,9 @@ def run(
                     conn, m, gap=gap, source=source, now=now, allow_live=allow_live
                 )
                 row.refused_closes = row.written.refused_closes
+                row.refused_ranges = row.written.refused_ranges
             else:
-                row.plan, row.refused_closes = plan_one(
+                row.plan, row.refused_closes, row.refused_ranges = plan_one(
                     conn, m, gap=gap, source=source, now=now, allow_live=allow_live
                 )
                 conn.rollback()
@@ -186,7 +197,9 @@ def _unreadable(days: Iterable[date]) -> str:
 def _refused_lines(r: NamePlan) -> list[str]:
     tally: SkipTally[Skip] = SkipTally()
     m = r.member
-    report_refused(tally.reporter(security_id=m.security_id, ticker=m.ticker), r.refused_closes)
+    skips = tally.reporter(security_id=m.security_id, ticker=m.ticker)
+    report_refused(skips, r.refused_closes)
+    report_ranges(skips, r.refused_ranges)
     return [s.line() for s in tally]
 
 

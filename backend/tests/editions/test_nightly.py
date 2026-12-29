@@ -321,7 +321,8 @@ def test_it_refuses_when_it_cannot_tell_whether_a_pass_is_running(
     monkeypatch.setattr(nightly, "run_jobs", then_unreadable)
     with pytest.raises(NightlyRefused) as exc:
         run_nightly(db, apply=True, end=END)
-    assert str(exc.value) == f"{UNKNOWN_HOLDER}; nothing written"
+    assert str(exc.value) == f"{UNKNOWN_HOLDER}; no page written"
+    assert exc.value.check_recorded is False
     assert _counts(db) == start and _artifacts(tmp_path) == []
     assert unreadable_lock.reported() == [(nightly.HOLDER, "DivisionByZero")]
 
@@ -689,6 +690,124 @@ def test_main_nightly_isolates_workspace_failure_and_surfaces_crash(tmp_path, mo
     assert picked is not None
     assert picked["status"] == "crashed" and picked["attention"] is True
     assert picked["tenant_id"] == str(w1)
+
+
+class _QuietConn:
+    """A connection the per-workspace loop only opens, commits and closes."""
+
+    read_only = False
+    info = SimpleNamespace(transaction_status=None)
+
+    def commit(self) -> None:
+        pass
+
+    def rollback(self) -> None:
+        pass
+
+    def close(self) -> None:
+        pass
+
+
+_W = [uuid.UUID(int=n) for n in range(1, 6)]
+
+
+@pytest.mark.parametrize("apply", [True, False])
+@pytest.mark.parametrize("check_recorded", [True, False])
+def test_a_nightly_refused_partway_says_what_each_workspace_got(
+    monkeypatch, capsys, tmp_path, apply, check_recorded
+):
+    from editions import run as editions_run
+
+    monkeypatch.setattr(editions_run, "connect", _QuietConn)
+    monkeypatch.setattr(editions_run, "_workspaces", lambda conn, named: _W)
+    ran = []
+
+    def fake(conn, *, tenant_id, apply, **kw):
+        ran.append(tenant_id)
+        if tenant_id == _W[2]:
+            raise RuntimeError("boom")
+        if tenant_id == _W[3]:
+            exc = NightlyRefused("a pass holds the lock")
+            exc.check_recorded = check_recorded
+            raise exc
+        return nightly.NightlyResult(
+            mode=edition_run_log.MODE_APPLY if apply else edition_run_log.MODE_DRY_RUN,
+            status="done",
+            started_at=datetime(2026, 7, 10, tzinfo=timezone.utc),
+            gate=nightly.Gate(True, END, "manual"),
+            n_pages=3 if tenant_id == _W[0] else 0,
+            tenant_id=tenant_id,
+        )
+
+    monkeypatch.setattr(nightly, "run_nightly", fake)
+    with pytest.raises(SystemExit) as code:
+        main(["nightly", "--end", END.isoformat(), *(["--apply"] if apply else [])])
+    assert code.value.code == 75 and ran == _W[:4]
+    (line,) = [x for x in capsys.readouterr().out.splitlines() if "REFUSED" in x]
+    assert "Nothing was written (exit" not in line
+    own = "No page was written" if check_recorded else "Nothing was written"
+    assert f"{own} for workspace {_W[3]}" in line
+    assert ("no-change check was recorded" in line) == check_recorded
+    if apply:
+        assert f"Already done and written: {_W[0]}. " in line
+        assert f"nothing to write: {_W[1]}. " in line
+    else:  # a dry run writes no row for anyone
+        assert "Already done and written" not in line
+        assert f"nothing to write: {_W[0]}, {_W[1]}. " in line
+    assert f"Failed before it (reported above): {_W[2]} (exit 75)" in line
+
+
+def test_a_hand_cut_refused_partway_says_what_each_workspace_got(monkeypatch, capsys, tmp_path):
+    from db import clock as db_clock
+    from editions import cut as cut_mod
+    from editions import run as editions_run
+    from pipeline import run_lock
+
+    lock = SimpleNamespace(call_of_record_holder=lambda: None, release=lambda: None)
+    monkeypatch.setattr(run_lock, "acquire_editions_lock", lambda holder: lock)
+    monkeypatch.setattr(editions_run, "connect", _QuietConn)
+    monkeypatch.setattr(editions_run, "_workspaces", lambda conn, named: _W)
+    monkeypatch.setattr(db_clock, "db_now", lambda conn: datetime(2026, 7, 10, tzinfo=timezone.utc))
+    monkeypatch.chdir(tmp_path)
+    statuses = {_W[0]: "cut", _W[1]: "no_change", _W[2]: "no_event"}
+
+    def fake(conn, *, tenant_id, **kw):
+        if tenant_id not in statuses:
+            raise cut_mod.CutRefused("a pass holds the lock")
+        return cut_mod.CutResult(statuses[tenant_id], "apply")
+
+    monkeypatch.setattr(cut_mod, "run_cut", fake)
+    with pytest.raises(SystemExit) as code:
+        main(["cut", "--apply"])
+    assert code.value.code == 75
+    assert capsys.readouterr().out.strip() == (
+        f"editions cut: REFUSED — a pass holds the lock. Nothing was written for workspace {_W[3]}. "
+        f"Already done and written: {_W[0]}, {_W[1]}. Already done, nothing to write: {_W[2]} (exit 75)"
+    )
+    # refused on the first workspace: nothing was written anywhere
+    statuses.clear()
+    with pytest.raises(SystemExit):
+        main(["cut", "--apply"])
+    assert "Nothing was written (exit 75)" in capsys.readouterr().out
+
+
+def test_a_refusal_after_the_no_change_event_says_the_check_was_recorded(
+    db, security_id, tmp_path, monkeypatch
+):
+    """The automatic cut commits its no-change event before the pages; a pass that takes the lock in
+    between refuses the pages only."""
+    from editions import cut as cut_mod
+
+    _published(db, security_id, monkeypatch, tmp_path)
+    holders = iter([None, "cron"])  # free at the start, held at the page write
+    lock = SimpleNamespace(call_of_record_holder=lambda: next(holders), release=lambda: None)
+    monkeypatch.setattr(nightly, "acquire_editions_lock", lambda holder: lock)
+    monkeypatch.setattr(
+        cut_mod, "run_cut", lambda conn, **kw: cut_mod.CutResult("no_change", "apply")
+    )
+    with pytest.raises(NightlyRefused, match="no page written") as exc:
+        run_nightly(db, apply=True, end=END)
+    assert exc.value.check_recorded is True
 
 
 def test_main_cut_writes_distinct_artifacts_per_workspace(tmp_path, monkeypatch):

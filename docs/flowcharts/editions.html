@@ -13,21 +13,21 @@
 window.FLOWCHART_DATA = {
   verified: {
     date: "2026-12-29",
-    fingerprint: "2882b20e2e55a346",
+    fingerprint: "330c2f20c87008d5",
     files: {
       "backend/app/routers/scoreboard.py": "9567268e56f1",
       "backend/db/migrations/0242_edition_reset.sql": "2ad1e1c3f193",
       "backend/db/migrations/0243_edition_purge.sql": "987a60992cf4",
-      "backend/domain/rule_log.py": "dec0495f6b3f",
-      "backend/editions/cut.py": "a17154bb1a09",
+      "backend/domain/rule_log.py": "eb7d30a140ad",
+      "backend/editions/cut.py": "d5b7a54c2fc7",
       "backend/editions/engine.py": "c08718cb22c2",
       "backend/editions/entry.py": "dcd3a399ceac",
       "backend/editions/fingerprint.py": "b92b7f0e875b",
-      "backend/editions/nightly.py": "a15d63190879",
+      "backend/editions/nightly.py": "1a75d7500845",
       "backend/editions/preview.py": "1d3bba1939f8",
       "backend/editions/purge.py": "3075cb1a936f",
       "backend/editions/reset.py": "4349a3bd3a19",
-      "backend/editions/run.py": "3aaa84e8aa80",
+      "backend/editions/run.py": "9cf3d68f0f72",
       "backend/editions/selfcheck.py": "160afaacb4e8",
       "backend/pipeline/edition_run_log.py": "deb3228d6843",
       "backend/pipeline/run_lock.py": "84722781ea31",
@@ -56,7 +56,7 @@ window.FLOWCHART_DATA = {
     ],
     outputs: [
       "The editions store (WORKSPACE scope, append-only): `edition` (number, generation, parent, label, causes, engine fingerprint, cut), `edition_entry` join dates, `edition_call` pages (`rerun`, `nightly`, `catchup`), `edition_event` (`published`, `paged`, `trial_no_change`, `closed`), `edition_outcome` ink, `edition_cause`.",
-      "`edition_reset` (one row per reset, starting a generation) and `edition_purge` (one row per purge); both are never updated or deleted.",
+      "`edition_reset` (one row per reset, starting a generation) and `edition_purge` (one row per purge); both are never updated or deleted (`no_update` and `no_delete` triggers on each).",
       "A run artifact per workspace in `data/edition_runs/` carrying the one Admin line, and a run directory per trial or cut in `data/editions/runs/`.",
       "Never a `calls` row: an edition only reads the log."
     ]
@@ -235,7 +235,7 @@ window.FLOWCHART_DATA = {
     {
       id: "LOCKED", stage: "S3", kind: "skip", x: 1020, y: 970, w: 440, h: 90,
       kicker: "REFUSED · EXIT 75", title: "Another Job Holds a Lock", sub: "NightlyRefused · CutRefused",
-      summary: "Nothing written and no artifact. A refusal ends the whole command, so workspaces after it wait for the next night.",
+      summary: "Nothing written for the refused workspace, and no artifact. A refusal ends the whole command: the workspaces before it stay written (the printed line names each by id and says whether anything was written for it), and the ones after it wait for the next night.",
       details: [],
       invariants: [],
       code: ["backend/editions/nightly.py::NightlyRefused", "backend/editions/cut.py::CutRefused"]

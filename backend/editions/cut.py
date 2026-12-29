@@ -618,6 +618,11 @@ class CutResult:
     def applied(self) -> bool:
         return self.mode == "apply"
 
+    @property
+    def wrote(self) -> bool:
+        """Did this run append to the editions store: a new edition, or the no-change event?"""
+        return self.applied and self.status in ("cut", "no_change")
+
     def as_json(self) -> dict[str, Any]:
         return {
             "status": self.status,

@@ -13,7 +13,7 @@
 window.FLOWCHART_DATA = {
   verified: {
     date: "2026-12-29",
-    fingerprint: "52a8fabb46a7177c",
+    fingerprint: "ac646b51891373f3",
     files: {
       "backend/calls/assembler.py": "13c37d59e279",
       "backend/calls/confidence.py": "6e01537aeed2",
@@ -42,7 +42,7 @@ window.FLOWCHART_DATA = {
       "backend/signals/dilution_clock.py": "81dbc6755475",
       "backend/signals/insider_conviction.py": "23c8d6f73636",
       "backend/signals/insider_sell.py": "650d295aa53c",
-      "backend/signals/laggard.py": "919aadc4311f",
+      "backend/signals/laggard.py": "f89d24e68e5b",
       "backend/signals/revenue_acceleration.py": "f25300c5fd04",
       "backend/signals/share_creep.py": "ee823492d10f",
       "backend/signals/split_hold.py": "95f5e849306d",
@@ -186,7 +186,7 @@ window.FLOWCHART_DATA = {
       details: [
         "The leader set is any `technical_breakout` event, so a 52-week breakout leads too; the code comment and `docs/DETECTORS.md` say `volume_breakout`.",
         "The median is over every member with a readable 30-bar return, leaders included. A member with too few bars for the return or the SMA is not fired on. Only returns that end on one session are compared: the session most members' last prices are on (the newer on a tie); a member whose last price is for another day is left out of the median and cannot be named a laggard that night, and the nightly lists it on Admin's Skipped filings card.",
-        "Score `min(0.45 + gap, 0.7)`. The window is 15 calendar days from the leader's breakout date, so a laggard anchored on a 52-week breakout older than that is emitted and then dropped by the live filter.",
+        "Score `min(0.45 + gap, 0.7)`. The window is 15 calendar days from the leader's breakout date, so once the leader's breakout is older than that no laggard is named, even while a 52-week breakout keeps the leader live.",
         "A leader is never its own laggard. A laggard with no conviction of its own lands in the watch tier."
       ],
       invariants: ["#3 Deterministic triggers", "#9 Recall is sacred"],
@@ -672,7 +672,7 @@ window.FLOWCHART_DATA = {
       "Both breakout detectors pass over a bar, with no trace, when the close 10 bars before it is zero or less (or every close in its 8-bar base is): the test stops a divide by zero (`signals/volume_breakout.py`, `signals/breakdown.py`). The Yahoo reader refuses a close of zero or less, so one is no longer stored from Yahoo (the `price-data` chart); prod held none when that guard was added.",
       "A breakout stays Key 2 for its whole window even after price falls back under its base; only a flip entry is de-armed for that (`breakdown_flip`). A core entry rides through it until the 200-day break.",
       "On a volume-backed breakout the volume leg of the score is always full (`vol_ratio / 1.5` capped at 1, and volume-backed means `vol_ratio >= 1.5`), so volume above the gate adds nothing to the score.",
-      "The laggard treats any `technical_breakout`, the 52-week one included, as the leader, and anchors on the freshest leader date across the basket; a laggard anchored on a breakout older than 15 days is emitted and then dropped by the live filter.",
+      "The laggard treats any `technical_breakout`, the 52-week one included, as the leader, and anchors on the freshest leader date across the basket; once that breakout is older than 15 days no laggard is named.",
       "A member with both keys that a risk withholds or a breakdown de-arms is in neither `armed_members` nor `watch_members`; it is visible only through `triggers_fired`, `risk_signals` and `missing[]`.",
       "The dilution veto reads `fact_dilution`, which only the demo seed writes; no nightly leg parses converts, so on prod the veto that can fire is the 8-K item 4.02 or 1.03 one.",
       "A card leaving Armed (a lapse, a withhold, a de-arm of its last armed name) is never pushed; it reaches the user as a line in the quiet digest.",

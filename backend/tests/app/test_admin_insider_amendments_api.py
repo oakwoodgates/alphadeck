@@ -517,6 +517,20 @@ def test_a_card_says_an_earlier_amendment_still_counts_until_the_steward_settles
     assert flags() == ([], [_FIRST])
     assert cards()[_SECOND]["changes_no_call"] is False
 
+    # the same trades under another company's CIK are in no read, so the card stops naming them
+    def master_cik(cik: str | None) -> str | None:
+        with db.cursor() as cur:
+            cur.execute("SELECT cik FROM security_master WHERE id = %s", (security_id,))
+            was = cur.fetchone()["cik"]
+            cur.execute("UPDATE security_master SET cik = %s WHERE id = %s", (cik, security_id))
+        db.commit()
+        return was
+
+    own = master_cik("0009999999")
+    assert buys() == [] and flags() == ([], [])
+    master_cik(own)
+    assert flags() == ([], [_FIRST])
+
     used = post(f"{security_id}/{_SECOND}/apply")
     assert buys() == [(_SECOND, 4000.0)] and flags() == ([], [])
     post(f"decisions/{used['undo_id']}/revoke")

@@ -20,7 +20,7 @@ import psycopg
 from psycopg.types.json import Json
 
 from db.change_stamp import mark_changed
-from db.insider_resolution import load_inputs
+from db.insider_resolution import load_inputs, load_own_ciks
 from domain.insider_amendment_cards import (
     CardAction,
     TradeGroup,
@@ -543,6 +543,11 @@ def items(
     by_sid_dec: dict[UUID, list[dict[str, Any]]] = {}
     for d in decisions:
         by_sid_dec.setdefault(d["security_id"], []).append(d)
+    own_ciks: dict[UUID, list[str]] = {}
+    if cards and by_sid_links:
+        owners = {r["tenant_id"] for r in links}
+        for lineage_sid, cik in load_own_ciks(conn, list(by_sid_links), tenant_id=list(owners)):
+            own_ciks.setdefault(lineage_sid, []).append(cik)
     out: list[AmendmentItem] = []
     held_cache: dict[UUID, dict[str, list[dict[str, Any]]]] = {}
     index_cache: dict[UUID, Mapping[str, date] | None] = {}
@@ -566,6 +571,7 @@ def items(
             unsettled_supersedes(
                 effective_states(sid_links, by_sid_dec.get(sid, [])),
                 {acc: filings[sid, acc] for acc in latest if (sid, acc) in filings},
+                own_ciks.get(sid, ()),
             )
             if cards
             else {}
