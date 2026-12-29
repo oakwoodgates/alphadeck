@@ -13,7 +13,7 @@
 window.FLOWCHART_DATA = {
   verified: {
     date: "2026-12-29",
-    fingerprint: "91d67e7ac5619c4c",
+    fingerprint: "95376cb651bf7516",
     files: {
       "backend/agent_tools/views/admin/status.py": "9d69883b7b12",
       "backend/app/deps.py": "32b0df9e01a8",
@@ -50,11 +50,11 @@ window.FLOWCHART_DATA = {
       "backend/pipeline/daily.py": "b3460ba3df4b",
       "backend/pipeline/data_flags.py": "93e47a28ae0b",
       "backend/pipeline/extract_values.py": "4f0f406f0005",
-      "backend/pipeline/fundamentals_failures.py": "a7501843eaab",
+      "backend/pipeline/fundamentals_failures.py": "dd84c0e47eae",
       "backend/pipeline/fundamentals_lag.py": "234d8c132714",
       "backend/pipeline/ingest_fundamentals.py": "cb647e90f6b4",
       "backend/pipeline/nightly_extraction.py": "ed2ab006e6e3",
-      "backend/pipeline/nightly_issues.py": "ef9e75445ad3",
+      "backend/pipeline/nightly_issues.py": "bdb9d025a11f",
       "backend/pipeline/onboarding.py": "ba8cc784dcb0",
       "backend/pipeline/reingest_fundamentals.py": "5d2f8a5994c5",
       "backend/pipeline/repair_filing_dates.py": "c24b0a04ed32",
@@ -116,7 +116,7 @@ window.FLOWCHART_DATA = {
       summary: "Runs per thesis on live nightly passes immediately AFTER `ingest_thesis` re-pulled tonight's submissions indexes and BEFORE call assembly, so a quarter accepted today can change tonight's call if SEC has already added it to companyfacts. Otherwise the gate stays due for about one more night (its 24-hour grace counts back from the last fetch), then waits for the next XBRL-bearing filing or the 6.5-day backstop, so the quarter can land up to a week late; it keeps its own earlier public date and reaches only later calls.",
       details: [
         "Skipped on `--no-live` passes and for companies whose `ingest_thesis` walk hit `lock_busy` or `onboarding_deferred`.",
-        "Fail-open passenger: commits and rolls back per company; live passes write `fundamentals_evaluated: true`, `fundamentals_failures`, `fundamentals_clean`, and `fundamentals_absent` onto the run artifact (`pipeline/fundamentals_failures.py`), with a company another job held (here or at the ingest walk) on `fundamentals_skipped` instead, page once on the 2nd consecutive evaluated failing as-of (`fundamentals_failed_new`, `fundamentals_thesis_errors_new`, `fundamentals_missing_new`), and never withhold or fail the call.",
+        "Fail-open passenger: commits and rolls back per company; live passes write `fundamentals_evaluated: true`, `fundamentals_failures`, `fundamentals_clean`, and `fundamentals_absent` onto the run artifact (`pipeline/fundamentals_failures.py`), with a company another job held (here or at the ingest walk) on `fundamentals_skipped` instead, page once on the 2nd consecutive evaluated failing as-of (`fundamentals_failed_new`), or on the first night for a thesis whose whole step newly raised (`fundamentals_thesis_errors_new`) and a newly missing company (`fundamentals_missing_new`), and never withhold or fail the call.",
         "Shares one `PassMemo` across all theses in the pass so a security or CIK held by multiple baskets is handled at most once."
       ],
       invariants: ["#1 No lookahead", "#12 DATA tenant"],

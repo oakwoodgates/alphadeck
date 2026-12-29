@@ -332,6 +332,9 @@ def test_a_thesis_step_failure_pages_as_a_count_the_first_night_only():
     cleared = _payload([_result("Private card name")])
     cleared["theses"][0]["id"] = str(r.thesis_id)
     assert ff.assess([again], [cleared, before], allow_live=True).thesis_errors_new == 1
+    # a night whose ingest of it raised never reached the step: the older failing night decides
+    cleared["theses"][0]["error"] = "ingest: boom"
+    assert ff.assess([again], [cleared, before], allow_live=True).thesis_errors_new == 0
 
 
 def test_the_page_words_name_companies_and_count_theses_never_a_thesis_name():

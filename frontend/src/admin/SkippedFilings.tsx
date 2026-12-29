@@ -16,7 +16,7 @@ import { openedSkipView, readSkipView, skipQuery, skipViewEntries, sortedSkipVie
 // how many stand and how many are new since the pass before. A NEW loss is the only loud thing (invariant 7, WB#3);
 // a standing loss is plain and a correct skip is quiet, folded under its own heading. Opening a kind shows its list,
 // filtered, sorted and paged on the server, with the view in the URL (skipView.ts). A company shows as ticker and
-// CIK, never a card. A catch-up pass that walked only some theses holds only their skips: the card says so above
+// CIK, never a card. A pass that walked only some theses holds only their skips: the card says so above
 // every count and on the list, so a part never reads as the whole. A kind whose `source` is "discovery" comes from
 // the Build Studio runs instead of a pass: the listed companies they found that have no entry in the shared company
 // list. It has its own heading and columns, and needs no pass to show. The other filers they found are one quiet
@@ -33,7 +33,7 @@ export function partialWords(d: Pick<AdminSkipsOut, "partial" | "theses_covered"
   const of =
     d.theses_covered != null && d.theses_total != null ? `${d.theses_covered} of ${d.theses_total}` : "only some";
   return (
-    `Partial pass: this catch-up walked ${of} theses, so the counts and lists hold only their skipped filings. ` +
+    `Partial pass: this run walked ${of} theses, so the counts and lists hold only their skipped filings. ` +
     "The other theses' skips are not shown; the next full pass lists them all."
   );
 }

@@ -163,7 +163,7 @@ def _roster(live: list[Mapping[str, Any]]) -> list[str]:
 
 def thesis_errors(live: list[Mapping[str, Any]]) -> tuple[int, date | None]:
     """(b) ``(count, as-of)``: per thesis of the newest pass's roster, the newest pass that
-    evaluated the refresh and ran that thesis (not ``skipped``) decides. The count is the theses
+    evaluated the refresh and covered that thesis (``thesis_covered``) decides. The count is the theses
     whose deciding entry carries ``fundamentals_error``; the as-of is the newest deciding pass. No
     id leaves here.
     """
@@ -172,8 +172,8 @@ def thesis_errors(live: list[Mapping[str, Any]]) -> tuple[int, date | None]:
     for tid in _roster(live):
         for doc in evaluated:
             entry = _entries(doc).get(tid)
-            if entry is None or entry.get("skipped"):
-                continue  # quiet: that pass did not run this thesis, so an older one decides
+            if entry is None or not cron_run_log.thesis_covered(entry):
+                continue  # quiet: that pass did not cover this thesis, so an older one decides
             if entry.get("fundamentals_error"):
                 count += 1
                 on = asof_of(doc)
@@ -184,16 +184,17 @@ def thesis_errors(live: list[Mapping[str, Any]]) -> tuple[int, date | None]:
 
 
 def not_evaluated_since(live: list[Mapping[str, Any]]) -> date | None:
-    """(c) per thesis of the newest pass's roster, over the passes that ran it (not ``skipped``), newest first: the
-    run of passes carrying ``fundamentals_evaluated`` false; the earliest as-of any such run reaches. ``None`` when
-    every thesis's newest run evaluated it (or predates the key: an older artifact says nothing)."""
+    """(c) per thesis of the newest pass's roster, over the passes that covered it (``thesis_covered``), newest
+    first: the run of passes carrying ``fundamentals_evaluated`` false; the earliest as-of any such run reaches.
+    ``None`` when every thesis's newest run evaluated it (or predates the key: an older artifact says nothing).
+    """
     out = None
     for tid in _roster(live):
         since = None
         for doc in live:
             entry = _entries(doc).get(tid)
-            if entry is None or entry.get("skipped"):
-                continue  # quiet: that pass did not run this thesis, so it says nothing of it
+            if entry is None or not cron_run_log.thesis_covered(entry):
+                continue  # quiet: that pass did not cover this thesis, so it says nothing of it
             if EVALUATED_KEY not in doc or doc.get(EVALUATED_KEY):
                 break
             since = asof_of(doc)

@@ -120,6 +120,16 @@ def test_a_card_gone_from_the_roster_takes_its_rows_and_a_new_card_starts_its_co
     assert (row.passes, row.at_least) == (1, False)
 
 
+def test_a_card_emptied_of_its_companies_takes_its_rows():
+    old = _pass(8, _card(A, [_err()]))
+    assert failing_fetches([_pass(9, _card(A, names_ingested=0)), old]).rows == ()
+
+
+def test_a_call_step_that_failed_after_a_clean_ingest_still_clears_a_row():
+    old = _pass(8, _card(errors=[_err()]))
+    assert failing_fetches([_pass(9, _card(error="call: boom")), old]).rows == ()
+
+
 def test_no_live_and_unfinished_passes_say_nothing():
     failing = _pass(7, _card(errors=[_err()]))
     got = failing_fetches(

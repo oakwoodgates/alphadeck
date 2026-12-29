@@ -331,7 +331,7 @@ fund shares, the filing index, or a company missing from the company list (`GET 
 `admin_failing_fetches.py`, derived by `pipeline/failing_fetches.py`). Read-only, plain, never owed, never paged; it adds
 no Open now line. Cron health's "newly failing" line names a failure on its first night only; this card keeps it.
 
-- **When a row leaves:** once a pass that tried the fetch gets it clean, or no card it failed on is on the roster. A pass
+- **When a row leaves:** once a pass that tried the fetch gets it clean, or no card it failed on still holds the company. A pass
   that did not try it changes nothing: a card a catch-up skipped or whose ingest raised, a company another job
   held, one onboarding deferred. "Last failed" is then older than the newest pass.
 - **Passes running** counts the finished live passes in a row that tried the fetch and failed, a catch-up or a second
@@ -393,8 +393,8 @@ its EDGAR index), why (a loss) or the company it belongs to (a correct skip), an
 filters are company (ticker, CIK or accession), form, a filed-date range and new only. The view lives in the URL
 (`?sk.*`, `admin/skipView.ts`). A row links to the company page; nothing on the card changes data, and a loss
 leaves the list once a later pass reads the filing (`form4_rows_undated`, `form4a_supersede_undated`, `schedule13_stake_unread`, `index_date_unreadable`, `spac_items_unread`, `price_fill_unread` and `price_scale_unread` aside). A pass written before the list existed shows its counts and
-says the list starts with the next run. A catch-up pass that walked only some theses holds only their skips: the
-card flags it above the counts ("Partial pass: this catch-up walked N of M theses") and on the list, and the next
+says the list starts with the next run. A pass that walked only some theses (a catch-up skipped the rest, or
+their ingest raised) holds only their skips: the card flags it above the counts ("Partial pass: this run walked N of M theses") and on the list, and the next
 full pass lists them all.
 
 The five `flag_*` kinds have their own heading: "Data flag checks that could not be read". The nightly checks every

@@ -1,7 +1,7 @@
 """Admin's read of the skipped filings: one line per kind, and the sorted, filtered page under a kind.
 
 Reads the newest finished live pass (``newest_skip_pass``). One from before the list has no rows
-(``rows_recorded`` false); a catch-up that walked only some theses holds only their skips (``coverage``). The page
+(``rows_recorded`` false); a pass that covered only some theses holds only their skips (``coverage``). The page
 also serves the companies discovery found with no company-list entry (``missing_rows``), the data flags' unread
 inputs (``unread_rows``) and the jobs' unreadable run records (``hidden_run_rows``). Pure.
 """
@@ -51,8 +51,9 @@ def newest_skip_pass(payloads: Iterable[Mapping[str, Any]]) -> Mapping[str, Any]
 
 @dataclass(frozen=True)
 class Coverage:
-    """How many of the pass's roster theses it walked. ``partial`` = a ``--catch-up`` skipped some, so
-    the pass's skips are only the covered theses' (the others' stand on an older pass, unlisted here).
+    """How many of the pass's roster theses it walked. ``partial`` = it did not cover some
+    (``thesis_covered``), so its skips are only the covered theses' (the others' stand on an older pass,
+    unlisted here).
     """
 
     covered: int
@@ -71,7 +72,7 @@ def coverage(doc: Mapping[str, Any] | None) -> Coverage | None:
     if not isinstance(theses, list):
         return None
     entries = [t for t in theses if isinstance(t, Mapping)]
-    return Coverage(covered=sum(1 for t in entries if thesis_covered(dict(t))), roster=len(entries))
+    return Coverage(covered=sum(1 for t in entries if thesis_covered(t)), roster=len(entries))
 
 
 def _count(v: object) -> int:

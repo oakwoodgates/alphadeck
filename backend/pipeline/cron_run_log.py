@@ -55,6 +55,10 @@ _DEFAULT_CRON_RUNS = Path(__file__).resolve().parents[2] / "data" / "cron_runs"
 RUN_STATUS_RUNNING = "running"
 RUN_STATUS_FINISHED = "finished"
 RUN_STATUS_CRASHED = "crashed"
+
+# how ``pipeline.daily`` starts a thesis's ``error`` when its whole ingest raised (a failed call step starts
+# otherwise); pinned against ``run_daily`` by test
+INGEST_RAISED_PREFIX = "ingest: "
 # X1 — the run's KIND (what it does), stamped on every artifact this module writes: always the nightly here
 PASS_KIND_NIGHTLY = "nightly"
 
@@ -529,7 +533,7 @@ def build_run_payload(
                 # Q18 — the FILINGS this thesis's legs skipped tonight, one row per (kind, accession): the
                 # per-thesis inventory the next pass's skip baseline carries forward (`previous_ingest_skips`
                 # through `carried_inventory`), so a catch-up counts for the theses it covered. Empty for a
-                # thesis a catch-up skipped (nothing was walked) — the carry-forward reads past it.
+                # thesis the pass did not cover (`thesis_covered`) — the carry-forward reads past it.
                 "ingest_skips": [
                     {"kind": s.kind, "accession": s.accession}
                     for s in dedup_skips(thesis_skips(r)).values()
@@ -837,14 +841,13 @@ def _recorded_for_some_thesis(doc: dict) -> bool:
 
 
 def is_full_roster(doc: dict) -> bool:
-    """Did this artifact's pass process every thesis on its roster? False when a ``--catch-up``
-    skipped some; such a pass is never a stale-tape or name-error baseline on its own
-    (``carried_inventory``). An artifact without ``skipped`` keys, or without a ``theses`` list,
-    reads full."""
+    """Did this artifact's pass cover every thesis on its roster (``thesis_covered``)? One that did
+    not is never an inventory baseline on its own (``carried_inventory``). An artifact without a
+    ``theses`` list reads full."""
     theses = doc.get("theses")
     if not isinstance(theses, list):
         return True
-    return not any(isinstance(t, dict) and t.get("skipped") for t in theses)
+    return all(thesis_covered(t) for t in theses if isinstance(t, dict))
 
 
 def already_ran_live(asof: date, *, run_at: time, tz: tzinfo, base_dir: Path | None = None) -> bool:
@@ -976,10 +979,14 @@ def previous_night_final_run(asof: date, *, base_dir: Path | None = None) -> dic
     return None if best is None else best[2]
 
 
-def thesis_covered(entry: dict) -> bool:
-    """Did the pass that wrote this per-thesis ``entry`` cover (ingest) that thesis? False only for
-    a thesis a ``--catch-up`` skipped, whose inventories are empty by construction."""
-    return not entry.get("skipped")
+def thesis_covered(entry: Mapping[str, Any]) -> bool:
+    """Did the pass that wrote this per-thesis ``entry`` cover (ingest) that thesis? False for one a
+    ``--catch-up`` skipped and one whose ingest raised: their inventories are empty because nothing
+    was read, not because all was clean. A call step that failed after the ingest still counts as
+    covered."""
+    error = entry.get("error")
+    raised = isinstance(error, str) and error.startswith(INGEST_RAISED_PREFIX)
+    return not entry.get("skipped") and not raised
 
 
 @dataclass(frozen=True)
