@@ -28,6 +28,7 @@ from signals.activist_stake import _norm_cik  # the SAME normalization _is_misat
 _LATEST_PER_FILING = """
     SELECT DISTINCT ON (f.security_id, f.accession)
            f.security_id, f.accession, f.form, f.filer_cik, f.filer_name, f.pct_owned,
+           f.other_subject_cik,
            m.cik AS subject_cik, m.ticker AS subject_ticker
     FROM fact_activist_stake f
     JOIN security_master m ON m.id = f.security_id AND m.tenant_id = f.tenant_id
@@ -66,6 +67,8 @@ def self_filed_groups(conn: psycopg.Connection, tenant_id=DEFAULT_TENANT_ID) -> 
         latest = cur.fetchall()
     groups = []
     for r in latest:
+        if r["other_subject_cik"]:
+            continue  # quiet: already off this company's tape (``db.set_aside``)
         fc, sc = _norm_cik(r["filer_cik"]), _norm_cik(r["subject_cik"])
         if fc and sc and fc == sc:  # the filer IS the subject company — a self-filed mis-fan
             groups.append(r)

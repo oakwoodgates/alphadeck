@@ -215,7 +215,8 @@ of its trusted SEC acceptance, else its filing date.
 - Amendments never anchor a fire (a 13D/A reads the same for an increase and an exit); they ride the
   provenance. The fired filer's own amendment reporting under 5% ends the fire (`activist_exit_terminates`).
 - **Misattribution screen** (`_is_misattributed`): a filer equal to the subject, or a stated percent under 5,
-  never anchors. A missing value is kept.
+  never anchors. A missing value is kept. A filing a later read found to be about another company is not read at
+  all ([FILINGS](FILINGS.md), "The true subject").
 - **Holder screen** (`activist_affiliate_screen`): a filing never anchors when any filer row reports at least
   `activist_control_pct`, or a filer is an officer or director of the member on a Form 4 dated no earlier
   than `activist_insider_lookback_days` before the 13D (`activist_insider_role_keywords`; a 10% owner alone

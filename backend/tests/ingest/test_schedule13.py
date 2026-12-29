@@ -19,7 +19,7 @@ from pathlib import Path
 import psycopg
 import pytest
 
-from db.bitemporal import as_of
+from db.bitemporal import as_of, as_of_many
 from db.session import DEFAULT_TENANT_ID
 from ingest.edgar.form8k import filing_index_url
 from ingest.edgar.schedule13 import (
@@ -35,6 +35,8 @@ from ingest.edgar.submissions import (
     SCHEDULE13_G_FORMS,
     schedule13_filings,
 )
+from replay.export import export_snapshot
+from signals import activist_stake
 from skips.tally import SkipTally
 
 # The feed-owner CIK the DB tests below ingest FOR. It is CMPS's real CIK on purpose: the identity
@@ -553,3 +555,108 @@ def test_same_scope_same_instant_duplicate_is_refused(db, security_id):
             recorded_at=instant,
         )
     db.rollback()
+
+
+# --- a stored no-filer row later found to be about another company ----------------------------------
+
+_OUT_XML = """<?xml version="1.0"?><edgarSubmission><issuerCIK>{subject}</issuerCIK>
+<reportingPersonName>Example Holder LP</reportingPersonName><reportingPersonCIK>0000000333</reportingPersonCIK>
+<percentOfClass>7.5</percentOfClass></edgarSubmission>"""
+_OUT_FILING = [
+    _filing("OUT-1", form="SCHEDULE 13D", filed="2026-05-01", primary_doc="x/primary_doc.xml")
+]
+
+
+def _cover(subject: str) -> _Client:
+    return _Client({"forms/OUT-1/primary_doc.xml": _OUT_XML.format(subject=subject)})
+
+
+def _ingest(db, security_id, cik, client, **kw):
+    res = ingest_schedule13(db, security_id, cik, _OUT_FILING, client, **kw)
+    db.commit()
+    return res
+
+
+def test_a_stored_no_filer_row_found_outbound_leaves_every_read(db, security_id):
+    _ingest(db, security_id, "0000000111", _Client())  # the first night's read fails
+    (row,) = _read(db, security_id)
+    asof = date(2026, 5, 4)
+    fired = activist_stake.score(_read(db, security_id, asof=asof), security_id, asof)
+    assert row["filer_name"] is None and fired is not None  # the wrong company would fire
+
+    tally = SkipTally()
+    res = _ingest(
+        db,
+        security_id,
+        "0000000111",
+        _cover("0000000222"),
+        skips=tally.reporter(security_id=security_id, ticker="EXMP"),
+    )
+    assert (res.appended, res.reversioned, res.subject_skipped) == (0, 1, 1)
+    assert [(s.kind, s.other_cik) for s in tally.rows()] == [("schedule13_outbound", "0000000222")]
+    assert _count(db) == 2  # appended, never updated
+    assert _read(db, security_id) == []
+    for clock in ("record", "public"):
+        many = as_of_many(
+            db,
+            "fact_activist_stake",
+            security_ids=[security_id],
+            asof=asof,
+            known_at=_KNOWN,
+            tenant_id=DEFAULT_TENANT_ID,
+            clock=clock,
+        )
+        assert many[security_id] == [], clock
+
+    # a re-run needs no fetch, appends nothing and still counts the filing
+    offline = _Client()
+    again = _ingest(db, security_id, "0000000111", offline)
+    assert (again.reversioned, again.subject_skipped, _count(db)) == (0, 1, 2)
+    assert offline.calls == []
+
+
+def test_a_filing_about_a_predecessor_cik_stays_on_the_company(db, security_id):
+    """The current CIK's feed lists a filing about the predecessor CIK; the predecessor's own feed keeps it,
+    in the same transaction."""
+    own = ("0000000111", "0000000222")
+    _ingest(db, security_id, own[0], _Client(), own_ciks=own)
+    for cik in own:
+        ingest_schedule13(db, security_id, cik, _OUT_FILING, _cover(own[1]), own_ciks=own)
+    db.commit()
+    (row,) = _read(db, security_id)
+    assert row["filer_name"] == "Example Holder LP" and row["other_subject_cik"] is None
+    assert _count(db) == 2
+
+
+def test_a_marked_filing_returns_when_its_subject_becomes_a_linked_predecessor(db, security_id):
+    _ingest(db, security_id, "0000000111", _Client())
+    _ingest(db, security_id, "0000000111", _cover("0000000222"))
+    assert _read(db, security_id) == []
+    own = ("0000000111", "0000000222")
+    for _ in range(2):
+        for cik in own:
+            _ingest(db, security_id, cik, _Client(), own_ciks=own)
+    (row,) = _read(db, security_id)
+    assert row["filer_name"] == "Example Holder LP" and row["other_subject_cik"] is None
+    assert _count(db) == 3  # once, not once a night
+
+
+def test_the_mirror_leaves_an_outbound_filing_out_as_of_each_cut(db, security_id, tmp_path):
+    def cut():
+        with db.cursor() as cur:
+            cur.execute("SELECT clock_timestamp() AS t")
+            t = cur.fetchone()["t"]
+        db.commit()
+        return t
+
+    _ingest(db, security_id, "0000000111", _Client())
+    before = cut()
+    _ingest(db, security_id, "0000000111", _cover("0000000222"))
+    for clock in ("record", "public"):
+        for known_by, rows in ((None, 0), (before, 1)):
+            out = tmp_path / f"{clock}-{rows}"
+            m = export_snapshot(
+                db, out, workspace=DEFAULT_TENANT_ID, clock=clock, known_by=known_by
+            )
+            table = m["tables"]["fact_activist_stake"]
+            assert (table["rows"], table["rows_set_aside"]) == (rows, 0 if rows else 2), clock

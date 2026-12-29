@@ -647,7 +647,7 @@ def _run_leg(
         appended, reversioned = IT._form8k_leg(conn, client, sec, tenant_id=tenant_id)
         return appended + reversioned
     if leg == "schedule13":
-        appended, reversioned, _ = IT._schedule13_leg(
+        appended, reversioned, _, _ = IT._schedule13_leg(
             conn, client, sec, tenant_id=tenant_id, skips=skips
         )
         ops_issue.report_filings(tally)

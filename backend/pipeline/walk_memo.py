@@ -64,6 +64,7 @@ def reused_copy(r: NameResult) -> NameResult:
         sched13_appended=0,
         sched13_reversioned=0,
         sched13_identity_skipped=0,
+        sched13_outbound_skipped=0,
         lock_waited_s=0.0,
         acceptance_header=0,
         acceptance_bounded=0,

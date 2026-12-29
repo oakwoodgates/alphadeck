@@ -2,7 +2,7 @@
 
 Reads the subject's own submissions JSON, which lists every 13D/G filed about it across both
 form-name eras. Every 13D/G-family filing is stored, not only the detector's cut (invariant #9).
-Filer identity costs one cached document fetch per filing (``_fetch_identity``); a failed fetch
+Filer identity costs one cached document fetch per filing (``fetch_identity``); a failed fetch
 stores the row with NULL filer and a later run re-versions it. ``valid_from`` is the filing's
 public date (``acceptance.public_date``), never the in-document event date (invariant #1).
 """
@@ -10,6 +10,7 @@ public date (``acceptance.public_date``), never the in-document event date (inva
 from __future__ import annotations
 
 import xml.etree.ElementTree as ET
+from collections.abc import Collection
 from dataclasses import dataclass
 from datetime import date
 from pathlib import Path
@@ -33,8 +34,8 @@ class Schedule13Result:
     """One security's 13D/G ingest outcome. ``appended``: new filings stored; ``reversioned``:
     new versions of stored filings whose surface changed; ``identity_skipped``: filings whose
     identity read failed this run, kept with NULL filer; ``subject_skipped``: 13D-family filings
-    not stored because they name another subject. Each such filing is also reported to the caller's
-    ``SkipReporter``.
+    that name another subject, so are not on this company's tape. Each such filing is also reported
+    to the caller's ``SkipReporter``.
     """
 
     appended: int = 0
@@ -147,7 +148,7 @@ def parse_sgml_subject_cik(txt: str) -> str | None:
     return None
 
 
-def _fetch_identity(
+def fetch_identity(
     client, cik: str | int, filing: dict[str, Any], *, unread: list[str] | None = None
 ) -> dict[str, Any] | None:
     """Fetch and parse one filing's filer identity, or ``None`` for a classic-era 13G (not fetched).
@@ -180,13 +181,13 @@ def existing_schedule13(
     conn: psycopg.Connection, security_id: UUID, *, tenant_id: UUID = DEFAULT_TENANT_ID
 ) -> dict[str, dict[str, Any]]:
     """The LATEST stored version of each 13D/G accession for (tenant, security) — the compare
-    surface (form / filed / filer / pct) the append-if-changed reads. Accession is the filing
-    identity; the latest version per accession is what the as-of read would return at now, so
+    surface (form / filed / filer / pct / other subject) the append-if-changed reads. Accession is
+    the filing identity; the latest version per accession is what the as-of read would return at now, so
     "unchanged vs latest" == "the tape already says this"."""
     with conn.cursor() as cur:
         cur.execute(
             "SELECT DISTINCT ON (accession) accession, form, filed, filer_cik, filer_name, "
-            "pct_owned, accepted FROM fact_activist_stake WHERE tenant_id = %s AND security_id = %s "
+            "pct_owned, accepted, other_subject_cik FROM fact_activist_stake WHERE tenant_id = %s AND security_id = %s "
             "ORDER BY accession, recorded_at DESC, id DESC",
             (tenant_id, security_id),
         )
@@ -208,33 +209,38 @@ def ingest_schedule13(
     recorded_at=None,
     skips: SkipReporter | None = None,
     cache_dir: Path | None = None,
+    own_ciks: Collection[str] = (),
 ) -> Schedule13Result:
     """Append-if-changed the 13D/G tape for one subject security; no commit here.
 
-    ``filings`` is ``submissions.schedule13_filings`` output. A stored row with identity is never
-    re-fetched; a NULL-identity row is retried. An unchanged surface (form, filed, filer, pct)
-    appends nothing. A 13D-family filing naming another subject is skipped. Skips go to ``skips``,
-    never printed. ``recorded_at`` is a test seam."""
+    ``filings`` is ``submissions.schedule13_filings`` output. A row with no filer is retried. A
+    13D-family filing naming another subject is skipped; one already stored gets a version with
+    ``other_subject_cik``, so every read skips it (``db.set_aside``). One about another of
+    ``own_ciks`` is left to that CIK's feed. ``recorded_at`` is a test seam."""
     existing = existing_schedule13(conn, security_id, tenant_id=tenant_id)
     result_appended = 0
     result_reversioned = 0
     identity_skipped = 0
     subject_skipped = 0
     owner_cik = _norm_cik(str(cik))  # this feed's owner (the security we are ingesting FOR)
+    lineage = {_norm_cik(str(c)) for c in own_ciks}
     for f in filings:
         filed = date.fromisoformat(f["filed"])
         prior = existing.get(f["accession"])
         unread: list[str] = []  # the cover's percents that are not numbers
-        if prior is not None and (prior["filer_cik"] or prior["filer_name"]):
+        if prior is not None and (
+            prior["filer_cik"] or prior["filer_name"] or prior["other_subject_cik"]
+        ):
             # identity already on the tape — reuse it (no fetch; nothing to resolve)
             identity: dict[str, Any] | None = {
                 "filer_cik": prior["filer_cik"],
                 "filer_name": prior["filer_name"],
                 "pct_owned": _pct(prior["pct_owned"]),
+                "subject_cik": prior["other_subject_cik"],
             }
         else:
             try:
-                identity = _fetch_identity(client, cik, f, unread=unread)
+                identity = fetch_identity(client, cik, f, unread=unread)
             except Exception as e:  # noqa: BLE001 — one filing's identity failure, never the leg's
                 identity = None
                 identity_skipped += 1
@@ -246,20 +252,22 @@ def ingest_schedule13(
         # EDGAR lists a schedule in both the filer's and the subject's feed. A 13D-family filing
         # naming another subject was filed BY this feed's owner and belongs on that subject's tape.
         # An unresolved subject keeps the row (invariant #9). 13G-family fires nothing; not checked.
-        subj = identity.get("subject_cik") if identity else None
-        if is_13d_family(f["form"]) and subj and _norm_cik(subj) != owner_cik:
+        subj = _norm_cik(identity.get("subject_cik")) if identity else None
+        other_subject = subj if is_13d_family(f["form"]) and subj != owner_cik else None
+        if other_subject is not None:
             subject_skipped += 1
             if skips is not None:
                 skips.skip(
                     SCHEDULE13_OUTBOUND,
                     f["accession"],
-                    f"subject {subj} is not the feed owner {owner_cik} (the owner is the filer)",
+                    f"subject {other_subject} is not the feed owner {owner_cik} (the owner is the filer)",
                     form=f["form"],
                     filed=filed,
-                    other_cik=_norm_cik(subj),
+                    other_cik=other_subject,
                 )
-            continue
-        if unread and skips is not None:
+            if prior is None or other_subject in lineage:
+                continue  # quiet: counted just above; nothing stored to correct, or its own feed stores it
+        elif unread and skips is not None:
             skips.skip(
                 SCHEDULE13_STAKE_UNREAD,
                 f["accession"],
@@ -273,6 +281,7 @@ def ingest_schedule13(
             and prior["filer_cik"] == filer_cik
             and prior["filer_name"] == filer_name
             and _pct(prior["pct_owned"]) == pct_owned
+            and prior["other_subject_cik"] == other_subject
         ):
             continue  # quiet: the stored row already says this
         accepted = filing_acceptance(f, filed, prior, cache_dir)
@@ -283,6 +292,7 @@ def ingest_schedule13(
             "filer_cik": filer_cik,
             "filer_name": filer_name,
             "pct_owned": pct_owned,
+            "other_subject_cik": other_subject,
             "accession": f["accession"],
             "filed": filed,
             "accepted": accepted,

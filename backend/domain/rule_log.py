@@ -344,6 +344,17 @@ RULE_LOG: tuple[RuleEntry, ...] = (
             "traded before its listed first session."
         ),
     ),
+    RuleEntry(
+        id="2026-12-13d-about-another-company",
+        date=date(2026, 12, 29),
+        label="a 13D found to be about another company stops counting",
+        description=(
+            "A 13D whose filer could not be read at first is stored on the company whose SEC list carried it. "
+            "When a later read finds the filing is about another company, it is now taken off this company's "
+            "record, so it can never fire the activist-stake conviction here or show among its stakes. It used "
+            "to stay for good and could fire with an unknown filer."
+        ),
+    ),
 )
 
 
