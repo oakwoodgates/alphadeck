@@ -278,16 +278,15 @@ def repair_lock_or_exit(*, holder: str, conninfo: str | None = None) -> PassLock
 
 
 def probe_pass_lock() -> str | None:
-    """Whether the call-of-record lock is free right now: ``None`` when free (taken and released at
-    once), else the holder description (``"another session"`` when unnamed). A courtesy check, never
-    the guard: the pass itself takes the lock. Raises the connect error when the database is
-    unreachable."""
+    """Who holds the call-of-record lock right now, ``None`` when nobody does. A read of ``pg_locks`` that
+    never takes the lock, so it cannot make a starting pass refuse itself. A courtesy check, never the guard:
+    the pass itself takes the lock. Raises when the database is unreachable or the lock cannot be read.
+    """
+    conn = connect()
     try:
-        lock = acquire_pass_lock(holder="probe")
-    except PassAlreadyRunning as exc:  # quiet: the holder is the answer
-        return exc.holder or "another session"
-    lock.release()
-    return None
+        return _read_holder(conn, LOCK_ID_CALL_OF_RECORD)
+    finally:
+        conn.close()
 
 
 # --- the Scoreboard editions nightly page job's own lock (LOCK_ID_EDITIONS) ---------------------------------

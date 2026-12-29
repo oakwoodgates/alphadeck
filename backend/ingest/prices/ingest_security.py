@@ -13,7 +13,7 @@ import json
 import logging
 import math
 import re
-from collections.abc import Collection, Mapping
+from collections.abc import Callable, Collection, Mapping
 from dataclasses import dataclass, field, replace
 from datetime import date, datetime, timezone
 from decimal import Decimal
@@ -306,13 +306,15 @@ def ingest_bars_for_security(
     now: datetime | None = None,
     gap_source: GapSource | None = None,
     settle: Settle | None = None,
+    on_refused: Callable[[tuple[date, ...]], None] | None = None,
 ) -> BarsResult:
     """Ingest a security's EOD bars; idempotent, and the caller commits. A ticker-less security
     contributes nothing.
 
     ``now`` (aware; default UTC wall clock) is the settle guard's clock and the held-revert pull
     date. Only a real re-fetch (``force_refresh`` with ``allow_live``) may start, confirm or clear a
-    hold. ``gap_source`` ``None`` means no fill; ``settle``: ``session_plan.settle_traded``."""
+    hold. ``gap_source`` ``None`` means no fill; ``settle``: ``session_plan.settle_traded``. ``on_refused``
+    gets the pull's refused closes at once."""
     if not sec.ticker:
         return BarsResult(0, 0)
     now = now or datetime.now(timezone.utc)
@@ -330,6 +332,9 @@ def ingest_bars_for_security(
         allow_live=allow_live,
         force_refresh=force_refresh,
     )
+    refused = refused_sessions(pulled, now=now)
+    if on_refused is not None:
+        on_refused(refused)
     fresh, withheld = withhold_unsettled(pulled, now=now)
     # a bar dated a day with no session (a weekend, an NYSE closure) is never a close: dropped
     # before every write path, counted, never stored (``settle.withhold_closed_days``)
@@ -563,7 +568,7 @@ def ingest_bars_for_security(
         split_provenance=guarded.provenance if guarded and stamp is not None else None,
         scale_unread=scale_unread,
         fill_unreadable=fill.unreadable,
-        refused_closes=refused_sessions(pulled, now=now),
+        refused_closes=refused,
         protected_unlisted=moves.unlisted,
         protected_unclear=moves.unclear,
         protected_revised=moves.revised,

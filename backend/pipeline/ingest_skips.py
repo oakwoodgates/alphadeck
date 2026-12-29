@@ -13,9 +13,10 @@ from dataclasses import dataclass, field
 from typing import Any
 
 from skips.kinds import LOSS, RUN_REPORT, kind_of, kinds_showing
-from skips.tally import Skip, dedup_skips, skip_key
+from skips.tally import Skip, dedup_skips, row_name, skip_key
 
-# A previous pass's inventory: kind -> the accessions skipped under it.
+# A previous pass's inventory: kind -> the names (``skips.tally.row_name``) of the rows skipped under it. A record
+# that holds a row without its company gives the bare words.
 SkipInventory = Mapping[str, set[str]]
 
 # The columns of one row in ``ingest_skip_rows`` (a list per row, not an object: the block holds
@@ -43,17 +44,18 @@ def thesis_skips(result: Any) -> list[Skip]:
     return [*skips, *getattr(result, "laggard_skips", ())]
 
 
-def stored_accessions(doc: Mapping, kind: str) -> set[str]:
-    """The accessions one artifact's ``ingest_skip_rows`` holds under ``kind``."""
+def stored_names(doc: Mapping, kind: str) -> set[str]:
+    """The names (``skips.tally.row_name``) of the rows one artifact's ``ingest_skip_rows`` holds under
+    ``kind``."""
     block = doc.get(ROWS_KEY)
     rows = block.get(kind) if isinstance(block, Mapping) else None
-    return (
-        {str(r[0]) for r in rows if isinstance(r, list) and r} if isinstance(rows, list) else set()
-    )
+    if not isinstance(rows, list):
+        return set()
+    return {row_name(str(r[0]), r[1]) for r in rows if isinstance(r, list) and len(r) > 1}
 
 
 def known_keys(previous: SkipInventory | None) -> set[str] | None:
-    """The ``<kind>:<accession>`` keys known from the last pass, ``None`` without a baseline."""
+    """The ``<kind>:<name>`` keys known from the last pass, ``None`` without a baseline."""
     if previous is None:
         return None
     return {skip_key(kind, acc) for kind, accs in previous.items() for acc in accs}
@@ -85,7 +87,7 @@ class SkipKindSummary:
         }
 
     def row_payload(self) -> list[list]:
-        new = {s.accession for s in self.new}
+        new = {s.key for s in self.new}
         keep_reason = kind_of(self.kind).tone == LOSS
         return [
             [
@@ -96,7 +98,7 @@ class SkipKindSummary:
                 s.filed.isoformat() if s.filed else None,
                 s.other_cik,
                 s.reason if keep_reason else None,
-                s.accession in new,
+                s.key in new,
                 s.cik,
             ]
             for s in self.rows
@@ -157,10 +159,15 @@ def diff_skips(
     kinds: list[SkipKindSummary] = []
     for spec in kinds_showing(RUN_REPORT):
         rows = tuple(
-            sorted((s for s in current.values() if s.kind == spec.key), key=lambda s: s.accession)
+            sorted((s for s in current.values() if s.kind == spec.key), key=lambda s: s.name)
         )
         before = None if previous is None else set(previous.get(spec.key, set()))
-        new = rows if before is None else tuple(s for s in rows if s.accession not in before)
+        # the bare words count as known: a stored record can hold a row without its company
+        new = (
+            rows
+            if before is None
+            else tuple(s for s in rows if s.name not in before and s.accession not in before)
+        )
         kinds.append(
             SkipKindSummary(
                 kind=spec.key,

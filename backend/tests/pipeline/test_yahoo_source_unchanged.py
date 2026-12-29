@@ -203,6 +203,8 @@ def _pass(db, monkeypatch, tid, session, docs, faults=None) -> dict:
     )
     again = mr.reread_run(reread, walked and results, bench, cross)
     blocks = {**missing.payload(), **cross.payload(), **again.payload()}
+    # newer than the golden file: the findings whose company left every card, none here
+    assert blocks["tape_crosscheck"].pop("left") == []
     docs.insert(0, {"status": "finished", "mode": "live", **blocks})
     keep = ("price_bars", "price_fill", "price_split", "price_reread", "leg_errors", "error")
     names = {

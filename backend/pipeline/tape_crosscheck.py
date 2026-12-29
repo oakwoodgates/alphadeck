@@ -45,7 +45,7 @@ from ingest.massive_bars import (
 from ingest.prices.gap_fill import SCOPE_OFF, massive_first, recent_sessions
 from ingest.prices.session_pick import SOURCE_YAHOO, disagrees
 from ingest.prices.source import VendorAnswer, last_price_on
-from pipeline.missing_closes import candidates_of, fmt_day, is_otc
+from pipeline.missing_closes import RESOLVED_LEFT, candidates_of, card_members, fmt_day, is_otc
 
 STATUS_ON = "on"
 STATUS_OFF = "off"
@@ -245,6 +245,8 @@ class TapeCrossCheck:
     carried_error: str | None = None
     # the earlier findings this pass could not read, so they are no longer carried
     carried_unreadable: int = 0
+    # the earlier findings closed because their company is on no card any more
+    left: tuple[OpenFinding, ...] = ()
     # the previous session's disagreements whose Massive.com close its re-read changed, and those that closed
     reread_changed: int = 0
     reread_closed: int = 0
@@ -285,6 +287,16 @@ class TapeCrossCheck:
                 "carried_ok": self.carried_ok,
                 "carried_error": self.carried_error,
                 "carried_unreadable": self.carried_unreadable,
+                "left": [
+                    {
+                        "security_id": str(f.security_id),
+                        "ticker": f.ticker,
+                        "session": f.session.isoformat(),
+                        "kind": f.kind,
+                        "why": RESOLVED_LEFT,
+                    }
+                    for f in self.left
+                ],
                 "reread_changed": self.reread_changed,
                 "reread_closed": self.reread_closed,
                 "duration_s": self.duration_s,
@@ -895,6 +907,16 @@ def read_carried_facts(
     return stored, filled, edges, _read_splits(conn, tenant_id=tenant_id, ids=ids)
 
 
+def followed_companies(conn: psycopg.Connection, *, tenant_id: UUID) -> set[UUID]:
+    """The companies whose earlier findings stay open: every one on a live card, and the benchmarks, which the
+    pass prices on no card."""
+    from securities.benchmarks import benchmark_ids  # lazy: keep the monitor's import graph narrow
+
+    with conn.cursor() as cur:
+        members = card_members(cur)
+    return members | set(benchmark_ids(conn, tenant_id=tenant_id).values())
+
+
 # Yahoo's newest priced answer per session kept beside a Massive.com bar, with the fill it was read against.
 # ``since``: only the pairs with an answer recorded since then, and the ones asked for
 _BESIDE_SQL = """
@@ -1033,8 +1055,8 @@ def _carry(
     reread: GroupedDay | None = None,
 ) -> None:
     """Set ``out``'s carried fields: the earlier findings, re-checked, less any this pass made again for the same
-    session, plus (``protecting``) each recorded Yahoo close that disagrees. A failed re-check keeps every
-    finding as it was; nothing raises."""
+    session and any whose company left every card (``left``), plus (``protecting``) each recorded Yahoo close that
+    disagrees. A failed re-check keeps every finding as it was; nothing raises."""
     unreadable: list[str] = []
     newest: list[Mapping] = []
     try:
@@ -1064,6 +1086,10 @@ def _carry(
                     )
                     at = conn.execute("SELECT now() AS at").fetchone()["at"]
                     read = BesideRead(at, tolerance, len(yahoo), full=since is None)
+                followed = followed_companies(conn, tenant_id=tenant_id)
+                left = tuple(f for f in findings if f.security_id not in followed)
+                findings = [f for f in findings if f.security_id in followed]
+                beside = [f for f in beside if f.security_id in followed]
                 new = {
                     (f.security_id, f.session)
                     for f in beside
@@ -1099,6 +1125,7 @@ def _carry(
                 filled=filled,
                 yahoo=yahoo,
             )
+            out.left = left
             out.beside = read
             out.reread_changed = len(changed)
             out.reread_closed = len(changed - {(f.security_id, f.session) for f in out.carried})

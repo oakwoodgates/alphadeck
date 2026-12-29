@@ -1136,6 +1136,9 @@ def _ingest_one(
             now=now,
             gap_source=gap_source,
             settle=split_detector.settle if split_detector is not None else None,
+            on_refused=lambda days: report_refused(
+                skips.reporter(security_id=sec.id, ticker=sec.ticker), days
+            ),
         )
         px_appended, px_reversioned, px_withheld, px_held = (
             bars.appended,

@@ -277,8 +277,49 @@ def test_a_boot_night_that_fails_twice_still_pages(tmp_path):
     assert not [ln for ln in log if ln == "curl"]
 
 
+_LOCK = "another pass held the run lock"
+
+
 @needs_sh
-@pytest.mark.parametrize("rc, pings, pages", [(0, 1, 0), (3, 1, 0), (1, 0, 1), (4, 0, 0)])
+@pytest.mark.parametrize(
+    "plan, says, not_run",
+    [
+        (
+            ["75", "75"],
+            f"neither the boot catch-up nor its ONE retry ran: {_LOCK} both times",
+            True,
+        ),
+        (["75", "1"], f"did not run ({_LOCK}, exit 75) and its ONE retry FAILED (exit 1)", False),
+        (["1", "75"], f"FAILED (exit 1) and its ONE retry did not run ({_LOCK}, exit 75)", False),
+    ],
+)
+def test_a_night_the_run_lock_kept_out_still_pages_and_says_so(tmp_path, plan, says, not_run):
+    r, log = _boot(tmp_path, plan)
+    assert r.returncode == 0, r.stdout + r.stderr
+    assert len(_daily(log)) == 2  # the retry is kept
+    (sent,) = [ln for ln in log if ln.startswith("page ")]
+    assert says in sent and "the night may have no call-of-record" in sent
+    assert "both FAILED" not in sent and sent.endswith("--not-run") is not_run
+    assert "did NOT RUN: another pass holds the run lock (exit 75)" in r.stdout
+    assert "FAILED (exit 75)" not in r.stdout
+
+
+@needs_sh
+def test_a_retry_after_the_lock_that_finds_the_night_recorded_pages_nothing(tmp_path):
+    r, log = _boot(tmp_path, ["75", "0"])
+    assert r.returncode == 0, r.stdout + r.stderr
+    assert len(_daily(log)) == 2 and not [ln for ln in log if ln.startswith("page ")], log
+
+
+def test_the_SCHEDULED_run_words_its_second_failure_like_the_boot():
+    assert 'night_failed "${target}" "scheduled run" "${_first_rc}" "${_rc}"' in SCRIPT
+    assert 'night_failed "${_boot_target}" "boot catch-up" "${_first_rc}" "${_rc}"' in SCRIPT
+
+
+@needs_sh
+@pytest.mark.parametrize(
+    "rc, pings, pages", [(0, 1, 0), (3, 1, 0), (1, 0, 1), (4, 0, 0), (75, 0, 1)]
+)
 def test_catch_up_between_reads_3_as_recorded(tmp_path, rc, pings, pages):
     """The late-wake / crossed-RUN_AT catch-up: exit 3 pings and never pages (no retry there: one per night
     would hold the loop); any other failure still pages."""
@@ -288,6 +329,7 @@ def test_catch_up_between_reads_3_as_recorded(tmp_path, rc, pings, pages):
         f'run_pass() {{ echo "run_pass $*"; return {rc}; }}\n'
         'beat_if_current() { echo "beat $1"; }\n'
         'page() { echo "PAGE $1: $2"; }\n'
+        + _function("run_words")
         + _function("catch_up_between")
         + 'catch_up_between 2026-12-09 2026-12-10 "late wake"\n'
     )
@@ -303,6 +345,8 @@ def test_catch_up_between_reads_3_as_recorded(tmp_path, rc, pings, pages):
     assert "run_pass --run-kind cron --catch-up --asof 2026-12-10" in r.stdout, r.stdout + r.stderr
     assert r.stdout.count("beat 2026-12-10") == pings
     assert r.stdout.count("PAGE ") == pages
+    assert ("FAILED" in r.stdout) is (rc == 1)
+    assert ("another pass held the run lock" in r.stdout) is (rc == 75)
 
 
 def test_the_SCHEDULED_run_handles_3_like_the_boot():

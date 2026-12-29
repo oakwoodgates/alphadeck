@@ -24,6 +24,8 @@ description: >-
 - A cron recreate also kills the weekly vendor share sweep (Saturday from 12:00 New York time, about 6 hours, no
   retry until the next week); the script refuses while it runs. Wait, or deploy `--backend-only backend` or
   `frontend` alone.
+- The script checks both locks and the sweep before the backup and again just before the recreate. A refusal at the
+  second check changed no container: run the same deploy again once it clears.
 - Report a refusal (exit 3) as it stands; never work around it.
 - `GIT_SHA` is only the sha just read from the checkout being built: a wrong one is a false provenance claim.
 
@@ -46,8 +48,9 @@ sidecar's `daily-cron: next run` line ([OPERATIONS], "Windows"). With `P="docker
 docker-compose.yml -f docker-compose.prod.yml"`:
 
 1. `$P exec -T backend python -m pipeline.backup --label pre-deploy-<topic>`.
-2. `GIT_SHA=$(git rev-parse HEAD) $P up -d --build --no-deps <services>` (`backend cron` together;
-   `--no-build <service>` for an env-only change; `docker restart` does not apply env).
+2. `GIT_SHA=$(git rev-parse HEAD) $P build <services>` (`backend cron` together), look at the guards again, then
+   `$P up -d --no-deps --no-build <services>` (an env-only change needs this one alone; `docker restart` does not
+   apply env).
 3. After a backend recreate without `frontend`: `docker restart alphadeck-frontend-1` (nginx keeps the old backend
    address).
 

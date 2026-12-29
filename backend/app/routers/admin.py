@@ -658,9 +658,8 @@ def _crosscheck_row(
 
 
 def _crosscheck_out(doc: Mapping | None) -> AdminTapeCrosscheckOut | None:
-    """The pass's Massive.com tape cross-check block (``pipeline/tape_crosscheck.py``) from the same
-    artifact as the missing-close flag; the lines are the module's own builders, so the page and the cron log say
-    the same thing. ``None`` = an artifact written before the check; a malformed block is ``status`` ``unreadable``
+    """The pass's Massive.com tape cross-check block (``pipeline/tape_crosscheck.py``); the lines
+    are the module's own builders, so the page and the cron log say the same thing. ``None`` = an artifact written before the check; a malformed block is ``status`` ``unreadable``
     with an ``error``, and a malformed row is counted in ``unreadable``."""
     block = doc.get("tape_crosscheck") if isinstance(doc, Mapping) else None
     if block is None:
@@ -846,9 +845,12 @@ def _arrived_close_row(a: Mapping) -> AdminArrivedCloseOut:
 
 def _missing_closes_out(payloads: list[dict]) -> AdminMissingClosesOut | None:
     """The missing-closes flag from the artifacts (no DB query): the newest finished, live one whose
-    check evaluated. ``error``: a newer check failed; the rows stay the last evaluated pass's. ``None``: no
-    live pass has run the check; raises when one has and none reads. ``pipeline/missing_closes.py`` words
-    the lines."""
+    check evaluated. ``error``: a newer check failed; the rows stay the last evaluated pass's. ``crosscheck``
+    is always the newest finished live pass's own. ``None``: no live pass has run the check; raises when one has
+    and none reads. ``pipeline/missing_closes.py`` words the lines."""
+    crosscheck = _crosscheck_out(
+        next((d for d in payloads if d.get("mode") == "live" and is_finished(d)), None)
+    )
     error: str | None = None
     newer_unreadable = 0
     for doc in payloads:
@@ -884,7 +886,7 @@ def _missing_closes_out(payloads: list[dict]) -> AdminMissingClosesOut | None:
                 + still_unread
                 + arrived_unread
                 + (_count_or_none(block.get("carried_unreadable")) or 0),
-                crosscheck=_crosscheck_out(doc),
+                crosscheck=crosscheck,
                 newer_unreadable=newer_unreadable,
             )
         except Exception:  # noqa: BLE001 — a malformed artifact is counted, an older one answers
@@ -901,7 +903,7 @@ def _missing_closes_out(payloads: list[dict]) -> AdminMissingClosesOut | None:
                 ran_at=str(newest["started_at"]),
                 line="Closing prices · not checked — the check could not run on the last pass",
                 error=error,
-                crosscheck=_crosscheck_out(newest),
+                crosscheck=crosscheck,
                 newer_unreadable=newer_unreadable,
             )
     if newer_unreadable:

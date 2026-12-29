@@ -9797,7 +9797,7 @@ export interface components {
         };
         /**
          * AdminTapeCrosscheckOut
-         * @description The Massive.com TAPE CROSS-CHECK (W6-3a) on the same pass as the missing-close flag: one grouped raw-bars
+         * @description The Massive.com TAPE CROSS-CHECK (W6-3a) on the newest finished live pass: one grouped raw-bars
          *     read a night, compared with what Yahoo itself answered for the session — a monitor (no tape write, never paged, never the cron
          *     verdict). ``status`` is the read's (``on``, ``off`` = no key or switched off, ``not_served`` = Massive.com had
          *     not served the session yet, ``uncached``, ``failed``, ``not_run``) with its ``note``; ``error`` = the check
@@ -9809,7 +9809,7 @@ export interface components {
          *     (the company's row in the file could not be read); together they are ``judged``. ``compared`` is the first three.
          *     ``vendor_gap`` and ``quote_unreadable`` (Yahoo's last price could not be read) count companies already in one of
          *     them. ``rows`` carry every named company with its ``kind``. ``earlier`` counts the findings of earlier nights still open (in ``rows`` too, each until the stored
-         *     close for its session agrees with the Massive.com close read that night, or with its re-read's when that differs), ``earlier_line`` names them, and
+         *     close for its session agrees with the Massive.com close read that night, or with its re-read's when that differs, or its company is on no card), ``earlier_line`` names them, and
          *     ``earlier_error`` says they could not be re-checked on this pass. ``status`` ``unreadable`` (with an ``error``) =
          *     the pass's stored result could not be read. ``unreadable`` counts the named companies whose row could not be read
          *     (missing from ``rows``); ``carried_unreadable`` the earlier findings this pass could not read and so lost.

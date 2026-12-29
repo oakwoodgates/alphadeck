@@ -8,7 +8,7 @@ line. Stubbed legs, the pass's DB-free seams (``test_daily._prime_pass``), artif
 from __future__ import annotations
 
 import json
-from datetime import datetime, timedelta, timezone
+from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -395,3 +395,42 @@ def test_the_flag_input_check_is_on_the_artifact_and_a_failed_check_is_a_failed_
     _out, doc = _live_pass(monkeypatch, runs)
     (leg,) = doc["passenger_failures"]["legs"]
     assert (leg["leg"], leg["raised"], leg["error"]) == ("flag_inputs", True, failed["error"])
+
+
+def test_run_daily_nows_own_result_carries_the_failed_side_steps(monkeypatch, runs, posted):
+    from pipeline import bounded_pass
+
+    _prime_pass(monkeypatch, sweep_raises=True)
+    out, doc = _live_pass(monkeypatch, runs)
+    monkeypatch.setattr(daily, "run_daily_pass", lambda **k: out)
+    got = bounded_pass.pass_payload()
+    assert got["passenger_failures"] == doc["passenger_failures"]
+    assert [r.leg for r in _admin_run_out(got).passenger_failures] == ["shell_sweep"]
+    out.passenger_failures = None
+    assert "passenger_failures" not in bounded_pass.pass_payload()
+
+
+@pytest.mark.parametrize(
+    "asof, days",
+    [
+        ("2026-12-16", 3),  # Wednesday: Monday to Wednesday
+        ("2026-12-14", 5),  # Monday: back to Thursday
+        ("2026-12-28", 6),  # the Monday after a Friday holiday: back to Wednesday
+    ],
+)
+def test_the_radars_read_back_three_sessions(asof, days):
+    assert daily.radar_days(date.fromisoformat(asof)) == days
+
+
+def test_the_pass_hands_both_radars_the_session_window(monkeypatch, runs, posted):
+    _prime_pass(monkeypatch)
+    seen: list[int] = []
+
+    def radar(conn, **k):
+        seen.append(k["days"])
+        return SimpleNamespace(summary="s", errors=[], skips=())
+
+    monkeypatch.setattr("radar.spac.run_spac_radar", radar)
+    monkeypatch.setattr("radar.funds.run_fund_radar", radar)
+    _live_pass(monkeypatch, runs)
+    assert seen == [daily.radar_days(_ASOF)] * 2

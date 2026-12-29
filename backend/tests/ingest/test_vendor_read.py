@@ -76,6 +76,17 @@ def sec(db):
             "INSERT INTO security_master (id, tenant_id, ticker, valid_from) VALUES (%s, %s, %s, %s)",
             (s.id, DATA_TENANT_ID, TK, date(2020, 1, 1)),
         )
+        # on a card: the cross-check follows no finding of a company that is on none
+        tid = uuid.uuid4()
+        cur.execute(
+            "INSERT INTO thesis (id, tenant_id, name, narrative) VALUES (%s, %s, %s, %s)",
+            (tid, DATA_TENANT_ID, "T", "n"),
+        )
+        cur.execute(
+            "INSERT INTO basket_member (id, tenant_id, thesis_id, ordinal, ticker, role, security_id) "
+            "VALUES (%s, %s, %s, 0, %s, %s, %s)",
+            (uuid.uuid4(), DATA_TENANT_ID, tid, TK, "x", s.id),
+        )
     db.commit()
     return s
 

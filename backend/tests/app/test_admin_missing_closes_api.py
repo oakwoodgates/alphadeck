@@ -195,6 +195,17 @@ def test_a_FAILED_check_shows_its_error_over_the_last_good_flag(client):
     assert [m["ticker"] for m in got["missing"]] == ["BBB"]
 
 
+def test_tonights_cross_check_shows_even_when_tonights_missing_closes_check_failed(client):
+    def cross(d):
+        return tc.TapeCrossCheck(session=d, evaluated=True, status=tc.STATUS_ON, massive_rows=1)
+
+    _artifact(WED, _judge(WED, _stored(2, WED)), tape_crosscheck=cross(WED))
+    _artifact(THU, MissingCloses(session=THU, error="OperationalError"), tape_crosscheck=cross(THU))
+    got = client.get("/admin/status").json()["missing_closes"]
+    assert (got["asof"], got["error"]) == (WED.isoformat(), "OperationalError")
+    assert got["crosscheck"]["session"] == THU.isoformat()
+
+
 def test_a_check_that_FAILED_with_no_good_pass_before_it_says_so(client):
     _artifact(THU, MissingCloses(session=THU, error="OperationalError: db down"))
     got = client.get("/admin/status").json()["missing_closes"]

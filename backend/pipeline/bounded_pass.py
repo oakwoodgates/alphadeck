@@ -43,13 +43,17 @@ class PassFailed(RuntimeError):
 
 def pass_payload(*, on_started: Callable[[datetime, date], None] | None = None) -> dict:
     """THE BODY: the cron's exact unit of work (``run_daily_pass`` — live, as-of today, run kind
-    ``manual``) and its run payload, the one mapping the poll and the artifact share. The child process
-    runs this; called directly it is the same pass, in process and unbounded."""
+    ``manual``) and its run payload, the one mapping the poll and the artifact share, with the side steps that
+    failed after the artifact was written. The child process runs this; called directly it is the same pass, in
+    process and unbounded."""
     from pipeline.cron_run_log import build_run_payload
-    from pipeline.daily import run_daily_pass
+    from pipeline.daily import PASSENGER_BLOCK_KEY, run_daily_pass
 
     outcome = run_daily_pass(on_started=on_started)
-    return build_run_payload(outcome.results, **outcome.payload_kwargs())
+    payload = build_run_payload(outcome.results, **outcome.payload_kwargs())
+    if outcome.passenger_failures is not None:
+        payload[PASSENGER_BLOCK_KEY] = outcome.passenger_failures
+    return payload
 
 
 def run_admin_pass(*, timeout_s: float | None = None) -> dict:
