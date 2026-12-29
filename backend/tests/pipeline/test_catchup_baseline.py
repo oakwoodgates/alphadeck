@@ -36,6 +36,7 @@ from tests.pipeline.catchup_pass_stubs import (
     paged_name_errors,
     paged_tapes,
     prime_pass,
+    raised,
     run_pass,
     skipped,
 )
@@ -203,6 +204,50 @@ def test_3_a_name_held_by_a_thesis_the_catch_up_SKIPPED_does_not_re_page(
         asof=_D3,
     )
     assert _paged(inventory, p3) == set()
+
+
+# --- (3b) flagged in a thesis whose ingest then raised -> no re-page ------------------------------------
+
+
+@pytest.mark.parametrize("inventory", INVENTORIES)
+@pytest.mark.parametrize("other", ("walked", "skipped"))
+def test_3b_a_name_held_by_a_thesis_whose_ingest_RAISED_stays_known(
+    pager, monkeypatch, inventory, other
+):
+    """Night 1 flags N in A; on night 2 A's whole ingest raises (B walked, or skipped by a catch-up); night 3
+    flags N in A again. A's empty night 2 lists say nothing of N, so N is still known and never re-pages.
+    """
+    ta, tb = uuid.uuid4(), uuid.uuid4()
+    a_ok, b_ok, n = _names()
+
+    _, p1 = run_pass(
+        monkeypatch,
+        pager,
+        [
+            covered(ta, asof=_D1, healthy=a_ok, **_flag(inventory, n)),
+            covered(tb, asof=_D1, healthy=b_ok),
+        ],
+        asof=_D1,
+    )
+    assert _paged(inventory, p1) == {_label(inventory, n)}
+
+    b = skipped(tb) if other == "skipped" else covered(tb, asof=_D2, healthy=b_ok)
+    _, p2 = run_pass(monkeypatch, pager, [raised(ta), b], asof=_D2, catch_up=other == "skipped")
+    assert _paged(inventory, p2) == set()
+    assert _baseline(inventory) == {_key(inventory, n)}
+
+    out3, p3 = run_pass(
+        monkeypatch,
+        pager,
+        [
+            covered(ta, asof=_D3, healthy=a_ok, **_flag(inventory, n)),
+            covered(tb, asof=_D3, healthy=b_ok),
+        ],
+        asof=_D3,
+    )
+    assert _paged(inventory, p3) == set()
+    if inventory == "name_error":
+        assert (out3.name_errors_new, out3.name_errors_known) == ((), 1)
 
 
 # --- (4) old artifacts: no coverage fields ------------------------------------------------------------

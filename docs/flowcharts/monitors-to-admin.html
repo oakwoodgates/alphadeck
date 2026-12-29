@@ -13,7 +13,7 @@
 window.FLOWCHART_DATA = {
   verified: {
     date: "2026-12-29",
-    fingerprint: "8db980c820eac502",
+    fingerprint: "faf09eae86bf02f6",
     files: {
       "backend/app/routers/admin.py": "152f878b9305",
       "backend/app/routers/admin_failing_fetches.py": "557f00bead25",
@@ -25,21 +25,21 @@ window.FLOWCHART_DATA = {
       "backend/app/routers/admin_splits.py": "4cac06e3cfdf",
       "backend/app/routers/data_flags.py": "3f4d1c156145",
       "backend/domain/trading_days.py": "afc7446b0bfa",
-      "backend/pipeline/cron_run_log.py": "faa0b4dc3315",
+      "backend/pipeline/cron_run_log.py": "647e7171779e",
       "backend/pipeline/daily.py": "b3460ba3df4b",
       "backend/pipeline/data_flags.py": "93e47a28ae0b",
       "backend/pipeline/detect_splits.py": "c18ae3816417",
       "backend/pipeline/failed_steps.py": "cf1188d834ad",
-      "backend/pipeline/failing_fetches.py": "7d814cff8a5d",
+      "backend/pipeline/failing_fetches.py": "4e5ae42ac19e",
       "backend/pipeline/insider_amendment_scan.py": "5817926fc90d",
       "backend/pipeline/insider_hold_scan.py": "d8fdc53d907d",
       "backend/pipeline/massive_evidence.py": "592e938bb2dd",
       "backend/pipeline/missing_closes.py": "586849719a41",
-      "backend/pipeline/nightly_issues.py": "ef9e75445ad3",
+      "backend/pipeline/nightly_issues.py": "bdb9d025a11f",
       "backend/pipeline/rename_probe.py": "8a1fef44a48f",
       "backend/pipeline/repair_split_basis.py": "83ab3b152af2",
       "backend/pipeline/self_audit.py": "4356ef4c75a3",
-      "backend/pipeline/skip_list.py": "c096f0be221f",
+      "backend/pipeline/skip_list.py": "fa4d608a515d",
       "backend/pipeline/split_basis.py": "55b14068dd31",
       "backend/pipeline/split_jumps.py": "57ab8ed084f0",
       "backend/pipeline/split_unplaced.py": "4ede0304d95f",
@@ -124,6 +124,7 @@ window.FLOWCHART_DATA = {
       summary: "Most scans' blocks ride the finished artifact `data/cron_runs/<started-at>.json`; the next pass diffs against it, so an item pages once.",
       details: [
         "The Overview blocks and Price feed repairs read the artifacts (the newest 20), not the database: they show the newest finished live pass that looked.",
+        "Items a thesis's own ingest finds are carried per thesis from the newest pass that covered it (`thesis_covered`): not one a catch-up skipped, nor one whose whole ingest raised, since either leaves empty lists that prove nothing clean.",
         "Not on the artifact: the jump scan's list (Admin re-runs it live) and the Massive.com reference's own counts (the cron log only). A failure of either is noted under `failed_steps`."
       ],
       invariants: ["#6 Explainability"],
@@ -1191,7 +1192,7 @@ window.FLOWCHART_DATA = {
         "Its Skipped filings card reads the newest finished live pass that diffed its skips (no scan above writes it: the filing legs report each skip to a tally the pass keeps on the artifact; the `nightly-pass` chart). One line per kind: standing (skipped by that pass) and new (not skipped by the pass before). A loss kind (a Form 4 that could not be read, a 13D/G stored without its filer, a filing whose date could not be read, a company whose filing list could not be read, a SPAC 8-K without its item codes, a fund share count from a backup source, a Yahoo close of zero or less) is loud while it has new filings; a correct skip (a filing about another company) sits under a quiet heading. The companies Build Studio discovery found that have a ticker at SEC and no company-list entry have their own heading there, with one quiet count of the other filers found (or \"Could not check\" when SEC's cached ticker file cannot be read); they come from the discovery runs, not a pass (the `discovery-to-basket` chart). The data-flag inputs the nightly could not read have a third heading, one line per kind with any, from the pass's `flag_inputs` block; they add no Nightly issues line. A job's newest run record that cannot be read (the editions job, extraction, onboarding, the company-list refresh, the term-mentions count) has a fourth heading, listed by job and file from the job's own folder and loud while there is one; the nightly's own unreadable records are a Cron health alarm instead.",
         "Show list opens that kind's filings, filtered (search, form, filed dates, new only), sorted on any column and paged on the server; the view is kept in the URL.",
         "A new loss also puts one line in Nightly issues, linking to the card; it never pages. A filing leaves the list when a pass reads it; the new mark goes at the next pass that skips it again.",
-        "The newest such pass may be a catch-up that walked only some theses; its lines and lists then hold only those theses' skips, and the card flags it as a partial pass (N of M theses walked) above the counts and on the list."
+        "The newest such pass may have walked only some theses (a catch-up skipped the rest, or their ingest raised); its lines and lists then hold only those theses' skips, and the card flags it as a partial pass (N of M theses walked) above the counts and on the list."
       ],
       invariants: ["#6 Explainability", "#7 Inverse loudness"],
       code: ["backend/app/routers/admin_issues.py::get_admin_issues", "backend/app/routers/admin_skips.py::get_admin_skip_rows", "backend/pipeline/skip_list.py::new_loss_lines", "backend/app/routers/admin_failing_fetches.py::get_admin_failing_fetches", "backend/pipeline/failing_fetches.py::failing_fetches"]

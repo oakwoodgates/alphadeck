@@ -355,7 +355,9 @@ class FundamentalsPage:
 
 def _thesis_errors_new(results: Sequence[Any], earlier: Sequence[Mapping[str, Any]]) -> int:
     """How many theses' whole fundamentals step raised tonight and NOT on the newest earlier evaluated pass that
-    processed that thesis (a thesis no earlier pass processed counts as new)."""
+    covered that thesis (a thesis no earlier pass covered counts as new)."""
+    from pipeline.cron_run_log import thesis_covered  # lazy: cron_run_log imports this module
+
     count = 0
     for r in results:
         if not getattr(r, "fundamentals_error", None):
@@ -369,7 +371,7 @@ def _thesis_errors_new(results: Sequence[Any], earlier: Sequence[Mapping[str, An
                 (
                     t
                     for t in doc.get("theses") or []
-                    if isinstance(t, Mapping) and t.get("id") == tid and not t.get("skipped")
+                    if isinstance(t, Mapping) and t.get("id") == tid and thesis_covered(t)
                 ),
                 None,
             )

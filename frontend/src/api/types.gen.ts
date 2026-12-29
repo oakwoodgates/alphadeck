@@ -8627,7 +8627,7 @@ export interface components {
         /**
          * AdminSkipsOut
          * @description The Skipped filings card: the pass read (null when no live pass has diffed its skips), the discovery
-         *     runs that kept a list, and one line per kind. ``partial`` = a catch-up pass that walked
+         *     runs that kept a list, and one line per kind. ``partial`` = a pass that walked only
          *     ``theses_covered`` of ``theses_total`` theses, so the nightly counts hold only theirs.
          */
         AdminSkipsOut: {
