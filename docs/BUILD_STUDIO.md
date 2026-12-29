@@ -85,8 +85,9 @@ Skipped filings card, which lists those with a ticker at SEC ([ADMIN](ADMIN.md) 
 symbol yet is counted (`fund_no_symbol_count`); a corpus hit with no security id
 (`corpus_no_id_count`) and an unresolved fund holding with no name (`etf_nameless_count`) are counted; an attached
 ETF whose holdings were not read is named with its reason (`etf_unread`: no ticker, no fund series, no N-PORT
-filing, another series, a read fault, not in the master), and so is one read from a filing that may not be its
-latest, because a listed N-PORT gives no readable date, no accession number or no trust link; an attached ETF whose CUSIP-to-ticker lookup failed is
+filing, none usable, a read fault, not in the master), and so is one read from a filing that may not be its
+latest, because a listed N-PORT gives no readable date, no accession number or no trust link, could not be read, states
+no usable report period or is for another series; an attached ETF whose CUSIP-to-ticker lookup failed is
 named in `etf_lookup_failed` with the number of holdings left unanswered (those stay `unresolved`; the holdings
 OpenFIGI did answer bind in the same run, and the next run asks only for the rest); and a corpus query or radar read that failed is named in
 `failed_nets`, not only logged. So is the half of the business-text search that matches by meaning when the
@@ -100,7 +101,8 @@ name, case-insensitive) and keep every fund's weight. The five nets:
    `40-F`, `8-K`) from non-operating boilerplate (`424B2`, `497`, `N-PORT`, `13F`, `DEF 14A`).
 2. Local SEC Business Corpus hybrid search (`corpus.search.hybrid_search` over Postgres FTS and optional float16
    Voyage embeddings; fails open to FTS when `VOYAGE_API_KEY` is unset).
-3. Attached thematic ETF N-PORT holdings (`workbench.etf_overlap`).
+3. Attached thematic ETF N-PORT holdings (`workbench.etf_overlap`), from the fund's newest report period, then the newest
+   filing for it (`ingest/edgar/nport.latest_nport_holdings`): a company held only in an older quarter is not found.
 4. Persisted SPAC DA and Fund Launch radar matches (`radar.fund_repo`, `radar.matcher`).
 5. Bounded SEC submissions enrichment (`_MAX_ENRICH_CIKS`) and cached directed web tail-sweep. The report says how
    many Tier 1 and 2 names were asked for (`enrich_attempted`) and read (`enrich_fetched`), names the ones that did
@@ -116,18 +118,36 @@ still does not parse is never skipped: it becomes an `unresolved` row carrying i
 the run report counts it (`tail_unparsed_count`, up to ten in `tail_unparsed_lines`), which turns the discovery
 strip loud.
 
+A line that names several companies, each with its own parenthesis (`A (AAA), B (BBB) and C (CCC) — role`), gives one
+row per company with the shared role, in a bullet, on a line of its own or in a table cell. After a role, a semicolon
+starts another company only when a full `Name (TICKER) — role` follows; a company named inside a role stays in its text.
+On a line with no bullet and no role, the first company binds and the others are `unresolved` rows with the symbol as
+evidence.
+
+`_place_tail_sweep` puts the names that bind to nothing on rows told apart by name and ticker, the Inbox's own key:
+
+- Two unlisted US-style tickers of one name are two rows. Two non-US listings are one row that lists both, because a
+  listing is not part of the key.
+- A line for a name that is already an `unresolved` fund holding adds its role, listing and text to that row; a
+  ticker or listing the holding does not have makes its own row.
+- When a line with the exact same name binds, in either order, a sweep row that shows no other symbol leaves and its text
+  goes on the bound row. A row with another ticker or a non-US listing stays: it may be another company. A row stored
+  by an earlier run also stays.
+
 A line that names a company but is no bullet (`Name (TICKER)` on its own, or a table row) becomes a row the same way
-(`_parse_unbulleted_lines`), unless the run already has the company. These lines are placed after every bullet, so they
-only add rows. `Name (TICKER)` binds only when a role follows the parenthesis. When the line ends there it may be a
+(`_parse_unbulleted_lines`), unless the run already has the company. These lines are placed after every bullet.
+`Name (TICKER)` binds only when a role follows the parenthesis. When the line ends there it may be a
 heading whose abbreviation is some company's ticker, so it never binds (Invariant #11): it is an `unresolved` row with
 the symbol kept as evidence, like a non-US listing. An `unresolved` one always carries its raw line, because its shape is a looser match than a bullet, and
 is told from the others by name and ticker. A table's `Ticker` or `Symbol` column decides the symbol; in a table with
 no such header, a row with two cells that look like symbols is unread and binds to neither (Invariant #11). The report
-counts the rows made (`tail_unbulleted_count`, up to ten lines in `tail_unbulleted_lines`) on the strip's quiet line:
+counts the lines that made a row (`tail_unbulleted_count`, up to ten lines in `tail_unbulleted_lines`) on the strip's quiet line:
 nothing is missing, so it is no gap. `tail_left_out_count` and `tail_left_out_lines` are read from older saved runs only,
 where such a line made no row. Known limits: a no-ticker marker alone on a line (`Name (NO US TICKER)`) makes no row,
 because it cannot be told from a heading such as `Mentioned for completeness (private):`; a company named only inside a
-sentence, or one line that names several, is not split out.
+sentence makes none; a table cell with one `Name (TICKER)` and no symbol cell makes none. One parenthesis for several names
+is not split: `A and B (AAA, BBB)` is one `unresolved` row whose listing reads `BBB: AAA`, and `A and B (AAA / BBB)` is one
+row that binds `AAA` only.
 
 An `unresolved` row can be read but not accepted or excluded: it has no `security_id` to bind.
 

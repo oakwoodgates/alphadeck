@@ -476,29 +476,30 @@ def test_the_etf_net_reports_unread_funds_and_keeps_every_funds_weight(monkeypat
         sid = series.get(ticker)
         return FundIdentity(trust_cik="0000005000", series_id=sid, class_id="C1") if sid else None
 
-    def latest(edgar, series_id, *, skips, dropped):
+    def listed(edgar, series_id, *, asof, skips, dropped):
         if series_id == "S3":
-            return None
+            return []
         if series_id == "S6":
             dropped.append(nport.NO_ACCESSION)
-            return None
+            return []
         if series_id == "S1":
             dropped += [nport.NO_ACCESSION, "acc-linkless"]
         if series_id == "S5":
             skips.skip(FILING_DATE_UNREADABLE, "acc-undated", "the date is blank")
-            return None
+            return []
         if series_id == "S2":
             skips.skip(FILING_DATE_UNREADABLE, "acc-newer", "the date is blank")
             dropped.append(nport.NO_ACCESSION)
         if series_id == "S4":
             raise RuntimeError("feed down")
-        return nport.NportFilingRef(
+        ref = nport.NportFilingRef(
             accession=f"acc-{series_id}",
             filed=date(2026, 9, 1),
             trust_cik="0000005000",
             is_amendment=False,
             index_url=f"https://www.sec.gov/{series_id}",
         )
+        return [ref]
 
     monkeypatch.setattr(
         discovery_v2.master,
@@ -507,7 +508,7 @@ def test_the_etf_net_reports_unread_funds_and_keeps_every_funds_weight(monkeypat
     )
     monkeypatch.setattr(discovery_v2.master, "ids_for_tickers", lambda *a, **kw: {})
     monkeypatch.setattr(discovery_v2.fund_tickers, "resolve", resolve)
-    monkeypatch.setattr(discovery_v2.nport, "latest_nport_accession", latest)
+    monkeypatch.setattr(discovery_v2.nport, "listed_nports", listed)
     monkeypatch.setattr(discovery_v2.nport, "fetch_nport", lambda edgar, cik, acc: acc)
     monkeypatch.setattr(
         discovery_v2.nport,
@@ -595,14 +596,16 @@ def test_a_lookup_that_fails_partway_binds_the_holdings_it_answered(monkeypatch)
     )
     monkeypatch.setattr(
         discovery_v2.nport,
-        "latest_nport_accession",
-        lambda edgar, series_id, *, skips, dropped: nport.NportFilingRef(
-            accession="acc-S1",
-            filed=date(2026, 9, 1),
-            trust_cik="0000005000",
-            is_amendment=False,
-            index_url="https://www.sec.gov/S1",
-        ),
+        "listed_nports",
+        lambda edgar, series_id, *, asof, skips, dropped: [
+            nport.NportFilingRef(
+                accession="acc-S1",
+                filed=date(2026, 9, 1),
+                trust_cik="0000005000",
+                is_amendment=False,
+                index_url="https://www.sec.gov/S1",
+            )
+        ],
     )
     monkeypatch.setattr(discovery_v2.nport, "fetch_nport", lambda edgar, cik, acc: acc)
     monkeypatch.setattr(
@@ -630,6 +633,66 @@ def test_a_lookup_that_fails_partway_binds_the_holdings_it_answered(monkeypatch)
     assert hits == 1 and set(accums) == {sid}
     assert [u.name for u in unresolved] == ["Unanswered Widgets"]
     assert report.etf_lookup_failed == ["ZZQE: the ticker lookup failed for 2 holdings"]
+
+
+def test_a_fund_filing_passed_over_is_named_and_the_next_one_is_used(monkeypatch):
+    """The fund's newest filing could not be read, so its older holdings are used with a warning; a fund with
+    no usable filing says why."""
+    etfs = {uuid4(): "ZZQA", uuid4(): "ZZQB"}
+    secs = {
+        i: Security(id=i, tenant_id=DATA_TENANT_ID, ticker=t, name=f"{t} fund")
+        for i, t in etfs.items()
+    }
+
+    def listed(edgar, series_id, *, asof, skips, dropped):
+        return [
+            nport.NportFilingRef(
+                accession=f"{series_id}-{n}",
+                filed=filed,
+                trust_cik="0000005000",
+                is_amendment=False,
+                index_url=f"https://www.sec.gov/{series_id}-{n}",
+            )
+            for n, filed in ((2, date(2026, 8, 28)), (1, date(2026, 5, 28)))
+        ]
+
+    def parse(accession):
+        if accession != "ZZQA-1":
+            raise ValueError("cut off")
+        return nport.NportReport(
+            series_id="ZZQA",
+            report_date=date(2026, 3, 31),
+            series_name=None,
+            holdings=[_holding("Zeta Gadgets", ticker="ZZGX", cusip=None, pct=1.0)],
+        )
+
+    monkeypatch.setattr(discovery_v2.master, "get_many", lambda *a, **kw: secs)
+    monkeypatch.setattr(discovery_v2.master, "ids_for_tickers", lambda *a, **kw: {})
+    monkeypatch.setattr(
+        discovery_v2.fund_tickers,
+        "resolve",
+        lambda ticker, *, allow_live=False: FundIdentity(
+            trust_cik="0000005000", series_id=ticker, class_id="C1"
+        ),
+    )
+    monkeypatch.setattr(discovery_v2.nport, "listed_nports", listed)
+    monkeypatch.setattr(discovery_v2.nport, "fetch_nport", lambda edgar, cik, acc: acc)
+    monkeypatch.setattr(discovery_v2.nport, "parse_nport_holdings", parse)
+    report = MultiNetRunReport()
+    _, unresolved = discovery_v2._run_etf_net(
+        _Conn(),  # type: ignore[arg-type]
+        _Efts({}),
+        list(etfs),
+        data_tenant_id=DATA_TENANT_ID,
+        accums={},
+        report=report,
+    )
+    assert [u.name for u in unresolved] == ["Zeta Gadgets"]
+    assert report.etf_unread == [
+        "ZZQA: N-PORT ZZQA-2 could not be read, so the holdings filed 2026-05-28 were used and may be older",
+        "ZZQB: no N-PORT holdings filing could be used (N-PORT ZZQB-2 could not be read, N-PORT ZZQB-1 "
+        "could not be read)",
+    ]
 
 
 def test_the_new_counts_reach_the_issue_log_as_counts_only():

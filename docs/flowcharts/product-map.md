@@ -30,7 +30,7 @@ Alpha Deck end to end. A user seeds a thesis and runs discovery; the names it fi
   - `SCREEN` Tier and screen: Each bound name gets a tier from its identity, and a model screens the top names against their ... Chart: [discovery-to-basket](./discovery-to-basket.md).
   - `ST_CAND` Candidates: One row per name the run found for the card: `inbox` when bound, `unresolved` when not. Chart: [discovery-to-basket](./discovery-to-basket.md).
   - `EFTS` Full-text search: SEC full-text search over every term of the card; each filer binds by its CIK. Chart: [sec-efts](./sec-efts.md).
-  - `NPORT` The card's ETF holdings: For each ETF on the card, its latest N-PORT holdings, mapped to the master by CUSIP. Chart: [form-nport](./form-nport.md).
+  - `NPORT` The card's ETF holdings: For each ETF on the card, its N-PORT holdings for the newest report period, mapped to the master ... Chart: [form-nport](./form-nport.md).
   - `RADARS` SPAC and fund radars: SPAC deal matches and fund launches the radars already stored from SEC's daily index, bound by exact CIK ... Chart: [daily-index](./daily-index.md).
 - **3. Surface and triage**
   - Starts: user click. Reads: `thesis_candidate`, DATA facts. Writes: `basket_member`, `thesis_exclusion` (WORKSPACE).
