@@ -33,6 +33,7 @@ from domain.splits import (
     scale_after,
     tape_can_tell,
 )
+from domain.trading_days import is_scheduled_day
 from ingest import CacheMiss
 from ingest.massive_bars import (
     GroupedDay,
@@ -427,7 +428,7 @@ def judge(
     )
     if (
         not massive.bars
-    ):  # a holiday (a Saturday answered 200 with 0 rows): nothing to judge against
+    ):  # a closure run by hand (a Saturday answered 200 with 0 rows): nothing to judge against
         return out
     disagree: list[CrossRow] = []
     gaps: list[CrossRow] = []
@@ -721,11 +722,9 @@ def fetch_grouped(
     source: Any = None,
     clock: Callable[[], float] = perf_counter,
 ) -> GroupedFetch:
-    """The pass's ONE grouped read for session ``asof`` (one request; a cache hit makes none), for the
-    cross-check and the price gap fill: made while either is on (``enabled`` overrides). FAIL-OPEN: off, no
-    key, not served yet, uncached on a ``--no-live`` pass, or failed is a ``status`` with a ``note``, never an
-    exception into the pass.
-    """
+    """The pass's ONE grouped read (a cache hit makes no request), made while the cross-check or the price fill is
+    on (``enabled`` overrides). FAIL-OPEN: no file is a ``status`` with a ``note``, never an exception. A file with
+    no bars is a failed read on a scheduled session, a closure on any other day."""
     try:
         if enabled is None:
             s = get_settings()
@@ -734,9 +733,8 @@ def fetch_grouped(
         return GroupedFetch(asof, STATUS_FAILED, _fault(e))
     if not enabled:
         return GroupedFetch(asof, STATUS_OFF, _SWITCHED_OFF)
-    return _fetch(
-        asof, lambda src: src.day(asof, allow_live=allow_live), source=source, clock=clock
-    )
+    got = _fetch(asof, lambda src: src.day(asof, allow_live=allow_live), source=source, clock=clock)
+    return _needs_bars(got) if is_scheduled_day(asof) else got
 
 
 def previous_session(asof: date) -> date:
@@ -763,6 +761,11 @@ def fetch_reread(
     got = _fetch(
         session, lambda src: src.reread(session, allow_live=allow_live), source=source, clock=clock
     )
+    return _needs_bars(got)
+
+
+def _needs_bars(got: GroupedFetch) -> GroupedFetch:
+    """A session's read, failed when its file has no bars: the market traded, so the vendor's file is at fault."""
     if got.day is not None and not got.day.bars:
         return replace(got, status=STATUS_FAILED, note="the file has no bars", day=None)
     return got

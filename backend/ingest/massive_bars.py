@@ -2,9 +2,9 @@
 per-ticker range the price leg uses to fill sessions Yahoo left empty.
 
 No ``MASSIVE_API_KEY``, no source. Live reads share the Massive.com limiter; the key never
-reaches a cached or raised URL. A session not served yet raises ``NotServedYet``, a status, never
-cached. Values parse as exact decimals; an unreadable row is skipped and reported. A re-read has
-its own cache file. Files are pruned after ``CACHE_KEEP_DAYS``.
+reaches a cached or raised URL. A session not served yet raises ``NotServedYet``; neither it nor an
+empty day is cached. Values are exact decimals; an unreadable row is reported. A re-read has its
+own file. Files are pruned after ``CACHE_KEEP_DAYS``.
 """
 
 from __future__ import annotations
@@ -357,8 +357,8 @@ class MassiveBarSource:
         return resp.text
 
     def day(self, session: date, *, allow_live: bool) -> GroupedDay:
-        """One session's grouped bars — cache-first (``_cached``). Raises ``CacheMiss`` (cache-only and not
-        cached), ``NotServedYet`` (a status) or ``MassiveBarsError``."""
+        """One session's grouped bars, cache-first; a day with no bars is returned, not kept. Raises ``CacheMiss``
+        (cache-only and not cached), ``NotServedYet`` (a status) or ``MassiveBarsError``."""
         if (got := self._cached(session, allow_live=allow_live)) is not None:
             return got
         day = self._read_day(session)
@@ -372,8 +372,7 @@ class MassiveBarSource:
             day = got
         else:
             day = self._read_day(session)
-            if day.bars:
-                self._keep(day, self._copy(session, reread=True))
+            self._keep(day, self._copy(session, reread=True))
         day.first_read = not self._copy(session).exists()
         return day
 
@@ -420,6 +419,9 @@ class MassiveBarSource:
         return day
 
     def _keep(self, day: GroupedDay, path: Path) -> None:
+        """Write the day's copy; one with no bars is never kept, so the next ask reads it again."""
+        if not day.bars:
+            return
         self._cache_dir.mkdir(parents=True, exist_ok=True)
         path.write_text(_compact(day), encoding="utf-8")
         self._prune()

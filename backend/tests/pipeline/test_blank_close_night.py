@@ -376,18 +376,25 @@ def test_a_benchmark_the_file_cannot_fill_stays_missing_and_the_line_says_so(db,
         ("yahoo_down", "pull_failed", "the pull from Yahoo failed"),
         ("store_down", "store_failed", "storing the prices failed"),
         ("not_served", "file_not_served", "Massive.com had not served the night's file"),
+        ("empty_file", "file_failed", "Massive.com's file could not be read"),
     ],
 )
 def test_the_line_says_why_a_benchmark_has_no_close(db, monkeypatch, case, code, words):
     """The real leg, the record and the line. A fault's own text never reaches the record."""
     if case != "no_tape":
         _bench_night(db, WED)
-    file = _file(THU, [] if case in ("no_row", "garbled") else ["SPY", "IWM"])
+    file, status = _file(THU, [] if case in ("no_row", "garbled") else ["SPY", "IWM"]), "on"
+    if case == "not_served":
+        file, status = None, "not_served"
+    if case == "empty_file":
+        empty = SimpleNamespace(day=lambda d, **k: _file(d, []))
+        got = tc.fetch_grouped(asof=THU, allow_live=True, enabled=True, source=empty)
+        file, status = got.day, got.status
     if case == "garbled":
         file.unread.update(("SPY", "IWM"))
     gap = GapSource(
         _NoRanges(),
-        tonight=None if case == "not_served" else file,
+        tonight=file,
         scope=SCOPE_SPLIT if case == "splits_only" else SCOPE_TONIGHT,
         stale_days=1 if case == "stopped" else 5,
     )
@@ -404,7 +411,6 @@ def test_the_line_says_why_a_benchmark_has_no_close(db, monkeypatch, case, code,
     results = ingest_benchmarks(
         db, source=source, window_sessions=10, now=_night(THU), gap_source=gap
     )
-    status = "not_served" if case == "not_served" else "on"
     why = mc.benchmark_reasons(results, no_fill=None, file_status=status)
     out = _check([], THU, why=why)
     assert out.benchmark_reasons == {"SPY": code, "IWM": code}

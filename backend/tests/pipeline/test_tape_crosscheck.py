@@ -433,6 +433,26 @@ def test_NOT_SERVED_YET_is_a_STATUS_only_and_judges_nothing():
     ]
 
 
+def test_an_EMPTY_file_is_a_FAILED_read_on_a_session_and_a_closure_on_any_other_day():
+    def fetch(d):
+        src = _Source(day=GroupedDay(session=d, status="OK"))
+        return tc.fetch_grouped(asof=d, allow_live=True, enabled=True, source=src)
+
+    got = fetch(NOV25)
+    assert (got.status, got.note, got.day) == (tc.STATUS_FAILED, "the file has no bars", None)
+    out = _run(got, [_thesis(Co("MARA").walk(NOV25))])
+    assert (out.evaluated, out.error, out.judged, out.status) == (False, None, 0, "failed")
+    assert out.payload()["tape_crosscheck"]["note"] == "the file has no bars"
+    assert tc.report_lines(out) == [
+        "Massive.com cross-check · Nov 25 not checked — the Massive.com read failed: the file has no bars"
+    ]
+    for closed in (NOV26, date(2026, 11, 21)):  # Thanksgiving, a Saturday
+        got = fetch(closed)
+        assert got.status == tc.STATUS_ON and got.day is not None
+        out = _run(got)
+        assert out.evaluated and tc.quiet_line(out).endswith("Massive.com lists no bars for it")
+
+
 def test_NO_KEY_is_the_off_switch_and_so_is_the_setting(monkeypatch):
     monkeypatch.setattr(tc, "default_bar_source", lambda: None)
     got = tc.fetch_grouped(asof=NOV25, allow_live=True, enabled=True)

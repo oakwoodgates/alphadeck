@@ -133,7 +133,8 @@ sits behind `ingest/prices/source.py`'s `PriceSource` ([DATA_SOURCES](DATA_SOURC
    a hole. A company whose Yahoo pull fails outright is not filled: the leg fails first. A vendor or
    stored bar is never replaced. Each fill's provenance is a `price_bar_fill` row (migration 0217), never split
    evidence; a later vendor close re-versions it in step 5, unless it is protected
-   ([below](#protecting-a-massivecom-bar)). Tonight's session reads the nightly's grouped day;
+   ([below](#protecting-a-massivecom-bar)). Tonight's session reads the nightly's grouped day (one with no bars
+   is a failed read, never cached, so a later pass that night asks again);
    an older one is one range read, at most `price_gap_fill_max_names` a night, the rest deferred. Admin counts
    tonight's fills ([FEED_MONITORS](FEED_MONITORS.md), "Missing closes"). The previous session's hole is filled too,
    from its file read again ([below](#reading-the-previous-session-again)). A session whose
@@ -232,8 +233,9 @@ close that matches the first read but not the update reads as a revert, and step
 `ingest/prices/session_plan.py` gathers the answers for the company leg and the benchmark leg. With `yahoo` nothing
 stored, flagged or shown depends on it: the answers are only labeled for the run record.
 
-1. **Each source answers** with a bar, a price alone, or nothing. Massive.com's is its row in tonight's file; no file,
-   no trade, a volume of 0 and an unreadable row are no answer, counted by reason. With `massive`, a blank Yahoo close
+1. **Each source answers** with a bar, a price alone, or nothing. Massive.com's is its row in tonight's file; no file
+   (one with no bars counts as none), no trade, a volume of 0 and an unreadable row are no answer, counted by
+   reason. With `massive`, a blank Yahoo close
    is replaced as the check by Yahoo's last price, when that trade was on the session's date at any hour (a thin
    name's last trade can be well before the close). A last price is never stored as a bar.
 2. **The prices are put on one scale** (`on_one_scale`). Only a listed split in force is applied, its first session
