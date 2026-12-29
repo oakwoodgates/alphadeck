@@ -133,7 +133,7 @@ End-to-end processing of the EDGAR daily master filing index (`daily-index/YYYY/
 - Neither `company_tickers_mf.json` nor the Nasdaq Trader symbol directories carry historical dates, so `fact_fund_symbol` dates each symbol to the night first observed and a `--since` backfill marks symbols once on the night it runs.
 - Nasdaq listing sightings match only symbols already discovered via SEC's ticker file or a filing header, so an out-of-order backfill can date an older listing to the night its ticker first appeared.
 - Name-only 1933 Act ETP rows (`S-1`/`F-1` without a `<SERIES>` block) carry `series_id=NULL`, so symbol legs cannot track them automatically to `ticker` or `listed` stages; they surface as `filed` and queue to Build Studio Inbox as `unresolved`.
-- `pipeline.business_corpus --daily` is an operator CLI and does not run automatically inside `daily_cron.sh`; off-master CIKs in the daily index are ignored by `--daily` because `security_business_profile` requires a canonical `security_master` foreign key.
+- `pipeline.business_corpus --daily` is an operator CLI and does not run automatically inside `daily_cron.sh`; off-master CIKs in the daily index are left out by `--daily` (it prints how many) because `security_business_profile` requires a canonical `security_master` foreign key.
 - A DA full-submission document exceeding `_MAX_RAW` or `_MAX_TEXT` is truncated before regex matching (marked `truncated=true` on `fact_spac_match` so the cap is visible).
 
 ## Acceptance questions

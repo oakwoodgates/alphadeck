@@ -13,14 +13,14 @@
 window.FLOWCHART_DATA = {
   verified: {
     date: "2026-12-29",
-    fingerprint: "431fd07ba18ac6c0",
+    fingerprint: "05ac62d2b25f1531",
     files: {
-      "backend/app/allowance.py": "735240807424",
+      "backend/app/allowance.py": "44b493e66fde",
       "backend/app/routers/admin_onboarding.py": "b7cddd5dae9a",
-      "backend/app/routers/build_studio.py": "b6fac864ba65",
-      "backend/app/routers/fund_radar.py": "5c77c1eccdab",
-      "backend/app/routers/radar.py": "08781e8f02f1",
-      "backend/app/routers/workbench.py": "d09509cc0cb0",
+      "backend/app/routers/build_studio.py": "435f449a2b43",
+      "backend/app/routers/fund_radar.py": "2c39bd240db1",
+      "backend/app/routers/radar.py": "8ad287a89957",
+      "backend/app/routers/workbench.py": "d9949e9db76d",
       "backend/domain/data_flags.py": "e9b0c5c28194",
       "backend/domain/onboarding.py": "cbbb7fb88da4",
       "backend/editions/cut.py": "a17154bb1a09",
@@ -577,7 +577,7 @@ window.FLOWCHART_DATA = {
     { src: "The write's new ids", raw: "security_id added to a live card", col: "security_onboarding (tenant_id = DATA, security_id, status queued, source, thesis_id, enqueued_at)", note: "Only cold ids. Idempotent: an existing row is left as it is.", node: "QUEUE" },
     { src: "Each leg that completed", raw: "leg name", col: "security_onboarding.legs_done (appended once), updated_at", note: "The checkpoint a resumed run reads; committed after the leg's own writes.", node: "ONE" },
     { src: "A run's close for one name", raw: "history and tail failures", col: "security_onboarding.status, attempts, last_error (clipped to 2000 characters), finished_at", note: "done, queued (attempt counted) or failed.", node: "FINISH" },
-    { src: "Plain user's fast lane", raw: "one unit per new name", col: "user_action_count (user_id, action price_pull, market_day, count)", note: "Committed before the kick; all or nothing.", node: "LANE" },
+    { src: "Plain user's fast lane", raw: "one unit per new name", col: "user_action_count (user_id, action price_pull, market_day, count)", note: "Committed before the kick; all or nothing. Given back if the load does not start.", node: "LANE" },
     { src: "Massive.com split reference and SEC filings", raw: "splits since 2024-10-01", col: "security_split versions; security_split_history (since, complete, attempts, appended)", note: "One fill per joining company; incomplete fills retried up to 3 runs.", node: "SPLITH" },
     { src: "The run", raw: "names, outcomes, legs, appended rows, stop reason, timings, split-history and extraction outcomes", col: "data/onboard_runs/<started>.json", note: "Written running, then finished or crashed. A refused run writes none.", node: "FINISH" },
     { src: "The nightly's treatment", raw: "onboarding status, filed_since, deferred", col: "calls.ingest_fresh = false; NameResult.onboarding on the pass artifact", note: "Never an error; the name stays listed.", node: "RGATE" }
@@ -586,7 +586,7 @@ window.FLOWCHART_DATA = {
     { stage: "Lane", name: "Cold", cond: "A queued, in-progress or failed row, or no row and no other live card holds the name", out: "Queued; counts toward the fast-lane limit", dial: "Fixed", node: "PLAN" },
     { stage: "Lane", name: "Fast lane", cond: "No cold name, or at most the limit of cold names and outside the nightly window", out: "Background ingest now, else wait for the job", dial: "Settings.onboard_fast_lane_max, onboard_window_before_min, onboard_window_after_min, cron_run_at", node: "PLAN" },
     { stage: "Lane", name: "Global ingest cap", cond: "Fewer running ingest jobs than the cap, or this card already has one", out: "Kick or merge, else wait for the job", dial: "Settings.ingest_jobs_max_running", node: "LANE" },
-    { stage: "Lane", name: "Allowance", cond: "A plain user has one `price_pull` unit left per new name", out: "Units taken and the job kicked, else none taken and wait", dial: "Settings.allowance_price_pull_per_day", node: "LANE" },
+    { stage: "Lane", name: "Allowance", cond: "A plain user has one `price_pull` unit left per new name", out: "Units taken and the job kicked, else none taken and wait; units come back if the job does not start", dial: "Settings.allowance_price_pull_per_day", node: "LANE" },
     { stage: "Job", name: "May it run", cond: "Outside the window, no other batch, no pass holding the call-of-record lock, and that lock readable", out: "Run, else refused with one line", dial: "Settings.onboard_window_before_min, onboard_window_after_min", node: "GUARD" },
     { stage: "Job", name: "Batch bounds", cond: "Names this run, wall time, names attempted today", out: "Stop between names or legs; the rest resume next run", dial: "Settings.onboard_batch_max_names, onboard_batch_budget_s, onboard_daily_max_names", node: "WORK" },
     { stage: "Job", name: "Done", cond: "Form 4, 8-K and 13D/G legs all succeeded", out: "done; else re-queued, failed after the attempts", dial: "Settings.onboard_max_attempts", node: "FINISH" },

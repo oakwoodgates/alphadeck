@@ -13,12 +13,12 @@
 window.FLOWCHART_DATA = {
   verified: {
     date: "2026-12-29",
-    fingerprint: "014954bd2cc2638b",
+    fingerprint: "d934a0e029f40ce5",
     files: {
-      "backend/app/routers/build_studio.py": "b6fac864ba65",
-      "backend/app/routers/fund_radar.py": "5c77c1eccdab",
-      "backend/app/routers/radar.py": "08781e8f02f1",
-      "backend/app/routers/workbench.py": "d09509cc0cb0",
+      "backend/app/routers/build_studio.py": "435f449a2b43",
+      "backend/app/routers/fund_radar.py": "2c39bd240db1",
+      "backend/app/routers/radar.py": "8ad287a89957",
+      "backend/app/routers/workbench.py": "d9949e9db76d",
       "backend/app/workspace_caps.py": "8bd2e4d76bd9",
       "backend/domain/thesis.py": "dcff19db5da9",
       "backend/ingest/edgar/extract.py": "85ee034c5734",
@@ -34,9 +34,9 @@ window.FLOWCHART_DATA = {
       "backend/securities/business_type/__init__.py": "3f1a74cd588a",
       "backend/securities/master.py": "7d250c0bf9f3",
       "backend/workbench/blueprint.py": "a24af0fd774b",
-      "backend/workbench/discovery_issues.py": "cacb8e9ffbd4",
+      "backend/workbench/discovery_issues.py": "389b3f76e5b2",
       "backend/workbench/discovery_skip_log.py": "d15bc936b97a",
-      "backend/workbench/discovery_v2.py": "98dc1084adb5",
+      "backend/workbench/discovery_v2.py": "db8dd044e718",
       "backend/workbench/draft_run_log.py": "3b1e6b716908",
       "backend/workbench/enrichment.py": "898caceeb2db",
       "backend/workbench/etf_overlap.py": "fd0a14268976",
@@ -138,7 +138,7 @@ window.FLOWCHART_DATA = {
         "Playbook mode: anchors and catalysts go to the first card only; kill criteria go to every card.",
         "Workspace caps are checked before the write (409, nothing written). An upgrade keeps the card's existing terms and drops an exclusion for any anchor re-added.",
         "The commit runs no discovery.",
-        "A link the user labeled Context, ETFs or Bench (any case) is left out with its terms: the wizard says so on that row, and a commit that still carries one counts it in the issue log (`blueprint_link_not_saved`).",
+        "A link the user labeled Context, ETFs or Bench (any case) is left out with its terms: the wizard says so on that row, and a commit that still carries one counts it in the issue log (`blueprint_link_not_saved`). A link whose label is blank or repeats an earlier one is left out too, and the wizard says so on that row.",
         "Quick Create (skip Blueprint) is this commit in single-card mode with only the name and narrative: the card and its three fixed links, no terms, no members."
       ],
       invariants: ["#2 Every feature attaches to a thesis", "#12 Two tenant scopes"],
@@ -280,7 +280,7 @@ window.FLOWCHART_DATA = {
     {
       id: "ETF_SKIP", stage: "S3", kind: "skip", x: 1020, y: 1060, w: 440, h: 84,
       kicker: "SKIPPED · NAMED ON THE REPORT", title: "An ETF the Net Cannot Read", sub: "no ticker · no series · no N-PORT · series mismatch · fault",
-      summary: "An attached ETF not in the master, or with no ticker, no resolvable series, no N-PORT filing, a mismatched series or a read fault, is skipped and named with its reason in the run report's `etf_unread`. An ETF read while a listed N-PORT gives no readable date keeps its holdings and is named there too, since they may be from an older filing. Either way the discovery strip goes loud.",
+      summary: "An attached ETF not in the master, or with no ticker, no resolvable series, no N-PORT filing, a mismatched series or a read fault, is skipped and named with its reason in the run report's `etf_unread`. An ETF read while a listed N-PORT gives no readable date, or has no accession number or trust link, keeps its holdings and is named there too, since they may be from an older filing. Either way the discovery strip goes loud.",
       details: [
         "A holding with no name is also skipped, and counted in `etf_nameless_count`."
       ],
@@ -300,7 +300,7 @@ window.FLOWCHART_DATA = {
       kicker: "DROPPED · COUNTED", title: "Radar Match Not in the Master", sub: "SPAC CIK or fund ticker unbound",
       summary: "A SPAC match whose CIK has no master row, or a fund-launch ticker with no master row, is skipped and counted in `spac_unbound_count` or `fund_unbound_count`, and shown on Admin's Skipped filings card (listed when SEC's ticker file has its CIK, else in one count). `spac_hits` and `fund_hits` count only bound names.",
       details: [
-        "A fund series that matches the terms but has no symbol on file is skipped with no count.",
+        "A fund series that matches the terms but has no symbol on file adds no row; the run report counts it on its quiet line (`fund_no_symbol_count`).",
         "A series flagged private-to-public is never matched at all, also with no count."
       ],
       invariants: ["#9 Recall is sacred", "#11 Exact allowlist"],
@@ -382,7 +382,7 @@ window.FLOWCHART_DATA = {
     {
       id: "POOL", stage: "S4", kind: "decision", x: 560, y: 1680, w: 380, h: 84,
       kicker: "DECISION · WHO IS SCREENED", title: "Tier 1 or 2, Not Inactive, Top 250?", sub: "_MAX_GROUND_CANDIDATES",
-      summary: "Only Tier 1 and 2 names whose master status is not inactive are screened, sorted by tier, then SIGNAL, corpus or ETF evidence first, then operating hits. The first 250 are sent; the run report gives `grounding_attempted`.",
+      summary: "Only Tier 1 and 2 names whose master status is not inactive are screened, sorted by tier, then SIGNAL, corpus or ETF evidence first, then operating hits. The first 250 are sent; the run report gives `grounding_attempted` and, for the names past the 250, `grounding_skipped_count` (loud on the strip; they stay in their tier under Not LLM-screened).",
       details: [
         "Discovery does not skip names a person already decided: an excluded name or a member is screened again and takes a place in the 250."
       ],
@@ -857,7 +857,7 @@ window.FLOWCHART_DATA = {
     },
     limits: [
       "A typed anchor not in the master is named in the Blueprint's `cut_notes` and in the commit's reply (`anchors_not_added`); the wizard shows the names before it opens the card.",
-      "Still uncounted: a fund launch whose series matches the terms but has no symbol on file, or whose series is flagged private-to-public, is skipped with no count. A tail-sweep line outside the bullet format is recognized by its shape (a short `Name (TICKER)` or a table row with a symbol), so an unusual format can still be missed: a no-ticker marker alone on a line (`Name (NO US TICKER)`) reads as a heading and makes no row, and a company named only inside a sentence makes none; neither is counted. A line that starts `Name (TICK), ...` reads as a company line. A bound row made from a line with no bullet takes a place among the 250 names the model screens like any other tier 2 row, so in a run over that cap another row can go unscreened; that row is still made.",
+      "Still uncounted: a fund launch whose series is flagged private-to-public is skipped with no count (one with no symbol on file is counted, `fund_no_symbol_count`). A tail-sweep line outside the bullet format is recognized by its shape (a short `Name (TICKER)` or a table row with a symbol), so an unusual format can still be missed: a no-ticker marker alone on a line (`Name (NO US TICKER)`) reads as a heading and makes no row, and a company named only inside a sentence makes none; neither is counted. A line that starts `Name (TICK), ...` reads as a company line. A bound row made from a line with no bullet takes a place among the 250 names the model screens like any other tier 2 row, so in a run over that cap another row can go unscreened; that row is still made.",
       "Unresolved holdings with one name and no ticker share one Inbox row even when their CUSIPs differ (the Inbox keys an unbound row on ticker and name); every weight is kept on the row with its CUSIP and ISIN.",
       "A later run never re-binds an `unresolved` row: once the company binds, it gets a second row and the unresolved one stays. A manual add of it does the same.",
       "The corpus net builds one query per link, the three fixed silent links included, and never adds the card-wide terms to a query when the card has links.",
