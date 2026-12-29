@@ -13,7 +13,7 @@
 window.FLOWCHART_DATA = {
   verified: {
     date: "2026-12-29",
-    fingerprint: "a02f9e20741cb591",
+    fingerprint: "6b6bef2a0db74b36",
     files: {
       "backend/app/routers/admin.py": "60d23bd662ca",
       "backend/app/routers/admin_price_feed.py": "32ae24f8e4b8",
@@ -29,15 +29,15 @@ window.FLOWCHART_DATA = {
       "backend/ingest/http.py": "ff2b8ff9f963",
       "backend/ingest/massive_bars.py": "8d61288032db",
       "backend/ingest/polygon_splits.py": "8fa3891e7f38",
-      "backend/ingest/prices/eod_loader.py": "15ecebf4ddac",
-      "backend/ingest/prices/gap_fill.py": "1684c477470b",
-      "backend/ingest/prices/ingest_security.py": "c69ffd097037",
+      "backend/ingest/prices/eod_loader.py": "52c8d4c2aeb9",
+      "backend/ingest/prices/gap_fill.py": "a06027c9b5f4",
+      "backend/ingest/prices/ingest_security.py": "d8fec8b04e7c",
       "backend/ingest/prices/protected_scale.py": "5ba32f8ab141",
-      "backend/ingest/prices/refused_close.py": "97bfc759e2bf",
+      "backend/ingest/prices/refused_close.py": "0d138e96466b",
       "backend/ingest/prices/resolve_symbol.py": "6c3174ff571d",
       "backend/ingest/prices/restatement.py": "222c5b4a21de",
       "backend/ingest/prices/session_pick.py": "6fefe95a9d42",
-      "backend/ingest/prices/session_plan.py": "a292afc72015",
+      "backend/ingest/prices/session_plan.py": "999721425fcf",
       "backend/ingest/prices/settle.py": "6ae80e4b86ef",
       "backend/ingest/prices/source.py": "8056f114e103",
       "backend/ingest/prices/split_guard.py": "1a26b295574d",
@@ -49,9 +49,9 @@ window.FLOWCHART_DATA = {
       "backend/pipeline/daily.py": "83516a9d7487",
       "backend/pipeline/data_flags.py": "829b46c69d74",
       "backend/pipeline/detect_splits.py": "c18ae3816417",
-      "backend/pipeline/fill_price_gaps.py": "74d013e82567",
-      "backend/pipeline/ingest_benchmarks.py": "eea7fd8a02b6",
-      "backend/pipeline/ingest_thesis.py": "8dc50919d2ec",
+      "backend/pipeline/fill_price_gaps.py": "98987ccbe8f8",
+      "backend/pipeline/ingest_benchmarks.py": "e2dbf6ccaa34",
+      "backend/pipeline/ingest_thesis.py": "63f630984d55",
       "backend/pipeline/massive_reread.py": "bd5affb89834",
       "backend/pipeline/missing_closes.py": "7121e5d6ac3f",
       "backend/pipeline/onboarding.py": "ba8cc784dcb0",
@@ -717,6 +717,7 @@ window.FLOWCHART_DATA = {
     { stage: "Monitor", name: "Cross-check disagreement", cond: "Log ratio of Yahoo's close (or its last price that day) to Massive.com's raw close past the tolerance", out: "`disagree` row, display only", dial: "Settings.tape_crosscheck, tape_crosscheck_tolerance", node: "MON" },
     { stage: "Monitor", name: "A finding and the re-read", cond: "An open finding of the previous session whose Massive.com close the re-read changed", out: "Judged on the new close; the row names the first one, and the run counts those judged again and closed. Yahoo's own close, stored or recorded, is what is judged; its last price counts only while the session has no stored close. On a bar that is itself Massive.com's, with no Yahoo close recorded, the finding stays open and shows the updated close beside Yahoo's last price: Massive.com never settles its own finding", dial: "Settings.tape_crosscheck_tolerance", node: "MON" },
     { stage: "Fetch", name: "Close of zero or less", cond: "Yahoo's close for a session is zero or negative", out: "Refused by the reader for every caller (`parse_yahoo_chart`): the session reads as blank, so the gap fill may fill it and a close already stored stays. Each refused session that has settled is one `price_close_refused` row on Admin's Skipped filings card, per company and session, SPY's and IWM's included", dial: "Fixed", node: "FETCH" },
+    { stage: "Fetch", name: "Open, high or low that cannot be right", cond: "A new bar's open, high or low is zero or less, its high is below its low, or its close is outside its range by more than the larger of a cent and 0.5% of the close", out: "The figures that cannot be trusted are stored blank and the close and volume are kept (`bar_range.checked_range`); one `price_range_refused` row on Admin's Skipped filings card per company and session, naming Yahoo or Massive.com. A bar already stored keeps its figures", dial: "Fixed", node: "FETCH" },
     { stage: "Benchmark", name: "Benchmark restatement window", cond: "Exact compare over the newest settled sessions", out: "Revised bars re-versioned; older ones never", dial: "Settings.benchmark_restate_window", node: "T_BENCH" }
   ],
   codeRows: [
@@ -796,7 +797,7 @@ window.FLOWCHART_DATA = {
       "Yahoo's answer for a protected session is recorded only on a live forced pull: one row the first time (a blank included), then a row only for a priced answer that is the first priced one or has moved 0.5% in close or 5% in volume from the last, or whose Massive.com close beside it moved 0.5%. The two closes of a row are on the scale Yahoo answered on; an answer whose scale is not settled is left out and counted, and until a later pull settles it the cross-check keeps judging the older pair. Split evidence reads the first priced print; with none recorded it skips the Massive.com bar.",
       "The session calendar lists NYSE closures for 2020 to 2028; outside that range any weekday counts as a session.",
       "A Yahoo bar's date is the UTC date of its timestamp.",
-      "A refused Yahoo close (zero or less) is not counted when its session has not settled or its date has no session: no pass would have stored it. A day Yahoo sends twice, once with a good close and once with zero, keeps its bar and is not a refusal. Its row is loud on the night it is new and quiet after. It stays while Yahoo keeps sending that close inside the history read nightly (two years for a company, five for SPY and IWM), also after Massive.com has filled the session, and leaves once Yahoo sends a real close or none, or the company is no longer walked. Only the nightly's two price legs put it on Admin: the onboarding job, a Workbench pull and the hand-run tools (`ingest_benchmarks`, `fill_price_gaps` in its dry run and its apply) refuse it at once and print it, so it reaches Admin with the next nightly that walks the company, if Yahoo still sends it. The nightly fill reaches only tonight's session, the previous session and sessions near a split, so an older refused session with nothing stored stays empty. A leg that fails after its pull still reports the refusal that night. Yahoo's open, high, low and volume are stored with no sign check, and so are Massive.com's open, high and low. No detector or call rule changed with the refusal; what they read can, since such a close is no longer stored.",
+      "A refused Yahoo close (zero or less) is not counted when its session has not settled or its date has no session: no pass would have stored it. A day Yahoo sends twice, once with a good close and once with zero, keeps its bar and is not a refusal. Its row is loud on the night it is new and quiet after. It stays while Yahoo keeps sending that close inside the history read nightly (two years for a company, five for SPY and IWM), also after Massive.com has filled the session, and leaves once Yahoo sends a real close or none, or the company is no longer walked. Only the nightly's two price legs put it on Admin: the onboarding job, a Workbench pull and the hand-run tools (`ingest_benchmarks`, `fill_price_gaps` in its dry run and its apply) refuse it at once and print it, so it reaches Admin with the next nightly that walks the company, if Yahoo still sends it. The nightly fill reaches only tonight's session, the previous session and sessions near a split, so an older refused session with nothing stored stays empty. A leg that fails after its pull still reports the refusal that night. Yahoo's volume is stored with no sign check. An open, high or low that cannot be right is left blank by both readers before the bar is stored (`bar_range.checked_range`): a figure of zero or less, or not a number, is blanked alone; a high below the low, or a close outside the range by more than the larger of a cent and 0.5% of the close, blanks all three. The close and volume stay and nothing is guessed. Each such session is a `price_range_refused` row on the same card, naming Yahoo or Massive.com, and is still listed when the leg fails after its pull. A bar already stored keeps its figures. No detector or call rule changed with the refusal; what they read can, since such a close is no longer stored.",
       "The Yahoo cache file name does not carry the range. The OTC resolver probes history with `fetch_eod`'s default one-year range into the same cache folder, so a cache-first pull that follows it can read that one-year file; the next nightly's forced two-year re-pull backfills the older dates as holes."
     ],
     questions: [

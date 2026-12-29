@@ -15,7 +15,7 @@ This is the overview. Each step's full detail, the fields extracted and every br
 An edition is a frozen re-run of today's call rules over one workspace's history, stored beside the record and scored by the Scoreboard. Edition 0 is the `calls` log itself and is never stored; Edition N >= 1 re-runs every thesis from the night each company joined its basket, on the public clock, never past its cut. The operator publishes a workspace's Edition 1 by hand. Every night after a finished live pass, `editions.run nightly --apply` first runs the automatic cut: when the engine fingerprint changed or a data repair changed rows since the current edition was last checked, it re-runs and compares on substance (the comparison "What changed" uses: states, verdicts, armed companies and their grades and `exit_by`, arm episodes). A change of substance cuts Edition E+1, closes E and inks E's open scores; a text-only difference records `trial_no_change` on E and cuts nothing. Then the job appends tonight's page to the current edition, inks matured episodes once and checks tonight's page against tonight's recorded call. A reset retires a workspace's editions without deleting a row; the operator's purge is the one delete, of retired editions only.
 
 - The editions store (WORKSPACE scope, append-only): `edition` (number, generation, parent, label, causes, engine fingerprint, cut), `edition_entry` join dates, `edition_call` pages (`rerun`, `nightly`, `catchup`), `edition_event` (`published`, `paged`, `trial_no_change`, `closed`), `edition_outcome` ink, `edition_cause`.
-- `edition_reset` (one row per reset, starting a generation) and `edition_purge` (one row per purge); both are never updated or deleted.
+- `edition_reset` (one row per reset, starting a generation) and `edition_purge` (one row per purge); both are never updated or deleted (`no_update` and `no_delete` triggers on each).
 - A run artifact per workspace in `data/edition_runs/` carrying the one Admin line, and a run directory per trial or cut in `data/editions/runs/`.
 - Never a `calls` row: an edition only reads the log.
 - Starts a trial: The engine fingerprint (or its version) differs from the last one checked for the current edition, or a journaled repair that changed at least one row was applied since
@@ -45,7 +45,7 @@ An edition is a frozen re-run of today's call rules over one workspace's history
   - `D_GATE` Newest Run a Finished Live Nightly Pass?: Reads the newest run artifact: it must be a nightly pass, finished, not `--no-live`, with a readable as-of.
   - `GATE_SKIP` No Page Tonight: Nothing runs, not even the cut.
   - `D_LOCK` Editions Lock Free, No Pass Running?: The job takes the editions lock (shared by nightly, cut, reset and purge) and only probes the call-of-record ...
-  - `LOCKED` Another Job Holds a Lock: Nothing written and no artifact.
+  - `LOCKED` Another Job Holds a Lock: Nothing written for the refused workspace, and no artifact.
 - **4. The Automatic Cut: Events and Trials** (editions/cut.py::run_cut · detect · rules_trial · new_run)
   - `D_EVENT` A Current Edition, and an Event Since Its Check?: The current edition E is the newest in the current generation, not closed.
   - `REPAIRJ` data_repair: Each `--apply` or `--revoke` of a repair CLI that rewrites fact history (`pipeline.repair_shares_cover_dates` among them) journals one row ...

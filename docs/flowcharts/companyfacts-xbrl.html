@@ -13,7 +13,7 @@
 window.FLOWCHART_DATA = {
   verified: {
     date: "2026-12-29",
-    fingerprint: "4474933036dc0e06",
+    fingerprint: "0968b78d91fa5d8c",
     files: {
       "backend/agent_tools/views/admin/status.py": "9d69883b7b12",
       "backend/app/deps.py": "32b0df9e01a8",
@@ -38,13 +38,13 @@ window.FLOWCHART_DATA = {
       "backend/domain/settings.py": "1b3ffbe44d70",
       "backend/ingest/__init__.py": "9805e0b99257",
       "backend/ingest/edgar/acceptance.py": "5d7597cbc941",
-      "backend/ingest/edgar/annual_runway.py": "25f62c741ed9",
-      "backend/ingest/edgar/annual_shares.py": "d923a43d2ae5",
+      "backend/ingest/edgar/annual_runway.py": "ed0169aa0d8d",
+      "backend/ingest/edgar/annual_shares.py": "4e16df29c15d",
       "backend/ingest/edgar/client.py": "295e18489286",
       "backend/ingest/edgar/companyfacts_gate.py": "3b4f9a410336",
-      "backend/ingest/edgar/extract.py": "85ee034c5734",
+      "backend/ingest/edgar/extract.py": "93aa10fd8a72",
       "backend/ingest/edgar/lineage_facts.py": "e3fd2f2e6259",
-      "backend/ingest/fundamentals.py": "3f635449ec67",
+      "backend/ingest/fundamentals.py": "d7f328ad9d2a",
       "backend/ingest/sec_budget.py": "8ee5d084cde8",
       "backend/ingest/shares.py": "cc3c9481cdd9",
       "backend/pipeline/daily.py": "83516a9d7487",
@@ -349,6 +349,7 @@ window.FLOWCHART_DATA = {
       summary: "Applies rule `2026-11-filings-dated-by-acceptance` to new revenue filings from cached submissions/headers, preserves stored dating on existing filings, and computes minimal append-only versions.",
       details: [
         "`dated_points`: dates new revenue rows via `resolve_listed_filing` over `lineage_listings` (0 network requests) -> `accepted`, `valid_from = public_date(accepted, filed)`. Share rows keep `valid_from = filed`. Existing filings retain stored dating (`carry_stored_acceptance`).",
+        "Of a filing and its amendment with one filing date, every companyfacts reader takes the amendment (`ingest/edgar/filing_order.py`: a later filing date, then the amendment, then SEC's own order); a revenue figure dated by its acceptance keeps both when they became public on different days.",
         "`plan_versions`: collapses duplicate `(metric_key, period_end, valid_from)` to the latest filing, skips unchanged held versions (idempotent), and for revenue label switches appends a `supersedes` re-parse version naming the prior row id (unless the held value also appears on a later filing of the current label). A share filing already held with a different value is skipped, never superseded."
       ],
       invariants: ["#1 No lookahead", "#6 Explainability"],
