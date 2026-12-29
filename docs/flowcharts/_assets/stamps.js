@@ -2,12 +2,10 @@
 // cites. Never edit by hand. CI runs `--check`.
 window.FLOWCHART_STAMPS = {
   "breakout-to-call": {
-    "state": "stale",
+    "state": "verified",
     "date": "2026-12-29",
     "count": 34,
-    "changed": [
-      "backend/pipeline/daily.py"
-    ]
+    "changed": []
   },
   "call-assembly": {
     "state": "verified",
@@ -16,21 +14,16 @@ window.FLOWCHART_STAMPS = {
     "changed": []
   },
   "companyfacts-xbrl": {
-    "state": "stale",
+    "state": "verified",
     "date": "2026-12-29",
     "count": 54,
-    "changed": [
-      "backend/agent_tools/views/admin/status.py",
-      "backend/pipeline/daily.py"
-    ]
+    "changed": []
   },
   "daily-index": {
-    "state": "stale",
+    "state": "verified",
     "date": "2026-12-29",
     "count": 32,
-    "changed": [
-      "backend/pipeline/daily.py"
-    ]
+    "changed": []
   },
   "discovery-to-basket": {
     "state": "verified",
@@ -45,20 +38,16 @@ window.FLOWCHART_STAMPS = {
     "changed": []
   },
   "form-25-and-15": {
-    "state": "stale",
+    "state": "verified",
     "date": "2026-12-29",
     "count": 24,
-    "changed": [
-      "backend/pipeline/daily.py"
-    ]
+    "changed": []
   },
   "form-4-and-4a": {
-    "state": "stale",
+    "state": "verified",
     "date": "2026-12-29",
     "count": 66,
-    "changed": [
-      "backend/pipeline/daily.py"
-    ]
+    "changed": []
   },
   "form-8k": {
     "state": "verified",
@@ -73,28 +62,22 @@ window.FLOWCHART_STAMPS = {
     "changed": []
   },
   "monitors-to-admin": {
-    "state": "stale",
+    "state": "verified",
     "date": "2026-12-29",
-    "count": 31,
-    "changed": [
-      "backend/pipeline/daily.py"
-    ]
+    "count": 32,
+    "changed": []
   },
   "nightly-pass": {
-    "state": "stale",
+    "state": "verified",
     "date": "2026-12-29",
     "count": 59,
-    "changed": [
-      "backend/pipeline/daily.py"
-    ]
+    "changed": []
   },
   "onboarding": {
-    "state": "stale",
+    "state": "verified",
     "date": "2026-12-29",
     "count": 30,
-    "changed": [
-      "backend/pipeline/daily.py"
-    ]
+    "changed": []
   },
   "periodic-filings": {
     "state": "verified",
@@ -103,44 +86,34 @@ window.FLOWCHART_STAMPS = {
     "changed": []
   },
   "platform-values": {
-    "state": "stale",
+    "state": "verified",
     "date": "2026-12-29",
     "count": 42,
-    "changed": [
-      "backend/pipeline/daily.py"
-    ]
+    "changed": []
   },
   "price-data": {
-    "state": "stale",
+    "state": "verified",
     "date": "2026-12-29",
     "count": 58,
-    "changed": [
-      "backend/pipeline/daily.py"
-    ]
+    "changed": []
   },
   "product-map": {
-    "state": "stale",
+    "state": "verified",
     "date": "2026-12-29",
     "count": 40,
-    "changed": [
-      "backend/pipeline/daily.py"
-    ]
+    "changed": []
   },
   "record-and-push": {
-    "state": "stale",
+    "state": "verified",
     "date": "2026-12-29",
     "count": 14,
-    "changed": [
-      "backend/pipeline/daily.py"
-    ]
+    "changed": []
   },
   "schedule-13d-13g": {
-    "state": "stale",
+    "state": "verified",
     "date": "2026-12-29",
     "count": 35,
-    "changed": [
-      "backend/pipeline/daily.py"
-    ]
+    "changed": []
   },
   "scoreboard": {
     "state": "verified",
@@ -161,12 +134,10 @@ window.FLOWCHART_STAMPS = {
     "changed": []
   },
   "side-flows": {
-    "state": "stale",
+    "state": "verified",
     "date": "2026-12-29",
     "count": 44,
-    "changed": [
-      "backend/pipeline/daily.py"
-    ]
+    "changed": []
   },
   "sign-in-and-workspaces": {
     "state": "verified",
@@ -175,19 +146,15 @@ window.FLOWCHART_STAMPS = {
     "changed": []
   },
   "submissions-json": {
-    "state": "stale",
+    "state": "verified",
     "date": "2026-12-29",
     "count": 40,
-    "changed": [
-      "backend/pipeline/daily.py"
-    ]
+    "changed": []
   },
   "views-and-decisions": {
-    "state": "stale",
+    "state": "verified",
     "date": "2026-12-29",
     "count": 28,
-    "changed": [
-      "backend/agent_tools/server.py"
-    ]
+    "changed": []
   }
 };

@@ -1,6 +1,6 @@
 # Monitors to Admin flowchart
 
-> **Code changed since last check** (verified 2026-12-29). Changed since then: `backend/pipeline/daily.py`. Re-check this chart against the code before trusting it (`docs/flowcharts/README.md`, "Re-verify a chart").
+> **Verified against code, 2026-12-29.** The 32 backend files this chart cites are unchanged since that check (docstrings, comments and whitespace aside).
 
 How the platform notices a data problem after the nightly loop and where it shows it, traced from the code: for each scan in `backend/pipeline/daily.py` after the per-thesis loop (and the shell sweep, a late step), what it looks for and writes, whether it changes data by itself or only raises something for a person, the Admin block that shows it, what the steward can click and what that click writes, when the item clears, and whether it reaches a user's screen.
 
@@ -18,7 +18,7 @@ After the per-thesis loop, the nightly pass runs its scans (the order is the `ni
 - Scans: 13: split basis, call-offs, jumps, missing closes, tape cross-check, Massive.com reference, rename probe, auto-adopt, successor CIK, Form 4/A, held rows, self-audit, shell sweep
 - Change data by themselves: After the loop: auto-adopt (`price_symbol`) and the shell sweep (the company's SEC profile on `security_master`: sector from SEC's SIC description, status, category, the origin and filer-form fields); the rest only raise. Before the loop: the Form 4/A sweep's system rows
 - Steward clicks: Each appends a row with its own Undo or Revoke; Adopt, Set and Adopt CIK also change `security_master` in place
-- Shown on no Admin page: Massive.com's word on plain and closed stopped tapes; several scan faults
+- Shown on no Admin page: Massive.com's word on plain and closed stopped tapes
 - Invariants: #1 No lookahead, #3 Deterministic triggers, #6 Explainability, #7 Inverse loudness, #9 Recall is sacred, #10 Model recommends; person decides, WB#1 Reversibility, WB#2 Keep it visible
 
 ## Path
@@ -89,7 +89,7 @@ After the per-thesis loop, the nightly pass runs its scans (the order is the `ni
   - `FLAGS` Data Flags on a Card: Computed on read on the view's clock, never stored, never a call input.
   - `CARD` The Call Card: No scan writes the card.
   - `ISSUES` Issues Tab: Open now lists a non-quiet cron verdict and anything in Nightly issues, linking to the Overview card.
-  - `NOPAGE` Detected, Not Shown: Massive.com's word on plain and closed stopped tapes; faults of the jump, Form 4/A, held-row and reference reads.
+  - `NOPAGE` Detected, Not Shown: Massive.com's word on a plain stopped tape, which the API carries; a closed tape has none.
 
 ## Decisions and guards
 
@@ -128,6 +128,7 @@ After the per-thesis loop, the nightly pass runs its scans (the order is the `ni
 | Admin status, run rows and the cron verdict | `backend/app/routers/admin.py` | `get_admin_status, _split_out, _missing_closes_out, _crosscheck_out, cron_health, _problems` | `ADMINREAD` |
 | The live panels and the Issues tab | `backend/app/routers/admin_splits.py, admin_price_feed.py, admin_insider_amendments.py, admin_insider_holds.py, admin_issues.py, admin_failing_fetches.py` | `list_splits, price_repairs_out, list_amendments, list_holds, get_admin_issues, get_admin_failing_fetches` | `ADMINREAD` |
 | Nightly issues | `backend/pipeline/nightly_issues.py` | `passenger_issues` | `SW_ADMIN` |
+| The scans that failed while the pass carried on | `backend/pipeline/failed_steps.py` | `failed_steps` | `SW_ADMIN` |
 | Data flags | `backend/pipeline/data_flags.py, backend/app/routers/data_flags.py` | `read_flags, member_flags, get_data_flags` | `FLAGS` |
 | The Admin components | `frontend/src/admin/Admin.tsx, NightlyIssues.tsx, PriceFeedRepairs.tsx, SplitList.tsx, InsiderAmendments.tsx, InsiderHolds.tsx` | `MissingClosesBlock, SplitDefectBlock, StaleFeedBlock, NightlyIssuesBlock, PriceFeedRepairs, SplitList, InsiderAmendments, InsiderHolds` | `ADMINREAD` |
 
@@ -160,7 +161,6 @@ After the per-thesis loop, the nightly pass runs its scans (the order is the `ni
 - The tape cross-check re-checks an earlier finding against the Massive.com close read on its own night, or read again by the next pass (on a bar that is Massive.com's own the finding stays open and shows the updated close): a close Massive.com revises after that is not read. What that second read changed is one quiet line in Record freshness, under the missing closes. No click closes a finding, and one on a company that left every basket stays listed.
 - Massive.com's reference (`massive_ref`) is drawn only on renamed and never-priced rows of Price feed repairs; a plain stopped tape on the Overview carries it on the API with no component to draw it, and a closed tape carries none.
 - A failed auto-adopt shows only its error's class name on Admin; the full text is in the artifact and the cron log.
-- Faults of the jump scan, the Form 4/A scan, the held-row scan and the Massive.com reference read reach the cron log (and some the artifact) only. Their items stay visible because those panels read live; the failed check is not.
 - A held Form 4/A row pages once when new but takes no decision on Admin (409): it stays listed, quiet, with no click (not built).
 - An unapplied recent split fails `splits_applied` for five sessions, then moves to the passing check's backlog line: the alarm stops without a repair.
 - A close the vendor never serves while later bars keep arriving stays a loud missing close indefinitely; no click closes it.

@@ -13,7 +13,7 @@
 window.FLOWCHART_DATA = {
   verified: {
     date: "2026-12-29",
-    fingerprint: "f13ac91db7aef7b0",
+    fingerprint: "93ebc720543997a6",
     files: {
       "backend/app/routers/admin.py": "152f878b9305",
       "backend/app/routers/admin_issues.py": "ed5806d79c6b",
@@ -32,7 +32,7 @@ window.FLOWCHART_DATA = {
       "backend/pipeline/call_for_thesis.py": "51e2e51e173d",
       "backend/pipeline/cron_run_log.py": "faa0b4dc3315",
       "backend/pipeline/cron_steps.py": "591582756d54",
-      "backend/pipeline/daily.py": "a3ddbcda8144",
+      "backend/pipeline/daily.py": "9caa8625d59a",
       "backend/pipeline/daily_job.py": "d428a1e584e0",
       "backend/pipeline/detect_splits.py": "c18ae3816417",
       "backend/pipeline/edgar_coverage.py": "c97aa05a3232",
@@ -825,7 +825,7 @@ window.FLOWCHART_DATA = {
       sub: "run_massive_reference",
       summary: "Each open stale price row carries what Massive.com says of its symbol: listed, active, type, delisted date.",
       details: [
-        "Read only for rows no earlier pass read, capped a night (`Settings.massive_reference_max_names`). Evidence, never a class."
+        "Read only for rows no earlier pass read, capped a night (`Settings.massive_reference_max_names`). Evidence, never a class. A failed read is noted under `failed_steps` for Nightly issues."
       ],
       invariants: ["#10 Model recommends; person decides"],
       code: ["backend/pipeline/massive_evidence.py::run_massive_reference"]
@@ -842,7 +842,7 @@ window.FLOWCHART_DATA = {
       title: "Unlisted Split-shaped Jumps",
       sub: "run_jump_scan",
       summary: "A split-shaped jump the split-night hold released that no source listed.",
-      details: ["One quiet report line for the operator, never a page."],
+      details: ["One quiet report line for the operator, never a page. A fault is noted under `failed_steps` for Nightly issues."],
       invariants: ["#7 Inverse loudness"],
       code: ["backend/pipeline/split_jumps.py::run_jump_scan"]
     },

@@ -7300,8 +7300,9 @@ export interface components {
          *     ``passenger_failures`` = the passenger legs that failed on the newest finished live pass that reported
          *     its legs (``asof``), each with how many such passes running. ``late_steps_unfinished_asof`` = the newest finished
          *     live pass's late steps did not finish and its run timeout has passed.
-         *     ``failed_steps`` = the pass's own steps that failed while it carried on: Massive.com's split list, the check for
-         *     canceled splits, and a catch-up's read of the theses already recorded.
+         *     ``failed_steps`` = the pass's own steps that failed while it carried on: Massive.com's split list, the checks for
+         *     canceled splits and unlisted split-shaped jumps, Massive.com's word on stopped price feeds, the Form 4/A sweep
+         *     and inventory, the held-insider-row check, and a catch-up's read of the theses already recorded.
          *     ``thesis_fundamentals_errors`` = how many theses' whole fundamentals step raised, each judged on the newest pass
          *     that evaluated the refresh and ran that thesis (a catch-up's skipped theses keep their earlier verdict); the
          *     as-of is the newest deciding pass's. A count, never a card name.

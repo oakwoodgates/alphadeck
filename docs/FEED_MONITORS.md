@@ -32,10 +32,10 @@ Every monitor here follows one discipline, and a new one must too:
   ingest or by one read-only query. Time is never ambient.
 - **Fail-open for the pass, loud for the steward.** Each monitor runs on its own connection; a fault becomes
   an `error` on its block and a loud report line, and the pass goes on. Admin draws the fault for the
-  split-basis scan, missing closes, the tape cross-check, the rename probe, the auto-adopt and the successor-CIK scan. A fault of the
-  jump scan, the Form 4/A scan, the held-row scan or the Massive.com
-  reference read reaches the cron log (and some the artifact) only: no Admin page shows it. That is an open issue for the operator. The items those
-  panels list stay visible, because the panels read their tables live; the failed check does not.
+  split-basis scan, missing closes, the tape cross-check, the rename probe, the auto-adopt and the successor-CIK scan
+  on their own panels, and for the call-off check, the jump scan, the Form 4/A sweep and scan, the held-row scan and
+  the Massive.com reference read on Nightly issues (`failed_steps`). The items those last panels list stay visible
+  too, because the panels read their tables live.
 - **Page once.** Each monitor pages only what is new since the previous evaluated pass, read from the carried
   artifacts (`cron_run_log.carried_inventory`). A known item is one quiet line. A `--catch-up` that skipped a
   thesis carries that thesis's items from the last pass that covered it, so a catch-up neither re-pages nor
@@ -265,6 +265,7 @@ issues is the block on Overview, Cron health ([ADMIN](ADMIN.md), "Cron health");
 |---|---|
 | A passenger leg failed (raised or item errors) | Nightly issues, with passes running; the run row |
 | Massive.com's split list failed or was read in part, or the check for canceled splits failed | Nightly issues (`failed_steps`), with passes running, until a later pass runs it clean |
+| The jump scan, the Form 4/A sweep or scan, the held-row scan or the Massive.com reference read failed | Nightly issues (`failed_steps`), with passes running and what that night lost, until a later pass runs it clean |
 | A catch-up could not read which theses were already recorded, so it ran every one | Nightly issues (`failed_steps`), while that catch-up is the newest pass |
 | Part of a run's record, or the non-session record, could not be written | Issues, Last 7 days (the issue log, `run_record_not_saved`), by part and reason |
 | The company-list refresh could not refresh the fund list or keep SEC's file | Overview, the company-list line, loud, until the next refresh |
@@ -301,7 +302,7 @@ issues is the block on Overview, Cron health ([ADMIN](ADMIN.md), "Cron health");
 | A step is off or refused; the newest dump on disk; step files with no scheduler | Issues, Facts (records, not issues) |
 | The tape cross-check found a disagreement, a missing close or a stopped tape that traded; or could not run | Overview, Record freshness, until the stored close for that night agrees; a check that could not run, until the next pass |
 | An automatic adoption of a renamed company's new symbol failed, or the whole step did | Prices & splits, Price feed repairs, until the next finished pass |
-| Massive.com's word on a plain stopped tape; a fault of the jump scan, Form 4/A scan, held-row scan or Massive.com reference read | No Admin page: the cron log, and for some the artifact, only. An open issue for the operator |
+| Massive.com's word on a plain stopped tape | No Admin page: the API and the artifact only. An open issue for the operator |
 
 ## Contracts
 
@@ -346,8 +347,9 @@ that keeps raising sends nothing more until it recovers. A platform-extraction b
 as the leg failing.
 
 The pass's own steps that failed while it carried on are read by `pipeline/failed_steps.py`: the split sources from
-`split_detect` (`polygon`, `called_off_error`), and any other step from `failed_steps`, step to one-line error (the
-catch-up's read of the theses already recorded). Never a page, never a verdict.
+`split_detect` (`polygon`, `called_off_error`), the insider scans from `insider_amendments` (`error`, `sweep_error`)
+and `insider_holds` (`error`), and any other step from `failed_steps`, step to one-line error (the catch-up's read of
+the theses already recorded, the jump scan, the Massive.com reference read). Never a page, never a verdict.
 
 ## Who can do what
 

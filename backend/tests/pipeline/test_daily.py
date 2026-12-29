@@ -3968,6 +3968,24 @@ def test_pass_runs_the_massive_reference_after_the_loop_over_the_grouped_day_bef
     assert out.massive_reference is ran
 
 
+@pytest.mark.parametrize("how", ["error", "failed"])
+def test_a_failed_jump_scan_and_reference_read_are_noted_on_the_run_record(monkeypatch, how):
+    from pipeline import massive_evidence as me
+
+    _prime_pass(monkeypatch)
+    noted: list[dict] = []
+    monkeypatch.setattr(
+        daily, "write_cron_run_log", lambda results, **kw: noted.append(dict(kw["failed_steps"]))
+    )
+    daily.run_daily_pass(asof=_ASOF, allow_live=True, notifier=_Silent())
+    monkeypatch.setattr(daily, "run_jump_scan", lambda **k: JumpScan(error="KeyError: 'x'"))
+    monkeypatch.setattr(
+        daily, "run_massive_reference", lambda **k: me.ReferenceRun(**{how: "HTTP 503"})
+    )
+    daily.run_daily_pass(asof=_ASOF, allow_live=True, notifier=_Silent())
+    assert noted == [{}, {"massive_reference": "HTTP 503", "split_jumps": "KeyError: 'x'"}]
+
+
 def test_a_keyless_pass_reads_no_reference_and_never_fails(monkeypatch):
     """The suite has no MASSIVE_API_KEY (conftest): the REAL unit runs, reads nothing, and the pass finishes."""
     _prime_pass(monkeypatch)

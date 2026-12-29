@@ -13,7 +13,7 @@
 window.FLOWCHART_DATA = {
   verified: {
     date: "2026-12-29",
-    fingerprint: "05d4dbe7c7443b6c",
+    fingerprint: "b9f870625d9dfe8d",
     files: {
       "backend/app/routers/admin.py": "152f878b9305",
       "backend/app/routers/admin_failing_fetches.py": "557f00bead25",
@@ -26,9 +26,10 @@ window.FLOWCHART_DATA = {
       "backend/app/routers/data_flags.py": "3f4d1c156145",
       "backend/domain/trading_days.py": "afc7446b0bfa",
       "backend/pipeline/cron_run_log.py": "faa0b4dc3315",
-      "backend/pipeline/daily.py": "a3ddbcda8144",
+      "backend/pipeline/daily.py": "9caa8625d59a",
       "backend/pipeline/data_flags.py": "93e47a28ae0b",
       "backend/pipeline/detect_splits.py": "c18ae3816417",
+      "backend/pipeline/failed_steps.py": "c42fa72eb3cb",
       "backend/pipeline/failing_fetches.py": "7d814cff8a5d",
       "backend/pipeline/insider_amendment_scan.py": "5817926fc90d",
       "backend/pipeline/insider_hold_scan.py": "d8fdc53d907d",
@@ -78,7 +79,7 @@ window.FLOWCHART_DATA = {
     { label: "Scans", value: "13: split basis, call-offs, jumps, missing closes, tape cross-check, Massive.com reference, rename probe, auto-adopt, successor CIK, Form 4/A, held rows, self-audit, shell sweep" },
     { label: "Change data by themselves", value: "After the loop: auto-adopt (`price_symbol`) and the shell sweep (the company's SEC profile on `security_master`: sector from SEC's SIC description, status, category, the origin and filer-form fields); the rest only raise. Before the loop: the Form 4/A sweep's system rows" },
     { label: "Steward clicks", value: "Each appends a row with its own Undo or Revoke; Adopt, Set and Adopt CIK also change `security_master` in place" },
-    { label: "Shown on no Admin page", value: "Massive.com's word on plain and closed stopped tapes; several scan faults" }
+    { label: "Shown on no Admin page", value: "Massive.com's word on plain and closed stopped tapes" }
   ],
   stages: [
     { id: "S1", shortLabel: "1. Where it goes", label: "1. Where a finding goes: the artifact, the page, the Admin read", sub: "pipeline/daily.py · pipeline/cron_run_log.py · app/routers/admin.py", x: 56, y: 20, w: 1428, h: 172 },
@@ -124,7 +125,7 @@ window.FLOWCHART_DATA = {
       summary: "Most scans' blocks ride the finished artifact `data/cron_runs/<started-at>.json`; the next pass diffs against it, so an item pages once.",
       details: [
         "The Overview blocks and Price feed repairs read the artifacts (the newest 20), not the database: they show the newest finished live pass that looked.",
-        "Not on the artifact: the jump scan's list (Admin re-runs it live) and the Massive.com reference's own status (the cron log only)."
+        "Not on the artifact: the jump scan's list (Admin re-runs it live) and the Massive.com reference's own counts (the cron log only). A failure of either is noted under `failed_steps`."
       ],
       invariants: ["#6 Explainability"],
       code: ["backend/pipeline/cron_run_log.py::write_cron_run_log", "backend/pipeline/cron_run_log.py::carried_inventory"]
@@ -342,7 +343,7 @@ window.FLOWCHART_DATA = {
       details: [
         "Read-only, on the public clock; a jump the steward dismissed is left out.",
         "One quiet report line, never a page. Not on the artifact: Admin runs the same scan live.",
-        "A scan fault is one cron-log line; the panel shows its own read error."
+        "A scan fault is one cron-log line and a Nightly issues line until a later pass runs it clean; the panel shows its own read error."
       ],
       invariants: ["#7 Inverse loudness"],
       code: ["backend/pipeline/split_jumps.py::run_jump_scan", "backend/pipeline/split_jumps.py::WINDOW_DAYS"]
@@ -568,7 +569,7 @@ window.FLOWCHART_DATA = {
       summary: "For each open stale price row, what Massive.com's ticker overview says of its symbol (listed, active, type, delisted date) and whether it traded tonight.",
       details: [
         "Read once per row no earlier pass read, at most `massive_reference_max_names` a night, newest stale first; later passes carry it. A failed read stops the night's reads.",
-        "Evidence on the row (`massive_ref`), never a class, never a page. Its own status (off, failed, deferred) is in the cron log only."
+        "Evidence on the row (`massive_ref`), never a class, never a page. Its own status (off, deferred) is in the cron log only; a failed read is a Nightly issues line too."
       ],
       invariants: ["#10 Model recommends; person decides"],
       code: ["backend/pipeline/massive_evidence.py::run_massive_reference", "backend/pipeline/massive_evidence.py::plan_reads"]
@@ -866,7 +867,7 @@ window.FLOWCHART_DATA = {
       summary: "Every stored Form 4/A of the active basket union owed a steward decision: only what the system cannot resolve and a call can read, the ones inside today's signal windows first.",
       details: [
         "Read-only, plus a quiet count of the system's own applications since the pass started (the pre-loop sweep and tonight's ingest: the `form-4-and-4a` chart).",
-        "A newly owed item pages once, named. A fault is the block's `error`, in the cron log only; the panel reads its tables live."
+        "A newly owed item pages once, named. A fault is the block's `error` (the pre-loop sweep's is `sweep_error`), in the cron log and Nightly issues; the panel reads its tables live."
       ],
       invariants: ["#10 Model recommends; person decides"],
       code: ["backend/pipeline/insider_amendment_scan.py::run_amendment_scan", "backend/pipeline/insider_amendment_scan.py::scan_pending"]
@@ -942,7 +943,7 @@ window.FLOWCHART_DATA = {
       summary: "Every Form 4 row the ingest held because its transaction date cannot be true (`insider_txn_hold`), bucketed by the insider read's own ladder.",
       details: [
         "Read-only, the whole table each pass. A new row owed a decision, or a new held Form 4/A row, pages once, named; the rest are one quiet count.",
-        "A fault is the block's `error`, in the cron log only; the panel reads live."
+        "A fault is the block's `error`, in the cron log and Nightly issues; the panel reads live."
       ],
       invariants: ["#1 No lookahead"],
       code: ["backend/pipeline/insider_hold_scan.py::run_hold_scan"]
@@ -1105,9 +1106,9 @@ window.FLOWCHART_DATA = {
       title: "Nightly Issues",
       sub: "passenger_issues · NightlyIssuesBlock",
       summary: "A failed leg is listed in the Cron health card's Nightly issues block, with how many passes running and since when; the run row carries it too. The same block also carries a new skipped-filing loss (Issues tab) and a night short of closes (stage 3).",
-      details: ["Derived on read from the newest finished live artifacts whose late steps finished."],
+      details: ["Derived on read from the newest finished live artifacts whose late steps finished.", "It also lists each scan above that failed while the pass carried on and shows its fault on no panel of its own (`failed_steps`): the call-off check, the jump scan, the Massive.com reference read, the Form 4/A sweep and inventory, the held rows. One line each, with what that night lost, until a later pass runs it clean."],
       invariants: ["#6 Explainability"],
-      code: ["backend/pipeline/nightly_issues.py::passenger_issues", "frontend/src/admin/NightlyIssues.tsx::NightlyIssuesBlock"]
+      code: ["backend/pipeline/nightly_issues.py::passenger_issues", "backend/pipeline/failed_steps.py::failed_steps", "frontend/src/admin/NightlyIssues.tsx::NightlyIssuesBlock"]
     },
     {
       id: "SW_CLICK",
@@ -1206,9 +1207,9 @@ window.FLOWCHART_DATA = {
       h: 88,
       kicker: "GAP · ON NO ADMIN PAGE",
       title: "Detected, Not Shown",
-      sub: "cron log and artifact only",
-      summary: "Massive.com's word on plain and closed stopped tapes; faults of the jump, Form 4/A, held-row and reference reads.",
-      details: ["For the last group the live panels still show the items themselves; only the failed check is unseen."],
+      sub: "API and artifact only",
+      summary: "Massive.com's word on a plain stopped tape, which the API carries; a closed tape has none.",
+      details: ["A failed scan is not here: each one shows on its own panel or in Nightly issues."],
       invariants: ["#6 Explainability"],
       code: []
     }
@@ -1357,6 +1358,7 @@ window.FLOWCHART_DATA = {
     { resp: "Admin status, run rows and the cron verdict", mod: "backend/app/routers/admin.py", sym: "get_admin_status, _split_out, _missing_closes_out, _crosscheck_out, cron_health, _problems", node: "ADMINREAD" },
     { resp: "The live panels and the Issues tab", mod: "backend/app/routers/admin_splits.py, admin_price_feed.py, admin_insider_amendments.py, admin_insider_holds.py, admin_issues.py, admin_failing_fetches.py", sym: "list_splits, price_repairs_out, list_amendments, list_holds, get_admin_issues, get_admin_failing_fetches", node: "ADMINREAD" },
     { resp: "Nightly issues", mod: "backend/pipeline/nightly_issues.py", sym: "passenger_issues", node: "SW_ADMIN" },
+    { resp: "The scans that failed while the pass carried on", mod: "backend/pipeline/failed_steps.py", sym: "failed_steps", node: "SW_ADMIN" },
     { resp: "Data flags", mod: "backend/pipeline/data_flags.py, backend/app/routers/data_flags.py", sym: "read_flags, member_flags, get_data_flags", node: "FLAGS" },
     { resp: "The Admin components", mod: "frontend/src/admin/Admin.tsx, NightlyIssues.tsx, PriceFeedRepairs.tsx, SplitList.tsx, InsiderAmendments.tsx, InsiderHolds.tsx", sym: "MissingClosesBlock, SplitDefectBlock, StaleFeedBlock, NightlyIssuesBlock, PriceFeedRepairs, SplitList, InsiderAmendments, InsiderHolds", node: "ADMINREAD" }
   ],
@@ -1395,7 +1397,6 @@ window.FLOWCHART_DATA = {
       "The tape cross-check re-checks an earlier finding against the Massive.com close read on its own night, or read again by the next pass (on a bar that is Massive.com's own the finding stays open and shows the updated close): a close Massive.com revises after that is not read. What that second read changed is one quiet line in Record freshness, under the missing closes. No click closes a finding, and one on a company that left every basket stays listed.",
       "Massive.com's reference (`massive_ref`) is drawn only on renamed and never-priced rows of Price feed repairs; a plain stopped tape on the Overview carries it on the API with no component to draw it, and a closed tape carries none.",
       "A failed auto-adopt shows only its error's class name on Admin; the full text is in the artifact and the cron log.",
-      "Faults of the jump scan, the Form 4/A scan, the held-row scan and the Massive.com reference read reach the cron log (and some the artifact) only. Their items stay visible because those panels read live; the failed check is not.",
       "A held Form 4/A row pages once when new but takes no decision on Admin (409): it stays listed, quiet, with no click (not built).",
       "An unapplied recent split fails `splits_applied` for five sessions, then moves to the passing check's backlog line: the alarm stops without a repair.",
       "A close the vendor never serves while later bars keep arriving stays a loud missing close indefinitely; no click closes it.",
