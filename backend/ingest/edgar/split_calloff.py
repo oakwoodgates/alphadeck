@@ -371,6 +371,6 @@ def read_sentence(text: str, wording: CalloffWording = WORDING) -> CallOffCue | 
             if _distance(mentions, *m.span()) > wording.near:
                 continue  # quiet: too far from the split's mention to be about it
             if _set_aside(r, wording, cue, text, m):
-                continue
+                continue  # quiet: one of the cue's own guards holds, so it is not a call-off
             return CallOffCue(cue.kind, cue.name, m.span())
     return None

@@ -384,8 +384,8 @@ def send_digest(
 ) -> DigestEvent | None:
     """Emit one quiet digest for the pass, or nothing when no name newly armed and no thesis left
     Armed. Reads the re-arm history once (``ever_armed``) when a name newly armed; if that read
-    fails, every name is a first-time arm. Returns the event sent, or ``None``. Never raises: a digest
-    that was not sent goes to ``on_failure``."""
+    fails, every name is a first-time arm. Returns the event sent, or ``None``. Never raises: either
+    failure goes to ``on_failure``."""
     try:
         entries = tuple(e for e in entries if e.all_names)
         left = tuple(left)
@@ -396,8 +396,13 @@ def send_digest(
             try:
                 ever = ever_armed(conn, {e.thesis_id for e in entries}, asof=asof)
                 conn.commit()  # end the read transaction (every record of the pass is already committed)
-            except Exception:  # noqa: BLE001 — unlabeled, never dropped
+            except Exception as exc:  # noqa: BLE001 — unlabeled, never dropped
                 conn.rollback()
+                note_failure(
+                    on_failure,
+                    DIGEST,
+                    f"went out without its re-arm history ({type(exc).__name__})",
+                )
                 _log.warning(
                     "digest re-arm history read failed (fail-open: every name reads first-time)",
                     exc_info=True,

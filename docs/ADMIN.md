@@ -376,7 +376,7 @@ before). Two tones:
 | `revenue_q4_rejected` | Loss | An annual report whose year is not above its first nine months, so the fourth quarter (the difference) is zero or less and is not stored; a year with no revenue at all is not listed. Read again nightly |
 | `share_row_unread` | Loss | A share count SEC's data gives without a date, a number or a filing, so it was left out. Read again nightly |
 | `discovery_no_entry` | Loss | A company a Build Studio search or radar found that has a ticker at SEC and no company-list entry, so it never reached an Inbox |
-| `flag_fundamentals_unread` | Loss | A company's cached SEC filing list or fundamentals file, or its stored fundamentals, could not be read, or the list gives a report that may be its latest no readable date |
+| `flag_fundamentals_unread` | Loss | A company's cached SEC filing list or fundamentals file, or its stored fundamentals, could not be read, or the list gives a report that may be its latest no readable date or no accession number |
 | `flag_predecessor_unread` | Loss | A company's or its predecessor's cached fundamentals file could not be read |
 | `flag_feed_stop_unread` | Loss | The nightly run's reason a price feed stopped could not be read |
 | `flag_split_fix_unread` | Loss | A record of re-scaled price history could not be read |

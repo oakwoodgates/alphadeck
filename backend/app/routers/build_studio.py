@@ -116,7 +116,7 @@ from repositories.candidate_repo import (
 from securities import cik_lineage, master
 from signals.base import PointInTimeData
 from signals.display import volume_regime
-from skips.kinds import GARDENER_UNFINISHED, PURITY_EXHIBIT_UNREAD
+from skips.kinds import BLUEPRINT_LINK_NOT_SAVED, GARDENER_UNFINISHED, PURITY_EXHIBIT_UNREAD
 from workbench import (
     discovery_issues,
     discovery_skip_log,
@@ -1447,7 +1447,7 @@ def _commit_single_card(
     for lk in links:
         lbl = lk.label.strip()
         if not lbl or reserved_label(lbl) is not None or lbl in seen_labels:
-            continue
+            continue  # quiet: blank, already on the card, or a built-in label commit_blueprint reports
         seen_labels.add(lbl)
         non_silent_links.append(Segment(label=lbl, descriptor=lk.descriptor.strip() or None))
 
@@ -1586,7 +1586,7 @@ def _commit_single_card(
         for dc in draft_catalysts:
             lbl = dc.label.strip()
             if not lbl or lbl.lower() in existing_labels:
-                continue
+                continue  # quiet: blank, or the card keeps its own catalyst of that label
             existing_labels.add(lbl.lower())
             new_cats.append(
                 Catalyst(
@@ -1614,6 +1614,18 @@ def _commit_single_card(
         thesis_repo.set_kill_criteria(conn, thesis_obj.id, new_kills, tenant_id=workspace)
 
     return thesis_obj, added_sids, len(stored_terms), list(missing_anchors)
+
+
+def _report_reserved_links(links: Sequence[CommitBlueprintLinkIn]) -> None:
+    """Count a saved blueprint's links left out, with their terms, for carrying a built-in link's label. The
+    wizard refuses such a label, so this sees other callers. Never says whose, or what was typed."""
+    left_out = [lk for lk in links if reserved_label(lk.label) is not None]
+    if left_out:
+        n_terms = sum(len(lk.terms) for lk in left_out)
+        ops_issue.report(
+            BLUEPRINT_LINK_NOT_SAVED,
+            message=f"links left out: {len(left_out)}, with search terms: {n_terms}",
+        )
 
 
 @router.post("/commit-blueprint", response_model=CommitBlueprintOut)
@@ -1662,7 +1674,7 @@ def commit_blueprint(
         for lk in req.links:
             lbl = lk.label.strip()
             if not lbl or reserved_label(lbl) is not None:
-                continue
+                continue  # quiet: blank, or a built-in label ``_report_reserved_links`` counts
             for lt in lk.terms:
                 term_inputs.append(
                     term_repo.TermInput(
@@ -1706,6 +1718,7 @@ def commit_blueprint(
         except HTTPException:
             conn.rollback()
             raise
+        _report_reserved_links(req.links)
         ingest_ref, onboarding_ref = start_member_load(conn, user, thesis_obj.id, set(added_sids))
         return CommitBlueprintOut(
             mode="single_card",
@@ -1803,6 +1816,7 @@ def commit_blueprint(
         conn.rollback()
         raise
 
+    _report_reserved_links(req.links)
     card_outs: list[CommitBlueprintCardOut] = []
     for t, added_sids, terms_count, not_added, _ in created_cards:
         ingest_ref, onboarding_ref = start_member_load(conn, user, t.id, set(added_sids))

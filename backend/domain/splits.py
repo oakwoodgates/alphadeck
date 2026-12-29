@@ -977,7 +977,7 @@ def step_near(
         tape = tapes.get(d)
         if not _readable(tape, d):
             readable = False
-            continue
+            continue  # quiet: returned as readable=False
         if abs(math.log(tape.step / kf)) <= TAPE_TOLERANCE:  # type: ignore[union-attr]
             return NearStep(d, readable)
     return NearStep(None, readable)

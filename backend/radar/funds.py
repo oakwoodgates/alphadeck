@@ -359,8 +359,8 @@ def parse_nasdaq_etf_symbols(text: str) -> set[str]:
     out: set[str] = set()
     for ln in lines[1:]:
         parts = [p.strip() for p in ln.split("|")]
-        if len(parts) != len(header):  # the trailing "File Creation Time: ..." line
-            continue
+        if len(parts) != len(header):
+            continue  # quiet: the trailing "File Creation Time" line, or a row whose columns cannot be told apart
         if parts[i_etf] != "Y" or parts[i_test] != "N":
             continue  # quiet: a stock or a test issue, not a listed ETF
         for i in sym_cols:

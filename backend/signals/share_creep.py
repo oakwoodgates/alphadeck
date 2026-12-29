@@ -71,7 +71,7 @@ def _points(rows: list[dict[str, Any]], metric_key: str) -> list[_P]:
             continue  # quiet: cannot happen, the table requires both columns
         v = float(val)
         if v <= 0:
-            continue
+            continue  # quiet: zero or less is not a share count
         out.append(
             _P(
                 period_end=pe,
@@ -127,7 +127,7 @@ def score(
     for key in _CONCEPT_LADDER:
         candidate = _trailing_chain(_points(rows, key), cfg.share_creep_window_quarters)
         if candidate is None:
-            continue
+            continue  # quiet: no unbroken run of quarters in this concept; the next is tried
         if not entry_signal_is_live(candidate[-1].filed, cfg.share_creep_liveness_days, asof):
             continue  # quiet: the series has gone dark: a stale concept asserts nothing about today
         chain, metric_key = candidate, key

@@ -300,7 +300,7 @@ def tape_findings(bars: Sequence[TapeBar]) -> list[Finding]:
             before = _segment(bars, cut, i - 1, -1, FLANK_BARS)
             after = _segment(bars, cut, partner, +1, FLANK_BARS)
             if not before or not after or len(before) + len(after) < MIN_LEVEL_BARS:
-                continue  # no outside level to compare against — not judged
+                continue  # quiet: too few bars outside to compare against, so not judged
             hit = _inverse_volume(inside, before + after, ranged=(inside, before, after))
             if hit is not None:
                 out.append(Finding(ISLAND, tuple(b.d for b in inside), hit[0]))
@@ -311,7 +311,7 @@ def tape_findings(bars: Sequence[TapeBar]) -> list[Finding]:
         before = _segment(bars, cut, i - 1, -1, FLANK_BARS)
         after = _segment(bars, cut, i, +1, FLANK_BARS)
         if len(before) < MIN_LEVEL_BARS or len(after) < MIN_LEVEL_BARS:
-            continue  # a level on each side, or no judgment
+            continue  # quiet: too few bars on a side to have a level, so not judged
         hit = _inverse_volume(after, before, ranged=(before, after))
         if hit is not None:
             out.append(Finding(CLIFF, (bars[i].d,), hit[0]))
@@ -504,7 +504,7 @@ def settle_flap(
         i = pos.get(d)
         c = newest[d].close if i is not None else None
         if c is None or c <= 0:
-            continue  # not stored in the read (outside every view's lookback), or no close to judge
+            continue  # quiet: no close in the read, so no reader sees a price there
         near = [newest[days[j]].close for j in (i - 1, i + 1) if 0 <= j < len(days)]  # type: ignore[operator]
         if not any(
             n is not None and n > 0 and abs(math.log(c / n)) < math.log(K_MIN) for n in near

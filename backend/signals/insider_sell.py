@@ -216,7 +216,7 @@ def score(
         c = [t for t in kept if lo <= t["valid_from"] <= candidate_anchor]
         c_usd = float(sum(float(t.get("usd") or 0) for t in c))
         if c_usd < cfg.insider_sell_min_usd:
-            continue
+            continue  # quiet: sales under the dollar floor; an older sale date may still anchor
         c_distinct = {t.get("insider_name") for t in c if t.get("insider_name")}
         # "clustered" is the load-bearing word — one big sale is the many-reasons case
         if len(c_distinct) < cfg.insider_sell_min_distinct:

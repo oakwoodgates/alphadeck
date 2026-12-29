@@ -143,7 +143,7 @@ def detect(
             continue  # quiet: this name has run (its own breakout), so it is a leader, not a laggard
         ret, sma, close = m["ret"], m["sma"], m["close"]
         if ret is None or ret >= threshold:
-            continue  # can't assess the lag, or not lagging the basket enough
+            continue  # quiet: no return to compare, or not lagging the basket enough
         if sma is None or close is None or close < sma:
             continue  # quiet: below its trend line; a tape too short to have one gets the short-history note (#4/#9)
         events.append(_event(sid, ret, med, threshold, sma, close, leader_date, cfg))

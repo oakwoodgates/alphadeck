@@ -115,7 +115,7 @@ def backfill_thesis(
             results.append(BackfillResult(m.ticker, m.security_id, error="not in tenant master"))
             continue  # quiet: the result carries the error and prints with the errored ones
         if sec.instrument_kind != InstrumentKind.ETF or not sec.ticker:
-            continue  # the backfill targets ETF sleeves only — other members aren't part of this run
+            continue  # quiet: only an ETF has a fund share count to sample
         if ticker is not None and sec.ticker.upper() != ticker.upper():
             continue  # quiet: left out by the operator's own --ticker
         res = BackfillResult(ticker=sec.ticker, security_id=sec.id)

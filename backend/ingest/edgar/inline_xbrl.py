@@ -212,7 +212,7 @@ def _date(s: str | None) -> date | None:
     try:
         return date.fromisoformat(s.strip()[:10])
     except ValueError:
-        return None
+        return None  # quiet: the context is kept undated; ``unread_cover_counts`` names a cover count on it
 
 
 def read_contexts(raw: str) -> dict[str, Context]:
@@ -257,10 +257,14 @@ def _number(shown: str, fmt: str) -> float | None:
 
 
 def read_facts(
-    raw: str, concepts: frozenset[str] | None, contexts: dict[str, Context] | None = None
+    raw: str,
+    concepts: frozenset[str] | None,
+    contexts: dict[str, Context] | None = None,
+    dropped: list[str] | None = None,
 ) -> list[InlineFact]:
     """The ``ix:nonFraction`` facts whose concept's local name is in ``concepts`` (None: every concept), in document
-    order, nested ones included. A fact whose context is not in the document is skipped."""
+    order, nested ones included. A fact whose context is not in the document, or whose tag never closes, is left
+    out; ``dropped`` takes one phrase for each."""
     ctx = read_contexts(raw) if contexts is None else contexts
     out: list[InlineFact] = []
     for m in _FACT_OPEN_RE.finditer(raw):
@@ -271,6 +275,8 @@ def read_facts(
         c = ctx.get(attrs.get("contextRef", ""))
         close = _FACT_CLOSE_RE.search(raw, m.end())
         if c is None or close is None:
+            if dropped is not None:
+                dropped.append("a tagged count whose context or end is not in the document")
             continue
         shown = re.sub(
             r"\s+", " ", html.unescape(_TAG_RE.sub("", raw[m.end() : close.start()]))
@@ -294,6 +300,16 @@ def read_facts(
                 decimals=_decimals(attrs.get("decimals")),
             )
         )
+    return out
+
+
+def unread_cover_counts(raw: str) -> list[str]:
+    """One phrase for each share count the cover tags that no cover reader can use: its context is not in the
+    document, or has no readable date. Nothing when every one reads."""
+    out: list[str] = []
+    for f in read_facts(raw, frozenset({COVER_CONCEPT}), dropped=out):
+        if f.context.instant is None and f.context.end is None:
+            out.append("a tagged count with no readable date")
     return out
 
 

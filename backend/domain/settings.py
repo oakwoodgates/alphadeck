@@ -967,7 +967,7 @@ def _is_loopback_host(host: str) -> bool:
     try:
         return ipaddress.ip_address(host).is_loopback
     except ValueError:
-        return False
+        return False  # quiet: a host name, not a loopback address
 
 
 def check_public_origin(value: str) -> str | None:

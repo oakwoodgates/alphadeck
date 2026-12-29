@@ -274,7 +274,7 @@ def _parse(raw: object) -> datetime | None:
     try:
         at = datetime.fromisoformat(str(raw))
     except (TypeError, ValueError):
-        return None
+        return None  # quiet: the next older finished run answers
     return at if at.tzinfo is not None else at.replace(tzinfo=timezone.utc)
 
 
@@ -352,7 +352,7 @@ def _reporter_losses() -> tuple[int, int, int]:
         return access_issues.reporter_losses()
     except Exception:  # noqa: BLE001
         _log.exception("admin issues: the refusal reporter's counts could not be read")
-        return (0, 0, 0)
+        return (0, 0, 0)  # quiet: three in-memory counters of a module sign-in already imported
 
 
 def _writer_fact() -> AdminIssueFactOut | None:

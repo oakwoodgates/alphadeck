@@ -967,6 +967,41 @@ describe("BlueprintWizard — single-card vs Playbook commit", () => {
     expect(screen.getByTestId("blueprint-cut-notes")).toHaveTextContent(/kept but not probed/);
   });
 
+  it("refuses a link named for a built-in one, says so, and takes it once renamed", async () => {
+    const user = userEvent.setup();
+    h.commitBlueprintMutateAsync.mockResolvedValue({ mode: "single_card", cards: [] });
+    render(
+      <QueryClientProvider client={new QueryClient()}>
+        <BlueprintWizard mode="create" onCreated={vi.fn()} onClose={vi.fn()} />
+      </QueryClientProvider>,
+    );
+    await user.type(screen.getByLabelText("Blueprint thesis name"), "Fuel");
+    await user.type(screen.getByLabelText("Blueprint thesis narrative"), "A narrative.");
+    await user.click(screen.getByRole("button", { name: /Generate Blueprint/i }));
+    const label = await screen.findByLabelText("Link label 1");
+    const said = /Context, ETFs and Bench are built-in links/i;
+    expect(screen.queryByText(said)).not.toBeInTheDocument();
+    const playbook = () => screen.getByRole("radio", { name: /Split into a Playbook/i });
+    expect(playbook()).toBeEnabled();
+
+    for (const name of ["context", "ETFS", " Bench "]) {
+      await user.clear(label);
+      await user.type(label, name);
+      expect(screen.getByText(said)).toBeInTheDocument();
+      expect(playbook()).toBeDisabled(); // one savable link is left
+    }
+    await user.click(screen.getByRole("button", { name: /Create & Start Discovery/i }));
+    await waitFor(() => expect(h.commitBlueprintMutateAsync).toHaveBeenCalledTimes(1));
+    const sent = () => h.commitBlueprintMutateAsync.mock.lastCall?.[0].links.map((l: { label: string }) => l.label);
+    expect(sent()).toEqual(["SMR Reactors"]);
+
+    await user.clear(label);
+    await user.type(label, "Benchmarks");
+    expect(screen.queryByText(said)).not.toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: /Create & Start Discovery/i }));
+    await waitFor(() => expect(sent()).toEqual(["Benchmarks", "SMR Reactors"]));
+  });
+
   it("Quick Create commits one bare card through commit-blueprint, never the old promote", async () => {
     const user = userEvent.setup();
     const onCreated = vi.fn();

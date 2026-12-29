@@ -835,10 +835,10 @@ def extract_annual_shares(
     dropped: list[str] | None = None,
 ) -> list[ExtractedFact]:
     """Companyfacts (or None) and the cleaned annual text -> the one shares_outstanding FLAG
-    candidate, or ``[]`` when the cover cannot be read. ``raw`` carries the inline XBRL;
+    candidate, or ``[]`` for an unreadable cover. ``raw`` carries the inline XBRL;
     ``notes_text`` is read for class economics, never a count; ``filed`` (default ``today``) bounds
     cover dates. The later-dated of cover and companyfacts wins; a cover count is checked against
-    the statements. ``dropped``: ``_detect_ads_ratio``.
+    the statements. ``dropped``: parts left out.
     """
     # primary (class-enumeration) instruction, then the secondary (direct-count) phrasing; the
     # primary short-circuits.
@@ -853,6 +853,8 @@ def extract_annual_shares(
         return (
             []
         )  # cue but no parseable count — the same fail-closed reason, never a looser pattern
+    if dropped is not None and raw is not None:
+        dropped.extend(ix.unread_cover_counts(raw))
     # FIRST number, NEVER a sum of printed numbers: a second number can be an ADS *subset* of the
     # first ("1,015,513,368 shares of common stock, including 17,371,450 ADSs"), so summing
     # overstates. (Deliberately NOT the 10-Q cover-class behavior: a different form with a different

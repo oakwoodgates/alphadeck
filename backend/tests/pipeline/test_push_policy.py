@@ -478,6 +478,28 @@ def test_a_digest_line_that_cannot_be_built_goes_to_the_failure_hook(
     assert seen == [("Nightly digest", reason)]
 
 
+def test_a_digest_sent_without_its_re_arm_history_goes_to_the_failure_hook(db, monkeypatch):
+    def boom(*a, **k):
+        raise RuntimeError("The Everything Exchange")
+
+    monkeypatch.setattr(push_policy, "ever_armed", boom)
+    _seed(db, (1410, 1422))
+    thesis = thesis_repo.get(db, _card(1422).thesis_id, workspace=WORKSPACE_ANY)
+    entry = push_policy.digest_entry(db, thesis, _card(1410), _card(1422), covered=False)
+    seen: list = []
+    cap = _Capture()
+    sent = push_policy.send_digest(
+        db,
+        cap,
+        [entry],
+        asof=date(2026, 10, 16),
+        timing="current",
+        on_failure=lambda message, why: seen.append((message, why)),
+    )
+    assert sent is not None and cap.digests == [sent]
+    assert seen == [("Nightly digest", "went out without its re-arm history (RuntimeError)")]
+
+
 def test_a_raising_digest_delivery_costs_nothing(db, monkeypatch, ops_issue_sink):
     nxt = _seed(db, (1404, 1416), (1410, 1422))
 
