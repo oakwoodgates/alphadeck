@@ -8814,7 +8814,7 @@
           "radar"
         ],
         "summary": "Spac Attach",
-        "description": "Add a radar name to a thesis basket \u2014 the operator's click, so ``operator_set`` (#10: the\nradar recommended, the operator decided). The member lands uncharacterized (role \"\u2014\", no\nsegment \u2014 the finalize rail characterizes it, item F), with ``surfaced_terms`` frozen from\nthe stored term matches (factual provenance, never client-supplied). Idempotent:\nalready-in-basket returns ``already`` and writes nothing. A company it ADDS has its data load started after\nthe commit exactly as any basket write's new name does (``start_member_load``): the fast-lane job or the\nonboarding queue, carried in ``ingest`` / ``onboarding``. Reversible via detach (#1). A company that would\nraise the distinct companies on the workspace's live cards past its cap answers 409 with a sentence naming the\ncount and the limit, and adds nothing (V2 W7c).",
+        "description": "Add a radar name to a thesis basket \u2014 the operator's click, so ``operator_set`` (#10: the\nradar recommended, the operator decided). The member lands uncharacterized (role \"\u2014\", no\nsegment \u2014 the finalize rail characterizes it, item F), with ``surfaced_terms`` frozen from\nthe stored term matches (factual provenance, never client-supplied). An exclusion of the name on this\ncard is cleared, as Build Studio's accept does. Idempotent:\nalready-in-basket returns ``already`` and writes nothing. A company it ADDS has its data load started after\nthe commit exactly as any basket write's new name does (``start_member_load``): the fast-lane job or the\nonboarding queue, carried in ``ingest`` / ``onboarding``. Reversible via detach (#1). A company that would\nraise the distinct companies on the workspace's live cards past its cap answers 409 with a sentence naming the\ncount and the limit, and adds nothing (V2 W7c).",
         "operationId": "spac_attach_radar_spac_attach_post",
         "requestBody": {
           "content": {
@@ -46681,6 +46681,11 @@
             "title": "Fund Unbound Count",
             "default": 0
           },
+          "fund_no_symbol_count": {
+            "type": "integer",
+            "title": "Fund No Symbol Count",
+            "default": 0
+          },
           "corpus_no_id_count": {
             "type": "integer",
             "title": "Corpus No Id Count",
@@ -46802,6 +46807,11 @@
           "grounding_attempted": {
             "type": "integer",
             "title": "Grounding Attempted",
+            "default": 0
+          },
+          "grounding_skipped_count": {
+            "type": "integer",
+            "title": "Grounding Skipped Count",
             "default": 0
           },
           "business_text_unread": {

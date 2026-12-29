@@ -21,6 +21,7 @@ import pytest
 from db.session import connect
 from domain.scopes import DATA_TENANT_ID
 from ingest import CacheMiss
+from ingest.edgar.client import RECURRING_CACHE_TTL_S
 from ingest.massive_reference import ShareOverview, TickerOverview
 from pipeline import vendor_share_check as vsc
 from pipeline import vendor_share_evidence as vse
@@ -490,7 +491,8 @@ def test_filings_only_apply_searches_the_stored_readings_and_reads_no_vendor(
     before = _counts(db)
     code, out = _main(cli, "--filings-only", "--apply")
     assert code == 0 and "FILINGS ONLY · APPLY (no vendor read)" in out
-    assert cli.built == [{"allow_live": True}]
+    # the recurring lane: a weekly sweep never takes a user's share of SEC's limit
+    assert cli.built == [{"allow_live": True, "cache_ttl_s": RECURRING_CACHE_TTL_S}]
     assert cli.edgar.phrases == ASKED
     assert "3 searched: 1 found, 2 not found; 2 not searched (the reason is stored)" in out
     after = _counts(db)
@@ -507,7 +509,8 @@ def test_filings_only_takes_the_sweeps_bounds(db, world, cli, monkeypatch):
         cli, "--filings-only", "--apply", "--no-live", "--tickers", "BIG,MID", "--limit", "1"
     )
     assert code == 0
-    assert cli.built == [{"allow_live": False}]  # --no-live: the cache only
+    # --no-live: the cache only
+    assert cli.built == [{"allow_live": False, "cache_ttl_s": RECURRING_CACHE_TTL_S}]
     assert cli.edgar.phrases == ["45,278,499"] and "1 wait for a later run" in out
     code, out = _main(cli, "--filings-only", "--apply", "--flagged")
     assert cli.edgar.phrases == ["45,278,499", "20,000,000"]  # the steward's queue only

@@ -41,6 +41,8 @@ def token_parts(monkeypatch):
         "basket": 1,
         "cards": ((1, "A", False, "h1"),),
         "term_mentions": (None, 0),
+        "call": (None, 0),
+        "edition_page": (None, 0),
         "stamps": (0, 0, 0),
         "stamp_map": {},
     }
@@ -49,6 +51,8 @@ def token_parts(monkeypatch):
     monkeypatch.setattr(cache_mod, "latest_basket_snapshot", lambda conn: parts["basket"])
     monkeypatch.setattr(cache_mod, "live_cards", lambda conn: parts["cards"])
     monkeypatch.setattr(cache_mod, "latest_term_mentions", lambda conn: parts["term_mentions"])
+    monkeypatch.setattr(cache_mod, "latest_call", lambda conn: parts["call"])
+    monkeypatch.setattr(cache_mod, "latest_edition_page", lambda conn: parts["edition_page"])
     monkeypatch.setattr(cache_mod, "stamp_fingerprint", lambda conn: parts["stamps"])
     monkeypatch.setattr(cache_mod, "stamp_map", lambda conn: dict(parts["stamp_map"]))
     monkeypatch.setattr(cache_mod, "benchmark_security_ids", lambda conn: frozenset())
@@ -112,6 +116,8 @@ def test_a_lookup_without_a_workspace_id_refuses(token_parts):
         lambda p: p.update(cards=((1, "A", True, "h1"),)),  # the meta index switch flipped
         lambda p: p.update(cards=((1, "A", False, "h2"),)),  # a term_set edit
         lambda p: p.update(term_mentions=("2026-06-02T10:00:00+00:00", 5)),  # a term_mentions run
+        lambda p: p.update(call=(9, 9)),  # a calls row written outside a cron run
+        lambda p: p.update(edition_page=(4, 4)),  # an edition page
         lambda p: p.update(stamps=(3, 3, 1), stamp_map={uuid.uuid4(): 3}),  # a company changed
     ],
 )
@@ -129,7 +135,13 @@ def test_each_token_part_moving_clears_the_whole_cache(token_parts, move):
 def test_the_production_token_reads_its_parts_in_two_levels(token_parts):
     assert cache_mod.generation_token(CONN) == cache_mod.Generation(
         hard=(token_parts["run"], token_parts["repair"]),
-        soft=(token_parts["basket"], token_parts["cards"], token_parts["term_mentions"]),
+        soft=(
+            token_parts["basket"],
+            token_parts["cards"],
+            token_parts["term_mentions"],
+            token_parts["call"],
+            token_parts["edition_page"],
+        ),
         stamps=token_parts["stamps"],
     )
 

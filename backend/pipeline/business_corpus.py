@@ -52,6 +52,8 @@ class CorpusRunResult:
     days_read: int = 0
     days_no_index: int = 0
     days_not_cached: int = 0
+    ciks_not_listed: int = 0  # --daily: filers with no company-list entry, never extracted
+    names_cut: int = 0  # listed names left out by --max-names
     no_embedder: bool = False  # --embed-only with no embedding provider set: nothing was tried
     errors: list[str] = field(default_factory=list)
     # filings passed over for an unreadable date when a profile's filing was chosen; never an error
@@ -82,6 +84,8 @@ class CorpusRunResult:
                 f"index days: {self.days_read} read, {self.days_no_index} with none posted, "
                 f"{self.days_not_cached} not cached"
             )
+            parts.append(f"{self.ciks_not_listed} filers with no company-list entry")
+            parts.append(f"{self.names_cut} names cut by --max-names")
         if self.no_embedder:
             parts.append("no embedding provider set: nothing embedded")
         if self.errors:
@@ -325,6 +329,7 @@ def run_corpus_ingest(
         target_day = until or market_today()
         daily_ciks = _collect_daily_ciks(client, until=target_day, days=days, result=result)
         cik_to_sid = master.ids_for_ciks(conn, daily_ciks, tenant_id=DATA_TENANT_ID)
+        result.ciks_not_listed = len(daily_ciks) - len(cik_to_sid)
     else:
         cik_to_sid = master.all_cik_primary_ids(conn, tenant_id=DATA_TENANT_ID)
 
@@ -333,6 +338,7 @@ def run_corpus_ingest(
 
     items = sorted(cik_to_sid.items())
     if max_names is not None and max_names >= 0:
+        result.names_cut = max(0, len(items) - max_names)
         items = items[:max_names]
 
     for cik, sid in items:

@@ -68,7 +68,7 @@ bar and the operator's rulings. This is a live procedure, not a pytest.
 - `capped_terms` do not void a run (the fixture's capped-terms ruling): list them with the score. A miss on a run
   with capped terms is investigated against those terms first.
 - Reported, not retried (a retry does not change them): `corpus_hits` (0 while the business corpus is empty), the
-  `*_unbound_count`s, `corpus_no_id_count`,
+  `*_unbound_count`s, `fund_no_symbol_count`, `grounding_skipped_count`, `corpus_no_id_count`,
   `etf_nameless_count`, `tail_unparsed_count`, `enrich_skipped_count`, `enrich_fetched` of `enrich_attempted` and `grounded_count` of `grounding_attempted`. Rule each out on a miss.
 - The report states the `job_id`, pages ok of attempted, `capped_terms`, `failed_nets`, `tail_sweep_status`, the count
   recalled of `ANSWER` and the canary result, all from the file.

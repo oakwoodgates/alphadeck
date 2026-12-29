@@ -4031,7 +4031,8 @@ export interface paths {
          * @description Add a radar name to a thesis basket — the operator's click, so ``operator_set`` (#10: the
          *     radar recommended, the operator decided). The member lands uncharacterized (role "—", no
          *     segment — the finalize rail characterizes it, item F), with ``surfaced_terms`` frozen from
-         *     the stored term matches (factual provenance, never client-supplied). Idempotent:
+         *     the stored term matches (factual provenance, never client-supplied). An exclusion of the name on this
+         *     card is cleared, as Build Studio's accept does. Idempotent:
          *     already-in-basket returns ``already`` and writes nothing. A company it ADDS has its data load started after
          *     the commit exactly as any basket write's new name does (``start_member_load``): the fast-lane job or the
          *     onboarding queue, carried in ``ingest`` / ``onboarding``. Reversible via detach (#1). A company that would
@@ -20420,6 +20421,11 @@ export interface components {
              */
             fund_unbound_count: number;
             /**
+             * Fund No Symbol Count
+             * @default 0
+             */
+            fund_no_symbol_count: number;
+            /**
              * Corpus No Id Count
              * @default 0
              */
@@ -20496,6 +20502,11 @@ export interface components {
              * @default 0
              */
             grounding_attempted: number;
+            /**
+             * Grounding Skipped Count
+             * @default 0
+             */
+            grounding_skipped_count: number;
             /**
              * Business Text Unread
              * @default 0

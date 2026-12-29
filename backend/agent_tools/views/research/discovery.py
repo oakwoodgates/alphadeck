@@ -78,7 +78,7 @@ UNRESOLVED_KEYS = (
     "tail_sweep_listing",
     "tail_sweep_line",
 )
-# the report as the default reply carries it: every count and list but the unread tail-sweep lines
+# the report as the default reply carries it: every count and list but the tail-sweep's own lines
 # and the names whose company details were not read or not asked for (section=report)
 REPORT_KEYS = (
     "tier1_count",
@@ -96,6 +96,7 @@ REPORT_KEYS = (
     "efts_unbound_count",
     "spac_unbound_count",
     "fund_unbound_count",
+    "fund_no_symbol_count",
     "corpus_no_id_count",
     "etf_nameless_count",
     "corpus_hits",
@@ -104,14 +105,24 @@ REPORT_KEYS = (
     "fund_hits",
     "tail_sweep_status",
     "tail_unparsed_count",
+    "tail_unbulleted_count",
+    "tail_left_out_count",
     "grounding_attempted",
+    "grounding_skipped_count",
     "grounded_count",
+    "business_text_unread",
     "enriched_count",
     "enrich_attempted",
     "enrich_fetched",
     "enrich_skipped_count",
 )
-FULL_REPORT_KEYS = REPORT_KEYS + ("tail_unparsed_lines", "enrich_unread", "enrich_skipped")
+FULL_REPORT_KEYS = REPORT_KEYS + (
+    "tail_unparsed_lines",
+    "tail_unbulleted_lines",
+    "tail_left_out_lines",
+    "enrich_unread",
+    "enrich_skipped",
+)
 TERM_KEYS = ("term", "tier", "scope_segment", "authored_by", "source")
 
 RUNS_SHOWN = 5

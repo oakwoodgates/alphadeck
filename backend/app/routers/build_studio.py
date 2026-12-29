@@ -1077,7 +1077,9 @@ def _enrich_candidates(
             flag = flag_for.get(sid) if sid is not None else None
             if flag is not None and (sh_row is not None or close is not None):
                 cap_gap = ("flagged", cap_words("flagged", flag))
-            elif cell.gap is not None and (sh_row is not None or close is not None):
+            elif cell.gap == "withheld" or (
+                cell.gap is not None and (sh_row is not None or close is not None)
+            ):
                 cap_gap = (cell.gap, cap_words(cell.gap, cell.note))
             else:
                 cap_gap = None
@@ -3263,7 +3265,8 @@ def load_saved_run(
             evidence_json: dict[str, Any] = {
                 "matched_signal_terms": matched_signal_terms,
                 "matched_broad_terms": matched_broad_terms,
-                "grounded": True,
+                # a v1 row's prose and off-thesis verdict were written by the model alone
+                "grounded": bool(fit_summary) or off_thesis,
                 "loaded_from_run": run_id,
                 "sub_tier": sub_tier,
             }

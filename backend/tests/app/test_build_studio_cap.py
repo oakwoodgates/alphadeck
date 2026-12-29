@@ -12,6 +12,7 @@ import pytest
 from app.routers import build_studio
 from domain.splits import STATUS_CONFIRMED, ListedSplit
 from domain.trading_days import is_scheduled_day
+from platform_values import steward
 from platform_values.market_cap import cap_of
 
 CLOSE_DAY = date(2026, 11, 27)
@@ -106,7 +107,9 @@ def test_the_20_day_dollar_volume_is_the_volume_regime_member_s(db, security_id)
     assert read["adv_20d_usd"] == 10_000.0 and read["adv_20d_note"] is None
 
 
-def _inbox_row(db, security_id, monkeypatch, flag: str | None):
+def _inbox_row(
+    db, security_id, monkeypatch, flag: str | None, *, priced: bool = True, withhold: bool = False
+):
     """One Inbox candidate with a $50B cap on file, read through ``_enrich_candidates`` with ``flag`` as its price
     data flags' reason (``price_flag_reasons`` stubbed: the flag rules are tested where they live).
     """
@@ -126,13 +129,25 @@ def _inbox_row(db, security_id, monkeypatch, flag: str | None):
         shares=10_000_000_000,
         source="annual-cover",
         source_ref="https://sec.gov/10k",
-        event_date=date(2025, 12, 31),
+        # a count is withheld only past the age limit
+        event_date=asof - timedelta(days=700) if withhold else date(2025, 12, 31),
         ratified_by="operator",
     )
     # the session before today's: a bar dated a market holiday is no price
     session = next(d for n in range(1, 10) if is_scheduled_day(d := asof - timedelta(days=n)))
-    _bar(db, security_id, session, 5.0, 1_000_000.0)
+    if priced:
+        _bar(db, security_id, session, 5.0, 1_000_000.0)
     db.commit()
+    if withhold:
+        steward.stale_decide(
+            db,
+            security_id,
+            action="withhold",
+            reason="deregistered",
+            note="too old",
+            by="s@q.test",
+        )
+        db.commit()
     flags = {security_id: flag} if flag is not None else {}
     monkeypatch.setattr(build_studio, "price_flag_reasons", lambda *a, **k: dict(flags))
     thesis = Thesis(id=uuid.uuid4(), tenant_id=DEFAULT_TENANT_ID, name="t", narrative="n")
@@ -157,6 +172,15 @@ def _inbox_row(db, security_id, monkeypatch, flag: str | None):
     )
     (row,) = build_studio._enrich_candidates(db, thesis, [cand], asof=asof)
     return row
+
+
+@pytest.mark.parametrize("priced", [True, False])
+def test_a_withheld_share_count_says_so_with_or_without_a_price(
+    db, security_id, monkeypatch, priced
+):
+    row = _inbox_row(db, security_id, monkeypatch, None, priced=priced, withhold=True)
+    assert row.market_cap_usd is None and row.market_cap_gap == "withheld"
+    assert "the steward withheld it" in row.market_cap_note
 
 
 def test_a_stated_large_cap_sits_in_1b(db, security_id, monkeypatch):

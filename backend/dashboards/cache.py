@@ -119,6 +119,24 @@ def latest_term_mentions(conn: psycopg.Connection) -> tuple[Any, int]:
     return (row["m"], int(row["n"])) if row else (None, 0)
 
 
+def latest_call(conn: psycopg.Connection) -> tuple[Any, int]:
+    """``(max(seq), count(*))`` over ``calls``: a row written outside a cron run (a hand backfill, one card's
+    call) shows on the pages that read the record."""
+    with conn.cursor() as cur:
+        cur.execute("SELECT max(seq) AS m, count(*) AS n FROM calls")
+        row = cur.fetchone()
+    return (row["m"], int(row["n"])) if row else (None, 0)
+
+
+def latest_edition_page(conn: psycopg.Connection) -> tuple[Any, int]:
+    """``(max(seq), count(*))`` over ``edition_call``: the editions job writes its pages after the cron run
+    that would otherwise clear the cache."""
+    with conn.cursor() as cur:
+        cur.execute("SELECT max(seq) AS m, count(*) AS n FROM edition_call")
+        row = cur.fetchone()
+    return (row["m"], int(row["n"])) if row else (None, 0)
+
+
 def benchmark_security_ids(conn: psycopg.Connection) -> frozenset[UUID]:
     """The benchmark securities' ids (``signals.display.relative_strength.BENCHMARKS``, resolved by ticker in
     the DATA tenant the way ``PointInTimeData.benchmark_prices`` resolves them). Every company's relative
@@ -135,10 +153,9 @@ def benchmark_security_ids(conn: psycopg.Connection) -> frozenset[UUID]:
 
 class Generation(NamedTuple):
     """The generation token. ``hard`` (newest cron run, newest data repair) clears page entries and
-    every piece. ``soft`` (newest basket snapshot, live cards, newest term mentions) clears page
+    every piece. ``soft`` (newest snapshot, live cards, term mentions, call, edition page) clears page
     entries only. ``stamps`` (``db.change_stamp`` fingerprint) clears page entries and the pieces of
-    the companies whose stamp changed, every piece when one is a benchmark. ``None`` = no stamp
-    read.
+    the companies whose stamp changed, every piece when one is a benchmark. ``None`` = no stamp read.
     """
 
     hard: Hashable
@@ -149,7 +166,13 @@ class Generation(NamedTuple):
 def generation_token(conn: psycopg.Connection) -> Generation:
     return Generation(
         hard=(latest_run_identity(), latest_repair(conn)),
-        soft=(latest_basket_snapshot(conn), live_cards(conn), latest_term_mentions(conn)),
+        soft=(
+            latest_basket_snapshot(conn),
+            live_cards(conn),
+            latest_term_mentions(conn),
+            latest_call(conn),
+            latest_edition_page(conn),
+        ),
         stamps=stamp_fingerprint(conn),
     )
 

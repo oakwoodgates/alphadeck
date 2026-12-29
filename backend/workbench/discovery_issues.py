@@ -111,6 +111,9 @@ def build_studio_gaps(report: Any) -> list[str]:
     )
     if attempted > grounded:
         parts.append(f"grounding {grounded} of {attempted} (a model batch failed or was cut off)")
+    past_limit = _n(getattr(report, "grounding_skipped_count", 0))
+    if past_limit:
+        parts.append(f"{_plural(past_limit, 'name', 'names')} past the grounding limit")
     no_text = _n(getattr(report, "business_text_unread", 0))
     if no_text:
         parts.append(f"business text not read for {_plural(no_text, 'name', 'names')}")
