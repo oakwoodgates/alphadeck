@@ -8,6 +8,7 @@ import pytest
 from ingest.edgar.nport import (
     fetch_nport,
     latest_nport_accession,
+    latest_nport_holdings,
     nport_doc_url,
     parse_nport_holdings,
 )
@@ -218,3 +219,103 @@ def test_a_filing_with_no_readable_date_is_no_candidate_and_is_reported():
     )
     assert ref is not None and ref.filed < whole.filed
     assert whole.accession in {s.accession for s in tally}
+
+
+# --- the holdings in force: newest report period first -------------------------------------------------------
+
+
+class _Filings:
+    """A made-up series: ``(accession, form, filed, period)`` rows, newest listed first. A ``None`` period is
+    left out of the document; ``"broken"`` serves a document that is not XML. ``read`` lists what was fetched.
+    """
+
+    def __init__(self, *rows: tuple[str, str, str, str | None], series: str = "S1") -> None:
+        self.rows = {r[0]: r for r in rows}
+        self.series = series
+        self.read: list[str] = []
+
+    def get_text(self, url: str, cache_key: str) -> str:
+        if cache_key.startswith("browse-nport/"):
+            entries = "".join(
+                f"<entry><content><accession-number>{acc}</accession-number>"
+                f"<filing-date>{filed}</filing-date><filing-type>{form}</filing-type>"
+                f"<filing-href>https://www.sec.gov/Archives/edgar/data/5000/{acc}/i.htm</filing-href>"
+                "</content></entry>"
+                for acc, form, filed, _ in self.rows.values()
+            )
+            return f'<feed xmlns="http://www.w3.org/2005/Atom">{entries}</feed>'
+        accession = cache_key.split("/")[1]
+        self.read.append(accession)
+        period = self.rows[accession][3]
+        if period == "broken":
+            return "<not xml"
+        stated = f"<repPdDate>{period}</repPdDate>" if period else ""
+        return (
+            '<edgarSubmission xmlns="http://www.sec.gov/edgar/nport"><formData><genInfo>'
+            f"<seriesId>{self.series}</seriesId>{stated}</genInfo></formData></edgarSubmission>"
+        )
+
+
+Q1 = ("q1", "NPORT-P", "2026-05-28", "2026-03-31")
+Q2 = ("q2", "NPORT-P", "2026-08-28", "2026-06-30")
+
+
+def _pick(client: _Filings, **kw):
+    passed: list[str] = []
+    found = latest_nport_holdings(client, "S1", passed_over=passed, **kw)  # type: ignore[arg-type]
+    return (found[0].accession if found else None), passed
+
+
+@pytest.mark.parametrize("filed", ["2026-09-15", "2026-08-28"])
+def test_a_late_amendment_to_an_older_quarter_never_replaces_newer_holdings(filed):
+    assert _pick(_Filings(("late", "NPORT-P/A", filed, "2026-03-31"), Q2, Q1)) == ("q2", [])
+
+
+def test_the_newest_filing_of_the_newest_period_wins():
+    fix = ("fix", "NPORT-P/A", "2026-09-15", "2026-06-30")
+    assert _pick(_Filings(fix, Q2, Q1)) == ("fix", [])
+    same_day = ("fix", "NPORT-P/A", "2026-08-28", "2026-06-30")
+    assert _pick(_Filings(Q2, same_day, Q1)) == ("fix", [])
+
+
+def test_the_read_stops_where_no_filing_can_report_a_newer_period():
+    """A filing cannot report a period that had not ended when it was filed, so one filed on or before the best
+    period's end is never fetched."""
+    plain = _Filings(Q2, Q1)
+    assert _pick(plain)[0] == "q2" and plain.read == ["q2"]
+    late = _Filings(("late", "NPORT-P/A", "2026-09-15", "2026-03-31"), Q2, Q1)
+    assert _pick(late)[0] == "q2" and late.read == ["late", "q2"]
+    on_the_day = _Filings(Q2, ("edge", "NPORT-P", "2026-06-30", "2026-03-31"))
+    assert _pick(on_the_day)[0] == "q2" and on_the_day.read == ["q2"]
+    day_after = _Filings(Q2, ("edge", "NPORT-P", "2026-07-01", "2026-03-31"))
+    assert _pick(day_after)[0] == "q2" and day_after.read == ["q2", "edge"]
+
+
+def test_asof_hides_a_filing_not_yet_public():
+    client = _Filings(Q2, Q1)
+    assert _pick(client, asof=date(2026, 8, 27)) == ("q1", []) and client.read == ["q1"]
+
+
+def test_with_no_readable_period_the_newest_filed_is_used_and_said():
+    none = _Filings((*Q2[:3], None), (*Q1[:3], None))
+    said = "states no usable report period"
+    assert _pick(none) == ("q2", [f"N-PORT q2 {said}", f"N-PORT q1 {said}"])
+
+
+def test_a_period_after_its_own_filing_is_no_period():
+    """A misprinted future period would beat every real one and stop the read."""
+    odd = _Filings((*Q2[:3], "2062-06-30"), Q1)
+    assert _pick(odd) == ("q1", ["N-PORT q2 states no usable report period"])
+
+
+def test_an_unusable_document_is_passed_over_and_named():
+    assert _pick(_Filings((*Q2[:3], "broken"), Q1)) == ("q1", ["N-PORT q2 could not be read"])
+    other = _Filings(Q1, series="S2")
+    assert _pick(other) == (None, ["N-PORT q1 is for another fund series"])
+    assert _pick(_Filings()) == (None, [])
+
+
+def test_a_source_that_is_down_is_not_asked_for_every_filing():
+    down = _Filings(*((f"f{i}", "NPORT-P", f"2026-0{9 - i}-01", "broken") for i in range(6)))
+    accession, passed = _pick(down)
+    assert accession is None and down.read == ["f0", "f1", "f2"] and len(passed) == 3

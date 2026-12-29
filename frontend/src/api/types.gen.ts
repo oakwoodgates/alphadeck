@@ -11389,7 +11389,7 @@ export interface components {
          * BuildRunCandidateOut
          * @description One row of a saved Build Studio run as recorded; the Inbox may have moved it since. ``sub_tier`` and
          *     ``cik`` are ``None`` on an unresolved row (``cik`` also on older runs); ``quote`` only on a business-text
-         *     hit; ``tail_sweep_line`` only on a tail-sweep line discovery could not read or that had no bullet.
+         *     hit; ``tail_sweep_line`` only for a tail-sweep line that was unread, had no bullet or joined another row.
          */
         BuildRunCandidateOut: {
             /** Security Id */

@@ -296,3 +296,112 @@ def test_a_tables_header_decides_the_symbol():
     assert _loose(head + "\n| Beta Bio | ZZX | BTAB | x |")[0].unread
     (e,) = _loose("| Ticker | Company |\n|---|---|\n| ACMB | Acme Bio |")
     assert (e.name, e.ticker) == ("Acme Bio", "ACMB")
+
+
+# --- a line that names several companies --------------------------------------------------------------------
+
+
+def _read(text):
+    """Every entry of a reply, bullets first, as ``(name, ticker or listing, role)``."""
+    entries = _parse_tail_sweep_lines(text)[0]
+    entries += _parse_unbulleted_lines(text, [e.ticker for e in entries if e.ticker])
+    return [(e.name, e.ticker or e.listing, e.role) for e in entries]
+
+
+ABC = [
+    ("Acme Bio", "ACMB", "widgets"),
+    ("Beta Bio", "BETB", "widgets"),
+    ("Gamma", "GMMB", "widgets"),
+]
+AB = ABC[:2]
+
+
+@pytest.mark.parametrize(
+    "line, before, expected",
+    [
+        # ``before`` is the symbol the line gave when it made one entry; it must still be read
+        ("- Acme Bio (ACMB), Beta Bio (BETB) and Gamma (GMMB) — widgets", "GMMB", ABC),
+        ("Acme Bio (ACMB), Beta Bio (BETB) and Gamma (GMMB) — widgets", "ACMB", ABC),
+        ("- Acme Bio (ACMB); Beta Bio (BETB) — widgets", "BETB", AB),
+        ("- Acme Bio (ACMB) & Beta Bio (BETB): widgets", "BETB", AB),
+        ("- Acme Bio (ACMB) / Beta Bio (NASDAQ: BETB) — widgets", "BETB", AB),
+        ("Acme Bio (ACMB) and Beta Bio (BETB) — widgets", "BETB", AB),
+        ("- Acme Bio (ACMB) (ADR), and Beta Bio (BETB) (ADR) — widgets", "BETB", AB),
+        ("| Acme Bio (ACMB), Beta Bio (BETB) | widgets |", None, AB),
+        ("| 1 | Acme Bio (ACMB) and Beta Bio (BETB) | widgets |", None, AB),
+        (
+            "- Acme Bio (ACMB), Beta Bio (TSX: ABQ), Gamma (NO US TICKER) — widgets",
+            "NO US TICKER",
+            [ABC[0], ("Beta Bio", "TSX: ABQ", "widgets"), ("Gamma", "NO US TICKER", "widgets")],
+        ),
+        (
+            "- Acme Bio (ACMB) — widgets; Beta Bio (BETB) — gadgets",
+            "ACMB",
+            [ABC[0], ("Beta Bio", "BETB", "gadgets")],
+        ),
+        (
+            "Acme Bio (ACMB) — widgets; and Beta Bio (TSX: ABQ) — gadgets",
+            "ACMB",
+            [ABC[0], ("Beta Bio", "TSX: ABQ", "gadgets")],
+        ),
+        (
+            "- Acme Bio (ACMB), Beta (UK) Ltd (BETB) — widgets",
+            "BETB",
+            [ABC[0], ("Beta (UK) Ltd", "BETB", "widgets")],
+        ),
+        # no role on a line with no bullet: the first binds as before, the other is evidence only
+        (
+            "Acme Bio (ACMB), Beta Bio (BETB)",
+            "ACMB",
+            [("Acme Bio", "ACMB", "Beta Bio"), ("Beta Bio", "BETB", None)],
+        ),
+    ],
+)
+def test_every_company_a_line_names_is_an_entry(line, before, expected):
+    read = _read(line)
+    assert read == expected
+    assert before is None or before in [symbol for _, symbol, _ in read]
+
+
+def test_a_second_company_on_a_line_with_no_role_never_binds():
+    first, second = _loose("Acme Bio (ACMB), Beta Bio (BETB)")
+    assert first.ticker == "ACMB"
+    assert (second.ticker, second.listing) == (None, "BETB")
+
+
+@pytest.mark.parametrize(
+    "line, name, symbol",
+    [
+        ("- Acme (AIQ), Inc. (ACMB) — x", "Acme (AIQ), Inc.", "ACMB"),
+        ("- Acme Bio (ACMB), Class B (ACMC) — x", "Acme Bio (ACMB), Class B", "ACMC"),
+        ("- Acme Bio (ACMB) / ADR (ACMY) — x", "Acme Bio (ACMB) / ADR", "ACMY"),
+        ("- Acme Bio (ACMB), Foreign Line (ADR) — x", "Acme Bio , Foreign Line", "ACMB"),
+        ("- Acme Bio (ACMB) — a partner of Beta Bio (BETB)", "Acme Bio", "ACMB"),
+        ("- Acme Bio (ACMB) — widgets; supplies Beta Bio (BETB) — gadgets", "Acme Bio", "ACMB"),
+        ("- Acme Bio (ACMB) — widgets; Beta Bio (BETB) buys them", "Acme Bio", "ACMB"),
+        # the known limits: one symbol list for several names
+        ("- Acme and Beta (ACMB, BETB) — x", "Acme and Beta", "BETB: ACMB"),
+        ("- Acme and Beta (ACMB / BETB) — x", "Acme and Beta", "ACMB"),
+        ("- Acme Bio (ACMB) (ACMBF) — x", "Acme Bio (ACMB)", "ACMBF"),
+    ],
+)
+def test_one_companys_line_is_not_split(line, name, symbol):
+    e, _ = _one(line)
+    assert (e.name, e.ticker or e.listing) == (name, symbol)
+
+
+def test_a_repeated_ticker_is_one_entry_with_both_roles():
+    (e,), _ = _parse_tail_sweep_lines("- Acme Bio (ACMB) — one\n- Acme (ACMB) — two")
+    assert (e.name, e.role) == ("Acme Bio", "one; two")
+    (e,) = _loose("Acme Bio (ACMB) — one\nAcme (ACMB) — two")
+    assert (e.name, e.role) == ("Acme Bio", "one; two")
+
+
+def test_one_name_with_no_ticker_keeps_the_text_of_every_line():
+    (e,), _ = _parse_tail_sweep_lines(
+        "- Acme Bio (TSX: ABQ) — one\n- acme bio (ASX: ABZ) — two\n- Acme Bio (PRIVATE) — one"
+    )
+    assert (e.listing, e.role) == ("TSX: ABQ; ASX: ABZ; PRIVATE", "one; two")
+    (e,) = _loose("Acme Bio (TSX: ABQ) — one\nAcme Bio (ASX: ABZ) — two")
+    assert (e.listing, e.role) == ("TSX: ABQ; ASX: ABZ", "one; two")
+    assert e.line == "Acme Bio (TSX: ABQ) — one / Acme Bio (ASX: ABZ) — two"
