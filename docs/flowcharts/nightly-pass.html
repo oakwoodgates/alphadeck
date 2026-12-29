@@ -13,9 +13,9 @@
 window.FLOWCHART_DATA = {
   verified: {
     date: "2026-12-29",
-    fingerprint: "9599a7ad672aca72",
+    fingerprint: "d1d108e745c1fad8",
     files: {
-      "backend/app/routers/admin.py": "152f878b9305",
+      "backend/app/routers/admin.py": "60d23bd662ca",
       "backend/app/routers/admin_issues.py": "ed5806d79c6b",
       "backend/db/change_stamp.py": "d255a169cd92",
       "backend/db/housekeeping.py": "341323abf3ed",
@@ -25,27 +25,27 @@ window.FLOWCHART_DATA = {
       "backend/ingest/edgar/client.py": "295e18489286",
       "backend/ingest/prices/gap_fill.py": "1684c477470b",
       "backend/notify/__init__.py": "4cbdd060d400",
-      "backend/notify/page.py": "079021d91c0c",
+      "backend/notify/page.py": "e6d2b30c232e",
       "backend/pipeline/audit_submissions.py": "b31d9b347f58",
       "backend/pipeline/backup.py": "5b706e94b410",
-      "backend/pipeline/bounded_pass.py": "a0243eb211b9",
+      "backend/pipeline/bounded_pass.py": "8b9989c156f4",
       "backend/pipeline/call_for_thesis.py": "51e2e51e173d",
-      "backend/pipeline/cron_run_log.py": "647e7171779e",
+      "backend/pipeline/cron_run_log.py": "c939c640b3d0",
       "backend/pipeline/cron_steps.py": "591582756d54",
-      "backend/pipeline/daily.py": "b3460ba3df4b",
+      "backend/pipeline/daily.py": "83516a9d7487",
       "backend/pipeline/daily_job.py": "d428a1e584e0",
       "backend/pipeline/detect_splits.py": "c18ae3816417",
       "backend/pipeline/edgar_coverage.py": "c97aa05a3232",
       "backend/pipeline/flag_inputs.py": "f0bab71aeb18",
       "backend/pipeline/fund_shares_ahead.py": "a7ea737a2e5e",
-      "backend/pipeline/ingest_benchmarks.py": "b042be1fc678",
+      "backend/pipeline/ingest_benchmarks.py": "eea7fd8a02b6",
       "backend/pipeline/ingest_fundamentals.py": "cb647e90f6b4",
-      "backend/pipeline/ingest_skips.py": "922058d8a1bd",
-      "backend/pipeline/ingest_thesis.py": "a89910e81758",
+      "backend/pipeline/ingest_skips.py": "8b8786b48956",
+      "backend/pipeline/ingest_thesis.py": "8dc50919d2ec",
       "backend/pipeline/insider_amendment_scan.py": "5817926fc90d",
       "backend/pipeline/insider_hold_scan.py": "d8fdc53d907d",
       "backend/pipeline/massive_evidence.py": "592e938bb2dd",
-      "backend/pipeline/missing_closes.py": "586849719a41",
+      "backend/pipeline/missing_closes.py": "7121e5d6ac3f",
       "backend/pipeline/nightly_extraction.py": "ed2ab006e6e3",
       "backend/pipeline/nightly_issues.py": "bdb9d025a11f",
       "backend/pipeline/onboard_retry.py": "925727fb59a4",
@@ -54,26 +54,26 @@ window.FLOWCHART_DATA = {
       "backend/pipeline/price_feed.py": "f5464810e3da",
       "backend/pipeline/push_policy.py": "f086780cc6d3",
       "backend/pipeline/rename_probe.py": "8a1fef44a48f",
-      "backend/pipeline/run_lock.py": "3f6c82b1e482",
+      "backend/pipeline/run_lock.py": "84722781ea31",
       "backend/pipeline/schedule.py": "1ca2d566d1c5",
       "backend/pipeline/self_audit.py": "4356ef4c75a3",
       "backend/pipeline/share_audit.py": "315d2c633eeb",
       "backend/pipeline/split_basis.py": "55b14068dd31",
       "backend/pipeline/split_jumps.py": "57ab8ed084f0",
       "backend/pipeline/successor_cik.py": "1e3d818a175d",
-      "backend/pipeline/tape_crosscheck.py": "7aa8aa2242d6",
+      "backend/pipeline/tape_crosscheck.py": "7988332f49eb",
       "backend/pipeline/tape_health.py": "e99bd2035003",
       "backend/pipeline/term_mentions.py": "5cc8064343ef",
       "backend/pipeline/vendor_share_check.py": "f49eb03947db",
       "backend/pipeline/vendor_share_evidence.py": "08a665f1b1fa",
-      "backend/pipeline/walk_memo.py": "68f6029e0fc7",
+      "backend/pipeline/walk_memo.py": "3d1afc1161ef",
       "backend/pipeline/warm_dashboards.py": "df218693e589",
       "backend/radar/funds.py": "fa0f50e4a142",
       "backend/radar/shell_sweep.py": "ae1f64efd47e",
       "backend/radar/spac.py": "5b7f376bfe1f",
       "backend/repositories/calls_repo.py": "a3398772b0b6",
       "backend/repositories/thesis_repo.py": "3607d6258681",
-      "backend/scripts/daily_cron.sh": "e54017ba0193",
+      "backend/scripts/daily_cron.sh": "17988a66ad6f",
     }
   },
   meta: {
@@ -365,7 +365,7 @@ window.FLOWCHART_DATA = {
       sub: "exit 0 · 2 · 4 · 75",
       summary: "A refusal (2), a non-session sidecar run (4), a catch-up no-op (0) or a held lock (75): no artifact, no call row, no page.",
       details: [
-        "The sidecar reads 4 as nothing recorded (no ping, no retry, no page) and 75 like any failure (one retry, then a page)."
+        "The sidecar reads 4 as nothing recorded (no ping, no retry, no page) and 75 (another pass held the run lock) as a night that did not run: one retry, then a page headed DID NOT RUN, or FAILED when one of the two tries did fail."
       ],
       invariants: [],
       code: ["backend/pipeline/run_lock.py::EXIT_ALREADY_RUNNING", "backend/pipeline/daily.py::EXIT_NOT_A_SESSION"]
@@ -1039,7 +1039,7 @@ window.FLOWCHART_DATA = {
       kicker: "PASSENGER · LIVE ONLY",
       title: "SPAC Radar",
       sub: "run_spac_radar",
-      summary: "Scans the last 3 days of SEC daily indexes for SPAC events.",
+      summary: "Scans the SEC daily indexes of the last three market sessions for SPAC events.",
       details: [
         "A shell newly announced that matches a thesis sends an announced-only page to that card's own workspace.",
         "Own connection and client, outside the per-thesis freeze counters; fail-open. Detail: the `daily-index` chart."
@@ -1058,7 +1058,7 @@ window.FLOWCHART_DATA = {
       kicker: "PASSENGER · LIVE ONLY",
       title: "Fund Launch Radar",
       sub: "run_fund_radar",
-      summary: "The same shape over fund launches, the last 3 days.",
+      summary: "The same shape over fund launches, the last three market sessions.",
       details: ["Display only: it never fires, arms or grades anything. Fail-open. Detail: the `daily-index` chart."],
       invariants: [],
       code: ["backend/radar/funds.py::run_fund_radar"]
@@ -1185,7 +1185,7 @@ window.FLOWCHART_DATA = {
       summary: "0: the heartbeat pings when this is the last expected night. 3: it pings and pages nothing (the pass's own health page already named the errored theses), then one `--catch-up --retry-partial --late-ok` after `RETRY_DELAY_S` (default 1200 s).",
       details: [
         "4: nothing recorded, so no ping, no retry, no page, and no post-pass steps unless a catch-up day was listed.",
-        "Any other exit (1, 75, 124, 137): one `--catch-up` retry after `RETRY_DELAY_S`; if it fails too, the shell pages. A partial retry that ends badly is one log line, no page.",
+        "Any other exit (1, 75, 124, 137): one `--catch-up` retry after `RETRY_DELAY_S`; if that records nothing either, the shell pages (the words say whether each try failed or, on 75, never ran because another pass held the lock). A partial retry that ends badly is one log line, no page.",
         "Post-pass steps start only after the retry finishes, and they run whatever it ended with (a failed retry included); only an exit 4 skips them."
       ],
       invariants: [],
@@ -1266,7 +1266,7 @@ window.FLOWCHART_DATA = {
       kicker: "EVENT · FAILURE PAGE",
       title: "Failure Page",
       sub: "python -m notify.page",
-      summary: "Sent by the shell when no pass lived to say so: a run and its retry both failed, or a catch-up night failed.",
+      summary: "Sent by the shell when no pass lived to say so: a run and its retry both failed or never started (another pass held the run lock), or a catch-up night did.",
       details: [
         "Also for a failed backup and a bad `RUN_AT`. Needs no database, never raises, names a date and an exit code, never a thesis.",
         "Bounded at 120 s; its exit code says whether Slack got it, and the status file `failure_page` keeps a lost one."

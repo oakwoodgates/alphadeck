@@ -13,7 +13,7 @@
 window.FLOWCHART_DATA = {
   verified: {
     date: "2026-12-29",
-    fingerprint: "b90e98195ce09ffb",
+    fingerprint: "c0dc8b5363d9c384",
     files: {
       "backend/app/routers/fund_radar.py": "2c39bd240db1",
       "backend/app/routers/radar.py": "8ad287a89957",
@@ -27,7 +27,7 @@ window.FLOWCHART_DATA = {
       "backend/ingest/edgar/dailyindex.py": "98de57c30d67",
       "backend/ingest/sec_budget.py": "8ee5d084cde8",
       "backend/pipeline/business_corpus.py": "a03d67e77736",
-      "backend/pipeline/daily.py": "b3460ba3df4b",
+      "backend/pipeline/daily.py": "83516a9d7487",
       "backend/pipeline/fund_radar.py": "deaf2d881be6",
       "backend/pipeline/gardener.py": "aeef761b42f4",
       "backend/pipeline/spac_radar.py": "12ee0730c112",
@@ -97,8 +97,8 @@ window.FLOWCHART_DATA = {
       kicker: "RUN TRIGGERS", title: "Triggers & Schedule", sub: "Nightly passengers | Operator CLIs",
       summary: "Two of the three index readers (the SPAC and fund radars) run automatically as fail-open passenger legs inside the live nightly pass (`pipeline/daily.py`); every reader also runs by hand through an operator CLI. The business corpus's `--daily` mode runs only by hand.",
       details: [
-        "Nightly pass (`pipeline/daily.py`, live passes only — run by cron, steward `POST /admin/run-daily`, or operator live CLI — after calls commit and the health page sends): runs `shell_sweep`, then `spac_radar` (`until=asof`, `days=3`, `WORKSPACE_ANY`, per-workspace `notifier_for`), then `fund_radar` (`until=asof`, `days=3`), each on its own DB connection (`_pass_connect`), timed and fail-open so a passenger fault never fails the call cron or touches per-thesis freeze counters. The pass then runs `audit_submissions`, `flag_inputs`, `platform_extraction` and `vendor_share_evidence`, which read no daily index.",
-        "The window is `days=3` CALENDAR days ending on the pass's as-of date, not three sessions: the radars read `asof - 2`, `asof - 1` and `asof` (`run_spac_radar`, `run_fund_radar`: `until - timedelta(days=offset)`). A Monday pass reads Saturday and Sunday (both quiet skips) and Monday, so Friday's index is read on Friday's pass only; a hand run with a wider `--days` re-reads it.",
+        "Nightly pass (`pipeline/daily.py`, live passes only — run by cron, steward `POST /admin/run-daily`, or operator live CLI — after calls commit and the health page sends): runs `shell_sweep`, then `spac_radar` (`until=asof`, `days=radar_days(asof)`, `WORKSPACE_ANY`, per-workspace `notifier_for`), then `fund_radar` (`until=asof`, `days=radar_days(asof)`), each on its own DB connection (`_pass_connect`), timed and fail-open so a passenger fault never fails the call cron or touches per-thesis freeze counters. The pass then runs `audit_submissions`, `flag_inputs`, `platform_extraction` and `vendor_share_evidence`, which read no daily index.",
+        "The nightly's window is the calendar days that hold the last three market sessions, the pass's own included (`daily.radar_days`, `RADAR_SESSIONS`): a Monday pass reads Thursday through Monday, so Friday's index is read again; the weekend days between are quiet skips, and a market holiday is read too, since SEC can publish an index on one. A hand run of either radar still defaults to `--days 3` calendar days.",
         "Leg failures (a raise, or per-item errors) go on the finished artifact's `passenger_failures` block (`_record_passengers`; `vendor_share_evidence` is not in it). A leg that raised on this pass and on the previous finished live pass posts one plain line to `SLACK_WEBHOOK_URL`, once; per-item errors never page.",
         "Operator CLIs: `python -m pipeline.spac_sweep` (`--live` opt-in, `--reenrich`, `--cap`), `python -m pipeline.spac_radar` (`--days`, `--until`, `--no-live`, `--no-match`, no notifier), `python -m pipeline.fund_radar` (`--days`, `--until`, `--since` weekday backfill, `--no-live`, read-only `--report`), and `python -m pipeline.business_corpus --daily` (dry-run by default; `--apply` writes; not in `daily_cron.sh` or the nightly pass).",
         "None of the four CLIs takes an advisory lock, so a hand run can overlap the nightly legs. Inside `run_daily_pass` the legs run while the pass still holds lock 1 (`LOCK_ID_CALL_OF_RECORD`, released in `finally:` after the late legs)."
@@ -267,7 +267,7 @@ window.FLOWCHART_DATA = {
       details: [
         "`fact_fund_filing`: natural key `(tenant_id, accession, recorded_at)`; holds `form`, `filer_ciks`, `filer_name`, `accepted_at`, `filing_date`, `effectiveness_date`, `private_to_public`, `released_on`, `public_date`, `valid_from = public_date`, `source_ref`.",
         "`fact_fund_series`: natural key `(tenant_id, accession, series_key, recorded_at)`; holds `series_id` (NULL for name-only S-1/F-1), `series_name`, `kind` (`new`/`new_classes`/`existing`), `classes` JSONB, `valid_from = public_date`.",
-        "Idempotent append-if-changed: re-scanning the same 3-day window grows zero rows."
+        "Idempotent append-if-changed: re-scanning the same window grows zero rows."
       ],
       invariants: ["#1 No lookahead", "#6 Explainability", "#12 Two tenant scopes"],
       code: ["backend/db/migrations/0074_fund_radar.sql", "backend/radar/fund_repo.py::record_filing_if_changed", "backend/radar/fund_repo.py::record_series_if_changed"]
@@ -557,7 +557,7 @@ window.FLOWCHART_DATA = {
       name: "Weekend / Holiday 403 No-Index Day",
       tone: "drop",
       dot: "gray",
-      summary: "Scanning a 3-day window across a weekend or market holiday misses cache and gets HTTP 403 Forbidden from EDGAR. `_is_no_index_day` records the date quietly under `dates_skipped` with zero errors and zero downstream work.",
+      summary: "Scanning the window across a weekend or market holiday misses cache and gets HTTP 403 Forbidden from EDGAR. `_is_no_index_day` records the date quietly under `dates_skipped` with zero errors and zero downstream work.",
       steps: ["T1", "D_CACHE", "FETCH", "SKIP_DAY"],
       edges: ["e_T1_CACHE", "e_CACHE_FETCH", "e_FETCH_SKIP"]
     }
@@ -670,7 +670,7 @@ window.FLOWCHART_DATA = {
     },
     limits: [
       "An 8-K from a never-seen SPAC shell whose CIK is neither `Blank Checks` in `security_master` nor already in `fact_spac_event` is skipped (whole-market 8-K volume prevents per-8-K submissions lookups). The pre-radar shell sweep (only companies already in `security_master` with a units ticker or an acquisition-company name) and merger-specific `ACCRETE_FORMS` narrow this gap; they do not close it.",
-      "An 8-K whose item codes were unknown when scanned (not yet listed in the filer's submissions, or the read failed, which Admin's Skipped filings card lists) keeps `items` NULL once it leaves the 3-day window, so a 1.01, 1.02 or 2.01 on it never moves `deal_state`.",
+      "An 8-K whose item codes were unknown when scanned (not yet listed in the filer's submissions, or the read failed, which Admin's Skipped filings card lists) keeps `items` NULL once it leaves the radar's window (the last three sessions), so a 1.01, 1.02 or 2.01 on it never moves `deal_state`.",
       "`fact_spac_match` captures matched terms at scan time (a later card term-set edit re-matches stored filings only when `pipeline.spac_radar` is re-run with a `--days` window that covers them).",
       "Neither `company_tickers_mf.json` nor the Nasdaq Trader symbol directories carry historical dates, so `fact_fund_symbol` dates each symbol to the night first observed and a `--since` backfill marks symbols once on the night it runs.",
       "Nasdaq listing sightings match only symbols already discovered via SEC's ticker file or a filing header, so an out-of-order backfill can date an older listing to the night its ticker first appeared.",

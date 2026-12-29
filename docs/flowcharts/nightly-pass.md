@@ -75,8 +75,8 @@ The cron sidecar fires `python -m pipeline.daily` at `RUN_AT` on every market se
   - `HEALTH` Health Page: One page when the night is frozen, withheld or errored, a benchmark failed, or a monitor found something ...
 - **7. Late steps (passengers), then the exit code** (radar/ · pipeline/audit_submissions.py · nightly_extraction.py · vendor_share_evidence.py · daily.py::main)
   - `SHELL` SPAC Shell Sweep: Facts-only blank-check enrichment, before the SPAC radar so tonight's radar sees freshly enriched shells.
-  - `SPAC` SPAC Radar: Scans the last 3 days of SEC daily indexes for SPAC events.
-  - `FRADAR` Fund Launch Radar: The same shape over fund launches, the last 3 days.
+  - `SPAC` SPAC Radar: Scans the SEC daily indexes of the last three market sessions for SPAC events.
+  - `FRADAR` Fund Launch Radar: The same shape over fund launches, the last three market sessions.
   - `AUDSUB` The Audit's Missing Filings: Caches the complete submission of each filing a steward cited that the share-count audit cannot read from the ...
   - `EXTRACT` Platform-value Extraction, Then the First-load Retry: Background extraction of platform values (share counts, cash and burn) within what is left of the pass's time ...
   - `PASS` Passenger Failures: Each late leg that raised or reported per-item errors goes on the artifact as `passenger_failures`.
