@@ -22,7 +22,7 @@ from domain.config import DEFAULT_EXTRACTOR_CONFIG, ExtractorConfig
 from domain.extraction import ExtractedFact, ExtractionResult, LocatedPassage, Tier
 from domain.market_time import market_today
 from domain.settings import get_settings
-from ingest.edgar import class_economics, cover_dates, inline_xbrl
+from ingest.edgar import class_economics, cover_dates, filing_order, inline_xbrl
 from ingest.edgar.acceptance import (
     filing_date_bound,
     parse_filing_date,
@@ -90,7 +90,7 @@ def _pick_instant(facts: dict, candidates: list[tuple[str, str]]) -> tuple[float
     concept, rows = picked
     end = max(r["end"] for r in rows)
     at = [r for r in rows if r["end"] == end]
-    return float(max(at, key=lambda r: r.get("filed", ""))["val"]), end, concept
+    return float(filing_order.latest(at)["val"]), end, concept
 
 
 def _latest_instant(facts: dict, candidates: list[tuple[str, str]]) -> tuple[float, str] | None:
@@ -100,10 +100,12 @@ def _latest_instant(facts: dict, candidates: list[tuple[str, str]]) -> tuple[flo
 
 
 def _value_for_period(facts: dict, concept: str, start: str, end: str) -> float | None:
-    for r in _rows(facts, "us-gaap", concept, "USD"):
-        if r.get("start") == start and r.get("end") == end:
-            return float(r["val"])
-    return None
+    at = [
+        r
+        for r in _rows(facts, "us-gaap", concept, "USD")
+        if r.get("start") == start and r.get("end") == end
+    ]
+    return float(filing_order.first_listed(at)["val"]) if at else None
 
 
 # ---------------------------------------------------------------------------------------------------------
@@ -1329,15 +1331,15 @@ def _quarter(facts: dict, cfg: ExtractorConfig) -> _Quarter | None:
     if not durations:
         return None
     latest_end = max(r["end"] for r in durations)
-    row = min(
-        (r for r in durations if r["end"] == latest_end), key=_days
-    )  # shortest span at latest end
+    at_end = [r for r in durations if r["end"] == latest_end]
+    shortest = min(_days(r) for r in at_end)
+    row = filing_order.first_listed([r for r in at_end if _days(r) == shortest])
     if _days(row) <= cfg.quarterly_span_max_days:
         return _Quarter(float(row["val"]), row["start"], row["end"], "quarter", concept)
-    prior = max(
-        (r for r in durations if r["start"] == row["start"] and r["end"] < row["end"]),
-        key=lambda r: r["end"],
-        default=None,
+    priors = [r for r in durations if r["start"] == row["start"] and r["end"] < row["end"]]
+    prior_end = max((r["end"] for r in priors), default=None)
+    prior = (
+        filing_order.first_listed([r for r in priors if r["end"] == prior_end]) if priors else None
     )
     if prior is None:
         near = _near_start_prior(durations, row, cfg.ytd_start_slack_days)
@@ -1397,7 +1399,12 @@ def _near_start_prior(durations: list[dict], row: dict, slack: int) -> dict | No
     end = max(r["end"] for r in near)
     return min(
         (r for r in near if r["end"] == end),
-        key=lambda r: (_start_gap(r["start"], row["start"]), r.get("filed", ""), r["start"]),
+        key=lambda r: (
+            _start_gap(r["start"], row["start"]),
+            r.get("filed", ""),
+            r["start"],
+            not filing_order.is_amendment(r.get("form")),
+        ),
     )
 
 
@@ -1488,9 +1495,7 @@ def _ytd_pace(facts: dict, q: _Quarter, cfg: ExtractorConfig) -> YtdPace | None:
     if not rows:
         return None
     longest = max(_days(r) for r in rows)
-    first = min(
-        (r for r in rows if _days(r) == longest), key=lambda r: r.get("filed", "")
-    )  # the original publication
+    first = filing_order.earliest([r for r in rows if _days(r) == longest])
     return YtdPace(burn_usd=-float(first["val"]), start=first["start"], end=first["end"])
 
 
@@ -1769,7 +1774,7 @@ def _at(facts: dict, concept: str, end: str) -> float | None:
     at = [
         r for r in _rows(facts, "us-gaap", concept, "USD") if r["end"] == end and not r.get("start")
     ]
-    return None if not at else float(max(at, key=lambda r: r.get("filed", ""))["val"])
+    return float(filing_order.latest(at)["val"]) if at else None
 
 
 def _m(v: float) -> str:

@@ -57,7 +57,7 @@ from ingest.prices.protected_scale import (
     plan_rescale,
     product,
 )
-from ingest.prices.refused_close import refused_sessions
+from ingest.prices.refused_close import RefusedRange, refused_ranges, refused_sessions
 from ingest.prices.restatement import (
     HeldRevert,
     classify,
@@ -149,6 +149,8 @@ class BarsResult:
     fill_unreadable: tuple[date, ...] = ()
     # the sessions whose close from Yahoo was zero or less: refused, then treated as blank
     refused_closes: tuple[date, ...] = ()
+    # the sessions whose open, high or low could not be right and was blanked
+    refused_ranges: tuple[RefusedRange, ...] = ()
     # protected bars left on their stored scale (``protected_scale.RescalePlan``): their history moved by a
     # factor no listed split has; they lack a listed split and no observed move says to follow it; the list no
     # longer has the factor they carry (a first night can still move those). Then Yahoo's answers for
@@ -564,6 +566,9 @@ def ingest_bars_for_security(
         scale_unread=scale_unread,
         fill_unreadable=fill.unreadable,
         refused_closes=refused_sessions(pulled, now=now),
+        refused_ranges=refused_ranges(
+            pulled, [*fill.fills, *([newer] if newer is not None else [])], now=now, kept=protected
+        ),
         protected_unlisted=moves.unlisted,
         protected_unclear=moves.unclear,
         protected_revised=moves.revised,
@@ -620,18 +625,12 @@ def plan_reread(
             recent(gap_source, in_force, s), float(bar.close), float(stored[s]["close"]), yahoo
         ):
             return REREAD_SPLIT, None
-    newer = FillBar(
-        d=s,
-        open=bar.open,
-        high=bar.high,
-        low=bar.low,
-        close=bar.close,
-        volume=bar.volume,
-        raw_close=bar.close,
-        raw_volume=bar.volume,
+    newer = FillBar.of(
+        bar,
+        s,
         vendor_symbol=held["vendor_symbol"],
-        factor=Fraction(1),
         reason=held["reason"],
+        factor=Fraction(1),
     )
     plan = plan_overlap([newer.bar()], stored, last=s, window_rows=vendor)
     return (REREAD_UPDATED, newer) if plan.recent or plan.old else (REREAD_UNCHANGED, None)

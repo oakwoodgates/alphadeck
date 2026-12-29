@@ -144,6 +144,12 @@ sits behind `ingest/prices/source.py`'s `PriceSource` ([DATA_SOURCES](DATA_SOURC
    refused session is a `price_close_refused` row on the same card (`ingest/prices/refused_close.py`), SPY's and
    IWM's included; a bar no pass would store (unsettled, or on a day with no session) is not counted. A refusal
    met by the onboarding job or a Workbench pull reaches the card with the next nightly.
+   Both readers check a bar's open, high and low before it is stored (`bar_range.checked_range`): one that is zero
+   or less, or not a number, is left blank; a high below the low, or a close outside the range by more than the
+   larger of a cent and 0.5% of the close, blanks all three. The close and volume stay, and no figure is guessed.
+   Each such session is a `price_range_refused` row on the same card, under the same rules, and names whose bar it
+   was; Yahoo's is not listed for a session Massive.com's bar holds. A stored bar keeps its figures, because only a
+   changed close or volume writes a version.
 4. **Split normalization** (`split_normalize.py`): each vendor bar dated before a split in force is put on the
    split list's scale before storing. A run of bars is rescaled only when the store's own boundary proves the
    step is the vendor's, never on a read alone, because a genuine vendor re-base of a raw store reads the same
@@ -188,7 +194,11 @@ Scoreboard's IWM comparison and the dashboards, never a call.
 
 Fundamentals are stamped at the database clock once per company batch and dated by their filing; the table's
 natural key is one version per filing plus re-parses (migrations 0057, 0060), and
-`db/bitemporal.first_knowable_versions` picks the latest filing. Rules: [DATA_SOURCES](DATA_SOURCES.md).
+`db/bitemporal.first_knowable_versions` picks the latest filing. Of a filing and its amendment with one filing date
+the amendment is stored (`ingest/edgar/filing_order.py`, the order every companyfacts reader uses; SEC lists the
+two in either order). A revenue figure dated by its acceptance keeps both when they became public on different days.
+A stored revenue original is superseded by its amendment; a stored share count is not. Rules:
+[DATA_SOURCES](DATA_SOURCES.md).
 
 ### Reading the previous session again
 

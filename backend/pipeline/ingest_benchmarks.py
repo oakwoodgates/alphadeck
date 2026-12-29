@@ -40,7 +40,12 @@ from ingest.prices.ingest_security import (
     record_fills,
     reread_skipped,
 )
-from ingest.prices.refused_close import refused_sessions, report_refused
+from ingest.prices.refused_close import (
+    refused_ranges,
+    refused_sessions,
+    report_ranges,
+    report_refused,
+)
 from ingest.prices.restatement import restated_old
 from ingest.prices.session_plan import (
     SessionOutcome,
@@ -296,6 +301,8 @@ def ingest_benchmarks(
             skips: SkipTally[Skip] = SkipTally()
             reporter = skips.reporter(security_id=sid, ticker=ticker)
             report_refused(reporter, refused_sessions(fresh, now=stamp))
+            written = [*fill.fills, *([newer] if newer is not None else [])]
+            report_ranges(reporter, refused_ranges(fresh, written, now=stamp, kept=kept))
             report_held(reporter, tonight.outcome, ticker)
             results.append(
                 BenchmarkResult(

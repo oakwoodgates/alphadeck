@@ -37,7 +37,7 @@ from pipeline.run_files import UnreadFile, newest_first
 from pipeline.split_basis import SplitScan, defect_keys_of
 from pipeline.successor_cik import SuccessorScan
 from pipeline.tape_crosscheck import TapeCrossCheck
-from skips.kinds import PRICE_CLOSE_REFUSED, RADAR_KINDS
+from skips.kinds import PRICE_CLOSE_REFUSED, PRICE_RANGE_REFUSED, RADAR_KINDS
 from skips.tally import dedup_skips
 
 if TYPE_CHECKING:  # avoid importing the pipeline module at import time (keeps the layering one-way)
@@ -1141,8 +1141,9 @@ def previous_ingest_skips(
             for kind in RADAR_KINDS:
                 if listed := stored_accessions(doc, kind):
                     out[kind] = listed
-            if listed := stored_accessions(doc, PRICE_CLOSE_REFUSED):
-                out.setdefault(PRICE_CLOSE_REFUSED, set()).update(listed)
+            for kind in (PRICE_CLOSE_REFUSED, PRICE_RANGE_REFUSED):
+                if listed := stored_accessions(doc, kind):
+                    out.setdefault(kind, set()).update(listed)
             break
     return out
 

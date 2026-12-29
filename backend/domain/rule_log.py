@@ -366,6 +366,39 @@ RULE_LOG: tuple[RuleEntry, ...] = (
             "different days, which could create or miss a laggard."
         ),
     ),
+    RuleEntry(
+        id="2026-12-laggard-not-born-expired",
+        date=date(2026, 12, 29),
+        label="a laggard is not named once its leader's breakout is too old",
+        description=(
+            "A laggard counts its window from the leader's breakout, and a 52-week breakout stays live longer than "
+            "that window. Past it, the laggard check now names no one. It used to name a laggard that had already "
+            "expired. No call used it, but on a night held for a possible split the card could say a laggard "
+            "confirmation was withheld when that one was already over."
+        ),
+    ),
+    RuleEntry(
+        id="2026-12-same-day-amendment-wins",
+        date=date(2026, 12, 29),
+        label="an amendment filed the same day as its original is the one read",
+        description=(
+            "When a company files a report and its amendment on one filing date with different numbers, the "
+            "amendment's number is now read, for revenue, share counts, cash and burn. It used to be whichever "
+            "SEC listed first. Revenue that became public on two different nights keeps both numbers, each from "
+            "its own night. Share counts already stored are left as they are."
+        ),
+    ),
+    RuleEntry(
+        id="2026-12-price-range-refused",
+        date=date(2026, 12, 29),
+        label="a day's open, high or low that cannot be right is not used",
+        description=(
+            "A new price bar with an open, high or low of zero or less, a high below its low, or a close outside "
+            "its own range now keeps its close and volume and leaves the figures that cannot be trusted empty. "
+            "Such a range could cut a breakout's grade or drop a real insider buy as priced outside the day. "
+            "Bars already stored are left as they are."
+        ),
+    ),
 )
 
 

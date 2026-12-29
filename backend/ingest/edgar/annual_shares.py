@@ -18,7 +18,7 @@ from domain import ads
 from domain.config import DEFAULT_EXTRACTOR_CONFIG, ExtractorConfig
 from domain.extraction import ExtractedFact, ExtractionResult, LocatedPassage, Tier
 from domain.market_time import market_today
-from ingest.edgar import ads_ratio
+from ingest.edgar import ads_ratio, filing_order
 from ingest.edgar import class_economics as ce
 from ingest.edgar import cover_dates as cd
 from ingest.edgar import cover_statements as cs
@@ -814,7 +814,7 @@ def _latest_dei_cover(companyfacts: dict[str, Any] | None) -> tuple[float, date]
         return None
     end = max(r["end"] for r in rows)
     at = [r for r in rows if r["end"] == end]
-    return float(max(at, key=lambda r: r.get("filed", ""))["val"]), date.fromisoformat(end)
+    return float(filing_order.latest(at)["val"]), date.fromisoformat(end)
 
 
 def extract_annual_shares(

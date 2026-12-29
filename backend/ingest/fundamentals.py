@@ -21,6 +21,7 @@ from db.bitemporal import append_fact
 from db.clock import db_now
 from db.session import DEFAULT_TENANT_ID
 from domain.security import Security
+from ingest.edgar import filing_order
 from ingest.edgar.acceptance import public_date, resolve_listed_filing
 from ingest.edgar.client import EdgarClient
 from ingest.edgar.extract import REVENUE_CONCEPTS, companyfacts_url
@@ -101,6 +102,8 @@ class QuarterPoint:
     # SEC's trusted acceptance of ``accession`` (``date_revenue_points``); ``None`` = not known, and
     # the point is dated by ``filed``
     accepted: datetime | None = None
+    # read from an amendment: filed on the same date as what it amends, it is the later word
+    amended: bool = False
 
     @property
     def valid_from(self) -> date:
@@ -216,7 +219,12 @@ def select_revenue(companyfacts: dict[str, Any]) -> RevenueSelection:
             concept=None, points=[], rejected_q4=[q for qs in rejected.values() for q in qs]
         )
     labels = {
-        c: (len(p), p[0].period_end, max(q.period_end for q in p)) for c, (p, _s) in per.items()
+        c: (
+            len({(q.period_end, q.filed) for q in p}),
+            p[0].period_end,
+            max(q.period_end for q in p),
+        )
+        for c, (p, _s) in per.items()
     }
     newest = max(last for _n, _first, last in labels.values())
     tied = [c for c in per if labels[c][2] == newest]
@@ -240,8 +248,10 @@ def _dominated(part: list[QuarterPoint], whole: list[QuarterPoint]) -> bool:
     """Is tag ``part`` a subset of tag ``whole``? True when they share a (period, filing) and
     ``whole`` reports at least ``part``'s number on every shared one (within 0.5%) and more on at
     least one. A component of revenue cannot exceed the total."""
+    # the points are sorted with an amendment last, so it is the filing date's one value
     mine = {(p.period_end, p.filed): p.value for p in part}
-    pairs = [(mine[k], q.value) for q in whole if (k := (q.period_end, q.filed)) in mine]
+    theirs = {(q.period_end, q.filed): q.value for q in whole}
+    pairs = [(mine[k], v) for k, v in theirs.items() if k in mine]
     if not pairs:
         return False
     tol = _SAME_TOTAL_TOL
@@ -295,7 +305,7 @@ def _fy_total_in_quarter(
         if not (a["start"] <= r["start"] and r["end"] <= a["end"]) or not _near(val, a_val):
             continue  # quiet: not the year this row sits in, or not equal to its total
         # the year's other quarters as of r's filing: the latest version of each, by its filing
-        latest: dict[str, tuple[str, float]] = {}
+        latest: dict[str, tuple[tuple[str, bool], float]] = {}
         for q in quarters:
             if (
                 q["filed"] <= known
@@ -304,8 +314,8 @@ def _fy_total_in_quarter(
                 and q["end"] <= a["end"]
             ):
                 prior = latest.get(q["end"])
-                if prior is None or q["filed"] >= prior[0]:
-                    latest[q["end"]] = (q["filed"], float(q["val"]))
+                if prior is None or filing_order.row_rank(q) >= prior[0]:
+                    latest[q["end"]] = (filing_order.row_rank(q), float(q["val"]))
         others = sum(v for _f, v in latest.values() if v > 0 and not _near(v, a_val))
         if others >= _OTHER_QUARTERS_MIN_SHARE * a_val:
             return SCREEN_FY_IN_QUARTER, a_val
@@ -338,12 +348,13 @@ def _value_run(row: dict[str, Any], same_period: list[dict[str, Any]]) -> tuple[
     filing that established that value, the filing of the version before it)``, using the trailing
     run of near-equal (0.5%) values. The second is ``None`` when the value never materially changed.
     """
-    hist = sorted((x["filed"], float(x["val"])) for x in same_period if x["filed"] <= row["filed"])
+    rank = filing_order.row_rank
+    hist = sorted((rank(x), float(x["val"])) for x in same_period if rank(x) <= rank(row))
     value = float(row["val"])
     i = len(hist) - 1
     while i > 0 and _near(hist[i - 1][1], value):
         i -= 1
-    return hist[i][0], (hist[i - 1][0] if i > 0 else None)
+    return hist[i][0][0], (hist[i - 1][0][0] if i > 0 else None)
 
 
 def _same_basis(a: dict[str, Any], y: dict[str, Any], annuals, ytd9) -> bool:
@@ -371,8 +382,9 @@ def _label_series(
     a fiscal-year total under a quarter context and a derived Q4 on two restatement bases. A Q4 of zero or
     less goes to ``rejected_q4``: ``set_aside_fundamentals`` acts on screened rows.
     """
-    # dedup by (period_end, filed) — companyfacts can repeat a fact; the first wins (deterministic).
-    points: dict[tuple[date, date], QuarterPoint] = {}
+    # companyfacts can repeat a fact: the first wins. A same-date amendment is a point of its own, since
+    # the two can become public on different nights (``plan_versions`` settles one night).
+    points: dict[tuple[date, date, bool], QuarterPoint] = {}
     screened: list[ScreenedRow] = []
     quarters = [
         r for r in rows if (s := _span_days(r)) and _QUARTER_MIN_DAYS <= s <= _QUARTER_MAX_DAYS
@@ -390,8 +402,9 @@ def _label_series(
         if hit is not None:
             screened.append(ScreenedRow(hit[0], e, f, float(r["val"]), hit[1], r["accn"]))
             continue  # quiet: kept in ``screened``, which the pass reports
+        amended = filing_order.is_amendment(r.get("form"))
         points.setdefault(
-            (e, f),
+            (e, f, amended),
             QuarterPoint(
                 metric_key=REVENUE_METRIC,
                 period_end=e,
@@ -401,12 +414,13 @@ def _label_series(
                 basis="native",
                 fiscal_period=r.get("fp"),
                 fiscal_year=r.get("fy"),
+                amended=amended,
             ),
         )
 
     # (2) derived Q4 = FY(12mo) − 9moYTD(same fiscal-year start), only where no native quarter ends at the FY
     # end. Knowability = the LATER of the two filings (always the FY 10-K); provenance = the FY accession.
-    native_ends = {e for (e, _f) in points}
+    native_ends = {e for (e, _f, _a) in points}
     for a in annuals:
         a_end = date.fromisoformat(a["end"])
         if a_end in native_ends:
@@ -420,7 +434,7 @@ def _label_series(
         ]
         if not cands:
             continue  # quiet: SEC gives no nine-month total for the year, so no Q4 can be worked out
-        y = max(cands, key=lambda r: r["filed"])
+        y = filing_order.latest(cands)
         # ...and on the FY total's own basis (the same start date alone is not enough)
         if not _same_basis(a, y, annuals, ytd9):
             screened.append(
@@ -445,8 +459,9 @@ def _label_series(
                 )
             continue
         filed = max(a_filed, date.fromisoformat(y["filed"]))  # the later-of knowability (the 10-K)
+        amended = filing_order.is_amendment(a.get("form"))
         points.setdefault(
-            (a_end, filed),
+            (a_end, filed, amended),
             QuarterPoint(
                 metric_key=REVENUE_METRIC,
                 period_end=a_end,
@@ -456,10 +471,11 @@ def _label_series(
                 basis="derived",
                 fiscal_period="Q4",
                 fiscal_year=a.get("fy"),
+                amended=amended,
             ),
         )
 
-    return sorted(points.values(), key=lambda p: (p.period_end, p.filed)), screened
+    return sorted(points.values(), key=lambda p: (p.period_end, p.filed, p.amended)), screened
 
 
 def report_rejected_q4(rejected: Iterable[RejectedQ4], skips: SkipReporter) -> None:
@@ -500,8 +516,8 @@ def extract_share_points(
 ) -> list[QuarterPoint]:
     """A companyfacts dict -> the instant points for all three ``SHARE_CONCEPTS`` (pure), each
     'native' and dated at its own filing. Rows missing end/val/filed/accn go to ``skips``; degenerate
-    values are kept as-is, since the ``share_creep`` detector screens them. Deduped per (metric,
-    end, filed)."""
+    values are kept as-is, since the ``share_creep`` detector screens them. One point per (metric,
+    end, filed), an amendment's when there is one: these series are dated by filing date alone."""
     facts = companyfacts.get("facts", {})
     points: dict[tuple[str, date, date], QuarterPoint] = {}
     for metric_key, tax, concept in SHARE_CONCEPTS:
@@ -523,19 +539,21 @@ def extract_share_points(
                     )
                 continue
             e, f = date.fromisoformat(r["end"]), date.fromisoformat(r["filed"])
-            points.setdefault(
-                (metric_key, e, f),
-                QuarterPoint(
-                    metric_key=metric_key,
-                    period_end=e,
-                    value=float(r["val"]),
-                    filed=f,
-                    accession=r["accn"],
-                    basis="native",
-                    fiscal_period=r.get("fp"),
-                    fiscal_year=r.get("fy"),
-                    unit="shares",
-                ),
+            key = (metric_key, e, f)
+            amended = filing_order.is_amendment(r.get("form"))
+            if key in points and (points[key].amended or not amended):
+                continue  # quiet: the filing date's point is already chosen
+            points[key] = QuarterPoint(
+                metric_key=metric_key,
+                period_end=e,
+                value=float(r["val"]),
+                filed=f,
+                accession=r["accn"],
+                basis="native",
+                fiscal_period=r.get("fp"),
+                fiscal_year=r.get("fy"),
+                unit="shares",
+                amended=amended,
             )
     return sorted(points.values(), key=lambda p: (p.metric_key, p.period_end, p.filed))
 
@@ -633,9 +651,9 @@ def plan_versions(
 ) -> tuple[list[PlannedVersion], int]:
     """Which of ``quarters`` to append over ``held`` -> (versions, skipped count). Pure.
 
-    Duplicate storage keys collapse to the latest filing. A filing not held is appended; a same
-    number or a share filing is skipped. A revenue filing held with a different number is appended
-    as a re-parse superseding it, unless ``quarters`` reports the held number on a later filing.
+    Points public on one day collapse to the latest filing, an amendment over its original. One
+    not held is appended; a same number or a share filing is skipped. A revenue filing held with a
+    different number is superseded, unless ``quarters`` reports the held number later.
     """
     held = dict(held)
     quarters = list(quarters)
@@ -644,11 +662,14 @@ def plan_versions(
     for q in quarters:
         reported.setdefault((q.metric_key, q.period_end), []).append((q.filed, q.value))
     # Collapse incoming points that land on the same public-date storage key (metric, period_end, valid_from):
-    # keep the latest filing (by filed, accepted, input order) and count collapsed earlier duplicates as skipped.
-    by_key: dict[tuple[str, date, date], tuple[tuple[date, datetime, int], int, QuarterPoint]] = {}
+    # keep the latest filing (by filed, amendment, accepted, input
+    # order) and count collapsed earlier duplicates as skipped.
+    by_key: dict[
+        tuple[str, date, date], tuple[tuple[date, bool, datetime, int], int, QuarterPoint]
+    ] = {}
     for idx, q in enumerate(quarters):
         key = (q.metric_key, q.period_end, q.valid_from)
-        rank = (q.filed, _acceptance_utc(q.accepted), idx)
+        rank = (q.filed, q.amended, _acceptance_utc(q.accepted), idx)
         prev = by_key.get(key)
         if prev is None or rank > prev[0]:
             by_key[key] = (rank, idx, q)

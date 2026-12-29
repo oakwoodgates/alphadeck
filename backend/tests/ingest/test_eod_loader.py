@@ -181,6 +181,10 @@ def test_recent_distinct_bar_count_windows_and_dedups(db, security_id):
 
     assert recent_distinct_bar_count(db, uuid.uuid4(), asof=asof) == 0
     assert recent_distinct_bar_counts(db, [security_id], asof=asof) == {security_id: 2}
+    # a bar stored on a market holiday stays stored and is no session of history
+    ingest_prices(db, security_id, [_bar(date(2026, 6, 19))])
+    db.commit()
+    assert recent_distinct_bar_count(db, security_id, asof=asof) == 2
 
 
 def _with_meta(meta) -> dict:

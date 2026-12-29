@@ -73,7 +73,8 @@ from the annual cover; `annual_facts_for_security` fetches the annual document o
 - **The age limit** (`share_age.py`, `shares_max_age_days`, both paths): an older count is never offered (no value,
   `no-current-sec-count`, the old count in the note).
 - **The later as-of date wins** between the cover and companyfacts' `dei` row (a later one: `cover-unconfirmed`); a
-  tie goes to the cover. A disagreement flags `source-disagreement`. A count below `annual_implausible_floor_shares`
+  tie goes to the cover. Of two filings of one count on one filing date the amendment's row is read
+  (`ingest/edgar/filing_order.py`). A disagreement flags `source-disagreement`. A count below `annual_implausible_floor_shares`
   flags `implausible-count`, never dropped; one older than `annual_stale_cover_days` flags `stale-cover`.
 - **The ADS ratio** (`ads_ratio.py`, `domain/ads.py`): `known` divides the cap by the exact ratio in force on the
   reading's date (a dated change beats a stale row), with its filing date (`ads_ratio_read_on`); a 6-K stating another ratio:

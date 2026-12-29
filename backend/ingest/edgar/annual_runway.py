@@ -19,6 +19,7 @@ from domain.config import DEFAULT_EXTRACTOR_CONFIG, ExtractorConfig
 from domain.extraction import ExtractedFact, ExtractionResult, LocatedPassage, Tier
 from domain.links import filing_index_url
 from domain.market_time import market_today
+from ingest.edgar import filing_order
 from ingest.edgar.annual_shares import (
     _companyfacts_or_none,
     _latest_annual_filing,
@@ -1153,7 +1154,7 @@ def _cf_latest_duration(rows: list[dict]) -> tuple[float, date, date] | None:
         return None
     end = max(r["end"] for r in dur)
     at = [r for r in dur if r["end"] == end]
-    row = max(at, key=lambda r: (r["end"] > r["start"], _days(r), r.get("filed", "")))
+    row = max(at, key=lambda r: (r["end"] > r["start"], _days(r), *filing_order.row_rank(r)))
     return float(row["val"]), date.fromisoformat(row["start"]), date.fromisoformat(row["end"])
 
 
@@ -1241,6 +1242,10 @@ class _CfRow:
     def where(self) -> str:
         return f"{self.taxonomy} {self.concept}, {self.unit}"
 
+    @property
+    def rank(self) -> tuple[str, bool]:
+        return filing_order.filing_rank(self.filed, self.form)
+
 
 def _cf_rows(
     companyfacts: dict[str, Any] | None,
@@ -1284,7 +1289,7 @@ def _cf_rows(
 
 def _latest_instant(rows: list[_CfRow]) -> _CfRow | None:
     """The newest instant row; at the same date the latest filed."""
-    return max(rows, key=lambda r: (r.end, r.filed)) if rows else None
+    return max(rows, key=lambda r: (r.end, *r.rank)) if rows else None
 
 
 def _latest_duration(rows: list[_CfRow]) -> _CfRow | None:
@@ -1293,7 +1298,7 @@ def _latest_duration(rows: list[_CfRow]) -> _CfRow | None:
     dur = [r for r in rows if r.start is not None]
     if not dur:
         return None
-    return max(dur, key=lambda r: (r.end, (r.end - (r.start or r.end)).days, r.filed))
+    return max(dur, key=lambda r: (r.end, (r.end - (r.start or r.end)).days, *r.rank))
 
 
 def _derived_quarter(
@@ -1320,7 +1325,7 @@ def _derived_quarter(
     ]
     if not priors:
         return None
-    prior = max(priors, key=lambda r: (r.end, r.filed))
+    prior = max(priors, key=lambda r: (r.end, *r.rank))
     return prior, ytd.val - prior.val, (ytd.end - prior.end).days
 
 

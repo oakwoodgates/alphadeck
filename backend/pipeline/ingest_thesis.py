@@ -75,7 +75,7 @@ from ingest.funds.source import FundSharesSource
 from ingest.prices.eod_loader import latest_bar_date
 from ingest.prices.gap_fill import GapSource
 from ingest.prices.ingest_security import BarsResult, ingest_bars_for_security, reread_skipped
-from ingest.prices.refused_close import report_refused
+from ingest.prices.refused_close import report_ranges, report_refused
 from ingest.prices.session_plan import SessionOutcome, report_held
 from ingest.prices.source import PriceSource, VendorAnswer, YahooPriceSource
 from ingest.prices.split_normalize import (
@@ -631,6 +631,7 @@ def price_skips(bars: BarsResult, sec: Security) -> tuple[Skip, ...]:
     tally: SkipTally[Skip] = SkipTally()
     skips = tally.reporter(security_id=sec.id, ticker=sec.ticker)
     report_refused(skips, bars.refused_closes)
+    report_ranges(skips, bars.refused_ranges)
     report_held(skips, bars.session, name)
     for u in bars.scale_unread:
         which, why = _SCALE_WORDS[u.why]
