@@ -336,7 +336,7 @@ no Open now line. Cron health's "newly failing" line names a failure on its firs
   reaches the oldest of them reads "at least N", since "or earlier".
 - **Prices** are listed too, linking to Prices & splits, where a stopped tape is repaired: a failing price fetch shows
   here before its tape counts as stopped. A 404 the pass expected (a closed or acknowledged name) is not a failure.
-- **Why** is the HTTP status, or "no HTTP status; see the cron log". The stored error text is not sent.
+- **Why** is the HTTP status, or "no HTTP status; see the run record". The stored error text is not sent.
 - **What could not be read is said:** run records, damaged rows, or no finished live pass among the records. The card is
   absent only when the records were read and nothing fails, or the nightly has never run.
 

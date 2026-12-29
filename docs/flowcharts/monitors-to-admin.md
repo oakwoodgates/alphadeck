@@ -1,6 +1,6 @@
 # Monitors to Admin flowchart
 
-> **Verified against code, 2026-12-28.** The 29 backend files this chart cites are unchanged since that check (docstrings, comments and whitespace aside).
+> **Verified against code, 2026-12-28.** The 31 backend files this chart cites are unchanged since that check (docstrings, comments and whitespace aside).
 
 How the platform notices a data problem after the nightly loop and where it shows it, traced from the code: for each scan in `backend/pipeline/daily.py` after the per-thesis loop (and the shell sweep, a late step), what it looks for and writes, whether it changes data by itself or only raises something for a person, the Admin block that shows it, what the steward can click and what that click writes, when the item clears, and whether it reaches a user's screen.
 
@@ -126,7 +126,7 @@ After the per-thesis loop, the nightly pass runs its scans (the order is the `ni
 | The shell sweep | `backend/radar/shell_sweep.py` | `run_shell_sweep` | `SW_SCAN` |
 | The health page | `backend/pipeline/daily.py` | `assess_health, _note_passenger` | `HEALTH` |
 | Admin status, run rows and the cron verdict | `backend/app/routers/admin.py` | `get_admin_status, _split_out, _missing_closes_out, _crosscheck_out, cron_health, _problems` | `ADMINREAD` |
-| The live panels and the Issues tab | `backend/app/routers/admin_splits.py, admin_price_feed.py, admin_insider_amendments.py, admin_insider_holds.py, admin_issues.py` | `list_splits, price_repairs_out, list_amendments, list_holds, get_admin_issues` | `ADMINREAD` |
+| The live panels and the Issues tab | `backend/app/routers/admin_splits.py, admin_price_feed.py, admin_insider_amendments.py, admin_insider_holds.py, admin_issues.py, admin_failing_fetches.py` | `list_splits, price_repairs_out, list_amendments, list_holds, get_admin_issues, get_admin_failing_fetches` | `ADMINREAD` |
 | Nightly issues | `backend/pipeline/nightly_issues.py` | `passenger_issues` | `SW_ADMIN` |
 | Data flags | `backend/pipeline/data_flags.py, backend/app/routers/data_flags.py` | `read_flags, member_flags, get_data_flags` | `FLAGS` |
 | The Admin components | `frontend/src/admin/Admin.tsx, NightlyIssues.tsx, PriceFeedRepairs.tsx, SplitList.tsx, InsiderAmendments.tsx, InsiderHolds.tsx` | `MissingClosesBlock, SplitDefectBlock, StaleFeedBlock, NightlyIssuesBlock, PriceFeedRepairs, SplitList, InsiderAmendments, InsiderHolds` | `ADMINREAD` |

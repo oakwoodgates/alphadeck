@@ -13,9 +13,10 @@
 window.FLOWCHART_DATA = {
   verified: {
     date: "2026-12-28",
-    fingerprint: "d076f87437a4f289",
+    fingerprint: "2673d4f540ebeeab",
     files: {
       "backend/app/routers/admin.py": "152f878b9305",
+      "backend/app/routers/admin_failing_fetches.py": "557f00bead25",
       "backend/app/routers/admin_insider_amendments.py": "15c344791f54",
       "backend/app/routers/admin_insider_holds.py": "f3a46b0e9b77",
       "backend/app/routers/admin_issues.py": "ed5806d79c6b",
@@ -28,6 +29,7 @@ window.FLOWCHART_DATA = {
       "backend/pipeline/daily.py": "e487316edfdd",
       "backend/pipeline/data_flags.py": "93e47a28ae0b",
       "backend/pipeline/detect_splits.py": "c18ae3816417",
+      "backend/pipeline/failing_fetches.py": "7d814cff8a5d",
       "backend/pipeline/insider_amendment_scan.py": "5817926fc90d",
       "backend/pipeline/insider_hold_scan.py": "d8fdc53d907d",
       "backend/pipeline/massive_evidence.py": "0422bcde5288",
@@ -1185,13 +1187,14 @@ window.FLOWCHART_DATA = {
       summary: "Open now lists a non-quiet cron verdict and anything in Nightly issues, linking to the Overview card.",
       details: [
         "These scans write nothing to the issue log; the only row the health page can cause there is a failed Slack post.",
+        "Its Failing fetches card lists every company and fetch still failing as of the newest finished live pass, the filing index included, from the newest 20 run records (`failing_fetches`): passes running, since when and the HTTP status. It writes nothing, pages nothing and adds no Open now line. A row leaves when a pass that tried the fetch gets it clean; a pass that did not try it changes nothing.",
         "Its Skipped filings card reads the newest finished live pass that diffed its skips (no scan above writes it: the filing legs report each skip to a tally the pass keeps on the artifact; the `nightly-pass` chart). One line per kind: standing (skipped by that pass) and new (not skipped by the pass before). A loss kind (a Form 4 that could not be read, a 13D/G stored without its filer, a filing whose date could not be read, a company whose filing list could not be read, a SPAC 8-K without its item codes, a fund share count from a backup source, a Yahoo close of zero or less) is loud while it has new filings; a correct skip (a filing about another company) sits under a quiet heading. The companies Build Studio discovery found that have a ticker at SEC and no company-list entry have their own heading there, with one quiet count of the other filers found (or \"Could not check\" when SEC's cached ticker file cannot be read); they come from the discovery runs, not a pass (the `discovery-to-basket` chart). The data-flag inputs the nightly could not read have a third heading, one line per kind with any, from the pass's `flag_inputs` block; they add no Nightly issues line. A job's newest run record that cannot be read (the editions job, extraction, onboarding, the company-list refresh, the term-mentions count) has a fourth heading, listed by job and file from the job's own folder and loud while there is one; the nightly's own unreadable records are a Cron health alarm instead.",
         "Show list opens that kind's filings, filtered (search, form, filed dates, new only), sorted on any column and paged on the server; the view is kept in the URL.",
         "A new loss also puts one line in Nightly issues, linking to the card; it never pages. A filing leaves the list when a pass reads it; the new mark goes at the next pass that skips it again.",
         "The newest such pass may be a catch-up that walked only some theses; its lines and lists then hold only those theses' skips, and the card flags it as a partial pass (N of M theses walked) above the counts and on the list."
       ],
       invariants: ["#6 Explainability", "#7 Inverse loudness"],
-      code: ["backend/app/routers/admin_issues.py::get_admin_issues", "backend/app/routers/admin_skips.py::get_admin_skip_rows", "backend/pipeline/skip_list.py::new_loss_lines"]
+      code: ["backend/app/routers/admin_issues.py::get_admin_issues", "backend/app/routers/admin_skips.py::get_admin_skip_rows", "backend/pipeline/skip_list.py::new_loss_lines", "backend/app/routers/admin_failing_fetches.py::get_admin_failing_fetches", "backend/pipeline/failing_fetches.py::failing_fetches"]
     },
     {
       id: "NOPAGE",
@@ -1352,7 +1355,7 @@ window.FLOWCHART_DATA = {
     { resp: "The shell sweep", mod: "backend/radar/shell_sweep.py", sym: "run_shell_sweep", node: "SW_SCAN" },
     { resp: "The health page", mod: "backend/pipeline/daily.py", sym: "assess_health, _note_passenger", node: "HEALTH" },
     { resp: "Admin status, run rows and the cron verdict", mod: "backend/app/routers/admin.py", sym: "get_admin_status, _split_out, _missing_closes_out, _crosscheck_out, cron_health, _problems", node: "ADMINREAD" },
-    { resp: "The live panels and the Issues tab", mod: "backend/app/routers/admin_splits.py, admin_price_feed.py, admin_insider_amendments.py, admin_insider_holds.py, admin_issues.py", sym: "list_splits, price_repairs_out, list_amendments, list_holds, get_admin_issues", node: "ADMINREAD" },
+    { resp: "The live panels and the Issues tab", mod: "backend/app/routers/admin_splits.py, admin_price_feed.py, admin_insider_amendments.py, admin_insider_holds.py, admin_issues.py, admin_failing_fetches.py", sym: "list_splits, price_repairs_out, list_amendments, list_holds, get_admin_issues, get_admin_failing_fetches", node: "ADMINREAD" },
     { resp: "Nightly issues", mod: "backend/pipeline/nightly_issues.py", sym: "passenger_issues", node: "SW_ADMIN" },
     { resp: "Data flags", mod: "backend/pipeline/data_flags.py, backend/app/routers/data_flags.py", sym: "read_flags, member_flags, get_data_flags", node: "FLAGS" },
     { resp: "The Admin components", mod: "frontend/src/admin/Admin.tsx, NightlyIssues.tsx, PriceFeedRepairs.tsx, SplitList.tsx, InsiderAmendments.tsx, InsiderHolds.tsx", sym: "MissingClosesBlock, SplitDefectBlock, StaleFeedBlock, NightlyIssuesBlock, PriceFeedRepairs, SplitList, InsiderAmendments, InsiderHolds", node: "ADMINREAD" }

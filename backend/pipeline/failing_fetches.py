@@ -21,7 +21,7 @@ from pipeline.nightly_issues import asof_of, finished_live
 
 # how many of the newest run records are read: the most passes a row can count
 RECORDS_READ = 20
-NO_STATUS = "no HTTP status; see the cron log"
+NO_STATUS = "no HTTP status; see the run record"
 
 # an HTTP client's own wording: "Client error '404 Not Found' for url ..."
 _STATUS = re.compile(r"'([1-5]\d{2}) ")
