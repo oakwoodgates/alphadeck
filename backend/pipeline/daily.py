@@ -629,7 +629,7 @@ def _push_timing(asof: date) -> NightTiming:
     try:
         return night_timing(asof, market_now(), tz=market_tz())
     except Exception:  # noqa: BLE001 — a label never risks the record
-        return "current"
+        return "current"  # quiet: only the push's past or late label is lost
 
 
 class _WorkspaceNotifiers:

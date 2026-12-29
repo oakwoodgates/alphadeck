@@ -328,7 +328,7 @@ def cached_listings(cache_dir: Path | None, cik: str | int | None) -> dict[str, 
         try:
             merged.update(_listing_map(json.loads((root / name).read_text(encoding="utf-8"))))
         except (OSError, ValueError):
-            continue  # an older page not cached: its accessions stay unresolved (dated by filing date)
+            continue  # quiet: a page not cached or damaged: its filings are dated by filing date, never early
     merged.update(_listing_map(subs.get("filings", {}).get("recent", {})))
     return merged
 

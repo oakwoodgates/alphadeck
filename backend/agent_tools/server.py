@@ -372,7 +372,7 @@ def _with_window_note(result: Any, state: NightlyState) -> Any:
     try:
         body = json.loads(text)
     except ValueError:
-        return result
+        return result  # quiet: a reply that is not JSON goes back whole, without the window note
     if not isinstance(body, dict):
         return result
     return types.CallToolResult(
@@ -1856,7 +1856,7 @@ async def stdio_principal(client: ApiClient) -> Principal:
         me, _ = await client.get("/auth/me")
     except ToolFailure as failure:
         log.warning("principal: /auth/me failed (%s); using the plain read scope", failure.code)
-        return DEFAULT_PRINCIPAL
+        return DEFAULT_PRINCIPAL  # quiet: the plain read scope; a tool call the API refuses returns its own error
     if not isinstance(me, dict):
         return DEFAULT_PRINCIPAL
     hidden = steward_hidden(me)

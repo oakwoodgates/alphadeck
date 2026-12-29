@@ -288,11 +288,11 @@ def test_a_report_with_no_readable_date_is_reported_only_when_it_may_be_the_late
     doc = json.loads(subs.read_text(encoding="utf-8"))
     before, _ = _unread(cache)
 
-    def with_row(filed: str, period: str):
+    def with_row(filed: str, period: str, accession: str = "0001633917-26-999999"):
         new = json.loads(json.dumps(doc))
         recent = new["filings"]["recent"]
         row = {"form": "10-Q", "filingDate": filed, "reportDate": period}
-        row["accessionNumber"] = "0001633917-26-999999"
+        row["accessionNumber"] = accession
         for column in recent:
             recent[column].insert(0, row.get(column, ""))
         subs.write_text(json.dumps(new), encoding="utf-8")
@@ -303,6 +303,8 @@ def test_a_report_with_no_readable_date_is_reported_only_when_it_may_be_the_late
     assert with_row("", "2026-09-30") == (before, undated)
     assert with_row("2026-10-20", "") == (before, undated)
     assert with_row("2001-05-01", "") == (before, [])
+    assert with_row("2026-10-20", "2026-09-30", "") == (before, undated)
+    assert with_row("2001-05-01", "2001-03-31", "") == (before, [])
     subs.write_text(json.dumps(doc), encoding="utf-8")
 
 
@@ -311,4 +313,4 @@ def test_the_unread_report_reaches_the_flag_input_rows_in_words():
     from skips.kinds import FLAG_FUNDAMENTALS_UNREAD
 
     row = _unread_file(FLAG_FUNDAMENTALS_UNREAD, uuid.uuid4(), "submissions/x.json", fl.UNDATED)
-    assert "no readable date" in row.reason and "damaged" not in row.reason
+    assert "no readable date or no accession number" in row.reason and "damaged" not in row.reason

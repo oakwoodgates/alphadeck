@@ -32,7 +32,7 @@ NOT_FOUND_SUFFIX = ".404"
 # What an ``unread`` entry says of its file.
 MISSING = "missing"
 DAMAGED = "damaged"
-UNDATED = "undated"  # it lists a report, maybe the latest, with no readable filing date or period
+UNDATED = "undated"  # a report, maybe the latest, has no readable date or accession number
 
 # "The latest report": an original quarterly or annual report. Amendments only ever count as CARRYING a period.
 PERIODIC = ("10-Q", "10-K")
@@ -90,8 +90,8 @@ def periodic_filings(
 ) -> list[PeriodicFiling]:
     """Every 10-Q / 10-K and amendment in the index's ``recent`` window (the newest >= 1,000 filings or a
     year — always holding a company's latest quarterly or annual report), with a readable filing date and
-    period. One without both adds its filing date (``None`` = that does not read either) to ``unread``.
-    Pure."""
+    period and an accession number. One without all three adds its filing date (``None`` = that does not read
+    either) to ``unread``. Pure."""
     recent = ((submissions or {}).get("filings") or {}).get("recent") or {}
     forms = recent.get("form") or []
 
@@ -113,6 +113,8 @@ def periodic_filings(
                 unread.append(filed)
             continue
         if not accession:
+            if unread is not None:
+                unread.append(filed)
             continue
         out.append(
             PeriodicFiling(
@@ -194,7 +196,7 @@ def _sig(path: Path) -> tuple[int, int] | None:
 
 
 def _hides_latest(filings: Sequence[PeriodicFiling], unread: Sequence[date | None]) -> bool:
-    """Could a report left out for its dates be the latest one? An old report often lists no period, so one
+    """Could a report left out of the reading be the latest one? An old report often lists no period, so one
     filed before the newest readable original says nothing."""
     newest = max((f.filed for f in filings if f.form in PERIODIC), default=None)
     return any(filed is None or newest is None or filed >= newest for filed in unread)

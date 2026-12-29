@@ -32,6 +32,7 @@ from corpus.embedder import (
 )
 from corpus.extract_sections import (
     MAX_SECTION_CHARS,
+    _pick_best_filing,
     chunk_section,
     extract_item1_10k,
     extract_item4_annual,
@@ -50,6 +51,8 @@ from corpus.search import (
 from ingest import CacheMiss
 from ingest.edgar.client import EdgarClient
 from pipeline import business_corpus as corpus_cli
+from skips.kinds import FILING_DATE_UNREADABLE
+from skips.tally import Skip, SkipTally
 
 # ---------------------------------------------------------------------------
 # Section extraction tests
@@ -241,6 +244,55 @@ def test_extract_profile_for_cik_cached_10k_and_honest_missing(tmp_path: Path) -
     empty_profile = extract_profile_for_cik(client, cik_empty)
     assert empty_profile.extract_status == "no_filing"
     assert empty_profile.chunks == ()
+
+
+def _listing(*rows: tuple[str, str, str]) -> dict[str, Any]:
+    """A filing list, newest first, of (form, filing date, main document)."""
+    return {
+        "filings": {
+            "recent": {
+                "form": [r[0] for r in rows],
+                "accessionNumber": [f"A-{i}" for i in range(len(rows))],
+                "primaryDocument": [r[2] for r in rows],
+                "filingDate": [r[1] for r in rows],
+            }
+        }
+    }
+
+
+@pytest.mark.parametrize(
+    "rows, picked, undated",
+    [
+        ([("10-K", "2026-02-20", "a"), ("S-1", "2025-06-10", "b")], "A-0", []),
+        ([("10-K", "", "a"), ("10-K", "2025-02-20", "b")], "A-1", ["A-0"]),
+        ([("10-K", "soon", "a"), ("S-1", "2025-06-10", "b")], "A-1", ["A-0"]),
+        ([("S-1", "", "a"), ("S-1", "2025-06-10", "b")], "A-1", ["A-0"]),
+        ([("10-K", "2026-02-20", "a"), ("10-K", "", "b")], "A-0", []),
+        ([("10-K", "", ""), ("10-K", "2025-02-20", "b")], "A-1", []),
+        ([("10-K", "", "a")], None, ["A-0"]),
+    ],
+)
+def test_a_filing_with_no_readable_date_is_counted_and_never_changes_the_pick(
+    rows, picked, undated
+) -> None:
+    tally: SkipTally[Skip] = SkipTally()
+    skips = tally.reporter(security_id=None, ticker=None, cik="0000000001")
+    got = _pick_best_filing(_listing(*rows), skips)
+    assert got == _pick_best_filing(_listing(*rows))
+    assert (got[1]["accession"] if got else None) == picked
+    assert [(s.kind, s.accession) for s in tally] == [(FILING_DATE_UNREADABLE, a) for a in undated]
+
+
+def test_the_corpus_run_names_an_undated_filing_and_still_exits_clean(monkeypatch, capsys) -> None:
+    result = corpus_cli.CorpusRunResult(mode="backfill", applied=False)
+    result.undated.reporter(security_id=None, ticker=None, cik="0000000001").skip(
+        FILING_DATE_UNREADABLE, "A-0", "no date", form="10-K"
+    )
+    monkeypatch.setattr(corpus_cli, "connect", lambda: type("C", (), {"close": lambda s: None})())
+    monkeypatch.setattr(corpus_cli, "run_corpus_ingest", lambda *a, **k: result)
+    assert corpus_cli.main([]) == 0
+    out = capsys.readouterr().out
+    assert "1 filing(s) left out for an unreadable date" in out and "CIK 0000000001 10-K A-0" in out
 
 
 # ---------------------------------------------------------------------------

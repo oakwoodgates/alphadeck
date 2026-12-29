@@ -288,7 +288,8 @@ not read whether a pass holds the call-of-record lock (`pass_lock_unread`, by jo
 [FEED_LOOP](FEED_LOOP.md), "Concurrency and locks"), a filing read in part
 (`share_count_part_unread`, `cash_part_unread` and `split_part_unread`, each per filing with its company;
 `form4_rows_undated`, `form4a_supersede_undated` and `schedule13_stake_unread`, by count from the nightly and per filing from a company's first load;
-`purity_exhibit_unread`, which never names the company) and sign-in and access events (area `access`, [AUTH](AUTH.md), "Sign-in protections"). The cron sidecar's scheduled
+`purity_exhibit_unread`, which never names the company), a drafted link left out of a saved blueprint for carrying a
+built-in link's name (`blueprint_link_not_saved`, by count, never whose) and sign-in and access events (area `access`, [AUTH](AUTH.md), "Sign-in protections"). The cron sidecar's scheduled
 steps write status files instead, since a job that failed because Postgres was down could not report into it:
 `data/cron_steps/<step>.json` with the step, its exit status, the UTC time, the seconds and a state, rewritten on
 every run (`note_step` in `scripts/daily_cron.sh`; read by `pipeline/cron_steps.py`). The boot's age-gated backup

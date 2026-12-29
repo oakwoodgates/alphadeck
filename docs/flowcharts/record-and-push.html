@@ -13,7 +13,7 @@
 window.FLOWCHART_DATA = {
   verified: {
     date: "2026-12-29",
-    fingerprint: "020d9c7bebd8a959",
+    fingerprint: "cc604fdf17ad91b2",
     files: {
       "backend/app/call_cache.py": "e722dbd66a86",
       "backend/app/decision_log.py": "856f7f403557",
@@ -25,7 +25,7 @@ window.FLOWCHART_DATA = {
       "backend/pipeline/cron_run_log.py": "647e7171779e",
       "backend/pipeline/daily.py": "b3460ba3df4b",
       "backend/pipeline/night_coverage.py": "9ba6cc09bb88",
-      "backend/pipeline/push_policy.py": "42fe12141753",
+      "backend/pipeline/push_policy.py": "f086780cc6d3",
       "backend/repositories/calls_repo.py": "a3398772b0b6",
       "backend/repositories/decisions_repo.py": "1092c321f29c",
       "backend/repositories/user_meta_repo.py": "047e7bf96856",
@@ -322,7 +322,7 @@ window.FLOWCHART_DATA = {
       kicker: "PASS END · ONE PER WORKSPACE", title: "The Quiet Digest", sub: "push_policy.send_digest · ever_armed · split_rearms",
       summary: "After the loop, each workspace with any lines gets one quiet digest: the newly armed names first, then the theses no longer armed. One read finds which names were armed on an earlier honest row of the same thesis (one not `reconstructed` by a backfill, from an earlier night or earlier in the same night): those are re-arms, marked \"(re-arm)\" and listed after the first-time arms. No lines, no digest: never a \"nothing new\" ping.",
       details: [
-        "If the re-arm read fails, every name reads first-time and the failure is logged.",
+        "If the re-arm read fails, every name reads first-time; the digest still goes, and the failure is reported with the digest's other failures (`note_failure`).",
         "Names past the message cap are summed as \"+N more\", never silently cut."
       ],
       invariants: ["#7 Inverse loudness", "#9 Recall is sacred"],

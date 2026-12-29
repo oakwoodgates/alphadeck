@@ -347,7 +347,7 @@ def ratio_change_sentence(text: str) -> str | None:
     for m in _CHANGE_WORD_RE.finditer(text):
         start, end = _bounds(text, m.start(), len(m.group(0)))
         if end - start > 2000:
-            continue  # a run-on block (a table), not a sentence
+            continue  # quiet: a run-on block (a table), not a sentence; the finding is returned either way
         s = text[start:end]
         if not _DEPOSITARY_RE.search(s):
             continue  # quiet: no depositary word, so the sentence is not about an ADS ratio

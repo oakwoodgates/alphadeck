@@ -329,7 +329,7 @@ class _Prefetch:
             elif marker.exists():
                 os.utime(marker, (before, before))
         except OSError:
-            pass  # best effort: a marker left newer only delays a re-ask to the next qualifying filing
+            pass  # quiet: a marker left newer only delays a re-ask to the next qualifying filing
 
 
 def _marker_mtime(client: EdgarClient, cik: int) -> float | None:

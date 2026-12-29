@@ -82,7 +82,7 @@ def _record_date(value: object) -> date | None:
     try:
         return _to_date(value)
     except ValueError:
-        return None
+        return None  # quiet: the work period's start then dates the award
 
 
 def _event_date(recorded_date: date | None, start_date: date | None) -> date | None:
@@ -205,10 +205,10 @@ def run_doe_feed(
     for gid, ticker in discover(client, search_terms=search_terms).items():
         sec = resolve_security(ticker)
         if sec is None:
-            continue
+            continue  # quiet: a committed seed award of a company not in this database
         catalyst = parse_award(client, gid, ticker, cfg)
         if catalyst is None:
-            continue
+            continue  # quiet: a committed seed award with no date; nothing pulls this feed live
         emitted.append(catalyst)
         if skip_stored and fact_exists(
             conn,

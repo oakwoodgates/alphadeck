@@ -84,7 +84,7 @@ def _coerce_authorship(raw: str | None) -> Authorship:
         return Authorship.OPERATOR_SET
     try:
         return Authorship(raw)
-    except ValueError:
+    except ValueError:  # quiet: the term is kept; an unknown author reads as the user
         return Authorship.OPERATOR_SET
 
 

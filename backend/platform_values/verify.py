@@ -646,7 +646,7 @@ def load_answer_key(
             continue  # quiet: a dismissal writes no value; it is kept in the entry's dismissals
         fact = facts.get(str(d["fact_id"])) if d["fact_id"] is not None else None
         if fact is None:
-            continue
+            continue  # quiet: an approve or correct always names the fact it wrote; only a deleted row lands here
         keys = _SHARE_VALUES if ft == "shares_outstanding" else _CASH_VALUES
         entry.answers.append(
             Answer(

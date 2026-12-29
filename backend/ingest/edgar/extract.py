@@ -32,7 +32,7 @@ from ingest.edgar.client import EdgarClient
 from ingest.edgar.converts import clean_filing_text, visible_text
 from ingest.edgar.share_age import apply_age_limit
 from ingest.edgar.submissions import fetch_submissions, filings_of
-from skips.kinds import CASH_PART_UNREAD
+from skips.kinds import CASH_PART_UNREAD, SHARE_COUNT_PART_UNREAD
 from skips.tally import SkipReporter
 
 # ---------------------------------------------------------------------------------------------------------
@@ -334,17 +334,20 @@ def _shares(
     filed: date | None = None,
     cfg: ExtractorConfig = DEFAULT_EXTRACTOR_CONFIG,
     terms: ClassTerms | None = None,
+    dropped: list[str] | None = None,
 ) -> ExtractedFact:
     """The shares candidate over the cover rows ``screen_cover_rows`` keeps; refused rows add the
     ``cover-after-filing`` flag and a sentence to the note. With the filing's ``raw`` document, a
     FLAG is re-read from its inline XBRL (``_inline_shares``) and the printed cover date is checked
-    (``_printed_date``).
+    (``_printed_date``). ``dropped`` collects the inline cover counts that re-read cannot use.
     """
     rows, refused = screen_cover_rows(
         _rows(facts, "dei", "EntityCommonStockSharesOutstanding", "shares")
     )
     fact = _shares_candidate(rows, tenq_text, ref, period_end, terms, filed=filed)
     if raw is not None and fact.tier is Tier.FLAG:
+        if dropped is not None:
+            dropped.extend(inline_xbrl.unread_cover_counts(raw))
         fact = _inline_shares(fact, rows, raw, tenq_text, ref, period_end, filed, cfg, terms)
     if raw is not None:
         fact = _printed_date(fact, raw, ref, filed)
@@ -2851,14 +2854,15 @@ def extract_facts(
     tenq_prior: PriorFiling | None = None,
     class_terms: ClassTerms | None = None,
     cash_dropped: list[str] | None = None,
+    shares_dropped: list[str] | None = None,
 ) -> list[ExtractedFact]:
-    """Pure, deterministic: companyfacts and the two filing texts -> the purity, shares and cash
+    """Pure: companyfacts and two filing texts -> the purity, shares and cash
     candidates.
 
     The ``tenq_*`` arguments are the VALUES filing, a 10-Q or a 10-K (``values_form``). ``tenq_raw``
     is its raw document and ``tenq_filed`` its filing date; without them the candidates come from
     companyfacts and text only. ``tenq_prior``: the previous 10-Q. ``class_terms``: the newest
-    annual report (``_weigh``). ``cash_dropped``: ``_add_rows``.
+    annual report (``_weigh``). ``*_dropped``: parts left out.
     """
     facts = companyfacts["facts"]
     cash_source = "10-k" if values_form == "10-K" else "10-q"
@@ -2873,6 +2877,7 @@ def extract_facts(
             filed=tenq_filed,
             cfg=cfg,
             terms=class_terms,
+            dropped=shares_dropped,
         ),
         _cash_candidate(
             facts,
@@ -2997,7 +3002,7 @@ def extract_for_security(
     """Live (cache-first) wrapper: CIK -> companyfacts + the latest 10-Q and/or 10-K -> candidates;
     an empty list when the issuer has no 10-Q or 10-K. Shares and cash cite the newer filing
     (``_newer``); purity prefers the 10-K (``values_only``: the values filing). Each document is
-    read at most once, and only when a candidate needs it. ``skips``: cash left out."""
+    read at most once, and only when a candidate needs it. ``skips``: parts left out."""
     cik = int(cik)
     cf = client.get_json(
         companyfacts_url(cik),
@@ -3023,7 +3028,10 @@ def extract_for_security(
     )
 
     dropped: list[str] = []
-    told: dict[str, Any] = {} if skips is None else {"cash_dropped": dropped}
+    shares_dropped: list[str] = []
+    told: dict[str, Any] = (
+        {} if skips is None else {"cash_dropped": dropped, "shares_dropped": shares_dropped}
+    )
 
     def run(terms: ClassTerms | None = None) -> list[ExtractedFact]:
         return extract_facts(
@@ -3044,13 +3052,14 @@ def extract_for_security(
 
     facts = run()
     if skips is not None:
-        skips.parts(
-            CASH_PART_UNREAD,
-            values_row["accession"],
-            dropped,
-            form="10-K" if values_row is tenk else "10-Q",
-            filed=values_row["filed"],
-        )
+        for kind, parts in ((CASH_PART_UNREAD, dropped), (SHARE_COUNT_PART_UNREAD, shares_dropped)):
+            skips.parts(
+                kind,
+                values_row["accession"],
+                parts,
+                form="10-K" if values_row is tenk else "10-Q",
+                filed=values_row["filed"],
+            )
     # THE ANNUAL REPORT AS A SECOND SOURCE OF CLASS TERMS: a 10-Q rarely restates the class rights
     # its 10-K states. Only when the share count leaves a class unread and the newest 10-K is
     # another filing: one more document (cache-first, ``forms/`` cached forever; already read when

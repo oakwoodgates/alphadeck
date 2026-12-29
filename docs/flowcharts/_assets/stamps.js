@@ -27,7 +27,7 @@ window.FLOWCHART_STAMPS = {
   },
   "discovery-to-basket": {
     "state": "verified",
-    "date": "2026-12-28",
+    "date": "2026-12-29",
     "count": 28,
     "changed": []
   },
@@ -57,7 +57,7 @@ window.FLOWCHART_STAMPS = {
   },
   "form-nport": {
     "state": "verified",
-    "date": "2026-12-26",
+    "date": "2026-12-29",
     "count": 16,
     "changed": []
   },
@@ -123,7 +123,7 @@ window.FLOWCHART_STAMPS = {
   },
   "sec-efts": {
     "state": "verified",
-    "date": "2026-12-26",
+    "date": "2026-12-29",
     "count": 35,
     "changed": []
   },

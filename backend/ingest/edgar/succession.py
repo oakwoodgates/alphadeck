@@ -245,7 +245,7 @@ def _cik10(v: object) -> str | None:
     try:
         n = int(str(v).strip())
     except (TypeError, ValueError):
-        return None
+        return None  # quiet: not a CIK, so there is no exact mapping to keep
     return f"{n:010d}" if n > 0 else None
 
 

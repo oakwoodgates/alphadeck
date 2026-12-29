@@ -61,7 +61,7 @@ def pass_outcomes(results: Sequence[Any]) -> tuple[list[dict], list[str], list[s
         ciks.update(getattr(r, "fundamentals_ciks", None) or {})
         for f in getattr(r, "fundamentals", ()) or ():
             if _lock_busy(f):
-                continue
+                continue  # quiet: listed with the names another writer held
             outcome[f.security_id] = f
     failures = [
         {

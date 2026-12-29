@@ -181,7 +181,7 @@ def score(
             continue  # quiet: a stale quarter can never be the one the trigger fires on
         infl = _inflection(quarters, q, cfg)
         if infl is None:
-            continue
+            continue  # quiet: no inflection at this quarter, or too little history to judge one
         if not entry_signal_is_live(
             q.filed, lv, asof
         ):  # anchored at the inflection quarter's FILED date
