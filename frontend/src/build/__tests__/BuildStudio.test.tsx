@@ -1071,6 +1071,32 @@ describe("BlueprintWizard — single-card vs Playbook commit", () => {
     expect(saved.anchor_etfs).toEqual(etfs);
   });
 
+  it("sends the seed terms up to the server's limit and names the ones past it, panel open or hidden", async () => {
+    const user = userEvent.setup();
+    const seeds = Array.from({ length: 52 }, (_, i) => `made up term ${i + 1}`);
+    render(
+      <QueryClientProvider client={new QueryClient()}>
+        <BlueprintWizard
+          mode="create"
+          onCreated={vi.fn()}
+          initialName="Fuel"
+          initialNarrative="A narrative."
+          initialSeedTerms={["Made Up Term 1", ...seeds.slice(1), "MADE UP TERM 2"]}
+        />
+      </QueryClientProvider>,
+    );
+    const past = () => screen.getByText(/takes 50 seed terms/);
+    expect(past()).toHaveTextContent(/Not used: made up term 51, made up term 52\.$/);
+    await user.click(screen.getByRole("button", { name: /Hide optional seeds/i }));
+    expect(past()).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: /Generate Blueprint/i }));
+    await screen.findByLabelText("Link label 1");
+    expect(h.generateBlueprintMutateAsync.mock.lastCall?.[0].seed_terms).toEqual([
+      "Made Up Term 1",
+      ...seeds.slice(1, 50),
+    ]);
+  });
+
   it("Quick Create commits one bare card through commit-blueprint, never the old promote", async () => {
     const user = userEvent.setup();
     const onCreated = vi.fn();
