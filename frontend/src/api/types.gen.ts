@@ -11665,6 +11665,11 @@ export interface components {
              * @default []
              */
             watch_members: components["schemas"]["MemberCallOut"][];
+            /**
+             * Risk Withheld Members
+             * @default []
+             */
+            risk_withheld_members: components["schemas"]["RiskWithheldMemberOut"][];
         };
         /** CandidateCountsOut */
         CandidateCountsOut: {
@@ -24387,6 +24392,44 @@ export interface components {
              * Format: date
              */
             market_day: string;
+        };
+        /**
+         * RiskWithheldMemberOut
+         * @description A member with both keys that a risk keeps from arming, with each risk that does: `blocked` (a severe
+         *     risk on the company) or `de_armed` (a breakdown after it armed; signal validity, never a sell).
+         */
+        RiskWithheldMemberOut: {
+            /**
+             * Security Id
+             * Format: uuid
+             */
+            security_id: string;
+            /** Ticker */
+            ticker?: string | null;
+            /** Reasons */
+            reasons: components["schemas"]["RiskWithheldReason"][];
+        };
+        /**
+         * RiskWithheldReason
+         * @description One risk that keeps a member from arming. ``blocked``: a severe risk on the member, at any grade;
+         *     ``de_armed``: a breakdown after the arm, a signal-validity event and never a sell. ``label`` is the
+         *     risk's own words; its sources are on the card's ``risk_signals`` row with the same company, kind and
+         *     date.
+         */
+        RiskWithheldReason: {
+            /**
+             * Effect
+             * @enum {string}
+             */
+            effect: "blocked" | "de_armed";
+            /** Label */
+            label: string;
+            kind: components["schemas"]["Kind"];
+            /**
+             * Event Date
+             * Format: date
+             */
+            event_date: string;
         };
         /**
          * RotationFlaggedOut

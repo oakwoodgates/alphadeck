@@ -324,6 +324,7 @@ def read_call(
                 m.security_id for m in card.armed_members
             }  # the per-member menu needs each member's ticker
             | {m.security_id for m in card.watch_members}
+            | {m.security_id for m in card.risk_withheld_members}
         )
         # Resolve tickers/CIKs in the DATA tenant — the master is shared data (domain.scopes, docs/TENANT_SCOPES.md),
         # one master for every workspace.

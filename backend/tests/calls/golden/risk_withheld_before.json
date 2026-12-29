@@ -1,0 +1,2051 @@
+{
+ "all_clear": {
+  "arm_until": "2026-06-12",
+  "armed_members": [
+   {
+    "arm_until": "2026-06-12",
+    "confidence": 0.946,
+    "confirmation_grade": "core",
+    "conviction_grade": "core",
+    "entry_grade": "core",
+    "entry_window_closing": false,
+    "exit_by": "2026-11-29",
+    "lapsing": false,
+    "security_id": "00000000-0000-0000-0000-00000000a000",
+    "theme_armed": false,
+    "triggers": [
+     {
+      "event_date": "2026-06-02",
+      "grade": "core",
+      "kind": "insider",
+      "label": "3 insiders incl. CEO+CFO bought $2.1M open-market (code P), 9d pre-earnings",
+      "security_id": "00000000-0000-0000-0000-00000000a000",
+      "sources": [
+       {
+        "detail": {},
+        "evidence_id": null,
+        "ref": "0001234567-26-000123",
+        "source": "form4"
+       }
+      ]
+     },
+     {
+      "event_date": "2026-06-02",
+      "grade": "core",
+      "kind": "technical_breakout",
+      "label": "Breakout from a 9-week base on 2.4x average volume",
+      "security_id": "00000000-0000-0000-0000-00000000a000",
+      "sources": [
+       {
+        "detail": {},
+        "evidence_id": null,
+        "ref": "price:DEVCO:2026-06-02",
+        "source": "price"
+       }
+      ]
+     }
+    ],
+    "verdict": "core_entry"
+   },
+   {
+    "arm_until": "2026-06-12",
+    "confidence": 0.55,
+    "confirmation_grade": "flip",
+    "conviction_grade": "core",
+    "entry_grade": "flip",
+    "entry_window_closing": false,
+    "exit_by": "2026-11-29",
+    "lapsing": false,
+    "security_id": "00000000-0000-0000-0000-00000000a001",
+    "theme_armed": false,
+    "triggers": [
+     {
+      "event_date": "2026-06-02",
+      "grade": "core",
+      "kind": "insider",
+      "label": "3 insiders incl. CEO+CFO bought $2.1M open-market (code P), 9d pre-earnings",
+      "security_id": "00000000-0000-0000-0000-00000000a001",
+      "sources": [
+       {
+        "detail": {},
+        "evidence_id": null,
+        "ref": "0001234567-26-000123",
+        "source": "form4"
+       }
+      ]
+     },
+     {
+      "event_date": "2026-06-02",
+      "grade": "flip",
+      "kind": "technical_breakout",
+      "label": "Breakout from a 9-week base on 2.4x average volume",
+      "security_id": "00000000-0000-0000-0000-00000000a001",
+      "sources": [
+       {
+        "detail": {},
+        "evidence_id": null,
+        "ref": "price:DEVCO:2026-06-02",
+        "source": "price"
+       }
+      ]
+     }
+    ],
+    "verdict": "starter_entry"
+   }
+  ],
+  "armed_security_id": "00000000-0000-0000-0000-00000000a000",
+  "asof": "2026-06-02",
+  "catalyst_surface": [
+   {
+    "id": "00000000-0000-0000-0000-0000000000c1",
+    "kind": "earnings",
+    "label": "Group earnings — revenue ramp vs guidance",
+    "when_date": "2026-06-11",
+    "when_label": "~9d"
+   },
+   {
+    "id": "00000000-0000-0000-0000-0000000000c2",
+    "kind": "clinical",
+    "label": "Launch-readiness milestone",
+    "when_date": "2026-09-01",
+    "when_label": "~Q3"
+   }
+  ],
+  "confidence": 0.946,
+  "confirmation_grade": "core",
+  "conviction_grade": "core",
+  "counter_case": "Kill criteria: EO momentum fades without FDA follow-through; Lead developer dilutes ahead of the catalyst.",
+  "entry_grade": "core",
+  "exit_by": "2026-11-29",
+  "expression": "CORE setup — a structural, volume-confirmed trigger with a durable edge through the exit-by. The signal is strongest among the basket's leaders (see the per-name tape).",
+  "key_confirmation": {
+   "detail": "The market is confirming (a volume-backed breakout).",
+   "label": "Confirmation",
+   "turned": true
+  },
+  "key_conviction": {
+   "detail": "A conviction entry trigger fired — the 'why now is real'.",
+   "label": "Conviction",
+   "turned": true
+  },
+  "missing": [],
+  "risk_signals": [],
+  "safe_sleeve": null,
+  "state": "armed",
+  "thesis_id": "00000000-0000-0000-0000-000000002222",
+  "triggers_fired": [
+   {
+    "event_date": "2026-06-02",
+    "grade": "core",
+    "kind": "insider",
+    "label": "3 insiders incl. CEO+CFO bought $2.1M open-market (code P), 9d pre-earnings",
+    "security_id": "00000000-0000-0000-0000-00000000a000",
+    "sources": [
+     {
+      "detail": {},
+      "evidence_id": null,
+      "ref": "0001234567-26-000123",
+      "source": "form4"
+     }
+    ]
+   },
+   {
+    "event_date": "2026-06-02",
+    "grade": "core",
+    "kind": "technical_breakout",
+    "label": "Breakout from a 9-week base on 2.4x average volume",
+    "security_id": "00000000-0000-0000-0000-00000000a000",
+    "sources": [
+     {
+      "detail": {},
+      "evidence_id": null,
+      "ref": "price:DEVCO:2026-06-02",
+      "source": "price"
+     }
+    ]
+   },
+   {
+    "event_date": "2026-06-02",
+    "grade": "core",
+    "kind": "insider",
+    "label": "3 insiders incl. CEO+CFO bought $2.1M open-market (code P), 9d pre-earnings",
+    "security_id": "00000000-0000-0000-0000-00000000a001",
+    "sources": [
+     {
+      "detail": {},
+      "evidence_id": null,
+      "ref": "0001234567-26-000123",
+      "source": "form4"
+     }
+    ]
+   },
+   {
+    "event_date": "2026-06-02",
+    "grade": "flip",
+    "kind": "technical_breakout",
+    "label": "Breakout from a 9-week base on 2.4x average volume",
+    "security_id": "00000000-0000-0000-0000-00000000a001",
+    "sources": [
+     {
+      "detail": {},
+      "evidence_id": null,
+      "ref": "price:DEVCO:2026-06-02",
+      "source": "price"
+     }
+    ]
+   }
+  ],
+  "verdict": "core_entry",
+  "watch_members": []
+ },
+ "all_withheld": {
+  "arm_until": "2026-06-12",
+  "armed_members": [],
+  "armed_security_id": null,
+  "asof": "2026-06-02",
+  "catalyst_surface": [
+   {
+    "id": "00000000-0000-0000-0000-0000000000c1",
+    "kind": "earnings",
+    "label": "Group earnings — revenue ramp vs guidance",
+    "when_date": "2026-06-11",
+    "when_label": "~9d"
+   },
+   {
+    "id": "00000000-0000-0000-0000-0000000000c2",
+    "kind": "clinical",
+    "label": "Launch-readiness milestone",
+    "when_date": "2026-09-01",
+    "when_label": "~Q3"
+   }
+  ],
+  "confidence": null,
+  "confirmation_grade": "core",
+  "conviction_grade": "core",
+  "counter_case": "Active risk signals: Fast breakdown: fell back below the 8-day breakout base (a de-arm, not a sell); Runway ~4 months at current burn; recent ATM shelf on file. Kill criteria: EO momentum fades without FDA follow-through; Lead developer dilutes ahead of the catalyst. Still missing: Risk must clear before arming: Fast breakdown: fell back below the 8-day breakout base (a de-arm, not a sell); Risk must clear before arming: Runway ~4 months at current burn; recent ATM shelf on file.",
+  "entry_grade": "core",
+  "exit_by": "2026-11-29",
+  "expression": "De-armed on a fast breakdown — the close fell back below the 8-day breakout base, so the flip entry signal is no longer valid (a signal-validity event, not a sell). It re-arms if price reclaims that base while the breakout is still live, or on a fresh breakout.",
+  "key_confirmation": {
+   "detail": "The market is confirming (a volume-backed breakout).",
+   "label": "Confirmation",
+   "turned": true
+  },
+  "key_conviction": {
+   "detail": "A conviction entry trigger fired — the 'why now is real'.",
+   "label": "Conviction",
+   "turned": true
+  },
+  "missing": [
+   "Risk must clear before arming: Fast breakdown: fell back below the 8-day breakout base (a de-arm, not a sell)",
+   "Risk must clear before arming: Runway ~4 months at current burn; recent ATM shelf on file"
+  ],
+  "risk_signals": [
+   {
+    "event_date": "2026-06-07",
+    "grade": null,
+    "kind": "breakdown",
+    "label": "Fast breakdown: fell back below the 8-day breakout base (a de-arm, not a sell)",
+    "security_id": "00000000-0000-0000-0000-00000000a000",
+    "sources": [
+     {
+      "detail": {},
+      "evidence_id": null,
+      "ref": "price:DEVCO:2026-06-20",
+      "source": "price"
+     }
+    ]
+   },
+   {
+    "event_date": "2026-06-02",
+    "grade": null,
+    "kind": "dilution_risk",
+    "label": "Runway ~4 months at current burn; recent ATM shelf on file",
+    "security_id": "00000000-0000-0000-0000-00000000a001",
+    "sources": [
+     {
+      "detail": {},
+      "evidence_id": null,
+      "ref": "cash:DEVCO:2026Q1",
+      "source": "xbrl"
+     }
+    ]
+   }
+  ],
+  "safe_sleeve": null,
+  "state": "warming",
+  "thesis_id": "00000000-0000-0000-0000-000000002222",
+  "triggers_fired": [
+   {
+    "event_date": "2026-06-02",
+    "grade": "core",
+    "kind": "insider",
+    "label": "3 insiders incl. CEO+CFO bought $2.1M open-market (code P), 9d pre-earnings",
+    "security_id": "00000000-0000-0000-0000-00000000a000",
+    "sources": [
+     {
+      "detail": {},
+      "evidence_id": null,
+      "ref": "0001234567-26-000123",
+      "source": "form4"
+     }
+    ]
+   },
+   {
+    "event_date": "2026-06-02",
+    "grade": "flip",
+    "kind": "technical_breakout",
+    "label": "Breakout from a 9-week base on 2.4x average volume",
+    "security_id": "00000000-0000-0000-0000-00000000a000",
+    "sources": [
+     {
+      "detail": {},
+      "evidence_id": null,
+      "ref": "price:DEVCO:2026-06-02",
+      "source": "price"
+     }
+    ]
+   },
+   {
+    "event_date": "2026-06-02",
+    "grade": "core",
+    "kind": "insider",
+    "label": "3 insiders incl. CEO+CFO bought $2.1M open-market (code P), 9d pre-earnings",
+    "security_id": "00000000-0000-0000-0000-00000000a001",
+    "sources": [
+     {
+      "detail": {},
+      "evidence_id": null,
+      "ref": "0001234567-26-000123",
+      "source": "form4"
+     }
+    ]
+   },
+   {
+    "event_date": "2026-06-02",
+    "grade": "core",
+    "kind": "technical_breakout",
+    "label": "Breakout from a 9-week base on 2.4x average volume",
+    "security_id": "00000000-0000-0000-0000-00000000a001",
+    "sources": [
+     {
+      "detail": {},
+      "evidence_id": null,
+      "ref": "price:DEVCO:2026-06-02",
+      "source": "price"
+     }
+    ]
+   }
+  ],
+  "verdict": "not_yet",
+  "watch_members": []
+ },
+ "armed_mixed": {
+  "arm_until": "2026-06-12",
+  "armed_members": [
+   {
+    "arm_until": "2026-06-12",
+    "confidence": 0.946,
+    "confirmation_grade": "core",
+    "conviction_grade": "core",
+    "entry_grade": "core",
+    "entry_window_closing": false,
+    "exit_by": "2026-11-29",
+    "lapsing": false,
+    "security_id": "00000000-0000-0000-0000-00000000a000",
+    "theme_armed": false,
+    "triggers": [
+     {
+      "event_date": "2026-06-02",
+      "grade": "core",
+      "kind": "insider",
+      "label": "3 insiders incl. CEO+CFO bought $2.1M open-market (code P), 9d pre-earnings",
+      "security_id": "00000000-0000-0000-0000-00000000a000",
+      "sources": [
+       {
+        "detail": {},
+        "evidence_id": null,
+        "ref": "0001234567-26-000123",
+        "source": "form4"
+       }
+      ]
+     },
+     {
+      "event_date": "2026-06-02",
+      "grade": "core",
+      "kind": "technical_breakout",
+      "label": "Breakout from a 9-week base on 2.4x average volume",
+      "security_id": "00000000-0000-0000-0000-00000000a000",
+      "sources": [
+       {
+        "detail": {},
+        "evidence_id": null,
+        "ref": "price:DEVCO:2026-06-02",
+        "source": "price"
+       }
+      ]
+     }
+    ],
+    "verdict": "core_entry"
+   }
+  ],
+  "armed_security_id": "00000000-0000-0000-0000-00000000a000",
+  "asof": "2026-06-02",
+  "catalyst_surface": [
+   {
+    "id": "00000000-0000-0000-0000-0000000000c1",
+    "kind": "earnings",
+    "label": "Group earnings — revenue ramp vs guidance",
+    "when_date": "2026-06-11",
+    "when_label": "~9d"
+   },
+   {
+    "id": "00000000-0000-0000-0000-0000000000c2",
+    "kind": "clinical",
+    "label": "Launch-readiness milestone",
+    "when_date": "2026-09-01",
+    "when_label": "~Q3"
+   }
+  ],
+  "confidence": 0.946,
+  "confirmation_grade": "core",
+  "conviction_grade": "core",
+  "counter_case": "Active risk signals: Fast breakdown: fell back below the 8-day breakout base (a de-arm, not a sell); Runway ~4 months at current burn; recent ATM shelf on file. Kill criteria: EO momentum fades without FDA follow-through; Lead developer dilutes ahead of the catalyst. Still missing: Risk must clear before arming: Fast breakdown: fell back below the 8-day breakout base (a de-arm, not a sell); Risk must clear before arming: Runway ~4 months at current burn; recent ATM shelf on file.",
+  "entry_grade": "core",
+  "exit_by": "2026-11-29",
+  "expression": "CORE setup — a structural, volume-confirmed trigger with a durable edge through the exit-by. The signal is strongest among the basket's leaders (see the per-name tape).",
+  "key_confirmation": {
+   "detail": "The market is confirming (a volume-backed breakout).",
+   "label": "Confirmation",
+   "turned": true
+  },
+  "key_conviction": {
+   "detail": "A conviction entry trigger fired — the 'why now is real'.",
+   "label": "Conviction",
+   "turned": true
+  },
+  "missing": [
+   "Risk must clear before arming: Fast breakdown: fell back below the 8-day breakout base (a de-arm, not a sell)",
+   "Risk must clear before arming: Runway ~4 months at current burn; recent ATM shelf on file"
+  ],
+  "risk_signals": [
+   {
+    "event_date": "2026-06-07",
+    "grade": null,
+    "kind": "breakdown",
+    "label": "Fast breakdown: fell back below the 8-day breakout base (a de-arm, not a sell)",
+    "security_id": "00000000-0000-0000-0000-00000000a001",
+    "sources": [
+     {
+      "detail": {},
+      "evidence_id": null,
+      "ref": "price:DEVCO:2026-06-20",
+      "source": "price"
+     }
+    ]
+   },
+   {
+    "event_date": "2026-06-02",
+    "grade": null,
+    "kind": "dilution_risk",
+    "label": "Runway ~4 months at current burn; recent ATM shelf on file",
+    "security_id": "00000000-0000-0000-0000-00000000a002",
+    "sources": [
+     {
+      "detail": {},
+      "evidence_id": null,
+      "ref": "cash:DEVCO:2026Q1",
+      "source": "xbrl"
+     }
+    ]
+   }
+  ],
+  "safe_sleeve": null,
+  "state": "armed",
+  "thesis_id": "00000000-0000-0000-0000-000000002222",
+  "triggers_fired": [
+   {
+    "event_date": "2026-06-02",
+    "grade": "core",
+    "kind": "insider",
+    "label": "3 insiders incl. CEO+CFO bought $2.1M open-market (code P), 9d pre-earnings",
+    "security_id": "00000000-0000-0000-0000-00000000a000",
+    "sources": [
+     {
+      "detail": {},
+      "evidence_id": null,
+      "ref": "0001234567-26-000123",
+      "source": "form4"
+     }
+    ]
+   },
+   {
+    "event_date": "2026-06-02",
+    "grade": "core",
+    "kind": "technical_breakout",
+    "label": "Breakout from a 9-week base on 2.4x average volume",
+    "security_id": "00000000-0000-0000-0000-00000000a000",
+    "sources": [
+     {
+      "detail": {},
+      "evidence_id": null,
+      "ref": "price:DEVCO:2026-06-02",
+      "source": "price"
+     }
+    ]
+   },
+   {
+    "event_date": "2026-06-02",
+    "grade": "core",
+    "kind": "insider",
+    "label": "3 insiders incl. CEO+CFO bought $2.1M open-market (code P), 9d pre-earnings",
+    "security_id": "00000000-0000-0000-0000-00000000a001",
+    "sources": [
+     {
+      "detail": {},
+      "evidence_id": null,
+      "ref": "0001234567-26-000123",
+      "source": "form4"
+     }
+    ]
+   },
+   {
+    "event_date": "2026-06-02",
+    "grade": "flip",
+    "kind": "technical_breakout",
+    "label": "Breakout from a 9-week base on 2.4x average volume",
+    "security_id": "00000000-0000-0000-0000-00000000a001",
+    "sources": [
+     {
+      "detail": {},
+      "evidence_id": null,
+      "ref": "price:DEVCO:2026-06-02",
+      "source": "price"
+     }
+    ]
+   },
+   {
+    "event_date": "2026-06-02",
+    "grade": "core",
+    "kind": "insider",
+    "label": "3 insiders incl. CEO+CFO bought $2.1M open-market (code P), 9d pre-earnings",
+    "security_id": "00000000-0000-0000-0000-00000000a002",
+    "sources": [
+     {
+      "detail": {},
+      "evidence_id": null,
+      "ref": "0001234567-26-000123",
+      "source": "form4"
+     }
+    ]
+   },
+   {
+    "event_date": "2026-06-02",
+    "grade": "core",
+    "kind": "technical_breakout",
+    "label": "Breakout from a 9-week base on 2.4x average volume",
+    "security_id": "00000000-0000-0000-0000-00000000a002",
+    "sources": [
+     {
+      "detail": {},
+      "evidence_id": null,
+      "ref": "price:DEVCO:2026-06-02",
+      "source": "price"
+     }
+    ]
+   }
+  ],
+  "verdict": "core_entry",
+  "watch_members": []
+ },
+ "armed_one_blocked": {
+  "arm_until": "2026-06-12",
+  "armed_members": [
+   {
+    "arm_until": "2026-06-12",
+    "confidence": 0.946,
+    "confirmation_grade": "core",
+    "conviction_grade": "core",
+    "entry_grade": "core",
+    "entry_window_closing": false,
+    "exit_by": "2026-11-29",
+    "lapsing": false,
+    "security_id": "00000000-0000-0000-0000-00000000a000",
+    "theme_armed": false,
+    "triggers": [
+     {
+      "event_date": "2026-06-02",
+      "grade": "core",
+      "kind": "insider",
+      "label": "3 insiders incl. CEO+CFO bought $2.1M open-market (code P), 9d pre-earnings",
+      "security_id": "00000000-0000-0000-0000-00000000a000",
+      "sources": [
+       {
+        "detail": {},
+        "evidence_id": null,
+        "ref": "0001234567-26-000123",
+        "source": "form4"
+       }
+      ]
+     },
+     {
+      "event_date": "2026-06-02",
+      "grade": "core",
+      "kind": "technical_breakout",
+      "label": "Breakout from a 9-week base on 2.4x average volume",
+      "security_id": "00000000-0000-0000-0000-00000000a000",
+      "sources": [
+       {
+        "detail": {},
+        "evidence_id": null,
+        "ref": "price:DEVCO:2026-06-02",
+        "source": "price"
+       }
+      ]
+     }
+    ],
+    "verdict": "core_entry"
+   }
+  ],
+  "armed_security_id": "00000000-0000-0000-0000-00000000a000",
+  "asof": "2026-06-02",
+  "catalyst_surface": [
+   {
+    "id": "00000000-0000-0000-0000-0000000000c1",
+    "kind": "earnings",
+    "label": "Group earnings — revenue ramp vs guidance",
+    "when_date": "2026-06-11",
+    "when_label": "~9d"
+   },
+   {
+    "id": "00000000-0000-0000-0000-0000000000c2",
+    "kind": "clinical",
+    "label": "Launch-readiness milestone",
+    "when_date": "2026-09-01",
+    "when_label": "~Q3"
+   }
+  ],
+  "confidence": 0.946,
+  "confirmation_grade": "core",
+  "conviction_grade": "core",
+  "counter_case": "Active risk signals: Runway ~4 months at current burn; recent ATM shelf on file. Kill criteria: EO momentum fades without FDA follow-through; Lead developer dilutes ahead of the catalyst. Still missing: Risk must clear before arming: Runway ~4 months at current burn; recent ATM shelf on file.",
+  "entry_grade": "core",
+  "exit_by": "2026-11-29",
+  "expression": "CORE setup — a structural, volume-confirmed trigger with a durable edge through the exit-by. The signal is strongest among the basket's leaders (see the per-name tape).",
+  "key_confirmation": {
+   "detail": "The market is confirming (a volume-backed breakout).",
+   "label": "Confirmation",
+   "turned": true
+  },
+  "key_conviction": {
+   "detail": "A conviction entry trigger fired — the 'why now is real'.",
+   "label": "Conviction",
+   "turned": true
+  },
+  "missing": [
+   "Risk must clear before arming: Runway ~4 months at current burn; recent ATM shelf on file"
+  ],
+  "risk_signals": [
+   {
+    "event_date": "2026-06-02",
+    "grade": null,
+    "kind": "dilution_risk",
+    "label": "Runway ~4 months at current burn; recent ATM shelf on file",
+    "security_id": "00000000-0000-0000-0000-00000000a001",
+    "sources": [
+     {
+      "detail": {},
+      "evidence_id": null,
+      "ref": "cash:DEVCO:2026Q1",
+      "source": "xbrl"
+     }
+    ]
+   }
+  ],
+  "safe_sleeve": null,
+  "state": "armed",
+  "thesis_id": "00000000-0000-0000-0000-000000002222",
+  "triggers_fired": [
+   {
+    "event_date": "2026-06-02",
+    "grade": "core",
+    "kind": "insider",
+    "label": "3 insiders incl. CEO+CFO bought $2.1M open-market (code P), 9d pre-earnings",
+    "security_id": "00000000-0000-0000-0000-00000000a000",
+    "sources": [
+     {
+      "detail": {},
+      "evidence_id": null,
+      "ref": "0001234567-26-000123",
+      "source": "form4"
+     }
+    ]
+   },
+   {
+    "event_date": "2026-06-02",
+    "grade": "core",
+    "kind": "technical_breakout",
+    "label": "Breakout from a 9-week base on 2.4x average volume",
+    "security_id": "00000000-0000-0000-0000-00000000a000",
+    "sources": [
+     {
+      "detail": {},
+      "evidence_id": null,
+      "ref": "price:DEVCO:2026-06-02",
+      "source": "price"
+     }
+    ]
+   },
+   {
+    "event_date": "2026-06-02",
+    "grade": "core",
+    "kind": "insider",
+    "label": "3 insiders incl. CEO+CFO bought $2.1M open-market (code P), 9d pre-earnings",
+    "security_id": "00000000-0000-0000-0000-00000000a001",
+    "sources": [
+     {
+      "detail": {},
+      "evidence_id": null,
+      "ref": "0001234567-26-000123",
+      "source": "form4"
+     }
+    ]
+   },
+   {
+    "event_date": "2026-06-02",
+    "grade": "core",
+    "kind": "technical_breakout",
+    "label": "Breakout from a 9-week base on 2.4x average volume",
+    "security_id": "00000000-0000-0000-0000-00000000a001",
+    "sources": [
+     {
+      "detail": {},
+      "evidence_id": null,
+      "ref": "price:DEVCO:2026-06-02",
+      "source": "price"
+     }
+    ]
+   }
+  ],
+  "verdict": "core_entry",
+  "watch_members": []
+ },
+ "armed_one_dearmed": {
+  "arm_until": "2026-06-12",
+  "armed_members": [
+   {
+    "arm_until": "2026-06-12",
+    "confidence": 0.946,
+    "confirmation_grade": "core",
+    "conviction_grade": "core",
+    "entry_grade": "core",
+    "entry_window_closing": false,
+    "exit_by": "2026-11-29",
+    "lapsing": false,
+    "security_id": "00000000-0000-0000-0000-00000000a000",
+    "theme_armed": false,
+    "triggers": [
+     {
+      "event_date": "2026-06-02",
+      "grade": "core",
+      "kind": "insider",
+      "label": "3 insiders incl. CEO+CFO bought $2.1M open-market (code P), 9d pre-earnings",
+      "security_id": "00000000-0000-0000-0000-00000000a000",
+      "sources": [
+       {
+        "detail": {},
+        "evidence_id": null,
+        "ref": "0001234567-26-000123",
+        "source": "form4"
+       }
+      ]
+     },
+     {
+      "event_date": "2026-06-02",
+      "grade": "core",
+      "kind": "technical_breakout",
+      "label": "Breakout from a 9-week base on 2.4x average volume",
+      "security_id": "00000000-0000-0000-0000-00000000a000",
+      "sources": [
+       {
+        "detail": {},
+        "evidence_id": null,
+        "ref": "price:DEVCO:2026-06-02",
+        "source": "price"
+       }
+      ]
+     }
+    ],
+    "verdict": "core_entry"
+   }
+  ],
+  "armed_security_id": "00000000-0000-0000-0000-00000000a000",
+  "asof": "2026-06-02",
+  "catalyst_surface": [
+   {
+    "id": "00000000-0000-0000-0000-0000000000c1",
+    "kind": "earnings",
+    "label": "Group earnings — revenue ramp vs guidance",
+    "when_date": "2026-06-11",
+    "when_label": "~9d"
+   },
+   {
+    "id": "00000000-0000-0000-0000-0000000000c2",
+    "kind": "clinical",
+    "label": "Launch-readiness milestone",
+    "when_date": "2026-09-01",
+    "when_label": "~Q3"
+   }
+  ],
+  "confidence": 0.946,
+  "confirmation_grade": "core",
+  "conviction_grade": "core",
+  "counter_case": "Active risk signals: Fast breakdown: fell back below the 8-day breakout base (a de-arm, not a sell). Kill criteria: EO momentum fades without FDA follow-through; Lead developer dilutes ahead of the catalyst. Still missing: Risk must clear before arming: Fast breakdown: fell back below the 8-day breakout base (a de-arm, not a sell).",
+  "entry_grade": "core",
+  "exit_by": "2026-11-29",
+  "expression": "CORE setup — a structural, volume-confirmed trigger with a durable edge through the exit-by. The signal is strongest among the basket's leaders (see the per-name tape).",
+  "key_confirmation": {
+   "detail": "The market is confirming (a volume-backed breakout).",
+   "label": "Confirmation",
+   "turned": true
+  },
+  "key_conviction": {
+   "detail": "A conviction entry trigger fired — the 'why now is real'.",
+   "label": "Conviction",
+   "turned": true
+  },
+  "missing": [
+   "Risk must clear before arming: Fast breakdown: fell back below the 8-day breakout base (a de-arm, not a sell)"
+  ],
+  "risk_signals": [
+   {
+    "event_date": "2026-06-07",
+    "grade": null,
+    "kind": "breakdown",
+    "label": "Fast breakdown: fell back below the 8-day breakout base (a de-arm, not a sell)",
+    "security_id": "00000000-0000-0000-0000-00000000a001",
+    "sources": [
+     {
+      "detail": {},
+      "evidence_id": null,
+      "ref": "price:DEVCO:2026-06-20",
+      "source": "price"
+     }
+    ]
+   }
+  ],
+  "safe_sleeve": null,
+  "state": "armed",
+  "thesis_id": "00000000-0000-0000-0000-000000002222",
+  "triggers_fired": [
+   {
+    "event_date": "2026-06-02",
+    "grade": "core",
+    "kind": "insider",
+    "label": "3 insiders incl. CEO+CFO bought $2.1M open-market (code P), 9d pre-earnings",
+    "security_id": "00000000-0000-0000-0000-00000000a000",
+    "sources": [
+     {
+      "detail": {},
+      "evidence_id": null,
+      "ref": "0001234567-26-000123",
+      "source": "form4"
+     }
+    ]
+   },
+   {
+    "event_date": "2026-06-02",
+    "grade": "core",
+    "kind": "technical_breakout",
+    "label": "Breakout from a 9-week base on 2.4x average volume",
+    "security_id": "00000000-0000-0000-0000-00000000a000",
+    "sources": [
+     {
+      "detail": {},
+      "evidence_id": null,
+      "ref": "price:DEVCO:2026-06-02",
+      "source": "price"
+     }
+    ]
+   },
+   {
+    "event_date": "2026-06-02",
+    "grade": "core",
+    "kind": "insider",
+    "label": "3 insiders incl. CEO+CFO bought $2.1M open-market (code P), 9d pre-earnings",
+    "security_id": "00000000-0000-0000-0000-00000000a001",
+    "sources": [
+     {
+      "detail": {},
+      "evidence_id": null,
+      "ref": "0001234567-26-000123",
+      "source": "form4"
+     }
+    ]
+   },
+   {
+    "event_date": "2026-06-02",
+    "grade": "flip",
+    "kind": "technical_breakout",
+    "label": "Breakout from a 9-week base on 2.4x average volume",
+    "security_id": "00000000-0000-0000-0000-00000000a001",
+    "sources": [
+     {
+      "detail": {},
+      "evidence_id": null,
+      "ref": "price:DEVCO:2026-06-02",
+      "source": "price"
+     }
+    ]
+   }
+  ],
+  "verdict": "core_entry",
+  "watch_members": []
+ },
+ "held_clear_other_withheld": {
+  "arm_until": "2026-06-12",
+  "armed_members": [
+   {
+    "arm_until": "2026-06-12",
+    "confidence": null,
+    "confirmation_grade": "core",
+    "conviction_grade": "core",
+    "entry_grade": "core",
+    "entry_window_closing": false,
+    "exit_by": "2026-11-29",
+    "lapsing": false,
+    "security_id": "00000000-0000-0000-0000-00000000a000",
+    "theme_armed": false,
+    "triggers": [
+     {
+      "event_date": "2026-06-02",
+      "grade": "core",
+      "kind": "insider",
+      "label": "3 insiders incl. CEO+CFO bought $2.1M open-market (code P), 9d pre-earnings",
+      "security_id": "00000000-0000-0000-0000-00000000a000",
+      "sources": [
+       {
+        "detail": {},
+        "evidence_id": null,
+        "ref": "0001234567-26-000123",
+        "source": "form4"
+       }
+      ]
+     },
+     {
+      "event_date": "2026-06-02",
+      "grade": "core",
+      "kind": "technical_breakout",
+      "label": "Breakout from a 9-week base on 2.4x average volume",
+      "security_id": "00000000-0000-0000-0000-00000000a000",
+      "sources": [
+       {
+        "detail": {},
+        "evidence_id": null,
+        "ref": "price:DEVCO:2026-06-02",
+        "source": "price"
+       }
+      ]
+     }
+    ],
+    "verdict": "managing"
+   }
+  ],
+  "armed_security_id": null,
+  "asof": "2026-06-02",
+  "catalyst_surface": [
+   {
+    "id": "00000000-0000-0000-0000-0000000000c1",
+    "kind": "earnings",
+    "label": "Group earnings — revenue ramp vs guidance",
+    "when_date": "2026-06-11",
+    "when_label": "~9d"
+   },
+   {
+    "id": "00000000-0000-0000-0000-0000000000c2",
+    "kind": "clinical",
+    "label": "Launch-readiness milestone",
+    "when_date": "2026-09-01",
+    "when_label": "~Q3"
+   }
+  ],
+  "confidence": null,
+  "confirmation_grade": "core",
+  "conviction_grade": "core",
+  "counter_case": "Active risk signals: Fast breakdown: fell back below the 8-day breakout base (a de-arm, not a sell). Kill criteria: EO momentum fades without FDA follow-through; Lead developer dilutes ahead of the catalyst. Still missing: Risk must clear before arming: Fast breakdown: fell back below the 8-day breakout base (a de-arm, not a sell).",
+  "entry_grade": "core",
+  "exit_by": "2026-11-29",
+  "expression": "Position open (you logged the entry) — Alpha Deck is monitoring the thesis through the exit-by validity horizon; the counter-case flags a break.",
+  "key_confirmation": {
+   "detail": "The market is confirming (a volume-backed breakout).",
+   "label": "Confirmation",
+   "turned": true
+  },
+  "key_conviction": {
+   "detail": "A conviction entry trigger fired — the 'why now is real'.",
+   "label": "Conviction",
+   "turned": true
+  },
+  "missing": [
+   "Risk must clear before arming: Fast breakdown: fell back below the 8-day breakout base (a de-arm, not a sell)"
+  ],
+  "risk_signals": [
+   {
+    "event_date": "2026-06-07",
+    "grade": null,
+    "kind": "breakdown",
+    "label": "Fast breakdown: fell back below the 8-day breakout base (a de-arm, not a sell)",
+    "security_id": "00000000-0000-0000-0000-00000000a001",
+    "sources": [
+     {
+      "detail": {},
+      "evidence_id": null,
+      "ref": "price:DEVCO:2026-06-20",
+      "source": "price"
+     }
+    ]
+   }
+  ],
+  "safe_sleeve": null,
+  "state": "managing",
+  "thesis_id": "00000000-0000-0000-0000-000000002222",
+  "triggers_fired": [
+   {
+    "event_date": "2026-06-02",
+    "grade": "core",
+    "kind": "insider",
+    "label": "3 insiders incl. CEO+CFO bought $2.1M open-market (code P), 9d pre-earnings",
+    "security_id": "00000000-0000-0000-0000-00000000a000",
+    "sources": [
+     {
+      "detail": {},
+      "evidence_id": null,
+      "ref": "0001234567-26-000123",
+      "source": "form4"
+     }
+    ]
+   },
+   {
+    "event_date": "2026-06-02",
+    "grade": "core",
+    "kind": "technical_breakout",
+    "label": "Breakout from a 9-week base on 2.4x average volume",
+    "security_id": "00000000-0000-0000-0000-00000000a000",
+    "sources": [
+     {
+      "detail": {},
+      "evidence_id": null,
+      "ref": "price:DEVCO:2026-06-02",
+      "source": "price"
+     }
+    ]
+   },
+   {
+    "event_date": "2026-06-02",
+    "grade": "core",
+    "kind": "insider",
+    "label": "3 insiders incl. CEO+CFO bought $2.1M open-market (code P), 9d pre-earnings",
+    "security_id": "00000000-0000-0000-0000-00000000a001",
+    "sources": [
+     {
+      "detail": {},
+      "evidence_id": null,
+      "ref": "0001234567-26-000123",
+      "source": "form4"
+     }
+    ]
+   },
+   {
+    "event_date": "2026-06-02",
+    "grade": "flip",
+    "kind": "technical_breakout",
+    "label": "Breakout from a 9-week base on 2.4x average volume",
+    "security_id": "00000000-0000-0000-0000-00000000a001",
+    "sources": [
+     {
+      "detail": {},
+      "evidence_id": null,
+      "ref": "price:DEVCO:2026-06-02",
+      "source": "price"
+     }
+    ]
+   }
+  ],
+  "verdict": "managing",
+  "watch_members": []
+ },
+ "held_only_and_withheld": {
+  "arm_until": "2026-06-12",
+  "armed_members": [
+   {
+    "arm_until": "2026-06-12",
+    "confidence": null,
+    "confirmation_grade": "core",
+    "conviction_grade": "core",
+    "entry_grade": null,
+    "entry_window_closing": false,
+    "exit_by": "2026-11-29",
+    "lapsing": false,
+    "security_id": "00000000-0000-0000-0000-00000000a000",
+    "theme_armed": false,
+    "triggers": [
+     {
+      "event_date": "2026-06-02",
+      "grade": "core",
+      "kind": "insider",
+      "label": "3 insiders incl. CEO+CFO bought $2.1M open-market (code P), 9d pre-earnings",
+      "security_id": "00000000-0000-0000-0000-00000000a000",
+      "sources": [
+       {
+        "detail": {},
+        "evidence_id": null,
+        "ref": "0001234567-26-000123",
+        "source": "form4"
+       }
+      ]
+     },
+     {
+      "event_date": "2026-06-02",
+      "grade": "core",
+      "kind": "technical_breakout",
+      "label": "Breakout from a 9-week base on 2.4x average volume",
+      "security_id": "00000000-0000-0000-0000-00000000a000",
+      "sources": [
+       {
+        "detail": {},
+        "evidence_id": null,
+        "ref": "price:DEVCO:2026-06-02",
+        "source": "price"
+       }
+      ]
+     }
+    ],
+    "verdict": "managing"
+   }
+  ],
+  "armed_security_id": null,
+  "asof": "2026-06-02",
+  "catalyst_surface": [
+   {
+    "id": "00000000-0000-0000-0000-0000000000c1",
+    "kind": "earnings",
+    "label": "Group earnings — revenue ramp vs guidance",
+    "when_date": "2026-06-11",
+    "when_label": "~9d"
+   },
+   {
+    "id": "00000000-0000-0000-0000-0000000000c2",
+    "kind": "clinical",
+    "label": "Launch-readiness milestone",
+    "when_date": "2026-09-01",
+    "when_label": "~Q3"
+   }
+  ],
+  "confidence": null,
+  "confirmation_grade": "core",
+  "conviction_grade": "core",
+  "counter_case": "Active risk signals: Runway ~4 months at current burn; recent ATM shelf on file. Kill criteria: EO momentum fades without FDA follow-through; Lead developer dilutes ahead of the catalyst. Still missing: Risk must clear before arming: Runway ~4 months at current burn; recent ATM shelf on file.",
+  "entry_grade": "core",
+  "exit_by": "2026-11-29",
+  "expression": "Position open (you logged the entry) — Alpha Deck is monitoring the thesis through the exit-by validity horizon; the counter-case flags a break.",
+  "key_confirmation": {
+   "detail": "The market is confirming (a volume-backed breakout).",
+   "label": "Confirmation",
+   "turned": true
+  },
+  "key_conviction": {
+   "detail": "A conviction entry trigger fired — the 'why now is real'.",
+   "label": "Conviction",
+   "turned": true
+  },
+  "missing": [
+   "Risk must clear before arming: Runway ~4 months at current burn; recent ATM shelf on file"
+  ],
+  "risk_signals": [
+   {
+    "event_date": "2026-06-02",
+    "grade": null,
+    "kind": "dilution_risk",
+    "label": "Runway ~4 months at current burn; recent ATM shelf on file",
+    "security_id": "00000000-0000-0000-0000-00000000a000",
+    "sources": [
+     {
+      "detail": {},
+      "evidence_id": null,
+      "ref": "cash:DEVCO:2026Q1",
+      "source": "xbrl"
+     }
+    ]
+   }
+  ],
+  "safe_sleeve": null,
+  "state": "managing",
+  "thesis_id": "00000000-0000-0000-0000-000000002222",
+  "triggers_fired": [
+   {
+    "event_date": "2026-06-02",
+    "grade": "core",
+    "kind": "insider",
+    "label": "3 insiders incl. CEO+CFO bought $2.1M open-market (code P), 9d pre-earnings",
+    "security_id": "00000000-0000-0000-0000-00000000a000",
+    "sources": [
+     {
+      "detail": {},
+      "evidence_id": null,
+      "ref": "0001234567-26-000123",
+      "source": "form4"
+     }
+    ]
+   },
+   {
+    "event_date": "2026-06-02",
+    "grade": "core",
+    "kind": "technical_breakout",
+    "label": "Breakout from a 9-week base on 2.4x average volume",
+    "security_id": "00000000-0000-0000-0000-00000000a000",
+    "sources": [
+     {
+      "detail": {},
+      "evidence_id": null,
+      "ref": "price:DEVCO:2026-06-02",
+      "source": "price"
+     }
+    ]
+   }
+  ],
+  "verdict": "managing",
+  "watch_members": []
+ },
+ "held_under_a_risk": {
+  "arm_until": "2026-06-12",
+  "armed_members": [
+   {
+    "arm_until": "2026-06-12",
+    "confidence": null,
+    "confirmation_grade": "core",
+    "conviction_grade": "core",
+    "entry_grade": null,
+    "entry_window_closing": false,
+    "exit_by": "2026-11-29",
+    "lapsing": false,
+    "security_id": "00000000-0000-0000-0000-00000000a000",
+    "theme_armed": false,
+    "triggers": [
+     {
+      "event_date": "2026-06-02",
+      "grade": "core",
+      "kind": "insider",
+      "label": "3 insiders incl. CEO+CFO bought $2.1M open-market (code P), 9d pre-earnings",
+      "security_id": "00000000-0000-0000-0000-00000000a000",
+      "sources": [
+       {
+        "detail": {},
+        "evidence_id": null,
+        "ref": "0001234567-26-000123",
+        "source": "form4"
+       }
+      ]
+     },
+     {
+      "event_date": "2026-06-02",
+      "grade": "core",
+      "kind": "technical_breakout",
+      "label": "Breakout from a 9-week base on 2.4x average volume",
+      "security_id": "00000000-0000-0000-0000-00000000a000",
+      "sources": [
+       {
+        "detail": {},
+        "evidence_id": null,
+        "ref": "price:DEVCO:2026-06-02",
+        "source": "price"
+       }
+      ]
+     }
+    ],
+    "verdict": "managing"
+   },
+   {
+    "arm_until": "2026-06-12",
+    "confidence": 0.946,
+    "confirmation_grade": "core",
+    "conviction_grade": "core",
+    "entry_grade": "core",
+    "entry_window_closing": false,
+    "exit_by": "2026-11-29",
+    "lapsing": false,
+    "security_id": "00000000-0000-0000-0000-00000000a001",
+    "theme_armed": false,
+    "triggers": [
+     {
+      "event_date": "2026-06-02",
+      "grade": "core",
+      "kind": "insider",
+      "label": "3 insiders incl. CEO+CFO bought $2.1M open-market (code P), 9d pre-earnings",
+      "security_id": "00000000-0000-0000-0000-00000000a001",
+      "sources": [
+       {
+        "detail": {},
+        "evidence_id": null,
+        "ref": "0001234567-26-000123",
+        "source": "form4"
+       }
+      ]
+     },
+     {
+      "event_date": "2026-06-02",
+      "grade": "core",
+      "kind": "technical_breakout",
+      "label": "Breakout from a 9-week base on 2.4x average volume",
+      "security_id": "00000000-0000-0000-0000-00000000a001",
+      "sources": [
+       {
+        "detail": {},
+        "evidence_id": null,
+        "ref": "price:DEVCO:2026-06-02",
+        "source": "price"
+       }
+      ]
+     }
+    ],
+    "verdict": "core_entry"
+   }
+  ],
+  "armed_security_id": null,
+  "asof": "2026-06-02",
+  "catalyst_surface": [
+   {
+    "id": "00000000-0000-0000-0000-0000000000c1",
+    "kind": "earnings",
+    "label": "Group earnings — revenue ramp vs guidance",
+    "when_date": "2026-06-11",
+    "when_label": "~9d"
+   },
+   {
+    "id": "00000000-0000-0000-0000-0000000000c2",
+    "kind": "clinical",
+    "label": "Launch-readiness milestone",
+    "when_date": "2026-09-01",
+    "when_label": "~Q3"
+   }
+  ],
+  "confidence": null,
+  "confirmation_grade": "core",
+  "conviction_grade": "core",
+  "counter_case": "Active risk signals: Runway ~4 months at current burn; recent ATM shelf on file. Kill criteria: EO momentum fades without FDA follow-through; Lead developer dilutes ahead of the catalyst. Still missing: Risk must clear before arming: Runway ~4 months at current burn; recent ATM shelf on file.",
+  "entry_grade": "core",
+  "exit_by": "2026-11-29",
+  "expression": "Position open (you logged the entry) — Alpha Deck is monitoring the thesis through the exit-by validity horizon; the counter-case flags a break.",
+  "key_confirmation": {
+   "detail": "The market is confirming (a volume-backed breakout).",
+   "label": "Confirmation",
+   "turned": true
+  },
+  "key_conviction": {
+   "detail": "A conviction entry trigger fired — the 'why now is real'.",
+   "label": "Conviction",
+   "turned": true
+  },
+  "missing": [
+   "Risk must clear before arming: Runway ~4 months at current burn; recent ATM shelf on file"
+  ],
+  "risk_signals": [
+   {
+    "event_date": "2026-06-02",
+    "grade": null,
+    "kind": "dilution_risk",
+    "label": "Runway ~4 months at current burn; recent ATM shelf on file",
+    "security_id": "00000000-0000-0000-0000-00000000a000",
+    "sources": [
+     {
+      "detail": {},
+      "evidence_id": null,
+      "ref": "cash:DEVCO:2026Q1",
+      "source": "xbrl"
+     }
+    ]
+   }
+  ],
+  "safe_sleeve": null,
+  "state": "managing",
+  "thesis_id": "00000000-0000-0000-0000-000000002222",
+  "triggers_fired": [
+   {
+    "event_date": "2026-06-02",
+    "grade": "core",
+    "kind": "insider",
+    "label": "3 insiders incl. CEO+CFO bought $2.1M open-market (code P), 9d pre-earnings",
+    "security_id": "00000000-0000-0000-0000-00000000a000",
+    "sources": [
+     {
+      "detail": {},
+      "evidence_id": null,
+      "ref": "0001234567-26-000123",
+      "source": "form4"
+     }
+    ]
+   },
+   {
+    "event_date": "2026-06-02",
+    "grade": "core",
+    "kind": "technical_breakout",
+    "label": "Breakout from a 9-week base on 2.4x average volume",
+    "security_id": "00000000-0000-0000-0000-00000000a000",
+    "sources": [
+     {
+      "detail": {},
+      "evidence_id": null,
+      "ref": "price:DEVCO:2026-06-02",
+      "source": "price"
+     }
+    ]
+   },
+   {
+    "event_date": "2026-06-02",
+    "grade": "core",
+    "kind": "insider",
+    "label": "3 insiders incl. CEO+CFO bought $2.1M open-market (code P), 9d pre-earnings",
+    "security_id": "00000000-0000-0000-0000-00000000a001",
+    "sources": [
+     {
+      "detail": {},
+      "evidence_id": null,
+      "ref": "0001234567-26-000123",
+      "source": "form4"
+     }
+    ]
+   },
+   {
+    "event_date": "2026-06-02",
+    "grade": "core",
+    "kind": "technical_breakout",
+    "label": "Breakout from a 9-week base on 2.4x average volume",
+    "security_id": "00000000-0000-0000-0000-00000000a001",
+    "sources": [
+     {
+      "detail": {},
+      "evidence_id": null,
+      "ref": "price:DEVCO:2026-06-02",
+      "source": "price"
+     }
+    ]
+   }
+  ],
+  "verdict": "managing",
+  "watch_members": []
+ },
+ "mismatched_breakdown": {
+  "arm_until": "2026-06-12",
+  "armed_members": [
+   {
+    "arm_until": "2026-06-12",
+    "confidence": 0.866,
+    "confirmation_grade": "core",
+    "conviction_grade": "core",
+    "entry_grade": "core",
+    "entry_window_closing": false,
+    "exit_by": "2026-11-29",
+    "lapsing": false,
+    "security_id": "00000000-0000-0000-0000-00000000a000",
+    "theme_armed": false,
+    "triggers": [
+     {
+      "event_date": "2026-06-02",
+      "grade": "core",
+      "kind": "insider",
+      "label": "3 insiders incl. CEO+CFO bought $2.1M open-market (code P), 9d pre-earnings",
+      "security_id": "00000000-0000-0000-0000-00000000a000",
+      "sources": [
+       {
+        "detail": {},
+        "evidence_id": null,
+        "ref": "0001234567-26-000123",
+        "source": "form4"
+       }
+      ]
+     },
+     {
+      "event_date": "2026-06-02",
+      "grade": "core",
+      "kind": "technical_breakout",
+      "label": "Breakout from a 9-week base on 2.4x average volume",
+      "security_id": "00000000-0000-0000-0000-00000000a000",
+      "sources": [
+       {
+        "detail": {},
+        "evidence_id": null,
+        "ref": "price:DEVCO:2026-06-02",
+        "source": "price"
+       }
+      ]
+     }
+    ],
+    "verdict": "core_entry"
+   }
+  ],
+  "armed_security_id": "00000000-0000-0000-0000-00000000a000",
+  "asof": "2026-06-02",
+  "catalyst_surface": [
+   {
+    "id": "00000000-0000-0000-0000-0000000000c1",
+    "kind": "earnings",
+    "label": "Group earnings — revenue ramp vs guidance",
+    "when_date": "2026-06-11",
+    "when_label": "~9d"
+   },
+   {
+    "id": "00000000-0000-0000-0000-0000000000c2",
+    "kind": "clinical",
+    "label": "Launch-readiness milestone",
+    "when_date": "2026-09-01",
+    "when_label": "~Q3"
+   }
+  ],
+  "confidence": 0.866,
+  "confirmation_grade": "core",
+  "conviction_grade": "core",
+  "counter_case": "Active risk signals: Fast breakdown: fell back below the 8-day breakout base (a de-arm, not a sell). Kill criteria: EO momentum fades without FDA follow-through; Lead developer dilutes ahead of the catalyst.",
+  "entry_grade": "core",
+  "exit_by": "2026-11-29",
+  "expression": "CORE setup — a structural, volume-confirmed trigger with a durable edge through the exit-by. The signal is strongest among the basket's leaders (see the per-name tape).",
+  "key_confirmation": {
+   "detail": "The market is confirming (a volume-backed breakout).",
+   "label": "Confirmation",
+   "turned": true
+  },
+  "key_conviction": {
+   "detail": "A conviction entry trigger fired — the 'why now is real'.",
+   "label": "Conviction",
+   "turned": true
+  },
+  "missing": [],
+  "risk_signals": [
+   {
+    "event_date": "2026-06-07",
+    "grade": null,
+    "kind": "breakdown",
+    "label": "Fast breakdown: fell back below the 8-day breakout base (a de-arm, not a sell)",
+    "security_id": "00000000-0000-0000-0000-00000000a000",
+    "sources": [
+     {
+      "detail": {},
+      "evidence_id": null,
+      "ref": "price:DEVCO:2026-06-20",
+      "source": "price"
+     }
+    ]
+   }
+  ],
+  "safe_sleeve": null,
+  "state": "armed",
+  "thesis_id": "00000000-0000-0000-0000-000000002222",
+  "triggers_fired": [
+   {
+    "event_date": "2026-06-02",
+    "grade": "core",
+    "kind": "insider",
+    "label": "3 insiders incl. CEO+CFO bought $2.1M open-market (code P), 9d pre-earnings",
+    "security_id": "00000000-0000-0000-0000-00000000a000",
+    "sources": [
+     {
+      "detail": {},
+      "evidence_id": null,
+      "ref": "0001234567-26-000123",
+      "source": "form4"
+     }
+    ]
+   },
+   {
+    "event_date": "2026-06-02",
+    "grade": "core",
+    "kind": "technical_breakout",
+    "label": "Breakout from a 9-week base on 2.4x average volume",
+    "security_id": "00000000-0000-0000-0000-00000000a000",
+    "sources": [
+     {
+      "detail": {},
+      "evidence_id": null,
+      "ref": "price:DEVCO:2026-06-02",
+      "source": "price"
+     }
+    ]
+   }
+  ],
+  "verdict": "core_entry",
+  "watch_members": []
+ },
+ "no_confirmation": {
+  "arm_until": null,
+  "armed_members": [],
+  "armed_security_id": null,
+  "asof": "2026-06-02",
+  "catalyst_surface": [
+   {
+    "id": "00000000-0000-0000-0000-0000000000c1",
+    "kind": "earnings",
+    "label": "Group earnings — revenue ramp vs guidance",
+    "when_date": "2026-06-11",
+    "when_label": "~9d"
+   },
+   {
+    "id": "00000000-0000-0000-0000-0000000000c2",
+    "kind": "clinical",
+    "label": "Launch-readiness milestone",
+    "when_date": "2026-09-01",
+    "when_label": "~Q3"
+   }
+  ],
+  "confidence": null,
+  "confirmation_grade": null,
+  "conviction_grade": "core",
+  "counter_case": "Active risk signals: Runway ~4 months at current burn; recent ATM shelf on file. Kill criteria: EO momentum fades without FDA follow-through; Lead developer dilutes ahead of the catalyst. Still missing: Volume-confirmed breakout (the confirmation key).",
+  "entry_grade": "core",
+  "exit_by": "2026-11-29",
+  "expression": "Not yet — hold for a volume-confirmed breakout before entering.",
+  "key_confirmation": {
+   "detail": "Awaiting market confirmation.",
+   "label": "Confirmation",
+   "turned": false
+  },
+  "key_conviction": {
+   "detail": "A conviction entry trigger fired — the 'why now is real'.",
+   "label": "Conviction",
+   "turned": true
+  },
+  "missing": [
+   "Volume-confirmed breakout (the confirmation key)"
+  ],
+  "risk_signals": [
+   {
+    "event_date": "2026-06-02",
+    "grade": null,
+    "kind": "dilution_risk",
+    "label": "Runway ~4 months at current burn; recent ATM shelf on file",
+    "security_id": "00000000-0000-0000-0000-00000000a000",
+    "sources": [
+     {
+      "detail": {},
+      "evidence_id": null,
+      "ref": "cash:DEVCO:2026Q1",
+      "source": "xbrl"
+     }
+    ]
+   }
+  ],
+  "safe_sleeve": null,
+  "state": "warming",
+  "thesis_id": "00000000-0000-0000-0000-000000002222",
+  "triggers_fired": [
+   {
+    "event_date": "2026-06-02",
+    "grade": "core",
+    "kind": "insider",
+    "label": "3 insiders incl. CEO+CFO bought $2.1M open-market (code P), 9d pre-earnings",
+    "security_id": "00000000-0000-0000-0000-00000000a000",
+    "sources": [
+     {
+      "detail": {},
+      "evidence_id": null,
+      "ref": "0001234567-26-000123",
+      "source": "form4"
+     }
+    ]
+   }
+  ],
+  "verdict": "not_yet",
+  "watch_members": []
+ },
+ "position_opens_later": {
+  "arm_until": "2026-06-12",
+  "armed_members": [],
+  "armed_security_id": null,
+  "asof": "2026-06-02",
+  "catalyst_surface": [
+   {
+    "id": "00000000-0000-0000-0000-0000000000c1",
+    "kind": "earnings",
+    "label": "Group earnings — revenue ramp vs guidance",
+    "when_date": "2026-06-11",
+    "when_label": "~9d"
+   },
+   {
+    "id": "00000000-0000-0000-0000-0000000000c2",
+    "kind": "clinical",
+    "label": "Launch-readiness milestone",
+    "when_date": "2026-09-01",
+    "when_label": "~Q3"
+   }
+  ],
+  "confidence": null,
+  "confirmation_grade": "core",
+  "conviction_grade": "core",
+  "counter_case": "Active risk signals: Runway ~4 months at current burn; recent ATM shelf on file. Kill criteria: EO momentum fades without FDA follow-through; Lead developer dilutes ahead of the catalyst. Still missing: Risk must clear before arming: Runway ~4 months at current burn; recent ATM shelf on file.",
+  "entry_grade": "core",
+  "exit_by": "2026-11-29",
+  "expression": "Entry withheld on risk/timing — the keys are in, but a severe risk signal must clear before arming (see the counter-case).",
+  "key_confirmation": {
+   "detail": "The market is confirming (a volume-backed breakout).",
+   "label": "Confirmation",
+   "turned": true
+  },
+  "key_conviction": {
+   "detail": "A conviction entry trigger fired — the 'why now is real'.",
+   "label": "Conviction",
+   "turned": true
+  },
+  "missing": [
+   "Risk must clear before arming: Runway ~4 months at current burn; recent ATM shelf on file"
+  ],
+  "risk_signals": [
+   {
+    "event_date": "2026-06-02",
+    "grade": null,
+    "kind": "dilution_risk",
+    "label": "Runway ~4 months at current burn; recent ATM shelf on file",
+    "security_id": "00000000-0000-0000-0000-00000000a000",
+    "sources": [
+     {
+      "detail": {},
+      "evidence_id": null,
+      "ref": "cash:DEVCO:2026Q1",
+      "source": "xbrl"
+     }
+    ]
+   }
+  ],
+  "safe_sleeve": null,
+  "state": "warming",
+  "thesis_id": "00000000-0000-0000-0000-000000002222",
+  "triggers_fired": [
+   {
+    "event_date": "2026-06-02",
+    "grade": "core",
+    "kind": "insider",
+    "label": "3 insiders incl. CEO+CFO bought $2.1M open-market (code P), 9d pre-earnings",
+    "security_id": "00000000-0000-0000-0000-00000000a000",
+    "sources": [
+     {
+      "detail": {},
+      "evidence_id": null,
+      "ref": "0001234567-26-000123",
+      "source": "form4"
+     }
+    ]
+   },
+   {
+    "event_date": "2026-06-02",
+    "grade": "core",
+    "kind": "technical_breakout",
+    "label": "Breakout from a 9-week base on 2.4x average volume",
+    "security_id": "00000000-0000-0000-0000-00000000a000",
+    "sources": [
+     {
+      "detail": {},
+      "evidence_id": null,
+      "ref": "price:DEVCO:2026-06-02",
+      "source": "price"
+     }
+    ]
+   }
+  ],
+  "verdict": "not_yet",
+  "watch_members": []
+ },
+ "severe_risk_on_watch": {
+  "arm_until": "2026-06-12",
+  "armed_members": [
+   {
+    "arm_until": "2026-06-12",
+    "confidence": 0.946,
+    "confirmation_grade": "core",
+    "conviction_grade": "core",
+    "entry_grade": "core",
+    "entry_window_closing": false,
+    "exit_by": "2026-11-29",
+    "lapsing": false,
+    "security_id": "00000000-0000-0000-0000-00000000a000",
+    "theme_armed": false,
+    "triggers": [
+     {
+      "event_date": "2026-06-02",
+      "grade": "core",
+      "kind": "insider",
+      "label": "3 insiders incl. CEO+CFO bought $2.1M open-market (code P), 9d pre-earnings",
+      "security_id": "00000000-0000-0000-0000-00000000a000",
+      "sources": [
+       {
+        "detail": {},
+        "evidence_id": null,
+        "ref": "0001234567-26-000123",
+        "source": "form4"
+       }
+      ]
+     },
+     {
+      "event_date": "2026-06-02",
+      "grade": "core",
+      "kind": "technical_breakout",
+      "label": "Breakout from a 9-week base on 2.4x average volume",
+      "security_id": "00000000-0000-0000-0000-00000000a000",
+      "sources": [
+       {
+        "detail": {},
+        "evidence_id": null,
+        "ref": "price:DEVCO:2026-06-02",
+        "source": "price"
+       }
+      ]
+     }
+    ],
+    "verdict": "core_entry"
+   }
+  ],
+  "armed_security_id": "00000000-0000-0000-0000-00000000a000",
+  "asof": "2026-06-02",
+  "catalyst_surface": [
+   {
+    "id": "00000000-0000-0000-0000-0000000000c1",
+    "kind": "earnings",
+    "label": "Group earnings — revenue ramp vs guidance",
+    "when_date": "2026-06-11",
+    "when_label": "~9d"
+   },
+   {
+    "id": "00000000-0000-0000-0000-0000000000c2",
+    "kind": "clinical",
+    "label": "Launch-readiness milestone",
+    "when_date": "2026-09-01",
+    "when_label": "~Q3"
+   }
+  ],
+  "confidence": 0.946,
+  "confirmation_grade": "core",
+  "conviction_grade": "core",
+  "counter_case": "Active risk signals: Runway ~4 months at current burn; recent ATM shelf on file. Kill criteria: EO momentum fades without FDA follow-through; Lead developer dilutes ahead of the catalyst.",
+  "entry_grade": "core",
+  "exit_by": "2026-11-29",
+  "expression": "CORE setup — a structural, volume-confirmed trigger with a durable edge through the exit-by. The signal is strongest among the basket's leaders (see the per-name tape).",
+  "key_confirmation": {
+   "detail": "The market is confirming (a volume-backed breakout).",
+   "label": "Confirmation",
+   "turned": true
+  },
+  "key_conviction": {
+   "detail": "A conviction entry trigger fired — the 'why now is real'.",
+   "label": "Conviction",
+   "turned": true
+  },
+  "missing": [],
+  "risk_signals": [
+   {
+    "event_date": "2026-06-02",
+    "grade": null,
+    "kind": "dilution_risk",
+    "label": "Runway ~4 months at current burn; recent ATM shelf on file",
+    "security_id": "00000000-0000-0000-0000-00000000a001",
+    "sources": [
+     {
+      "detail": {},
+      "evidence_id": null,
+      "ref": "cash:DEVCO:2026Q1",
+      "source": "xbrl"
+     }
+    ]
+   }
+  ],
+  "safe_sleeve": null,
+  "state": "armed",
+  "thesis_id": "00000000-0000-0000-0000-000000002222",
+  "triggers_fired": [
+   {
+    "event_date": "2026-06-02",
+    "grade": "core",
+    "kind": "insider",
+    "label": "3 insiders incl. CEO+CFO bought $2.1M open-market (code P), 9d pre-earnings",
+    "security_id": "00000000-0000-0000-0000-00000000a000",
+    "sources": [
+     {
+      "detail": {},
+      "evidence_id": null,
+      "ref": "0001234567-26-000123",
+      "source": "form4"
+     }
+    ]
+   },
+   {
+    "event_date": "2026-06-02",
+    "grade": "core",
+    "kind": "technical_breakout",
+    "label": "Breakout from a 9-week base on 2.4x average volume",
+    "security_id": "00000000-0000-0000-0000-00000000a000",
+    "sources": [
+     {
+      "detail": {},
+      "evidence_id": null,
+      "ref": "price:DEVCO:2026-06-02",
+      "source": "price"
+     }
+    ]
+   },
+   {
+    "event_date": "2026-06-02",
+    "grade": "core",
+    "kind": "technical_breakout",
+    "label": "Breakout from a 9-week base on 2.4x average volume",
+    "security_id": "00000000-0000-0000-0000-00000000a001",
+    "sources": [
+     {
+      "detail": {},
+      "evidence_id": null,
+      "ref": "price:DEVCO:2026-06-02",
+      "source": "price"
+     }
+    ]
+   }
+  ],
+  "verdict": "core_entry",
+  "watch_members": [
+   {
+    "arm_until": "2026-06-12",
+    "confidence": null,
+    "confirmation_grade": "core",
+    "conviction_grade": null,
+    "entry_grade": null,
+    "entry_window_closing": false,
+    "exit_by": null,
+    "lapsing": false,
+    "security_id": "00000000-0000-0000-0000-00000000a001",
+    "theme_armed": false,
+    "triggers": [
+     {
+      "event_date": "2026-06-02",
+      "grade": "core",
+      "kind": "technical_breakout",
+      "label": "Breakout from a 9-week base on 2.4x average volume",
+      "security_id": "00000000-0000-0000-0000-00000000a001",
+      "sources": [
+       {
+        "detail": {},
+        "evidence_id": null,
+        "ref": "price:DEVCO:2026-06-02",
+        "source": "price"
+       }
+      ]
+     }
+    ],
+    "verdict": null
+   }
+  ]
+ },
+ "two_risks_one_company": {
+  "arm_until": "2026-06-12",
+  "armed_members": [],
+  "armed_security_id": null,
+  "asof": "2026-06-02",
+  "catalyst_surface": [
+   {
+    "id": "00000000-0000-0000-0000-0000000000c1",
+    "kind": "earnings",
+    "label": "Group earnings — revenue ramp vs guidance",
+    "when_date": "2026-06-11",
+    "when_label": "~9d"
+   },
+   {
+    "id": "00000000-0000-0000-0000-0000000000c2",
+    "kind": "clinical",
+    "label": "Launch-readiness milestone",
+    "when_date": "2026-09-01",
+    "when_label": "~Q3"
+   }
+  ],
+  "confidence": null,
+  "confirmation_grade": "flip",
+  "conviction_grade": "core",
+  "counter_case": "Active risk signals: Runway ~4 months at current burn; recent ATM shelf on file; Fast breakdown: fell back below the 8-day breakout base (a de-arm, not a sell). Kill criteria: EO momentum fades without FDA follow-through; Lead developer dilutes ahead of the catalyst. Still missing: Risk must clear before arming: Runway ~4 months at current burn; recent ATM shelf on file; Risk must clear before arming: Fast breakdown: fell back below the 8-day breakout base (a de-arm, not a sell).",
+  "entry_grade": "flip",
+  "exit_by": "2026-11-29",
+  "expression": "De-armed on a fast breakdown — the close fell back below the 8-day breakout base, so the flip entry signal is no longer valid (a signal-validity event, not a sell). It re-arms if price reclaims that base while the breakout is still live, or on a fresh breakout.",
+  "key_confirmation": {
+   "detail": "Momentum-only — not yet volume-confirmed.",
+   "label": "Confirmation",
+   "turned": true
+  },
+  "key_conviction": {
+   "detail": "A conviction entry trigger fired — the 'why now is real'.",
+   "label": "Conviction",
+   "turned": true
+  },
+  "missing": [
+   "Risk must clear before arming: Runway ~4 months at current burn; recent ATM shelf on file",
+   "Risk must clear before arming: Fast breakdown: fell back below the 8-day breakout base (a de-arm, not a sell)"
+  ],
+  "risk_signals": [
+   {
+    "event_date": "2026-06-02",
+    "grade": null,
+    "kind": "dilution_risk",
+    "label": "Runway ~4 months at current burn; recent ATM shelf on file",
+    "security_id": "00000000-0000-0000-0000-00000000a000",
+    "sources": [
+     {
+      "detail": {},
+      "evidence_id": null,
+      "ref": "cash:DEVCO:2026Q1",
+      "source": "xbrl"
+     }
+    ]
+   },
+   {
+    "event_date": "2026-06-07",
+    "grade": null,
+    "kind": "breakdown",
+    "label": "Fast breakdown: fell back below the 8-day breakout base (a de-arm, not a sell)",
+    "security_id": "00000000-0000-0000-0000-00000000a000",
+    "sources": [
+     {
+      "detail": {},
+      "evidence_id": null,
+      "ref": "price:DEVCO:2026-06-20",
+      "source": "price"
+     }
+    ]
+   }
+  ],
+  "safe_sleeve": null,
+  "state": "warming",
+  "thesis_id": "00000000-0000-0000-0000-000000002222",
+  "triggers_fired": [
+   {
+    "event_date": "2026-06-02",
+    "grade": "core",
+    "kind": "insider",
+    "label": "3 insiders incl. CEO+CFO bought $2.1M open-market (code P), 9d pre-earnings",
+    "security_id": "00000000-0000-0000-0000-00000000a000",
+    "sources": [
+     {
+      "detail": {},
+      "evidence_id": null,
+      "ref": "0001234567-26-000123",
+      "source": "form4"
+     }
+    ]
+   },
+   {
+    "event_date": "2026-06-02",
+    "grade": "flip",
+    "kind": "technical_breakout",
+    "label": "Breakout from a 9-week base on 2.4x average volume",
+    "security_id": "00000000-0000-0000-0000-00000000a000",
+    "sources": [
+     {
+      "detail": {},
+      "evidence_id": null,
+      "ref": "price:DEVCO:2026-06-02",
+      "source": "price"
+     }
+    ]
+   }
+  ],
+  "verdict": "not_yet",
+  "watch_members": []
+ }
+}

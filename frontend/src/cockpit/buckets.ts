@@ -16,7 +16,8 @@ import {
 } from "../workbench/useChainDraft";
 
 /** The per-name buckets (strongest → weakest) — the Board's column idiom applied INSIDE a basket.
- *  Five are the spec'd member states; WARMING and QUIET are the coverage groups the wire forces:
+ *  Five are the spec'd member states; RISK_WITHHELD holds the names with both keys that a risk keeps from
+ *  arming; WARMING and QUIET are the coverage groups the wire forces:
  *  a conviction-only name is in NEITHER `armed_members` NOR `watch_members` (watch is
  *  confirmation-only), yet its trigger is live on the rail — filing it under "no signals" would be
  *  dishonest. And every basket row must land somewhere (pruning hides, it never vanishes), so the
@@ -32,6 +33,7 @@ export type BucketKey =
   | "lapsing"
   | "theme_armed"
   | "warming"
+  | "risk_withheld"
   | "watch"
   | "quiet"
   | "context"
@@ -72,6 +74,7 @@ export const BUCKETS: BucketDef[] = [
   },
   { key: "theme_armed", label: "Theme-armed", hint: "theme fallback · starter cap", cls: "bkt-theme" },
   { key: "warming", label: "Warming", hint: "conviction in · awaiting confirmation", cls: "bkt-warming" },
+  { key: "risk_withheld", label: "Withheld by a risk", hint: "both keys in · a risk keeps it from arming", cls: "bkt-withheld" },
   { key: "watch", label: "Watch", hint: "moving · no conviction yet", cls: "bkt-watch" },
   { key: "quiet", label: "Quiet", hint: "no live signals", cls: "bkt-quiet" },
   // the three silent links — AFTER Quiet, the same muted accent, in link order (Bench last). A held
@@ -126,6 +129,8 @@ export interface BucketGroup {
  *                               if `theme_armed`, else armed
  *    in watch_members        →  watch           (checked BEFORE the trigger join — a watch member's
  *                               breakout is itself in triggers_fired)
+ *    in risk_withheld_members →  risk_withheld  (checked BEFORE the trigger join — both its keys are in
+ *                               triggers_fired, and Warming would say it awaits confirmation)
  *    ticker in triggers_fired →  warming        (conviction-only: live trigger, no member call)
  *    segment is a silent link → context / etfs / bench (the operator's silent links — never a call bucket; the
  *                               row carries no member call: it does not count toward the call)
@@ -139,7 +144,7 @@ export interface BucketGroup {
  *  name on one. (A ticker shared with a voting name is the existing over-inclusive warming join.)
  *
  *  Within a bucket the wire's own ranking is preserved for the member lists (the call machinery
- *  already ranked armed/watch — the FE never re-ranks the brain's output); warming/quiet keep the
+ *  already ranked armed/watch/withheld — the FE never re-ranks the brain's output); warming/quiet keep the
  *  authored basket order. Empty buckets are omitted (a header over nothing is noise). */
 export function groupBasket(
   basket: BasketMember[],
@@ -150,6 +155,7 @@ export function groupBasket(
   (card?.armed_members ?? []).forEach((m, i) => armedBySid.set(m.security_id, { call: m, rank: i }));
   const watchBySid = new Map<string, { call: MemberCallOut; rank: number }>();
   (card?.watch_members ?? []).forEach((m, i) => watchBySid.set(m.security_id, { call: m, rank: i }));
+  const withheldRank = new Map((card?.risk_withheld_members ?? []).map((m, i) => [m.security_id, i]));
   const scoredBySid = new Map((scored ?? []).map((s) => [s.security_id, s]));
   const firedTickers = new Set(
     (card?.triggers_fired ?? []).map((t) => t.ticker).filter((t): t is string => Boolean(t)),
@@ -168,6 +174,7 @@ export function groupBasket(
     else if (armed)
       bucket = armed.call.lapsing ? "lapsing" : armed.call.theme_armed ? "theme_armed" : "armed";
     else if (watch) bucket = "watch";
+    else if (sid && withheldRank.has(sid)) bucket = "risk_withheld";
     else if (member.ticker && firedTickers.has(member.ticker)) bucket = "warming";
     // only a name the card has NOTHING on files under its silent link (see the precedence note above)
     else if (isSilentLink(member.segment)) bucket = SILENT_BUCKET[member.segment];
@@ -180,7 +187,7 @@ export function groupBasket(
       call: hit?.call ?? null,
       scored: (sid ? scoredBySid.get(sid) : undefined) ?? null,
       bucket,
-      rank: hit?.rank ?? ordinal,
+      rank: hit?.rank ?? (sid ? withheldRank.get(sid) : undefined) ?? ordinal,
     };
   });
 

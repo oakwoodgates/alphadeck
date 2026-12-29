@@ -106,6 +106,25 @@ describe("groupBasket — the per-name bucket derivation", () => {
     expect(tickersIn(groups, "quiet")).toEqual(["Q"]);
   });
 
+  it("files a member a risk withholds after Warming, never as awaiting confirmation", () => {
+    // both keys are in, so its triggers are in triggers_fired: the ticker join must not claim it first
+    const basket = [member("QZBB", "sb"), member("QZAA", "sa"), member("QZWW", "sw")];
+    const reason = { effect: "de_armed" as const, label: "x", kind: "breakdown" as const, event_date: "2026-07-10" };
+    const c = card({
+      triggers_fired: [trigger("QZAA"), trigger("QZBB"), trigger("QZWW")],
+      risk_withheld_members: [
+        { security_id: "sa", ticker: "QZAA", reasons: [reason] },
+        { security_id: "sb", ticker: "QZBB", reasons: [reason] },
+      ],
+    });
+    const groups = groupBasket(basket, c, []);
+    expect(keysOf(groups)).toEqual(["warming", "risk_withheld"]);
+    expect(tickersIn(groups, "warming")).toEqual(["QZWW"]);
+    expect(tickersIn(groups, "risk_withheld")).toEqual(["QZAA", "QZBB"]); // the card's order
+    expect(groups[1].def.label).toBe("Withheld by a risk");
+    expect(groups[1].def.hint).not.toMatch(/awaiting/);
+  });
+
   it("lands every basket row somewhere — the remainder (incl. unresolved rows) is Quiet", () => {
     const basket = [
       member("A", "sa"),
@@ -335,7 +354,7 @@ describe("resolveNameKey — ?name= back to the display row", () => {
 describe("groupBasket — Context, ETFs and Bench buckets", () => {
   it("the buckets run … Quiet, Context, ETFs, Bench — the silent links after the quietest call bucket", () => {
     expect(BUCKETS.map((b) => b.key)).toEqual([
-      "managing", "armed", "lapsing", "theme_armed", "warming", "watch", "quiet", "context", "etfs", "bench",
+      "managing", "armed", "lapsing", "theme_armed", "warming", "risk_withheld", "watch", "quiet", "context", "etfs", "bench",
     ]);
     expect(BUCKETS.slice(-3).map((b) => [b.label, b.hint, b.cls])).toEqual([
       ["Context", "never counts toward the call", "bkt-context"],

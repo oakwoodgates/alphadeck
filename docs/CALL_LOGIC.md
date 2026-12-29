@@ -102,8 +102,9 @@ monitors the thesis; it does not manage the position. A take logged on a name al
 (section 4).
 
 **The risk veto.** A risk signal with no `dearm_grade` and a score at or above `risk_block_severity` withholds
-the member it is on, at any grade. It vetoes timing, never the thesis. Each risk that withholds or de-arms a
-co-located member adds a "Risk must clear before arming" line to `missing[]`. Weaker risks feed the
+the member it is on, at any grade. It vetoes timing, never the thesis. `missing[]` says what the card lacks: only when no
+member can arm does each risk that withholds or de-arms a co-located member add a line, "Risk must clear before
+arming TICKER: " and the risk's words. Weaker risks feed the
 counter-case and cut setup strength. The assembler never ages a risk: each detector stops emitting one past its
 own freshness window.
 
@@ -122,7 +123,10 @@ conviction post-dates the break.
 conviction, runway, conviction score, id). Fresh means at least `headline_lapsing_soon_days` left on the
 member's `exit_by`, so a fresh starter can out-rank a core arm about to lapse. The headline is the top member;
 the Decision Queue shows it with a `+N` count, one name per thesis. Confirmation-only members form the watch
-tier, which carries no verdict.
+tier, which carries no verdict. A member with both keys that a risk blocks or de-arms is in
+`risk_withheld_members`, in the same order, with each reason (`blocked` or `de_armed`, the risk's words, kind and
+date; the sources are on its `risk_signals` row). It is never in the watch tier, and the group feeds no state,
+verdict, grade or clock. Rule `2026-12-risk-withheld-members`.
 
 ### 2b. The split-night hold
 
@@ -212,7 +216,7 @@ the expression and the counter-case. A verdict is readiness, never a position si
 
 **Per-member Managing.** When the open position carries a `security_id` (a take logged on a name), the held
 member's `MemberCall` is computed like any member's and then takes `verdict = managing`, `confidence = None` and
-no entry-window flag; it leads `armed_members` and leaves the watch tier. The risk veto cannot un-hold it. A
+no entry-window flag; it leads `armed_members` and leaves the watch tier and `risk_withheld_members`. The risk veto cannot un-hold it. A
 thesis-level take attributes no member: attribution is exact or absent.
 
 ### 5. Expression context and external handoff

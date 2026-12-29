@@ -89,7 +89,7 @@ from .views.ticker import view_ticker
 from .window import NightlyState
 
 NAME = "alphadeck"
-VERSION = "2.46.0"
+VERSION = "2.47.0"
 DEFAULT_BACKEND = "http://127.0.0.1:8001"
 path_seg = segment  # a tool parameter named ``segment`` shadows the path-segment encoder inside its handler
 log = logging.getLogger("agent_tools")
@@ -662,7 +662,9 @@ def build_server(
         "the missing conditions cut at 100 characters, prose as lengths; a long list continues with cursor) for a "
         "pass over many cards; standard (default) adds sources, members and prose heads. "
         "section returns one part in full: triggers (with each source's computation), risk_signals (10 per "
-        "page), counter_case, members, expression.",
+        "page), counter_case, members, expression. risk_withheld_members are companies with both keys that a "
+        "risk keeps from arming (effects: blocked, or de_armed, a signal-validity event and never a sell); brief "
+        "gives their count, members their reasons.",
     )
     async def get_call(
         thesis: ThesisArg,

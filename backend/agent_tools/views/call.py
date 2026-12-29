@@ -116,6 +116,11 @@ def _member_full(m: dict[str, Any], group: str) -> dict[str, Any]:
     return out
 
 
+def _effects(m: dict[str, Any]) -> list[str]:
+    """How a risk withholds the member (``blocked``, ``de_armed``), each once in the card's order."""
+    return list(dict.fromkeys(r.get("effect") for r in m.get("reasons") or []))
+
+
 def _by_kind(risks: list[dict[str, Any]]) -> dict[str, int]:
     by_kind: dict[str, int] = {}
     for r in risks:
@@ -140,6 +145,7 @@ def _brief(call: dict[str, Any], reply: dict[str, Any], cursor: int) -> dict[str
             "armed": _armed(call),
             "triggers_fired_total": len(triggers),
             "triggers_fired": [_trigger_line(t) for t in triggers[cursor:]],
+            "risk_withheld_total": len(call.get("risk_withheld_members") or []),
             "missing": [cut_text(m, BRIEF_MISSING_LIMIT) for m in call.get("missing") or []],
             "risk_signals": {"count": len(risks), "by_kind": _by_kind(risks)},
             "counter_case": {"total_chars": len(call.get("counter_case") or "")},
@@ -182,6 +188,10 @@ def view_call(
                 "armed_members_total": len(armed_members),
                 "armed_members": [_member_brief(m) for m in armed_members[:MEMBERS_LIMIT]],
                 "watch_members": [m.get("ticker") for m in call.get("watch_members") or []],
+                "risk_withheld_members": [
+                    {"ticker": m.get("ticker"), "effects": _effects(m)}
+                    for m in call.get("risk_withheld_members") or []
+                ],
                 "missing": list(call.get("missing") or []),
                 "counter_case": cut_text(call.get("counter_case"), COUNTER_CASE_LIMIT),
                 "risk_signals": {"count": len(risks), "by_kind": by_kind},
@@ -221,8 +231,17 @@ def view_call(
         reply["counter_case"] = call.get("counter_case") or ""
         rules = []
     elif section == "members":
-        members = [_member_full(m, "armed") for m in call.get("armed_members") or []] + [
-            _member_full(m, "watch") for m in call.get("watch_members") or []
+        members = [
+            *(_member_full(m, "armed") for m in call.get("armed_members") or []),
+            *(_member_full(m, "watch") for m in call.get("watch_members") or []),
+            *(
+                {
+                    "group": "risk_withheld",
+                    "ticker": m.get("ticker"),
+                    "reasons": list(m.get("reasons") or []),
+                }
+                for m in call.get("risk_withheld_members") or []
+            ),
         ]
         reply["members_total"] = len(members)
         reply["members"] = members[cursor:]

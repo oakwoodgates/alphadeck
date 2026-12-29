@@ -83,6 +83,7 @@ const PriceSparkline = lazy(() =>
 
 const STATE_LINE: Partial<Record<BucketKey, string>> = {
   warming: "Conviction fired — awaiting market confirmation.",
+  risk_withheld: "Both keys in — a risk keeps it from arming.",
   watch: "Moving, no conviction yet — confirmation only.",
   quiet: "No live signals at this as-of.",
   context: "Watched for context — never counts toward the call.",

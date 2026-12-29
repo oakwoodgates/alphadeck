@@ -1,13 +1,20 @@
 from __future__ import annotations
 
-from collections.abc import Callable, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from datetime import date, timedelta
 from uuid import UUID
 
 from calls.confidence import confidence
 from calls.counter_case import deterministic_counter_case
 from calls.grading import call_grade, grade_rank, weaker_grade
-from domain.call import CallCard, KeyState, MemberCall, TriggerRef
+from domain.call import (
+    CallCard,
+    KeyState,
+    MemberCall,
+    RiskWithheldMember,
+    RiskWithheldReason,
+    TriggerRef,
+)
 from domain.config import CallConfig
 from domain.enums import Grade, Kind, Role, State, Verdict
 from domain.signal import SignalEvent
@@ -193,7 +200,15 @@ def assemble_call(
     # loud: the weak key has to pull confidence down even when the other key is strong (§7).
     is_starter = state == State.ARMED and entry_grade == Grade.FLIP
 
-    missing = _missing(conviction_on, confirmation_on, blocking_risks, held)
+    # A risk line is about the card: with a member actionable the card lacks nothing, and the withheld
+    # members are named in their own group below.
+    missing = _missing(
+        conviction_on,
+        confirmation_on,
+        [] if can_arm else blocking_risks,
+        {m.security_id: m.ticker for m in reversed(thesis.basket) if m.security_id is not None},
+        held,
+    )
 
     # Confidence is an ARMED-state metric (§7): the Armed card's bar. For a not-yet card
     # (Incubating/Warming) it is None: computed across the basket it would noisy-OR unrelated
@@ -252,11 +267,27 @@ def assemble_call(
         reverse=True,
     )
     watch_members = [_member_call(sec, live_entry, active_risk, asof, cfg) for sec in watch_secs]
+    risk_withheld_members = [
+        RiskWithheldMember(
+            security_id=sec,
+            reasons=[
+                RiskWithheldReason(
+                    effect="blocked" if r.dearm_grade is None else "de_armed",
+                    label=r.label,
+                    kind=r.kind,
+                    event_date=r.asof,
+                )
+                for r in blocking_risks
+                if r.security_id == sec
+            ],
+        )
+        for sec in rank_members({r.security_id for r in blocking_risks}, live_entry, asof, cfg)
+    ]
 
     # Per-member Managing attribution (§4): when the open position names a security, that member's
     # call leads armed_members with verdict = managing and confidence = None; its grades, clocks and
-    # triggers are unchanged. The held name never sits in the watch tier. State is MANAGING only
-    # when the as-of position is open, so a future-dated fill attributes nothing.
+    # triggers are unchanged. The held name never sits in the watch tier or the risk-withheld group.
+    # State is MANAGING only when the as-of position is open, so a future-dated fill attributes nothing.
     position = thesis.position
     if state is State.MANAGING and position is not None and position.security_id is not None:
         held = position.security_id
@@ -267,6 +298,7 @@ def assemble_call(
         )
         armed_members = [held_call] + [m for m in armed_members if m.security_id != held]
         watch_members = [m for m in watch_members if m.security_id != held]
+        risk_withheld_members = [m for m in risk_withheld_members if m.security_id != held]
 
     return CallCard(
         thesis_id=thesis.id,
@@ -334,6 +366,7 @@ def assemble_call(
         safe_sleeve=None,
         armed_members=armed_members,
         watch_members=watch_members,
+        risk_withheld_members=risk_withheld_members,
     )
 
 
@@ -581,15 +614,20 @@ def _missing(
     conviction_on: bool,
     confirmation_on: bool,
     blocking_risks: list[SignalEvent],
+    tickers: Mapping[UUID, str],
     held: Sequence[str] = (),
 ) -> list[str]:
+    """What the CARD lacks to arm. ``blocking_risks`` is empty when some member can arm; each line names
+    the company its risk is on (``tickers``)."""
     missing: list[str] = []
     if not conviction_on:
         missing.append("Conviction trigger (e.g. insider cluster / structural catalyst)")
     if not confirmation_on:
         missing.append("Volume-confirmed breakout (the confirmation key)")
     for r in blocking_risks:
-        missing.append(f"Risk must clear before arming: {r.label}")
+        ticker = tickers.get(r.security_id)
+        who = f" {ticker}" if ticker else ""
+        missing.append(f"Risk must clear before arming{who}: {r.label}")
     # The split-night hold's lines (CALL_LOGIC §2b)
     missing.extend(held)
     return missing

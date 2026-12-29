@@ -117,6 +117,7 @@ group has no header (WB#3). Precedence in `buckets.groupBasket`, first match win
 | Managing | the member's call has verdict `managing` (the held name of a position logged on a name) |
 | Armed, Hold clock closing, Theme-armed | in `armed_members`; `lapsing` wins over `theme_armed` |
 | Watch | in `watch_members` (confirmation only), tested before the trigger join |
+| Withheld by a risk | in `risk_withheld_members` (both keys in, a risk blocks or de-armed it), tested before the trigger join; shown after Warming |
 | Warming | its ticker is in `triggers_fired` (trigger rows carry no `security_id`, so duplicate tickers both light) |
 | Context, ETFs, Bench | the name sits in that silent link |
 | Quiet | everything else, unresolved rows included |
@@ -124,7 +125,7 @@ group has no header (WB#3). Precedence in `buckets.groupBasket`, first match win
 - **Why the silent links come last:** the roster is today's but the card can be a past recompute, so a name
   that voted that night and sits in Context today keeps its call bucket and its call. A live call never lists
   a silent name, and a held name stays Managing even in a silent link.
-- **Order and fold.** Armed and Watch keep the call's ranking; other groups keep the authored order. A fold
+- **Order and fold.** Armed, Watch and Withheld by a risk keep the call's ranking; other groups keep the authored order. A fold
   is a view filter: the count stays on the closed header and folded rows stay mounted, so columns never
   reflow.
 - **Lenses:** call state, business type (super-sector) and value chain (shown only when the basket has
@@ -300,8 +301,8 @@ steward sees only their own (`::test_the_super_admin_sees_no_other_workspace_the
 - `DERIVED_CELL_REACH` is kept by hand; no test checks it against the server's `BAR_WINDOWS`. A step in the
   oldest bars of the 52-week window lies outside `1Y`, so `Off 52w high` can read normal on mixed-scale bars;
   elsewhere it over-warns. On a flagged row a missing Tape mark means "cannot tell", not "quiet".
-- The Warming bucket also holds a member whose keys are live and co-located but whose arm a risk signal
-  withholds or a breakdown undid, under the hint "conviction in · awaiting confirmation".
+- The Withheld by a risk bucket joins on `security_id`, so a withheld company's row with none still reads
+  Warming.
 - Readiness pips read the card-level keys, computed across the whole basket when nothing is armed, so a
   Warming card can show both pips lit.
 - `Last close` dates a row against the basket's newest bar, so a stall of the whole feed shows no dates. A

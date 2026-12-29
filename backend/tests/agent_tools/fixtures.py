@@ -251,6 +251,22 @@ def call_payload(*, triggers: int = 8, missing: tuple[int, ...] = (170, 180)) ->
         "safe_sleeve": None,
         "armed_members": members,
         "watch_members": watch,
+        "risk_withheld_members": [
+            {
+                "security_id": uid("sec", "call", "withheld", k),
+                "ticker": ticker(25 + k),
+                "reasons": [
+                    {
+                        "effect": effect,
+                        "label": text(140, 400 + k),
+                        "kind": "breakdown" if effect == "de_armed" else "corporate_risk",
+                        "event_date": _day(-k),
+                    }
+                    for effect in effects
+                ],
+            }
+            for k, effects in enumerate((["de_armed"], ["blocked", "de_armed", "blocked"]))
+        ],
     }
     return _dump(CallCardResponse, payload)
 

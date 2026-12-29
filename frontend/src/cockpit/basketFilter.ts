@@ -29,6 +29,7 @@ const ACTIONABLE_BUCKETS: ReadonlySet<BucketKey> = new Set<BucketKey>([
   "lapsing",
   "theme_armed",
   "warming",
+  "risk_withheld",
   "watch",
 ]);
 

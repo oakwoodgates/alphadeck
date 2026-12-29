@@ -25287,6 +25287,14 @@
             "type": "array",
             "title": "Watch Members",
             "default": []
+          },
+          "risk_withheld_members": {
+            "items": {
+              "$ref": "#/components/schemas/RiskWithheldMemberOut"
+            },
+            "type": "array",
+            "title": "Risk Withheld Members",
+            "default": []
           }
         },
         "type": "object",
@@ -56651,6 +56659,74 @@
         ],
         "title": "ReplacedStewardValuesOut",
         "description": "The values the steward set that the machine has since replaced: ``items`` one page, newest replacement first;\n``total`` all of them; ``market_day`` the day the values shown are read on."
+      },
+      "RiskWithheldMemberOut": {
+        "properties": {
+          "security_id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Security Id"
+          },
+          "ticker": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Ticker"
+          },
+          "reasons": {
+            "items": {
+              "$ref": "#/components/schemas/RiskWithheldReason"
+            },
+            "type": "array",
+            "title": "Reasons"
+          }
+        },
+        "type": "object",
+        "required": [
+          "security_id",
+          "reasons"
+        ],
+        "title": "RiskWithheldMemberOut",
+        "description": "A member with both keys that a risk keeps from arming, with each risk that does: `blocked` (a severe\nrisk on the company) or `de_armed` (a breakdown after it armed; signal validity, never a sell)."
+      },
+      "RiskWithheldReason": {
+        "properties": {
+          "effect": {
+            "type": "string",
+            "enum": [
+              "blocked",
+              "de_armed"
+            ],
+            "title": "Effect"
+          },
+          "label": {
+            "type": "string",
+            "title": "Label"
+          },
+          "kind": {
+            "$ref": "#/components/schemas/Kind"
+          },
+          "event_date": {
+            "type": "string",
+            "format": "date",
+            "title": "Event Date"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "effect",
+          "label",
+          "kind",
+          "event_date"
+        ],
+        "title": "RiskWithheldReason",
+        "description": "One risk that keeps a member from arming. ``blocked``: a severe risk on the member, at any grade;\n``de_armed``: a breakdown after the arm, a signal-validity event and never a sell. ``label`` is the\nrisk's own words; its sources are on the card's ``risk_signals`` row with the same company, kind and\ndate."
       },
       "RotationFlaggedOut": {
         "properties": {
