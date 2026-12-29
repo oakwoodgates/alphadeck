@@ -62,16 +62,20 @@ window.FLOWCHART_STAMPS = {
     "changed": []
   },
   "monitors-to-admin": {
-    "state": "verified",
+    "state": "stale",
     "date": "2026-12-29",
     "count": 31,
-    "changed": []
+    "changed": [
+      "backend/pipeline/tape_crosscheck.py"
+    ]
   },
   "nightly-pass": {
-    "state": "verified",
+    "state": "stale",
     "date": "2026-12-29",
     "count": 59,
-    "changed": []
+    "changed": [
+      "backend/pipeline/tape_crosscheck.py"
+    ]
   },
   "onboarding": {
     "state": "verified",
@@ -92,10 +96,13 @@ window.FLOWCHART_STAMPS = {
     "changed": []
   },
   "price-data": {
-    "state": "verified",
+    "state": "stale",
     "date": "2026-12-29",
     "count": 58,
-    "changed": []
+    "changed": [
+      "backend/ingest/massive_bars.py",
+      "backend/pipeline/tape_crosscheck.py"
+    ]
   },
   "product-map": {
     "state": "verified",

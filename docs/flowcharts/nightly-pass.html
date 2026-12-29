@@ -493,7 +493,7 @@ window.FLOWCHART_DATA = {
       sub: "fetch_grouped",
       summary: "Tonight's grouped raw bars, fetched once for the tape cross-check, the stale-row evidence and the price gap fill, the benchmarks' included. With `price_session_source` set to `massive` (`yahoo` by default) it is also asked first for tonight's bar.",
       details: [
-        "Read while the cross-check or the price fill is on, or Massive.com is asked first. Fail-open: off (no `MASSIVE_API_KEY`, or all three switched off), not served yet (HTTP 403 before the vendor's end of day), uncached or failed is a status.",
+        "Read while the cross-check or the price fill is on, or Massive.com is asked first. Fail-open: off (no `MASSIVE_API_KEY`, or all three switched off), not served yet (HTTP 403 before the vendor's end of day), uncached or failed is a status. A file with no bars is never cached, and on a scheduled session it is a failed read.",
         "Then the previous session's file is read once more (`fetch_reread`, one request, while the price fill is on or Massive.com is asked first), because Massive.com revises it. A failed read changes nothing and never pages."
       ],
       invariants: [],

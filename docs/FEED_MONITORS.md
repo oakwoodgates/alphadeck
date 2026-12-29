@@ -127,8 +127,10 @@ stale-feed page.
 
 One Massive.com request a night: the grouped raw bars of the as-of session (`ingest/massive_bars.py`, cached
 compact per session, paced on the shared Massive.com limiter), fetched before the per-thesis loop and judged
-after it. The judged set is the missing-close check's. Each company's session is judged on what Yahoo itself
-answered that night, never on a close the price fill took from the same file:
+after it. A file with no bars is never cached, and on a scheduled session it is a failed read; only a day the
+market was closed, run by hand, reads as one with no bars. The judged set is the missing-close check's. Each
+company's session is judged on what Yahoo itself answered that night, never on a close the price fill took from the
+same file:
 
 | Class | Massive.com | Yahoo |
 |---|---|---|

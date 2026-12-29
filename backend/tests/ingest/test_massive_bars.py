@@ -146,6 +146,23 @@ def test_a_live_day_is_cached_compact_and_a_cache_hit_makes_no_request(tmp_path)
     assert len(asked) == 1
 
 
+def test_an_empty_day_is_never_kept_so_the_next_ask_reads_again(tmp_path):
+    asked: list[str] = []
+    bodies = ['{"status": "OK", "resultsCount": 0}', _text("2026-11-25")]
+
+    def fetch(url):
+        asked.append(url)
+        return bodies.pop(0)
+
+    src = _source(tmp_path, fetch=fetch)
+    empty = src.day(NOV25, allow_live=True)
+    assert empty.bars == {} and empty.live is True and list(tmp_path.iterdir()) == []
+    with pytest.raises(CacheMiss):
+        src.day(NOV25, allow_live=False)
+    assert src.day(NOV25, allow_live=True).bars and len(asked) == 2
+    assert src.day(NOV25, allow_live=True).live is False and len(asked) == 2
+
+
 def test_files_older_than_30_days_are_pruned_on_write(tmp_path):
     old = tmp_path / "2026-10-25.json"
     edge = tmp_path / "2026-10-26.json"  # exactly 30 days back: kept
