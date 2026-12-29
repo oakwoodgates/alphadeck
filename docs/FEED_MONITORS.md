@@ -349,7 +349,9 @@ as the leg failing.
 The pass's own steps that failed while it carried on are read by `pipeline/failed_steps.py`: the split sources from
 `split_detect` (`polygon`, `called_off_error`), the insider scans from `insider_amendments` (`error`, `sweep_error`)
 and `insider_holds` (`error`), and any other step from `failed_steps`, step to one-line error (the catch-up's read of
-the theses already recorded, the jump scan, the Massive.com reference read). Never a page, never a verdict.
+the theses already recorded, the jump scan, the Massive.com reference read). The insider, jump and reference steps
+show only the error's class name (`error_class`), and the last two store only that; the cron log has the full text.
+Never a page, never a verdict.
 
 ## Who can do what
 

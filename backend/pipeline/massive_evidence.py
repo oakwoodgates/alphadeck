@@ -40,8 +40,8 @@ _SHOWN = 8  # names on one line before "+N more"
 class ReferenceRun:
     """One pass's reference reads. ``error`` is the unit's own fault; ``read`` the rows read
     tonight; ``not_listed`` those Massive.com does not list (a 404); ``deferred`` never-read rows
-    left for a later pass; ``failed`` the read failure that stopped tonight's reads; ``carried``
-    rows with an earlier read; ``traded`` rows the grouped day shows traded tonight."""
+    left for a later pass; ``failed`` the read failure that stopped tonight's reads and ``failed_type`` its
+    class; ``carried`` rows with an earlier read; ``traded`` rows the grouped day shows traded."""
 
     status: str = STATUS_NOT_RUN
     note: str | None = None
@@ -51,6 +51,7 @@ class ReferenceRun:
     not_listed: tuple[str, ...] = ()
     deferred: tuple[str, ...] = ()
     failed: str | None = None
+    failed_type: str | None = None
     carried: int = 0
     traded: int = 0
 
@@ -157,6 +158,7 @@ def run_massive_reference(
                     if isinstance(e, MassiveReferenceError)
                     else _fault(e)
                 )
+                run.failed_type = type(e).__name__
                 run.deferred = tuple(m.label for m in todo[i:]) + run.deferred
                 break
             reads[n.security_id] = MassiveRef.read(n.massive, asof, found)

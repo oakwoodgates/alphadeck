@@ -98,10 +98,13 @@ def test_the_insider_scans_faults_are_read_off_their_own_blocks():
     )
     got = {s.step: s for s in failed_steps([bad, _record(5)], asof_of)}
     assert {k: (s.detail, s.passes) for k, s in got.items()} == {
-        AMENDMENT_SWEEP: ("KeyError: 'x'", 1),
-        AMENDMENT_SCAN: ("OperationalError: refused", 1),
-        HOLD_SCAN: ("OperationalError: refused", 1),
+        AMENDMENT_SWEEP: ("KeyError", 1),
+        AMENDMENT_SCAN: ("OperationalError", 1),
+        HOLD_SCAN: ("OperationalError", 1),
     }
+    # the stored blocks keep the whole text
+    assert bad["insider_holds"]["error"] == "OperationalError: refused"
+    assert bad["insider_amendments"]["sweep_error"] == "KeyError: 'x'"
     assert failed_steps([_record(7), bad], asof_of) == []
     # the sweep ran clean on a night whose scan failed: only the scan still stands
     scan_only = _record(7, amendments=run_amendment_scan(**none, sweep=SweepOutcome(ran=True)))
@@ -110,7 +113,7 @@ def test_the_insider_scans_faults_are_read_off_their_own_blocks():
 
 
 def test_the_noted_scans_stand_until_a_pass_without_the_note():
-    noted = {JUMP_SCAN: "OperationalError: refused", MASSIVE_REFERENCE: "HTTP 503"}
+    noted = {JUMP_SCAN: "OperationalError", MASSIVE_REFERENCE: "MassiveReferenceError"}
     bad = [_record(6, failed_steps=noted), _record(5, failed_steps=noted), _record(4)]
     got = {s.step: (s.detail, s.passes, s.since) for s in failed_steps(bad, asof_of)}
     assert got == {k: (v, 2, date(2026, 11, 5)) for k, v in noted.items()}

@@ -3968,8 +3968,19 @@ def test_pass_runs_the_massive_reference_after_the_loop_over_the_grouped_day_bef
     assert out.massive_reference is ran
 
 
-@pytest.mark.parametrize("how", ["error", "failed"])
-def test_a_failed_jump_scan_and_reference_read_are_noted_on_the_run_record(monkeypatch, how):
+@pytest.mark.parametrize(
+    ("fault", "noted_as"),
+    [
+        ({"error": "OSError: C:/cache/x"}, "OSError"),
+        (
+            {"failed": "HTTP 503 for https://v.example/x", "failed_type": "MassiveReferenceError"},
+            "MassiveReferenceError",
+        ),
+    ],
+)
+def test_a_failed_jump_scan_and_reference_read_are_noted_by_class_name(
+    monkeypatch, fault, noted_as
+):
     from pipeline import massive_evidence as me
 
     _prime_pass(monkeypatch)
@@ -3979,11 +3990,31 @@ def test_a_failed_jump_scan_and_reference_read_are_noted_on_the_run_record(monke
     )
     daily.run_daily_pass(asof=_ASOF, allow_live=True, notifier=_Silent())
     monkeypatch.setattr(daily, "run_jump_scan", lambda **k: JumpScan(error="KeyError: 'x'"))
-    monkeypatch.setattr(
-        daily, "run_massive_reference", lambda **k: me.ReferenceRun(**{how: "HTTP 503"})
-    )
+    monkeypatch.setattr(daily, "run_massive_reference", lambda **k: me.ReferenceRun(**fault))
     daily.run_daily_pass(asof=_ASOF, allow_live=True, notifier=_Silent())
-    assert noted == [{}, {"massive_reference": "HTTP 503", "split_jumps": "KeyError: 'x'"}]
+    assert noted == [{}, {"massive_reference": noted_as, "split_jumps": "KeyError"}]
+
+
+def test_main_prints_the_full_text_of_each_failed_scan(monkeypatch, capsys):
+    from pipeline import massive_evidence as me
+
+    for reference in (
+        me.ReferenceRun(error="OSError: reference text"),
+        me.ReferenceRun(failed="reference text", failed_type="MassiveReferenceError"),
+    ):
+        outcome = _outcome_with([_res(recorded=True)])
+        outcome.jumps = JumpScan(error="KeyError: jump text")
+        outcome.massive_reference = reference
+        outcome.amendments = AmendmentScan(
+            error="OSError: scan text", sweep_error="OSError: sweep text"
+        )
+        outcome.holds = HoldScan(error="OSError: hold text")
+        monkeypatch.setattr(daily, "run_daily_pass", lambda _o=outcome, **kw: _o)
+        _tonight(monkeypatch, _ASOF)
+        daily.main(["--asof", _ASOF.isoformat()])
+        out = capsys.readouterr().out
+        for text in ("jump text", "reference text", "scan text", "sweep text", "hold text"):
+            assert text in out, text
 
 
 def test_a_keyless_pass_reads_no_reference_and_never_fails(monkeypatch):

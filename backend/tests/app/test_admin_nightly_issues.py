@@ -505,12 +505,14 @@ def test_a_failed_scan_is_a_line_that_says_what_the_night_lost(client, cron_runs
         cron_runs_dir,
         1,
         "2099-01-01",
-        insider_holds={"evaluated": False, "error": "OperationalError: refused"},
+        insider_holds={"evaluated": False, "error": "OperationalError: refused by db:5432"},
         failed_steps={"split_jumps": "KeyError: 'x'"},
     )
     steps = {s["step"]: s for s in _issues(client)["failed_steps"]}
     assert set(steps) == {"insider_hold_scan", "split_jumps"}
     assert "the Insiders tab still lists them" in steps["insider_hold_scan"]["what"]
-    assert steps["split_jumps"]["detail"] == "KeyError: 'x'"
+    assert steps["split_jumps"]["detail"] == "KeyError"
+    assert steps["insider_hold_scan"]["detail"] == "OperationalError"
+    assert "db:5432" not in client.get("/admin/status").text
     _art(cron_runs_dir, 2, "2099-01-02", insider_holds={"evaluated": True, "error": None})
     assert _issues(client) is None
