@@ -1,6 +1,6 @@
 # Schedule 13D and 13G processing flowchart
 
-> **Verified against code, 2026-12-28.** The 34 backend files this chart cites are unchanged since that check (docstrings, comments and whitespace aside).
+> **Verified against code, 2026-12-29.** The 35 backend files this chart cites are unchanged since that check (docstrings, comments and whitespace aside).
 
 End-to-end processing of SEC beneficial ownership schedules (`SC 13D`, `SC 13D/A`, `SCHEDULE 13D`, `SCHEDULE 13D/A`, `SC 13G`, `SC 13G/A`, `SCHEDULE 13G`, `SCHEDULE 13G/A`) from submissions enumeration through `fact_activist_stake` storage, `activist_stake` detection, call composition, and UI overlays. The machine runs the ingest leg on the nightly pass, cold-name onboarding, and fast-lane promote; the operator runs repair and predecessor backfill CLIs; users see results through calls, filings dashboards, Ticker Lookup, and the Scoreboard drawer. Read this companion alongside the interactive visual flowchart in [schedule-13d-13g.html](./schedule-13d-13g.html) and the owning docs (`docs/FILINGS.md`, `docs/DETECTORS.md`, `docs/DATA_SOURCES.md`).
 
@@ -34,7 +34,7 @@ Beneficial ownership schedules filed with the SEC when a holder crosses 5% owner
   - `E2` Submissions JSON: Reads the company's own EDGAR submissions index.
   - `E3` Match 8 Form Strings: Filters `filings.recent` against `SCHEDULE13_FORMS` across both EDGAR naming eras so the Dec 2024 structured-XML rename never silently drops ...
   - `E5` Filter filed >= filed_since: Always runs: with no window (`filed_since = None`) every schedule passes; for a windowed onboarding name only those filed on ...
-- **2. Identity & Subject Resolution** (ingest/edgar/schedule13.py::_fetch_identity)
+- **2. Identity & Subject Resolution** (ingest/edgar/schedule13.py::fetch_identity)
   - `P0` Load Latest Stored per Accession: Queries `DISTINCT ON (accession) ... ORDER BY accession, recorded_at DESC, id DESC` from `fact_activist_stake` for `(tenant_id, security_id)` to build the compare surface.
   - `D1` Prior Has Filer Identity?: Avoids re-fetching any document whose activist identity is already stored on the tape.
   - `P_REUSE` Reuse Stored Identity: Carries forward `filer_cik`, `filer_name`, and `pct_owned` from the latest stored version without touching disk cache or SEC.
@@ -42,11 +42,11 @@ Beneficial ownership schedules filed with the SEC when a holder crosses 5% owner
   - `F_XML` Fetch & Parse primary_doc.xml: Strips the `xsl.../` display folder (`form4_doc_url`) to fetch the raw XML cover inline into the immutable `forms/` cache ...
   - `F_SGML` Fetch & Parse SGML {acc}.txt: Fetches `{accession}.txt` inline into the immutable `forms/` cache and parses machine-generated SEC SGML header key-value lines deterministically (no ...
   - `P_13G` No Document Fetch by Design: Non-XML passive 13G filings return `identity = None` without any SEC request.
-  - `D_ERR` Fetch or Parse Exception?: Catches any HTTP, cache, or XML/SGML parse error inside `_fetch_identity` so one bad document never aborts the security's ...
+  - `D_ERR` Fetch or Parse Exception?: Catches any HTTP, cache, or XML/SGML parse error inside `fetch_identity` so one bad document never aborts the security's ...
   - `P_ERR` Keep Row with NULL Identity: Keeps the filing with NULL filer fields instead of dropping it, increments `identity_skipped`, and records a `SCHEDULE13_IDENTITY` skip.
 - **3. Ingest Screens, Public Clock & Storage** (DATA tenant · fact_activist_stake)
   - `D_OUT` Outbound 13D Stake?: EDGAR indexes a 13D in both the filer's and the subject's feeds.
-  - `DROP_OUT` Skip Outbound Stake: Discards the filing from this security's tape because the feed owner is the FILER of a stake in ...
+  - `DROP_OUT` Skip Outbound Stake: Keeps the filing off this security's tape because the feed owner is the FILER of a stake in ...
   - `D_CHG` Matches Latest Stored Surface?: Compares the candidate row's 5-field fact surface against the latest stored version for this accession. `accepted` is deliberately ...
   - `SKIP_IDEM` Skip Duplicate Append: The tape already records this exact filing surface; nothing is written.
   - `CLK` Resolve Acceptance & valid_from: Dates the filing by when EDGAR made it public (rule `2026-11-filings-dated-by-acceptance`), never the in-document crossing date.
@@ -79,7 +79,7 @@ Beneficial ownership schedules filed with the SEC when a holder crosses 5% owner
 | Onboarding nightly window / defer | Company still onboarding, nightly pass only (checked before the lock) | Windowed to `onboard_nightly_window_days`, or not walked tonight past `onboard_nightly_max_names` | `E4` |
 | Cached identity reuse | Prior row has `filer_cik` or `filer_name` | Reuse stored identity; 0 SEC fetches | `D1` |
 | Non-XML 13G depth cap | 13G-family with blank or non-`.xml` `primary_doc` | Skip fetch; store with NULL filer and `pct_owned` | `D2` |
-| Identity fetch/parse fault | Exception in `_fetch_identity` | Keep row with NULL filer (`#9`), `identity_skipped++`, retry next pass | `D_ERR` |
+| Identity fetch/parse fault | Exception in `fetch_identity` | Keep row with NULL filer (`#9`), `identity_skipped++`, retry next pass | `D_ERR` |
 | Outbound stake screen | 13D-family AND resolved `subject_cik != owner_cik` | Drop row, `subject_skipped++`; unresolved subject kept (`#9`) | `D_OUT` |
 | Idempotent append | `(form, filed, filer_cik, filer_name, pct_owned)` matches latest | Append 0 rows; else append new version at DB `now()` | `D_CHG` |
 | Master switch (first check) | `activist_stake_enabled` is false | Detector returns `None` immediately (0 PIT reads) | `D_SW` |
@@ -106,7 +106,7 @@ Beneficial ownership schedules filed with the SEC when a holder crosses 5% owner
 |---|---|---|---|
 | Submissions enumeration (8 form strings) | `backend/ingest/edgar/submissions.py` | `SCHEDULE13_FORMS, schedule13_filings, form4_doc_url, filed_on_or_after` | `E3` |
 | Ingest leg, CIK lineage, WalkMemo, skips | `backend/pipeline/ingest_thesis.py, walk_memo.py` | `_schedule13_leg, _filers, is_clean` | `T1` |
-| Cover/header parsing, outbound screen, append write | `backend/ingest/edgar/schedule13.py` | `ingest_schedule13, _fetch_identity, parse_structured_cover, parse_sgml_filed_by, parse_sgml_subject_cik` | `F_XML` |
+| Cover/header parsing, outbound screen, append write | `backend/ingest/edgar/schedule13.py` | `ingest_schedule13, fetch_identity, parse_structured_cover, parse_sgml_filed_by, parse_sgml_subject_cik` | `F_XML` |
 | Public acceptance clock | `backend/ingest/edgar/acceptance.py` | `resolve_public_acceptance, listed_is_trusted_rolled, cached_header_acceptance, public_date` | `CLK` |
 | Acceptance helper shared with 8-K | `backend/ingest/edgar/form8k.py` | `filing_acceptance, filing_index_url` | `CLK` |
 | Onboarding gate, nightly budget, fast-lane job | `backend/pipeline/onboarding.py, daily.py, workbench/ingest_jobs.py` | `HISTORY_LEGS, plan_promote, _OnboardingPlan, start_ingest_job` | `E4` |
@@ -115,7 +115,7 @@ Beneficial ownership schedules filed with the SEC when a holder crosses 5% owner
 | Config dials & conviction kind membership | `backend/domain/config.py` | `CallConfig (activist_* dials, conviction_kinds)` | `D_SW` |
 | Call assembly, replay Key-1, notifications | `backend/calls/assembler.py, replay/key1.py, notify/__init__.py` | `conviction_kinds, trigger_source` | `ASM` |
 | Filings dashboards, episode overlays, mirror export | `backend/dashboards/filings.py, scoreboard/overlays.py, replay/export.py` | `rows_from_stakes, episode_activist_stakes, FACT_TABLES` | `DIRECT` |
-| Operator repair & backfill CLIs | `backend/pipeline/` | `repair_filing_dates, repair_activist_misattribution, backfill_predecessor_filings` | `REPAIR` |
+| Operator repair & backfill CLIs | `backend/pipeline/` | `repair_filing_dates, repair_activist_misattribution, repair_outbound_stakes, backfill_predecessor_filings` | `REPAIR` |
 
 ## Who can do what
 
@@ -124,6 +124,7 @@ Beneficial ownership schedules filed with the SEC when a holder crosses 5% owner
 | Nightly `_schedule13_leg`, onboarding `HISTORY_LEGS`, fast-lane promote background job (`start_ingest_job`) | Machine (cron sidecar, background thread) | `pipeline/daily.py`, `pipeline/onboarding.py`, `db/write_lock.py`, `routers/workbench.py` (`require_user`, daily allowance for plain users) |
 | `python -m pipeline.repair_filing_dates` | Operator | Dry run by default; `--apply` takes `repair_lock_or_exit` (exit 75 if busy), cache-only append, stamps `security_change`, writes `data_repair` journal |
 | `python -m pipeline.repair_activist_misattribution` | Operator | Dry run by default; `--apply` takes `repair_lock_or_exit` (exit 75 if busy), executes hard `DELETE` on legacy self-filed rows, writes `data_repair` journal |
+| `python -m pipeline.repair_outbound_stakes` | Operator | Dry run by default, from the cache only (`--live` may fetch); `--apply` appends an `other_subject_cik` version for each stored no-filer 13D that is about another company |
 | `python -m pipeline.backfill_predecessor_filings` | Operator | Dry run by default; `--apply` takes `repair_lock_or_exit` (exit 75 if busy), runs `_schedule13_leg`, writes `data_repair` journal |
 
 ## Settings
@@ -145,7 +146,7 @@ Beneficial ownership schedules filed with the SEC when a holder crosses 5% owner
 - A filer whose Form 4 rows were collapsed under a co-reporter (`domain/insider_joint_reports.py`) has no Form 4 row under its own CIK for the insider half of `holder_screen`.
 - Standard backtest mirrors exported with `identity=False` return `None` from `ReplayPointInTimeData.security_cik()`, disabling the self-filed half of `_is_misattributed` while keeping the sub-5% half (edition mirrors pass `identity=True` for full parity).
 - A malformed `filed` string passes `filed_on_or_after` (invariant #9) and then fails `date.fromisoformat` inside `ingest_schedule13`, rolling back the leg into `leg_errors` rather than skipping only that row.
-- An outbound 13D whose first identity read failed is stored on the member's tape with NULL filer, pct and subject. When a later read resolves it as outbound, the leg skips it (`SCHEDULE13_OUTBOUND`) and appends nothing, so the NULL-filer row stays; nothing screens it, so it can fire on the member for its liveness.
+- An outbound 13D whose first identity read failed is stored on the member's tape with NULL filer, pct and subject, and can fire on the member until a later read resolves it. That read appends a version with `other_subject_cik`, and from then on every read skips the filing. Rows stranded before this rule need `pipeline.repair_outbound_stakes`.
 - A row reused from the tape (filer already stored) returns no `subject_cik`, so an outbound 13D stored before the outbound screen existed is never re-checked.
 
 ## Acceptance questions
