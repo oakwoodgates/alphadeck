@@ -13,12 +13,12 @@
 window.FLOWCHART_DATA = {
   verified: {
     date: "2026-12-28",
-    fingerprint: "89e816d19269deef",
+    fingerprint: "5c4ad48177f4fb06",
     files: {
       "backend/app/routers/admin.py": "152f878b9305",
       "backend/app/routers/admin_price_feed.py": "1ce77740a7b2",
       "backend/app/routers/admin_splits.py": "4cac06e3cfdf",
-      "backend/app/routers/workbench.py": "ddde2124ae34",
+      "backend/app/routers/workbench.py": "d09509cc0cb0",
       "backend/db/bitemporal.py": "db8d7726283c",
       "backend/db/public_clock.py": "22085a0e1daf",
       "backend/domain/data_flags.py": "e9b0c5c28194",
@@ -326,7 +326,7 @@ window.FLOWCHART_DATA = {
     {
       id: "VFAIL", stage: "S3", kind: "skip", x: 796, y: 800, w: 300, h: 88,
       kicker: "LEG ERROR · NOTHING WRITTEN", title: "Price Leg Error", sub: "leg_errors · price_not_found · edge kept",
-      summary: "The error rides the name's result and the run artifact; a newly failing name and leg pages once (the first night), and a name already failing is a quiet count. The tape edge is read after and outside the failed leg, so the stopped-tape monitor still sees where the stored tape ends.",
+      summary: "The error rides the name's result and the run artifact; a newly failing name and leg pages once (the first night), and a name already failing is a quiet count on the page, listed while it fails on Admin's Failing fetches card (the `monitors-to-admin` chart). The tape edge is read after and outside the failed leg, so the stopped-tape monitor still sees where the stored tape ends.",
       details: [
         "A 404 sets `price_not_found`, a fact the stopped-tape monitor judges: excused quietly for a closed or acknowledged name, loud otherwise. The fetch still runs every night, so a symbol the vendor serves again clears itself."
       ],
@@ -477,7 +477,7 @@ window.FLOWCHART_DATA = {
       details: [
         "Held reverts, first-night stamps, refused pre-split writes and fills of older sessions ride the run artifact and the pass's printed summary; no Admin panel reads them. Tonight's fills are one line under the missing closes (`filled_line`); a benchmark's is named on the closing-price line itself.",
         "The Massive.com cross-check (`missing_closes.crosscheck` on `GET /admin/status`) shows on Record freshness as one line with the count per class and a list that sorts and filters, the stopped tapes that still trade and the earlier findings still open included; a clean night is one quiet line.",
-        "A name whose leg newly fails (a 404 included) is named on that night's run row in `GET /admin/status`; a name already failing is a quiet count."
+        "A name whose leg newly fails (a 404 included) is named on that night's run row in `GET /admin/status`; a name already failing is a quiet count there and stays listed on the Issues tab's Failing fetches card."
       ],
       invariants: ["#6 Explainability", "WB#3 Honest loudness"],
       code: ["backend/app/routers/admin.py::_missing_closes_out", "backend/app/routers/admin.py::_crosscheck_out", "backend/app/routers/admin.py::_split_out", "backend/app/routers/admin_splits.py::splits_out"]

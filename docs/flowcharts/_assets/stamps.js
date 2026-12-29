@@ -27,7 +27,7 @@ window.FLOWCHART_STAMPS = {
   },
   "discovery-to-basket": {
     "state": "verified",
-    "date": "2026-12-26",
+    "date": "2026-12-28",
     "count": 28,
     "changed": []
   },
@@ -64,7 +64,7 @@ window.FLOWCHART_STAMPS = {
   "monitors-to-admin": {
     "state": "verified",
     "date": "2026-12-28",
-    "count": 29,
+    "count": 31,
     "changed": []
   },
   "nightly-pass": {
@@ -81,7 +81,7 @@ window.FLOWCHART_STAMPS = {
   },
   "periodic-filings": {
     "state": "verified",
-    "date": "2026-12-26",
+    "date": "2026-12-28",
     "count": 57,
     "changed": []
   },
@@ -141,7 +141,7 @@ window.FLOWCHART_STAMPS = {
   },
   "sign-in-and-workspaces": {
     "state": "verified",
-    "date": "2026-12-25",
+    "date": "2026-12-28",
     "count": 24,
     "changed": []
   },

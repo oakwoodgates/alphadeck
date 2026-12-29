@@ -433,6 +433,8 @@ def test_admin_reads_write_NOTHING(client, db, monkeypatch):
     # the Skipped filings card and the list under a kind (admin_skips.py)
     assert client.get("/admin/skips").status_code == 200
     assert client.get("/admin/skips/form4_unparseable?sort=company&dir=asc").status_code == 200
+    # the Failing fetches card (admin_failing_fetches.py)
+    assert client.get("/admin/failing-fetches").status_code == 200
     assert _table_counts(db) == before
 
 

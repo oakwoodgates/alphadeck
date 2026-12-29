@@ -350,6 +350,8 @@ vi.mock("../../api/hooks", () => ({
     isError: false,
     error: null,
   }),
+  // the Failing fetches card on the Issues tab (FailingFetches.test.tsx): nothing failing
+  useAdminFailingFetches: () => ({ data: { asof: "2099-01-02", passes_read: 1, rows: [] }, isError: false, error: null }),
   useAdminSkipRows: () => ({ data: undefined, isLoading: true, isError: false, error: null }),
   useStartDailyRun: () => h.start,
   useDailyRunJob: () => h.job,

@@ -3744,6 +3744,27 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/admin/failing-fetches": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get Admin Failing Fetches
+         * @description Every nightly fetch still failing, one row per company and fetch, from the newest 20 run records. A row
+         *     leaves once a pass that tried the fetch gets it clean. READ-ONLY.
+         */
+        get: operations["get_admin_failing_fetches_admin_failing_fetches_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/admin/share-audit": {
         parameters: {
             query?: never;
@@ -5869,6 +5890,77 @@ export interface components {
             newer_unreadable: number;
             /** Unsaved At */
             unsaved_at?: string | null;
+        };
+        /**
+         * AdminFailingFetchOut
+         * @description One company's failing fetch: ``leg`` its key, ``fetch`` its plain name. ``passes`` counts the passes
+         *     running that failed; ``at_least`` = it was already failing on the oldest record read. ``reason`` is an HTTP
+         *     status, or that there was none.
+         */
+        AdminFailingFetchOut: {
+            /**
+             * Security Id
+             * Format: uuid
+             */
+            security_id: string;
+            /** Ticker */
+            ticker?: string | null;
+            /** Cik */
+            cik?: string | null;
+            /** Leg */
+            leg: string;
+            /** Fetch */
+            fetch: string;
+            /** Passes */
+            passes: number;
+            /** At Least */
+            at_least: boolean;
+            /** Since */
+            since?: string | null;
+            /** Last Failed */
+            last_failed?: string | null;
+            /** Reason */
+            reason: string;
+        };
+        /**
+         * AdminFailingFetchesOut
+         * @description The card. ``asof``: the newest finished live pass. ``passes_read`` 0 = none among the ``records_read``
+         *     newest run records, so nothing is known. ``unreadable_runs`` (``newer_unreadable`` of them newer than that
+         *     pass) and ``unreadable_rows`` count what could not be read, so a failure may be missing.
+         */
+        AdminFailingFetchesOut: {
+            /** Asof */
+            asof?: string | null;
+            /**
+             * Passes Read
+             * @default 0
+             */
+            passes_read: number;
+            /**
+             * Records Read
+             * @default 0
+             */
+            records_read: number;
+            /**
+             * Unreadable Runs
+             * @default 0
+             */
+            unreadable_runs: number;
+            /**
+             * Newer Unreadable
+             * @default 0
+             */
+            newer_unreadable: number;
+            /**
+             * Unreadable Rows
+             * @default 0
+             */
+            unreadable_rows: number;
+            /**
+             * Rows
+             * @default []
+             */
+            rows: components["schemas"]["AdminFailingFetchOut"][];
         };
         /**
          * AdminFeedLimitationIn
@@ -33455,6 +33547,26 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_admin_failing_fetches_admin_failing_fetches_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AdminFailingFetchesOut"];
                 };
             };
         };

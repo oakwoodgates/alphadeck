@@ -26,6 +26,25 @@ MAX_ERROR_CHARS = 300
 # The leg a NameResult's error belongs to when the result predates (or bypassed) the structured per-leg
 # capture — a hand-built NameResult(error="…") in a test, or any future path that sets only `error`.
 UNKNOWN_LEG = "ingest"
+# The filing index is a passenger: its failure is recorded apart (``filing_index_errors``), never as a name error.
+FILING_INDEX_LEG = "filing_index"
+
+# The plain name of each leg, for every screen or message a person reads.
+_LEG_LABELS = {
+    "form4": "insider filings",
+    "form8k": "8-K filings",
+    "schedule13": "13D/G filings",
+    "price": "prices",
+    "fund_shares": "fund shares",
+    "master": "not in the company list",
+    FILING_INDEX_LEG: "filing index",
+    UNKNOWN_LEG: "fetch not recorded",
+}
+
+
+def leg_label(leg: str) -> str:
+    """``leg`` in plain words; an unknown leg reads as its own key."""
+    return _LEG_LABELS.get(leg, leg)
 
 
 @dataclass(frozen=True)

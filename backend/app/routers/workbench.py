@@ -65,6 +65,7 @@ from llm.flag_explanation import explain_flag
 from llm.purity_estimate import propose_purity
 from pipeline import ingest_thesis as ingest_thesis_mod
 from pipeline import onboarding
+from pipeline.name_errors import leg_label
 from platform_values import steward
 from platform_values.market_cap import price_flag_reasons
 from platform_values.stale import withhold_rows
@@ -518,20 +519,9 @@ def _run_member_ingest(
     return summary
 
 
-# The plain name of each ingest leg (``NameResult.leg_errors``), for the partial-failure message a plain user sees.
-_LEG_LABELS = {
-    "form4": "insider filings",
-    "form8k": "8-K filings",
-    "schedule13": "13D/G filings",
-    "price": "prices",
-    "fund_shares": "fund shares",
-    "master": "not in the company list",
-}
-
-
 def _failed_legs(result: ingest_thesis_mod.NameResult) -> str:
     """The legs that failed for one name, in plain words (``insider filings, prices``), never their error text."""
-    legs = list(dict.fromkeys(_LEG_LABELS.get(leg, leg) for leg, _ in result.leg_errors))
+    legs = list(dict.fromkeys(leg_label(leg) for leg, _ in result.leg_errors))
     return ", ".join(legs) if legs else "the fetch"
 
 

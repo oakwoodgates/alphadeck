@@ -1331,6 +1331,21 @@ export function useAdminSkipRows(kind: string | null, query: AdminSkipQuery) {
   });
 }
 
+// The Issues tab's Failing fetches card (GET /admin/failing-fetches): every nightly fetch still failing. READ-only.
+export type AdminFailingFetchesOut = components["schemas"]["AdminFailingFetchesOut"];
+export type AdminFailingFetchOut = components["schemas"]["AdminFailingFetchOut"];
+export function useAdminFailingFetches() {
+  return useQuery({
+    queryKey: ["admin-failing-fetches"] as const,
+    refetchInterval: 120_000,
+    queryFn: async () => {
+      const { data, error } = await api.GET("/admin/failing-fetches");
+      if (error) throw error;
+      return data;
+    },
+  });
+}
+
 // The run history — parsed run-of-record artifacts, newest first (a pure file read server-side).
 export function useAdminRuns(limit = 20) {
   return useQuery({
