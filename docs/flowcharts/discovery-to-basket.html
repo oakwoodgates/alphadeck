@@ -12,16 +12,16 @@
 <script>
 window.FLOWCHART_DATA = {
   verified: {
-    date: "2026-12-28",
-    fingerprint: "83e1f7f44627f1e0",
+    date: "2026-12-29",
+    fingerprint: "014954bd2cc2638b",
     files: {
-      "backend/app/routers/build_studio.py": "cf3591a8770e",
+      "backend/app/routers/build_studio.py": "b6fac864ba65",
       "backend/app/routers/fund_radar.py": "5c77c1eccdab",
       "backend/app/routers/radar.py": "08781e8f02f1",
       "backend/app/routers/workbench.py": "d09509cc0cb0",
       "backend/app/workspace_caps.py": "8bd2e4d76bd9",
       "backend/domain/thesis.py": "dcff19db5da9",
-      "backend/ingest/edgar/extract.py": "94d5238932ed",
+      "backend/ingest/edgar/extract.py": "85ee034c5734",
       "backend/ingest/edgar/fulltext.py": "e19616aff175",
       "backend/llm/blueprint.py": "e881b2e9b48d",
       "backend/llm/chain_decomposition.py": "74dd88982e73",
@@ -138,6 +138,7 @@ window.FLOWCHART_DATA = {
         "Playbook mode: anchors and catalysts go to the first card only; kill criteria go to every card.",
         "Workspace caps are checked before the write (409, nothing written). An upgrade keeps the card's existing terms and drops an exclusion for any anchor re-added.",
         "The commit runs no discovery.",
+        "A link the user labeled Context, ETFs or Bench (any case) is left out with its terms: the wizard says so on that row, and a commit that still carries one counts it in the issue log (`blueprint_link_not_saved`).",
         "Quick Create (skip Blueprint) is this commit in single-card mode with only the name and narrative: the card and its three fixed links, no terms, no members."
       ],
       invariants: ["#2 Every feature attaches to a thesis", "#12 Two tenant scopes"],
