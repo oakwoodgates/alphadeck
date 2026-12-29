@@ -107,6 +107,35 @@ def test_the_price_feed_review_call_plan_costs_at_most_three_calls_and_24000_cha
     assert repairs["successor_error"] is None
 
 
+def test_a_failed_automatic_adoption_is_counted_and_rides_the_first_page():
+    body = afx.status_with_price_repairs(renamed=8, unpriceable=9, successor=4)
+    failed = {
+        "security_id": afx.uid("repair", "auto-adopt", 1),
+        "ticker": "TK01N",
+        "from_symbol": "TK01",
+        "symbol": "TK01N",
+        "reason": "OperationalError",
+    }
+    body["price_repairs"].update(
+        auto_adopt_failed=[failed], auto_adopt_error="InterfaceError", auto_adopt_unreadable=1
+    )
+    api = FakeApi(me_role="super_admin", status=body)
+
+    async def steps(session):
+        read = reader(session, [])
+        return (
+            await read("get_admin_status"),
+            await read("get_admin_status", section="price_repairs"),
+        )
+
+    status, repairs = run_in_process(api, steps)
+    counts = status["price_repairs"]
+    assert (counts["auto_adopt_failed"], counts["auto_adopt_error"]) == (1, "InterfaceError")
+    assert repairs["next_cursor"] is not None and repairs["auto_adopt_failed"] == [failed]
+    assert (repairs["auto_adopt_error"], repairs["auto_adopt_unreadable"]) == ("InterfaceError", 1)
+    assert "auto_adopt_failed" in prompt_file(NAME)
+
+
 def test_the_predecessor_rows_ride_the_count_and_the_section_with_their_evidence():
     """S31 — the successor issuers with no linked predecessor: one recommended, one unknown (the steward types
     the CIK), counted in the default reply and paged in the section like every other list."""

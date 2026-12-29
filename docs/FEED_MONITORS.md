@@ -32,10 +32,10 @@ Every monitor here follows one discipline, and a new one must too:
   ingest or by one read-only query. Time is never ambient.
 - **Fail-open for the pass, loud for the steward.** Each monitor runs on its own connection; a fault becomes
   an `error` on its block and a loud report line, and the pass goes on. Admin draws the fault for the
-  split-basis scan, missing closes, the tape cross-check, the rename probe, the auto-adopt and the successor-CIK scan. A fault of the
-  jump scan, the Form 4/A scan, the held-row scan or the Massive.com
-  reference read reaches the cron log (and some the artifact) only: no Admin page shows it. That is an open issue for the operator. The items those
-  panels list stay visible, because the panels read their tables live; the failed check does not.
+  split-basis scan, missing closes, the tape cross-check, the rename probe, the auto-adopt and the successor-CIK scan
+  on their own panels, and for the call-off check, the jump scan, the Form 4/A sweep and scan, the held-row scan and
+  the Massive.com reference read on Nightly issues (`failed_steps`). The items those last panels list stay visible
+  too, because the panels read their tables live.
 - **Page once.** Each monitor pages only what is new since the previous evaluated pass, read from the carried
   artifacts (`cron_run_log.carried_inventory`). A known item is one quiet line. A `--catch-up` that skipped a
   thesis carries that thesis's items from the last pass that covered it, so a catch-up neither re-pages nor
@@ -56,7 +56,7 @@ Every monitor here follows one discipline, and a new one must too:
 | Split-shaped jumps | `pipeline/split_jumps.py` | A jump the split-night hold released with no split listed | Admin Splits panel and one quiet line; never a page |
 | Missing closes | `pipeline/missing_closes.py` | A company with no close for the night's session; a night short of closes (more than `SHORT_NIGHT_SHARE`, 10%, of the judged companies have none) | Quiet on a normal night. One company: loud on Admin once still missing after the next session's pass. A short night: loud the same night in the cron log, Nightly issues and the Cron health verdict. Never a page |
 | Tape cross-check | `pipeline/tape_crosscheck.py`, `ingest/massive_bars.py` | What Yahoo answered for tonight against Massive.com's raw bars; a stale price row whose symbol traded tonight; the earlier findings, re-checked | One quiet line, one line per stale row that traded, one naming the earlier findings still open; never a page. Admin, Record freshness: counts over a list, one quiet line when it found nothing |
-| Stale-row reference | `pipeline/massive_evidence.py`, `ingest/massive_reference.py` | What Massive.com says of an open stale price row's symbol | Evidence on the row, drawn on Admin for renamed and never-priced rows only; one quiet line; never a page |
+| Stale-row reference | `pipeline/massive_evidence.py`, `ingest/massive_reference.py` | What Massive.com says of an open stale price row's symbol | Evidence on the row, drawn on Admin; one quiet line; never a page |
 | Form 4/A inventory | `pipeline/insider_amendment_scan.py` | Amendments owed a steward decision; amendments the system applied | New owed items page, named; system applications are one quiet count |
 | Held insider rows | `pipeline/insider_hold_scan.py` | Rows held for an impossible transaction date, by bucket | New rows the read does not count page; the rest are quiet |
 | SEC freshness | `pipeline/edgar_coverage.py` | Fewer than `freeze_completed_floor` of the EDGAR-eligible companies got a completed SEC fetch | Pages (the freeze alarm) |
@@ -195,9 +195,9 @@ Each open stale price row (closed rows excluded) carries `massive_ref`: whether 
 read, at most `massive_reference_max_names` (5) a night, newest stale first, cached per symbol and market day;
 the next pass carries the read from the artifact. Evidence, never a class: OTC warrants (ACLEW), a delisting
 (INDV) or a vendor gap (SNDK) leave each row in its list. A failed read stops the night's reads; the rest wait.
-Admin draws it only on the renamed and never-priced rows of Price feed repairs, in each row's evidence fold.
-`GET /admin/status` and the steward MCP carry it on every open stale row, but no Admin component draws it on a plain
-stopped tape: an open issue for the operator. That the tape traded tonight is the cross-check's line.
+Admin draws it on every open stale row that has a read: under a plain stopped tape in the Overview's stopped feeds,
+and in the evidence fold of a renamed or never-priced row in Price feed repairs. `GET /admin/status` and the steward
+MCP carry it too. No row moves lists because of it. The cross-check's line also names each stopped tape that traded.
 
 #### Known feed limitations
 
@@ -265,6 +265,7 @@ issues is the block on Overview, Cron health ([ADMIN](ADMIN.md), "Cron health");
 |---|---|
 | A passenger leg failed (raised or item errors) | Nightly issues, with passes running; the run row |
 | Massive.com's split list failed or was read in part, or the check for canceled splits failed | Nightly issues (`failed_steps`), with passes running, until a later pass runs it clean |
+| The jump scan, the Form 4/A sweep or scan, the held-row scan or the Massive.com reference read failed | Nightly issues (`failed_steps`), with passes running and what that night lost, until a later pass runs it clean |
 | A catch-up could not read which theses were already recorded, so it ran every one | Nightly issues (`failed_steps`), while that catch-up is the newest pass |
 | Part of a run's record, or the non-session record, could not be written | Issues, Last 7 days (the issue log, `run_record_not_saved`), by part and reason |
 | The company-list refresh could not refresh the fund list or keep SEC's file | Overview, the company-list line, loud, until the next refresh |
@@ -301,7 +302,7 @@ issues is the block on Overview, Cron health ([ADMIN](ADMIN.md), "Cron health");
 | A step is off or refused; the newest dump on disk; step files with no scheduler | Issues, Facts (records, not issues) |
 | The tape cross-check found a disagreement, a missing close or a stopped tape that traded; or could not run | Overview, Record freshness, until the stored close for that night agrees; a check that could not run, until the next pass |
 | An automatic adoption of a renamed company's new symbol failed, or the whole step did | Prices & splits, Price feed repairs, until the next finished pass |
-| Massive.com's word on a plain stopped tape; a fault of the jump scan, Form 4/A scan, held-row scan or Massive.com reference read | No Admin page: the cron log, and for some the artifact, only. An open issue for the operator |
+| Massive.com's word on an open stopped tape | The row itself, on Overview or in Price feed repairs, once read |
 
 ## Contracts
 
@@ -346,8 +347,9 @@ that keeps raising sends nothing more until it recovers. A platform-extraction b
 as the leg failing.
 
 The pass's own steps that failed while it carried on are read by `pipeline/failed_steps.py`: the split sources from
-`split_detect` (`polygon`, `called_off_error`), and any other step from `failed_steps`, step to one-line error (the
-catch-up's read of the theses already recorded). Never a page, never a verdict.
+`split_detect` (`polygon`, `called_off_error`), the insider scans from `insider_amendments` (`error`, `sweep_error`)
+and `insider_holds` (`error`), and any other step from `failed_steps`, step to one-line error (the catch-up's read of
+the theses already recorded, the jump scan, the Massive.com reference read). Never a page, never a verdict.
 
 ## Who can do what
 

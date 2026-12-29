@@ -64,7 +64,7 @@ window.FLOWCHART_STAMPS = {
   "monitors-to-admin": {
     "state": "verified",
     "date": "2026-12-29",
-    "count": 31,
+    "count": 32,
     "changed": []
   },
   "nightly-pass": {

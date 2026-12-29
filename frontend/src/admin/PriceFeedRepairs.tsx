@@ -186,8 +186,9 @@ function unpricedEvidence(u: AdminUnpriceableRowOut): string | null {
   return parts.some(Boolean) ? evidenceSummary(parts) : null;
 }
 
-/** W6-4 — what Massive.com says of the row's symbol, one quiet line (evidence; nothing is decided by it). */
-function MassiveLine({ m }: { m: AdminUnpriceableRowOut["massive_ref"] | undefined }) {
+/** W6-4 — what Massive.com says of the row's symbol, one quiet line (evidence; nothing is decided by it). Also drawn
+ *  on a plain stopped tape in the Overview's stopped feeds (Admin.tsx). */
+export function MassiveLine({ m }: { m: AdminUnpriceableRowOut["massive_ref"] | undefined }) {
   const words = massiveClause(m);
   return words ? <div className="adm-sub" data-testid="adm-massive-ref">{words}</div> : null;
 }
