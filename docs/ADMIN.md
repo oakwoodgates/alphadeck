@@ -113,9 +113,9 @@ The first card, from `GET /admin/status`.
 - **Stopped feeds** (`tape`): price tapes and ETF fund-shares samples past their threshold, from the newest finished
   live pass covering each card, with that pass's thresholds. Loud rows, one per security; closed tapes quiet. A plain
   gap is repaired by setting `security_master.price_symbol` ([DATA_SOURCES](DATA_SOURCES.md), "Prices (Yahoo)");
-  renamed, never-priced and closed names move to Price feed repairs. Open rows carry `massive_traded` and
-  `massive_ref` on the API, but this block draws neither: the cross-check line below names each stopped tape that
-  traded, and `massive_ref` here is an open issue for the operator
+  renamed, never-priced and closed names move to Price feed repairs. An open price row says quietly what Massive.com
+  lists for its symbol (`massive_ref`) once a pass has read it: evidence, never a class. `massive_traded` is on the
+  API only: the cross-check line below names each stopped tape that traded
   ([FEED_MONITORS](FEED_MONITORS.md), "Massive.com's word on a stale row"). Rows of the pass's list that cannot be
   read are counted in one line (`tape.unreadable`, `tape.massive_unreadable`), shown with no stopped feed too.
 - **Missing closes:** one quiet line each night; loud here only for a close still missing after the next session's

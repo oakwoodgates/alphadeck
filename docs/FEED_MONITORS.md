@@ -56,7 +56,7 @@ Every monitor here follows one discipline, and a new one must too:
 | Split-shaped jumps | `pipeline/split_jumps.py` | A jump the split-night hold released with no split listed | Admin Splits panel and one quiet line; never a page |
 | Missing closes | `pipeline/missing_closes.py` | A company with no close for the night's session; a night short of closes (more than `SHORT_NIGHT_SHARE`, 10%, of the judged companies have none) | Quiet on a normal night. One company: loud on Admin once still missing after the next session's pass. A short night: loud the same night in the cron log, Nightly issues and the Cron health verdict. Never a page |
 | Tape cross-check | `pipeline/tape_crosscheck.py`, `ingest/massive_bars.py` | What Yahoo answered for tonight against Massive.com's raw bars; a stale price row whose symbol traded tonight; the earlier findings, re-checked | One quiet line, one line per stale row that traded, one naming the earlier findings still open; never a page. Admin, Record freshness: counts over a list, one quiet line when it found nothing |
-| Stale-row reference | `pipeline/massive_evidence.py`, `ingest/massive_reference.py` | What Massive.com says of an open stale price row's symbol | Evidence on the row, drawn on Admin for renamed and never-priced rows only; one quiet line; never a page |
+| Stale-row reference | `pipeline/massive_evidence.py`, `ingest/massive_reference.py` | What Massive.com says of an open stale price row's symbol | Evidence on the row, drawn on Admin; one quiet line; never a page |
 | Form 4/A inventory | `pipeline/insider_amendment_scan.py` | Amendments owed a steward decision; amendments the system applied | New owed items page, named; system applications are one quiet count |
 | Held insider rows | `pipeline/insider_hold_scan.py` | Rows held for an impossible transaction date, by bucket | New rows the read does not count page; the rest are quiet |
 | SEC freshness | `pipeline/edgar_coverage.py` | Fewer than `freeze_completed_floor` of the EDGAR-eligible companies got a completed SEC fetch | Pages (the freeze alarm) |
@@ -195,9 +195,9 @@ Each open stale price row (closed rows excluded) carries `massive_ref`: whether 
 read, at most `massive_reference_max_names` (5) a night, newest stale first, cached per symbol and market day;
 the next pass carries the read from the artifact. Evidence, never a class: OTC warrants (ACLEW), a delisting
 (INDV) or a vendor gap (SNDK) leave each row in its list. A failed read stops the night's reads; the rest wait.
-Admin draws it only on the renamed and never-priced rows of Price feed repairs, in each row's evidence fold.
-`GET /admin/status` and the steward MCP carry it on every open stale row, but no Admin component draws it on a plain
-stopped tape: an open issue for the operator. That the tape traded tonight is the cross-check's line.
+Admin draws it on every open stale row that has a read: under a plain stopped tape in the Overview's stopped feeds,
+and in the evidence fold of a renamed or never-priced row in Price feed repairs. `GET /admin/status` and the steward
+MCP carry it too. No row moves lists because of it. The cross-check's line also names each stopped tape that traded.
 
 #### Known feed limitations
 
@@ -302,7 +302,7 @@ issues is the block on Overview, Cron health ([ADMIN](ADMIN.md), "Cron health");
 | A step is off or refused; the newest dump on disk; step files with no scheduler | Issues, Facts (records, not issues) |
 | The tape cross-check found a disagreement, a missing close or a stopped tape that traded; or could not run | Overview, Record freshness, until the stored close for that night agrees; a check that could not run, until the next pass |
 | An automatic adoption of a renamed company's new symbol failed, or the whole step did | Prices & splits, Price feed repairs, until the next finished pass |
-| Massive.com's word on a plain stopped tape | No Admin page: the API and the artifact only. An open issue for the operator |
+| Massive.com's word on an open stopped tape | The row itself, on Overview or in Price feed repairs, once read |
 
 ## Contracts
 

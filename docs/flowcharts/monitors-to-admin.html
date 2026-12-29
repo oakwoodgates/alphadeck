@@ -72,14 +72,13 @@ window.FLOWCHART_DATA = {
     outputs: [
       "Each scan's block on the run artifact `data/cron_runs/<started-at>.json`, the baseline the next pass diffs against.",
       "One health page per pass when something is new (benign class), or a self-audit check failed (alarm).",
-      "Admin blocks on the Overview, Prices & splits and Insiders tabs; data flags on a user's card; and a short list of findings no page shows."
+      "Admin blocks on the Overview, Prices & splits and Insiders tabs; and data flags on a user's card."
     ]
   },
   stats: [
     { label: "Scans", value: "13: split basis, call-offs, jumps, missing closes, tape cross-check, Massive.com reference, rename probe, auto-adopt, successor CIK, Form 4/A, held rows, self-audit, shell sweep" },
     { label: "Change data by themselves", value: "After the loop: auto-adopt (`price_symbol`) and the shell sweep (the company's SEC profile on `security_master`: sector from SEC's SIC description, status, category, the origin and filer-form fields); the rest only raise. Before the loop: the Form 4/A sweep's system rows" },
-    { label: "Steward clicks", value: "Each appends a row with its own Undo or Revoke; Adopt, Set and Adopt CIK also change `security_master` in place" },
-    { label: "Shown on no Admin page", value: "Massive.com's word on plain and closed stopped tapes" }
+    { label: "Steward clicks", value: "Each appends a row with its own Undo or Revoke; Adopt, Set and Adopt CIK also change `security_master` in place" }
   ],
   stages: [
     { id: "S1", shortLabel: "1. Where it goes", label: "1. Where a finding goes: the artifact, the page, the Admin read", sub: "pipeline/daily.py · pipeline/cron_run_log.py · app/routers/admin.py", x: 56, y: 20, w: 1428, h: 172 },
@@ -582,13 +581,13 @@ window.FLOWCHART_DATA = {
       y: 1036,
       w: 300,
       h: 88,
-      kicker: "ADMIN · PRICE FEED REPAIRS",
-      title: "Evidence Fold, Two Lists Only",
+      kicker: "ADMIN · STOPPED FEEDS",
+      title: "Evidence on the Row",
       sub: "MassiveLine",
-      summary: "Drawn only on the renamed and never-priced rows of Price feed repairs, in each row's evidence fold.",
-      details: ["A plain stopped tape on the Overview carries `massive_ref` on the API, but no component draws it there. A closed tape carries none (`tape_health.mark_massive` skips closed rows)."],
+      summary: "One quiet line on each open stale row once read: under a plain stopped tape on the Overview, in the evidence fold of a renamed or never-priced row in Price feed repairs.",
+      details: ["Evidence, never a class: no row moves lists because of it, and a row with no read shows no line. A closed tape carries none (`tape_health.mark_massive` skips closed rows)."],
       invariants: ["#6 Explainability"],
-      code: ["backend/app/routers/admin_price_feed.py::price_repairs_out", "frontend/src/admin/PriceFeedRepairs.tsx::MassiveLine"]
+      code: ["backend/app/routers/admin_price_feed.py::price_repairs_out", "frontend/src/admin/PriceFeedRepairs.tsx::MassiveLine", "frontend/src/admin/Admin.tsx::StaleFeedBlock"]
     },
     {
       id: "MR_CLICK",
@@ -601,7 +600,7 @@ window.FLOWCHART_DATA = {
       kicker: "NO CLICK OF ITS OWN",
       title: "Evidence for the Row's Repair",
       sub: "Adopt · Set · Acknowledge",
-      summary: "It informs the renamed or never-priced row's own repair (stage 4: Adopt, Set, Acknowledge). It stays while the row stays on the stale list.",
+      summary: "It informs the renamed or never-priced row's own repair (stage 4: Adopt, Set, Acknowledge); a plain stopped tape has no button. It stays while the row stays on the stale list.",
       details: [],
       invariants: [],
       code: []
@@ -1196,22 +1195,6 @@ window.FLOWCHART_DATA = {
       ],
       invariants: ["#6 Explainability", "#7 Inverse loudness"],
       code: ["backend/app/routers/admin_issues.py::get_admin_issues", "backend/app/routers/admin_skips.py::get_admin_skip_rows", "backend/pipeline/skip_list.py::new_loss_lines", "backend/app/routers/admin_failing_fetches.py::get_admin_failing_fetches", "backend/pipeline/failing_fetches.py::failing_fetches"]
-    },
-    {
-      id: "NOPAGE",
-      stage: "S7",
-      kind: "skip",
-      x: 1152,
-      y: 2436,
-      w: 300,
-      h: 88,
-      kicker: "GAP · ON NO ADMIN PAGE",
-      title: "Detected, Not Shown",
-      sub: "API and artifact only",
-      summary: "Massive.com's word on a plain stopped tape, which the API carries; a closed tape has none.",
-      details: ["A failed scan is not here: each one shows on its own panel or in Nightly issues."],
-      invariants: ["#6 Explainability"],
-      code: []
     }
   ],
   edges: [
@@ -1270,8 +1253,7 @@ window.FLOWCHART_DATA = {
     { id: "e_SW_C", from: "SW_ADMIN", to: "SW_CLICK", pts: [[740, 2258], [796, 2258]] },
     { id: "e_SW_U", from: "SW_CLICK", to: "SW_USER", pts: [[1096, 2258], [1152, 2258]] },
 
-    { id: "e_SBUSER_FLAGS", from: "SB_USER", to: "FLAGS", dashed: true, label: "data flags", labelPos: [700, 2340], pts: [[1452, 346], [1500, 346], [1500, 2346], [234, 2346], [234, 2436]] },
-    { id: "e_MRUSER_NOPAGE", from: "MR_USER", to: "NOPAGE", dashed: true, label: "plain stopped tapes", labelPos: [1400, 2372], pts: [[1452, 1080], [1520, 1080], [1520, 2362], [1302, 2362], [1302, 2436]] }
+    { id: "e_SBUSER_FLAGS", from: "SB_USER", to: "FLAGS", dashed: true, label: "data flags", labelPos: [700, 2340], pts: [[1452, 346], [1500, 346], [1500, 2346], [234, 2346], [234, 2436]] }
   ],
   scenarios: [
     {
@@ -1366,7 +1348,7 @@ window.FLOWCHART_DATA = {
     title: "Monitors to Admin flowchart",
     lead: [
       "How the platform notices a data problem after the nightly loop and where it shows it, traced from the code: for each scan in `backend/pipeline/daily.py` after the per-thesis loop (and the shell sweep, a late step), what it looks for and writes, whether it changes data by itself or only raises something for a person, the Admin block that shows it, what the steward can click and what that click writes, when the item clears, and whether it reaches a user's screen.",
-      "The order the scans run in is the [nightly-pass](./nightly-pass.md) chart's; split detection and the price leg are the [price-data](./price-data.md) chart's. Several findings are detected and shown on no Admin page (Known limits): the operator's rule is that every detected issue stays visible on an Admin page while it is true."
+      "The order the scans run in is the [nightly-pass](./nightly-pass.md) chart's; split detection and the price leg are the [price-data](./price-data.md) chart's. The operator's rule is that every detected issue stays visible on an Admin page while it is true."
     ],
     dataColumn: "Where it lands",
     access: {
@@ -1395,7 +1377,6 @@ window.FLOWCHART_DATA = {
       "A Yahoo close of zero or less is refused by the price reader and is a loss kind on the Skipped filings card (`price_close_refused`): one row per company and session, SPY's and IWM's included, loud on the night it is new and quiet while it stands. No scan raises it; the price leg reports it to the pass's skip tally (the `price-data` chart).",
       "The short-night share counts only judged companies. A vendor outage long enough to age tapes past `tape_stale_days` moves them onto the stale-feed page and out of the count.",
       "The tape cross-check re-checks an earlier finding against the Massive.com close read on its own night, or read again by the next pass (on a bar that is Massive.com's own the finding stays open and shows the updated close): a close Massive.com revises after that is not read. What that second read changed is one quiet line in Record freshness, under the missing closes. No click closes a finding, and one on a company that left every basket stays listed.",
-      "Massive.com's reference (`massive_ref`) is drawn only on renamed and never-priced rows of Price feed repairs; a plain stopped tape on the Overview carries it on the API with no component to draw it, and a closed tape carries none.",
       "A failed auto-adopt shows only its error's class name on Admin; the full text is in the artifact and the cron log.",
       "A held Form 4/A row pages once when new but takes no decision on Admin (409): it stays listed, quiet, with no click (not built).",
       "An unapplied recent split fails `splits_applied` for five sessions, then moves to the passing check's backlog line: the alarm stops without a repair.",
