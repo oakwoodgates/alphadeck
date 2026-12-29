@@ -40,7 +40,13 @@ from ingest.prices.ingest_security import (
     record_fills,
     reread_skipped,
 )
-from ingest.prices.refused_close import refused_sessions, report_refused
+from ingest.prices.refused_close import (
+    RefusedRange,
+    refused_ranges,
+    refused_sessions,
+    report_ranges,
+    report_refused,
+)
 from ingest.prices.restatement import restated_old
 from ingest.prices.session_plan import (
     SessionOutcome,
@@ -88,7 +94,7 @@ class BenchmarkResult:
     reread: str | None = None
     # tonight's session: whose bar, and how the sources compared (``session_plan``)
     session: SessionOutcome | None = None
-    # what the leg refused or held, for the pass's skip list; a refused close even when the leg then failed
+    # what the leg refused or held, for the pass's skip list; a refusal even when the leg then failed
     ingest_skips: tuple[Skip, ...] = ()
 
 
@@ -192,6 +198,7 @@ def ingest_benchmarks(
         pulled = False
         skips: SkipTally[Skip] = SkipTally()
         reporter = skips.reporter(security_id=sid, ticker=ticker)
+        ranges: tuple[RefusedRange, ...] = ()  # the refused ranges known so far
         try:
             fresh, fault = pull_bars(
                 src,
@@ -205,6 +212,7 @@ def ingest_benchmarks(
             # read AFTER the pull: the stamp must not predate the moment the bars were in hand
             stamp = now or db_now(conn)
             report_refused(reporter, refused_sessions(fresh, now=stamp))
+            ranges = refused_ranges(fresh, (), now=stamp)
             stored = stored_bars(conn, sid, tenant_id=tenant_id)
             listed = listed_splits(conn, sid, tenant_id=tenant_id) if files is not None else []
             plan = plan_benchmark_bars(fresh, stored, now=stamp, window_sessions=window)
@@ -249,6 +257,7 @@ def ingest_benchmarks(
                 fault=fault,
             )
             pulled = True
+            ranges = refused_ranges(fresh, fill.fills, now=stamp)
             why = None
             if files is not None and files.tonight is not None:
                 why = _why_no_fill(
@@ -275,6 +284,8 @@ def ingest_benchmarks(
                 kept=kept,
                 tenant_id=tenant_id,
             )
+            written = [*fill.fills, *([newer] if newer is not None else [])]
+            ranges = refused_ranges(fresh, written, now=stamp, kept=kept)
             # a restatement is news learned NOW — never backdated (a backdated correction would also
             # collide with a backdated original on the (security, d, recorded_at) key)
             revised = [r for r in plan.restated if r["d"] not in kept]
@@ -296,6 +307,7 @@ def ingest_benchmarks(
                     scales=tonight.answer_scale,
                 )
             conn.commit()
+            report_ranges(reporter, ranges)
             report_held(reporter, tonight.outcome, ticker)
             results.append(
                 BenchmarkResult(
@@ -318,6 +330,7 @@ def ingest_benchmarks(
             why = WHY_STORE_FAILED if pulled else WHY_PULL_FAILED
             missed = reread_skipped(conn, sid, files, tenant_id=tenant_id)
             conn.rollback()  # end the read
+            report_ranges(reporter, ranges)
             results.append(
                 BenchmarkResult(
                     ticker, sid, 0, str(e), why=why, reread=missed, ingest_skips=skips.rows()

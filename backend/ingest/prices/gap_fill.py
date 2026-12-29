@@ -28,6 +28,7 @@ from ingest.massive_bars import (
     default_bar_source,
     massive_symbol,
 )
+from ingest.prices.bar_range import checked_range
 from ingest.prices.settle import is_settled
 
 SCOPE_OFF = "off"
@@ -100,6 +101,29 @@ class FillBar:
     vendor_symbol: str
     factor: Fraction
     reason: str
+    range_refused: str | None = None  # why an open, high or low was blanked (``bar_range``)
+
+    @classmethod
+    def of(
+        cls, bar: MassiveBar, d: date, *, vendor_symbol: str, reason: str, factor: Fraction
+    ) -> FillBar:
+        """Massive.com's raw bar as the one to store: the one way in, so its open, high and low are always
+        checked."""
+        ohl = checked_range(bar.open, bar.high, bar.low, bar.close)
+        return cls(
+            d=d,
+            open=ohl.open,  # type: ignore[arg-type]
+            high=ohl.high,  # type: ignore[arg-type]
+            low=ohl.low,  # type: ignore[arg-type]
+            close=bar.close,
+            volume=bar.volume,
+            raw_close=bar.close,
+            raw_volume=bar.volume,
+            vendor_symbol=vendor_symbol,
+            factor=factor,
+            reason=reason,
+            range_refused=ohl.why,
+        )
 
     def bar(self) -> dict[str, Any]:
         """The fill as a vendor bar row (``d`` / OHLCV), the shape every price writer takes."""
@@ -342,21 +366,7 @@ def plan_fill(
         if k != 1:  # unreachable on/after the newest split's first session; never a rescaled fill
             out.refused.append(Refused(s, WHY_BEFORE_SPLIT))
             continue
-        out.fills.append(
-            FillBar(
-                d=s,
-                open=bar.open,
-                high=bar.high,
-                low=bar.low,
-                close=bar.close,
-                volume=bar.volume,
-                raw_close=bar.close,
-                raw_volume=bar.volume,
-                vendor_symbol=symbol,
-                factor=k,
-                reason=reason,
-            )
-        )
+        out.fills.append(FillBar.of(bar, s, vendor_symbol=symbol, reason=reason, factor=k))
     return out
 
 

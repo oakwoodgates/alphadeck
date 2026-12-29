@@ -151,7 +151,8 @@ date, code, shares or price never matches). Acquired or disposed, security title
 ownership nature also stop a match when both rows fill them and they differ. One later row replaces at most one
 earlier row, the newest earlier amendment's first; sums of lots and FIX words decide nothing here. Every other
 earlier trade still counts, and while one does, through any original either filing amends, the filing's Admin
-card says so (`unsettled_supersedes`). A sentence with no date read is also counted when the filing is read
+card says so (`unsettled_supersedes`); an undated trade, or one in another company's stock, is in no read and is not
+named. A sentence with no date read is also counted when the filing is read
 (`form4a_supersede_undated`, [ADMIN](ADMIN.md), "Skipped filings"); a date that reads and matches nothing shows
 only on the card.
 

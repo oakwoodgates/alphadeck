@@ -57,7 +57,7 @@ from ingest.prices.protected_scale import (
     plan_rescale,
     product,
 )
-from ingest.prices.refused_close import refused_sessions
+from ingest.prices.refused_close import RefusedRange, refused_ranges, refused_sessions
 from ingest.prices.restatement import (
     HeldRevert,
     classify,
@@ -149,6 +149,8 @@ class BarsResult:
     fill_unreadable: tuple[date, ...] = ()
     # the sessions whose close from Yahoo was zero or less: refused, then treated as blank
     refused_closes: tuple[date, ...] = ()
+    # the sessions whose open, high or low could not be right and was blanked
+    refused_ranges: tuple[RefusedRange, ...] = ()
     # protected bars left on their stored scale (``protected_scale.RescalePlan``): their history moved by a
     # factor no listed split has; they lack a listed split and no observed move says to follow it; the list no
     # longer has the factor they carry (a first night can still move those). Then Yahoo's answers for
@@ -307,14 +309,14 @@ def ingest_bars_for_security(
     gap_source: GapSource | None = None,
     settle: Settle | None = None,
     on_refused: Callable[[tuple[date, ...]], None] | None = None,
+    on_ranges: Callable[[tuple[RefusedRange, ...]], None] | None = None,
 ) -> BarsResult:
     """Ingest a security's EOD bars; idempotent, and the caller commits. A ticker-less security
     contributes nothing.
 
-    ``now`` (aware; default UTC wall clock) is the settle guard's clock and the held-revert pull
-    date. Only a real re-fetch (``force_refresh`` with ``allow_live``) may start, confirm or clear a
-    hold. ``gap_source`` ``None`` means no fill; ``settle``: ``session_plan.settle_traded``. ``on_refused``
-    gets the pull's refused closes at once."""
+    ``now`` (aware) is the settle guard's clock and the held-revert pull date. Only a real re-fetch may
+    start, confirm or clear a hold. ``gap_source`` ``None``: no fill. ``on_refused`` and ``on_ranges``
+    hear of a refusal before the leg can fail."""
     if not sec.ticker:
         return BarsResult(0, 0)
     now = now or datetime.now(timezone.utc)
@@ -335,6 +337,8 @@ def ingest_bars_for_security(
     refused = refused_sessions(pulled, now=now)
     if on_refused is not None:
         on_refused(refused)
+    if on_ranges is not None:  # Yahoo's; called again with all of them before the first write
+        on_ranges(refused_ranges(pulled, (), now=now))
     fresh, withheld = withhold_unsettled(pulled, now=now)
     # a bar dated a day with no session (a weekend, an NYSE closure) is never a close: dropped
     # before every write path, counted, never stored (``settle.withhold_closed_days``)
@@ -458,6 +462,11 @@ def ingest_bars_for_security(
         tenant_id=tenant_id,
         moved=moves.unlisted > 0,
     )
+    ranges = refused_ranges(
+        pulled, [*fill.fills, *([newer] if newer is not None else [])], now=now, kept=protected
+    )
+    if on_ranges is not None:
+        on_ranges(ranges)
 
     # the all-or-nothing gate for a guarded split's pre-split writes (``split_guard``)
     guarded = (
@@ -569,6 +578,7 @@ def ingest_bars_for_security(
         scale_unread=scale_unread,
         fill_unreadable=fill.unreadable,
         refused_closes=refused,
+        refused_ranges=ranges,
         protected_unlisted=moves.unlisted,
         protected_unclear=moves.unclear,
         protected_revised=moves.revised,
@@ -625,18 +635,12 @@ def plan_reread(
             recent(gap_source, in_force, s), float(bar.close), float(stored[s]["close"]), yahoo
         ):
             return REREAD_SPLIT, None
-    newer = FillBar(
-        d=s,
-        open=bar.open,
-        high=bar.high,
-        low=bar.low,
-        close=bar.close,
-        volume=bar.volume,
-        raw_close=bar.close,
-        raw_volume=bar.volume,
+    newer = FillBar.of(
+        bar,
+        s,
         vendor_symbol=held["vendor_symbol"],
-        factor=Fraction(1),
         reason=held["reason"],
+        factor=Fraction(1),
     )
     plan = plan_overlap([newer.bar()], stored, last=s, window_rows=vendor)
     return (REREAD_UPDATED, newer) if plan.recent or plan.old else (REREAD_UNCHANGED, None)

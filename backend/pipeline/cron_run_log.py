@@ -37,7 +37,7 @@ from pipeline.run_files import UnreadFile, newest_first
 from pipeline.split_basis import SplitScan, defect_keys_of
 from pipeline.successor_cik import SuccessorScan
 from pipeline.tape_crosscheck import TapeCrossCheck
-from skips.kinds import PRICE_CLOSE_REFUSED, RADAR_KINDS
+from skips.kinds import PRICE_CLOSE_REFUSED, PRICE_RANGE_REFUSED, RADAR_KINDS
 from skips.tally import dedup_skips, row_name
 
 if TYPE_CHECKING:  # avoid importing the pipeline module at import time (keeps the layering one-way)
@@ -1121,7 +1121,7 @@ def previous_ingest_skips(
     """``kind -> {name}`` (``skips.tally.row_name``) for every filing a leg skipped in the carried inventory
     (``ingest_skips_evaluated`` passes): the baseline that makes a filing known. ``None`` = no
     qualifying artifact, or no carried entry has a per-thesis ``ingest_skips`` list, so every skip
-    prints. The radars' filings and a benchmark's refused closes come from
+    prints. The radars' filings and a benchmark's refused prices come from
     the newest pass's rows. Pure file read."""
     inv = carried_inventory(_history(runs, base_dir), evaluated_key="ingest_skips_evaluated")
     if inv is None:
@@ -1144,10 +1144,11 @@ def previous_ingest_skips(
             for kind in RADAR_KINDS:
                 if listed := stored_names(doc, kind):
                     out[kind] = listed
-            if listed := stored_names(doc, PRICE_CLOSE_REFUSED):
-                held = out.setdefault(PRICE_CLOSE_REFUSED, set())
-                # a thesis's older entry names the same row by its bare words: one row, counted once
-                held.update({n for n in listed if n.rpartition(":")[0] not in held})
+            for kind in (PRICE_CLOSE_REFUSED, PRICE_RANGE_REFUSED):
+                if listed := stored_names(doc, kind):
+                    held = out.setdefault(kind, set())
+                    # a thesis's older entry names the same row by its bare words: one row, counted once
+                    held.update({n for n in listed if n.rpartition(":")[0] not in held})
             break
     return out
 

@@ -3,12 +3,15 @@ from __future__ import annotations
 import uuid
 from datetime import date, timedelta
 
+import pytest
+
 from calls.assembler import assemble_call
 from domain.config import DEFAULT_CONFIG
 from domain.enums import Grade, Kind, Role, State
 from domain.split_hold import Hold, SplitStep
 from domain.thesis import BasketMember, Thesis
 from domain.trading_days import is_scheduled_day
+from pipeline import core
 from signals import laggard, split_hold
 from tests.calls.factories import breakout_event, insider_event
 
@@ -216,3 +219,79 @@ def test_a_held_members_cut_bars_are_not_compared():
     step = SplitStep(_PRIOR, _ASOF, 1.0, 16.0, 1000.0, 60.0)
     held = _run({}, view=lambda pit: split_hold.HeldPriceView(pit, {_D: Hold(step, "why")}))
     assert held == {_B: 0.2}
+
+
+# --- a laggard is never created already expired ------------------------------------------------------
+
+
+def _leader_on(day: date):
+    """The leader's breakout ``day``: the CORE one, live for longer than a laggard's window."""
+    return breakout_event(grade=Grade.CORE, security_id=_LEADER).model_copy(
+        update={"asof": day, "alpha_liveness_days": DEFAULT_CONFIG.breakout_52w_alpha_liveness_days}
+    )
+
+
+_LAST_LIVE, _FIRST_DEAD = date(2026, 5, 19), date(2026, 5, 18)  # 14 and 15 days before _ASOF
+_SESSIONS = DEFAULT_CONFIG.model_copy(
+    update={"laggard_alpha_liveness_unit": "sessions", "laggard_alpha_liveness_sessions": 5}
+)
+
+
+@pytest.mark.parametrize(
+    ("cfg", "live", "dead"),
+    [
+        (DEFAULT_CONFIG, _LAST_LIVE, _FIRST_DEAD),
+        # five sessions, over a weekend and Memorial Day (May 25)
+        (_SESSIONS, date(2026, 5, 27), date(2026, 5, 26)),
+    ],
+    ids=["calendar", "sessions"],
+)
+def test_no_laggard_once_the_leaders_breakout_is_past_the_window(cfg, live, dead):
+    pit = _FakePit({_LEADER: _LEADER_UP, _B: _B_LAG, _C: _C_UP})
+    (ev,) = laggard.detect(pit, _thesis(), [_leader_on(live)], _ASOF, cfg)
+    assert (ev.security_id, ev.asof) == (_B, live)
+    assert laggard.detect(pit, _thesis(), [_leader_on(dead)], _ASOF, cfg) == []
+    # the freshest leader is the anchor: an old one beside a live one changes nothing
+    both = [_leader_on(dead), _leader_on(live)]
+    assert [e.asof for e in laggard.detect(pit, _thesis(), both, _ASOF, cfg)] == [live]
+
+
+def test_a_held_night_never_names_a_laggard_that_was_already_over(monkeypatch):
+    """The held view ends two members' bars a day early, so only the run without the hold finds the
+    laggard: named while it was live, silent once it is over."""
+    step = SplitStep(_PRIOR, _ASOF, 1.0, 16.0, 1000.0, 60.0)
+    held = {_LEADER: Hold(step, "why"), _C: Hold(step, "why")}
+
+    def card(day):
+        pit = _FakePit({_LEADER: _LEADER_UP, _B: _B_LAG, _C: _C_UP})
+        pit.thesis_catalyst_facts = lambda thesis_id: []
+        monkeypatch.setattr(core.split_hold, "find_holds", lambda *a, **k: held)
+        monkeypatch.setattr(core, "registered_detectors", lambda: [_only_leader(day)])
+        monkeypatch.setattr(core.theme_conviction, "detect_fact", lambda *a, **k: None)
+        monkeypatch.setattr(core.theme_conviction, "broadcast", lambda *a, **k: [])
+        return core.assemble_from_pit(pit, _thesis(), _ASOF, DEFAULT_CONFIG)
+
+    assert any(split_hold.LAGGARD_TRIGGER in m for m in card(_LAST_LIVE).missing)
+    assert not any(split_hold.LAGGARD_TRIGGER in m for m in card(_FIRST_DEAD).missing)
+
+
+def _only_leader(day):
+    def detector(pit, sid, asof, cfg):
+        return _leader_on(day) if sid == _LEADER else None
+
+    detector.price_trigger = None
+    return detector
+
+
+def test_an_expired_laggard_never_changed_a_card():
+    """The event the detector used to emit past the window, and none: the same card."""
+    member = [_leader_on(_FIRST_DEAD), insider_event(security_id=_B)]
+    pit = _FakePit({_LEADER: _LEADER_UP, _B: _B_LAG, _C: _C_UP})
+    (live,) = laggard.detect(pit, _thesis(), [_leader_on(_LAST_LIVE)], _ASOF, DEFAULT_CONFIG)
+    expired = live.model_copy(update={"asof": _FIRST_DEAD})
+    without = assemble_call(_thesis(), member, _ASOF, DEFAULT_CONFIG)
+    assert assemble_call(_thesis(), [*member, expired], _ASOF, DEFAULT_CONFIG) == without
+    assert without.state is not State.ARMED
+    # the same laggard while live does arm, so the comparison can tell the two apart
+    armed = assemble_call(_thesis(), [*member, live], _ASOF, DEFAULT_CONFIG)
+    assert armed.state is State.ARMED

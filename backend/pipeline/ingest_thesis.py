@@ -75,7 +75,7 @@ from ingest.funds.source import FundSharesSource
 from ingest.prices.eod_loader import latest_bar_date
 from ingest.prices.gap_fill import GapSource
 from ingest.prices.ingest_security import BarsResult, ingest_bars_for_security, reread_skipped
-from ingest.prices.refused_close import report_refused
+from ingest.prices.refused_close import RefusedRange, report_ranges, report_refused
 from ingest.prices.session_plan import SessionOutcome, report_held
 from ingest.prices.source import PriceSource, VendorAnswer, YahooPriceSource
 from ingest.prices.split_normalize import (
@@ -631,6 +631,7 @@ def price_skips(bars: BarsResult, sec: Security) -> tuple[Skip, ...]:
     tally: SkipTally[Skip] = SkipTally()
     skips = tally.reporter(security_id=sec.id, ticker=sec.ticker)
     report_refused(skips, bars.refused_closes)
+    report_ranges(skips, bars.refused_ranges)
     report_held(skips, bars.session, name)
     for u in bars.scale_unread:
         which, why = _SCALE_WORDS[u.why]
@@ -1124,6 +1125,7 @@ def _ingest_one(
     px_not_found = False
     px_version_rows = 0
     px_session: SessionOutcome | None = None
+    px_ranges: list[tuple[RefusedRange, ...]] = []  # the last one counts
     px_t0 = perf_counter()
     try:
         bars = timed("price")(ingest_bars_for_security)(  # the price leg's wall time
@@ -1139,6 +1141,7 @@ def _ingest_one(
             on_refused=lambda days: report_refused(
                 skips.reporter(security_id=sec.id, ticker=sec.ticker), days
             ),
+            on_ranges=px_ranges.append,
         )
         px_appended, px_reversioned, px_withheld, px_held = (
             bars.appended,
@@ -1171,6 +1174,8 @@ def _ingest_one(
         leg_errs.append(("price", str(e)))
         px_not_found = _is_not_found(e)  # a FACT (the vendor 404'd), judged in pipeline.daily
         px_reread = reread_skipped(conn, sec.id, gap_source, tenant_id=tenant_id)
+        if px_ranges:
+            report_ranges(skips.reporter(security_id=sec.id, ticker=sec.ticker), px_ranges[-1])
     px_seconds = perf_counter() - px_t0
     # THE TAPE EDGE: read AFTER the price leg so an appended tail counts, and OUTSIDE its
     # try/except so a name whose price leg FAILED still reports where its stored tape actually ends (a

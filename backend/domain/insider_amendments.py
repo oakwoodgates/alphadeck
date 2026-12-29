@@ -1930,17 +1930,24 @@ def _chains(
 
 
 def unsettled_supersedes(
-    states: Iterable[Effective], by_acc: Mapping[str, Mapping[str, Any]]
+    states: Iterable[Effective],
+    by_acc: Mapping[str, Mapping[str, Any]],
+    own_ciks: Iterable[str] = (),
 ) -> dict[str, tuple[str, ...]]:
     """Per amendment that says it supersedes an earlier one while its date removed nothing, the
-    earlier amendments of the same original with a trade that still counts, through any original
-    either one amends and whether or not its own trades still do (steward display; ``by_acc`` = one
-    security's amendment records)."""
+    earlier amendments of the same original with a trade that still counts through any original
+    (steward display). ``by_acc`` = one security's amendment records, ``own_ciks`` its CIK lineage:
+    an undated trade or another issuer's never counts, as in ``resolve_insider_rows``."""
+    own = frozenset(c for c in (norm_cik(x) for x in own_ciks) if c)
     standing: set[str] = set()
     earlier: dict[str, set[str]] = {}
     for chain in _chains(states, by_acc).values():
         pairs, idle = _compose(chain)
-        standing.update(str(a["accession"]) for a, _ in pairs)
+        standing.update(
+            str(a["accession"])
+            for a, r in pairs
+            if _row_date(r) is not None and not is_other_issuer(r, own)
+        )
         for acc, before in idle.items():
             earlier.setdefault(acc, set()).update(before)
     left = {acc: tuple(sorted(e & standing)) for acc, e in earlier.items()}

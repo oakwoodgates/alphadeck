@@ -1366,6 +1366,45 @@ def test_unsettled_supersedes_names_the_earlier_amendments_that_still_count():
     assert unsettled(undated, [*states, replace(_applied("A3"), suppress=("O",))], A3=a3) == {}
 
 
+@pytest.mark.parametrize(
+    ("change", "own", "flagged"),
+    [
+        ({"issuer_cik": "0000000009"}, ("0000000001",), {}),  # another company's stock
+        ({"txn_date": None}, ("0000000001",), {}),  # undated
+        ({"issuer_cik": "0000000001"}, ("0000000001",), {"A2": ("A1",)}),
+        ({"issuer_cik": "0000000002"}, ("1", "2"), {"A2": ("A1",)}),  # a predecessor's CIK
+        ({}, ("0000000001",), {"A2": ("A1",)}),  # no issuer on the row: the read keeps it
+        ({"issuer_cik": "0000000009"}, (), {"A2": ("A1",)}),  # no CIK on file: the read keeps it
+    ],
+)
+def test_unsettled_supersedes_names_only_a_trade_the_read_returns(change, own, flagged):
+    a1 = _nth("A1", 11, {**_line(0, "P", 500.0, 7.0), **change})
+    a2 = _nth("A2", 12, _line(0, "P", 900.0, 8.0), words=_UNDATED)
+    recs = {"A1": a1, "A2": a2}
+    states = [_applied("A1"), _applied("A2")]
+    assert unsettled_supersedes(states, recs, own) == flagged
+    links = [
+        {
+            "id": n,
+            "amendment_accession": acc,
+            "disposition": "correction",
+            "original_accessions": [f"O{n}"],
+            "method": "orig_date_owner",
+            "recorded_at": T0,
+        }
+        for n, acc in enumerate(recs)
+    ]
+    read = resolve_insider_rows(
+        [],
+        amendments=recs.values(),
+        links=links,
+        decisions=[],
+        own_ciks=own,
+        asof=date(2020, 3, 1),
+    )
+    assert ("A1" in {r["accession"] for r in read}) == bool(flagged)  # the card and the read agree
+
+
 def test_compose_an_undated_supersede_sentence_leaves_both_statements_standing():
     a1 = _rec("A1", _line(0, "P", 500.0, 7.0))
     a2 = {**_rec("A2", _line(0, "P", 900.0, 8.0)), "remarks": "It supersedes the prior Form 4/A."}

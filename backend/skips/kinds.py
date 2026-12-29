@@ -36,6 +36,7 @@ FILING_LIST_UNREAD = "filing_list_unread"
 SPAC_ITEMS_UNREAD = "spac_items_unread"
 FUND_SHARES_BACKUP = "fund_shares_backup"
 PRICE_CLOSE_REFUSED = "price_close_refused"
+PRICE_RANGE_REFUSED = "price_range_refused"
 PRICE_FILL_UNREAD = "price_fill_unread"
 PRICE_SCALE_UNREAD = "price_scale_unread"
 PRICE_PROTECTED_SCALE = "price_protected_scale"
@@ -198,6 +199,19 @@ KINDS: dict[str, SkipKind] = {
             "one Yahoo sent no close for. A price already stored for it stays, and on the night itself "
             "Massive.com's close is used when it has one. Check the company's chart for that day. The row leaves "
             "this list once Yahoo sends a real close or the day is older than the history read each night.",
+            LOSS,
+            RUN_REPORT,
+            NIGHTLY_ISSUES,
+        ),
+        _kind(
+            PRICE_RANGE_REFUSED,
+            "Prices whose open, high or low could not be right",
+            "The day's open, high or low was zero or less, the high was below the low, or the close was outside "
+            "them, so the figures that could not be trusted are not stored; the close is. A close outside the "
+            "day's range usually means one bar holds two price scales, most often a split not yet applied: check "
+            "the company's splits and its chart around that day. A bar already stored keeps its figures. The row "
+            "leaves this list once the feed sends a bar that agrees with itself or the day is older than the "
+            "history read each night.",
             LOSS,
             RUN_REPORT,
             NIGHTLY_ISSUES,

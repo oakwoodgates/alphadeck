@@ -59,9 +59,9 @@ move `revenue_acceleration` alone ([CALL_LOGIC](CALL_LOGIC.md), section 1).
 the shared read resolves Form 4/As, held rows, joint reports and internal transfers ([FILINGS](FILINGS.md),
 "Form 4/A: stored apart, resolved at read" and "Joint reports and internal transfers"), plus the day's price
 bars. **Screens** (each row stays stored; only the call skips it): a buy priced below the day's low by
-`insider_offmarket_below_low_frac` (an offer-price subscription; a row with no bar is kept, a filing-night row
+`insider_offmarket_below_low_frac` (an offer-price subscription; a row whose day has no bar or no low is kept, a filing-night row
 skips the test), a buy priced more than `insider_offmarket_above_high_frac` above the day's high (1.0: more than
-double it; split-scaled like the low test, a row with no bar is kept; a forward split missing from the split list
+double it; split-scaled like the low test, a row whose day has no bar or no high is kept; a forward split missing from the split list
 is the named residual), a row above `insider_max_plausible_txn_usd`, an issuer filing on its own stock (by CIK,
 else by name), a home-market ordinary line filed on its US ADR's tape (the title names the filing's foreign trading
 symbol), a row whose own title names a non-common security of the
@@ -136,7 +136,8 @@ quarter's acceleration turns positive after a non-positive one, clears `revenue_
 clears `revenue_accel_min_yoy`. The cited quarter must have ended no more than `revenue_accel_max_quarter_age_days`
 before its number first became knowable (`_fresh_at_knowability`), so a restated old comparative never fires.
 **Reads** the as-of revenue series from `fact_fundamentals`: the company's current revenue tag, never spliced
-across tags, with set-aside versions skipped. **Fire date**: the first public filing of the cited number
+across tags, with set-aside versions skipped; of a filing and its amendment public the same day, the amendment's
+number ([INGEST](INGEST.md), "The price write path", its last paragraph). **Fire date**: the first public filing of the cited number
 (`knowable_from`); an unchanged number re-reported later keeps its first date (invariant 1). **Grade**:
 `revenue_accel_grade`, a dormant dial at core. **Window**: `revenue_accel_alpha_liveness_days`. Tests:
 `tests/signals/test_revenue_acceleration.py`.
@@ -255,7 +256,8 @@ on a tie (`align`). A member whose last bar is on another day, a held one's incl
 is never the laggard; its breakout still counts as a leader's. The nightly lists it on Admin, Skipped filings
 (`pipeline/laggard_sessions.py`). Known limit: a member missing a bar inside the return window starts its return on
 an earlier day than the others. **Window**:
-`laggard_alpha_liveness_days` from the latest leader's breakout bar. Read over `laggard_lookback_days`; a
+`laggard_alpha_liveness_days` from the latest leader's breakout bar; once it has passed nothing fires, even while
+a 52-week breakout keeps the leader live. Read over `laggard_lookback_days`; a
 price-path trigger. It confirms only; arming still needs the member's own conviction. Tests:
 `tests/signals/test_laggard.py`.
 
