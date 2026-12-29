@@ -222,6 +222,16 @@ def _resolve_attach_target(
     return thesis, sid, ticker
 
 
+def clear_exclusion(
+    conn: psycopg.Connection, thesis: Thesis, security_id: UUID, *, workspace: UUID
+) -> None:
+    """Drop a name's exclusion from the card a radar attach adds it to; every other exclusion stays. Writes nothing
+    when it has none. The caller owns the transaction."""
+    kept = [e for e in thesis.exclusions if e.security_id != security_id]
+    if len(kept) != len(thesis.exclusions):
+        thesis_repo.set_exclusions(conn, thesis.id, kept, tenant_id=workspace)
+
+
 @router.post("/spac/attach", response_model=SpacAttachOut)
 def spac_attach(
     req: SpacAttachRequest,
@@ -252,10 +262,7 @@ def spac_attach(
         surfaced_terms=surfaced,
         authored_by=Authorship.OPERATOR_SET,
     )
-    kept_exclusions = [e for e in thesis.exclusions if e.security_id != sid]
-    updated = thesis.model_copy(
-        update={"basket": [*thesis.basket, member], "exclusions": kept_exclusions}
-    )
+    updated = thesis.model_copy(update={"basket": [*thesis.basket, member]})
     workspace_caps.check(
         conn,
         workspace,
@@ -264,8 +271,7 @@ def spac_attach(
         company_ids_after={m.security_id for m in updated.basket if m.security_id},
     )
     thesis_repo.upsert(conn, updated)
-    if len(kept_exclusions) != len(thesis.exclusions):
-        thesis_repo.set_exclusions(conn, thesis.id, kept_exclusions, tenant_id=workspace)
+    clear_exclusion(conn, thesis, sid, workspace=workspace)
     # Keep Build Studio's durable thesis_candidate table in sync with Radar attach clicks.
     sec = master.get_many(conn, [sid], tenant_id=DATA_TENANT_ID).get(sid)
     candidate_repo.upsert_candidates(

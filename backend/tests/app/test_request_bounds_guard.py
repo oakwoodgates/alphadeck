@@ -255,9 +255,10 @@ def test_the_frontend_form_limits_mirror_the_backend():
         "passwordMax": tt.PASSWORD_MAX,
         "search": tt.SEARCH_Q_MAX,
         "decisionNoteMin": tt.DECISION_NOTE_MIN,
-        # ``ANCHOR_LIMITS``: the anchors the Blueprint draft and its save take
+        # ``BLUEPRINT_LIMITS``: what the Blueprint draft and its save take
         "draftTickers": most(BlueprintRequest, "anchor_tickers"),
         "draftEtfs": most(BlueprintRequest, "anchor_etfs"),
+        "draftSeedTerms": most(BlueprintRequest, "seed_terms"),
         "saveTickers": most(CommitBlueprintRequest, "anchor_tickers"),
         "saveEtfs": most(CommitBlueprintRequest, "anchor_etfs"),
     }

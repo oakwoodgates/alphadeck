@@ -14,11 +14,12 @@ export const LIMITS = {
   decisionNoteMin: 20, // the floor on a steward's Approve, Fix or audit-finding note (DECISION_NOTE_MIN)
 } as const;
 
-// How many anchors one request takes (`app/routers/build_studio.py`: the Blueprint draft, then the save), mirrored
-// and guarded the same way.
-export const ANCHOR_LIMITS = {
+// How many anchors and seed terms one request takes (`app/routers/build_studio.py`: the Blueprint draft, then
+// the save), mirrored and guarded the same way.
+export const BLUEPRINT_LIMITS = {
   draftTickers: 30,
   draftEtfs: 20,
+  draftSeedTerms: 50,
   saveTickers: 50,
   saveEtfs: 30,
 } as const;

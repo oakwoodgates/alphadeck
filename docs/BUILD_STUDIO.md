@@ -51,9 +51,9 @@ page-0 SEC EDGAR Full-Text Search (EFTS) probe before any card is saved. Every L
   sent in a form the parser cannot read, and a failed read of the anchors' stored business text. The commit's reply
   names the anchors it did not add (`anchors_not_added`), and the wizard shows them before it opens the card.
 - **Anchor limits:** the draft takes 30 anchor tickers and 20 ETFs, the save 50 and 30 (`BlueprintRequest`,
-  `CommitBlueprintRequest`; the wizard's copy is `ANCHOR_LIMITS`). The wizard sends the typed ones up to each limit
+  `CommitBlueprintRequest`; the wizard's copy is `BLUEPRINT_LIMITS`). The wizard sends the typed ones up to each limit
   and names the rest: added to the card but not read by the draft, or not added. The save's ETFs include the checked
-  suggestions, placed after the typed ones.
+  suggestions, placed after the typed ones. The draft takes 50 seed terms; the wizard names any past them as not used.
 - **Links that do not save:** an included link with no name, an earlier link's name or a built-in link's name is not
   saved, nor are its terms. The wizard says so on the row.
 - **Cut-off drafts:** a Blueprint draft cut off at the token limit is kept and marked `truncated`, and the wizard

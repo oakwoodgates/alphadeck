@@ -11,7 +11,7 @@ import {
   type ProbedTermOut,
 } from "../api/buildHooks";
 import { api } from "../api/client";
-import { ANCHOR_LIMITS, LIMITS } from "../api/limits";
+import { BLUEPRINT_LIMITS, LIMITS } from "../api/limits";
 import { ErrorToast } from "../components/ErrorToast";
 import { errText } from "../workbench/format";
 import { reservedLinkName } from "../workbench/useChainDraft";
@@ -72,6 +72,15 @@ const parseList = (raw: string): string[] =>
 
 const parseTickers = (raw: string): string[] =>
   Array.from(new Set(parseList(raw).map((t) => t.toUpperCase())));
+
+/** The typed seed terms, a repeat (in any case) dropped as the server drops it. */
+const parseTerms = (raw: string): string[] => {
+  const seen = new Set<string>();
+  return parseList(raw).filter((t) => {
+    const key = t.toLowerCase();
+    return !seen.has(key) && !!seen.add(key);
+  });
+};
 
 type LinkIssue = "reserved" | "blank" | "repeat";
 
@@ -198,6 +207,8 @@ export function BlueprintWizard({
 
   const typedTickers = parseTickers(anchorTickersRaw);
   const typedEtfs = parseTickers(anchorEtfsRaw);
+  const typedSeeds = parseTerms(seedTermsRaw);
+  const seedsPastLimit = typedSeeds.slice(BLUEPRINT_LIMITS.draftSeedTerms);
   // the typed ETFs first, so a full list leaves out a suggested one before a typed one
   const etfsToSave = Array.from(
     new Set([
@@ -212,9 +223,9 @@ export function BlueprintWizard({
       const res = await generate.mutateAsync({
         name: name.trim(),
         narrative: narrative.trim(),
-        anchor_tickers: typedTickers.slice(0, ANCHOR_LIMITS.draftTickers),
-        anchor_etfs: typedEtfs.slice(0, ANCHOR_LIMITS.draftEtfs),
-        seed_terms: parseList(seedTermsRaw).slice(0, 50),
+        anchor_tickers: typedTickers.slice(0, BLUEPRINT_LIMITS.draftTickers),
+        anchor_etfs: typedEtfs.slice(0, BLUEPRINT_LIMITS.draftEtfs),
+        seed_terms: typedSeeds.slice(0, BLUEPRINT_LIMITS.draftSeedTerms),
         web_search: webSearch,
       });
       setBlueprint(res);
@@ -356,8 +367,8 @@ export function BlueprintWizard({
         playbook_name: effectiveMode === "playbook" ? playbookName.trim() || `${name.trim()} Playbook` : null,
         links: commitLinks,
         umbrella_terms: commitUmbrella,
-        anchor_tickers: typedTickers.slice(0, ANCHOR_LIMITS.saveTickers),
-        anchor_etfs: etfsToSave.slice(0, ANCHOR_LIMITS.saveEtfs),
+        anchor_tickers: typedTickers.slice(0, BLUEPRINT_LIMITS.saveTickers),
+        anchor_etfs: etfsToSave.slice(0, BLUEPRINT_LIMITS.saveEtfs),
         draft_catalysts: draftCatalysts,
         draft_kill_criteria: draftKillCriteria,
         existing_thesis_id: mode === "upgrade" ? existingThesisId ?? null : null,
@@ -519,8 +530,8 @@ export function BlueprintWizard({
                   <AnchorsPastLimit
                     noun="anchor tickers"
                     list={typedTickers}
-                    draftMax={ANCHOR_LIMITS.draftTickers}
-                    saveMax={ANCHOR_LIMITS.saveTickers}
+                    draftMax={BLUEPRINT_LIMITS.draftTickers}
+                    saveMax={BLUEPRINT_LIMITS.saveTickers}
                   />
                   <label style={{ display: "flex", flexDirection: "column", gap: 3 }}>
                     <span className="bs-metric-k">Anchor ETFs (comma-separated)</span>
@@ -536,8 +547,8 @@ export function BlueprintWizard({
                   <AnchorsPastLimit
                     noun="anchor ETFs"
                     list={typedEtfs}
-                    draftMax={ANCHOR_LIMITS.draftEtfs}
-                    saveMax={ANCHOR_LIMITS.saveEtfs}
+                    draftMax={BLUEPRINT_LIMITS.draftEtfs}
+                    saveMax={BLUEPRINT_LIMITS.saveEtfs}
                   />
                   <label style={{ display: "flex", flexDirection: "column", gap: 3 }}>
                     <span className="bs-metric-k">Initial seed terms (comma or newline separated)</span>
@@ -551,6 +562,12 @@ export function BlueprintWizard({
                       onChange={(e) => setSeedTermsRaw(e.target.value)}
                     />
                   </label>
+                </div>
+              )}
+              {/* outside the seeds panel, so hiding the panel never hides it */}
+              {seedsPastLimit.length > 0 && (
+                <div className="bs-tier-sub" role="alert">
+                  The blueprint takes {BLUEPRINT_LIMITS.draftSeedTerms} seed terms. Not used: {seedsPastLimit.join(", ")}.
                 </div>
               )}
 
@@ -1026,14 +1043,14 @@ export function BlueprintWizard({
             <AnchorsPastLimit
               noun="anchor tickers"
               list={typedTickers}
-              draftMax={ANCHOR_LIMITS.saveTickers}
-              saveMax={ANCHOR_LIMITS.saveTickers}
+              draftMax={BLUEPRINT_LIMITS.saveTickers}
+              saveMax={BLUEPRINT_LIMITS.saveTickers}
             />
             <AnchorsPastLimit
               noun="ETFs"
               list={etfsToSave}
-              draftMax={ANCHOR_LIMITS.saveEtfs}
-              saveMax={ANCHOR_LIMITS.saveEtfs}
+              draftMax={BLUEPRINT_LIMITS.saveEtfs}
+              saveMax={BLUEPRINT_LIMITS.saveEtfs}
             />
 
             {commit.isError && (

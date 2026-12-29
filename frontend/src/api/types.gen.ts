@@ -4230,6 +4230,7 @@ export interface paths {
          *     ETFs, a model draft, signed off and no conviction, and the card is re-written whole from the stored copy, so
          *     nothing it carries (context roles, catalysts, kill criteria...) is wiped. The write goes through the card's
          *     fixed-link rules (``silent_conflicts`` / ``fund_conflicts``), so a fund can never land outside ETFs.
+         *     An exclusion of the fund on this card is cleared.
          *     Idempotent: already in ETFs returns ``already`` and writes nothing, and starts nothing. A fund it ADDS has its
          *     data load started after the commit like any new name (``start_member_load``, V2 W7b): the fast-lane job
          *     (``ingest``) or the onboarding queue (``onboarding``), bounded by the global ingest cap and, for a plain user,
