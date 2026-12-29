@@ -37,9 +37,10 @@ Every monitor here follows one discipline, and a new one must too:
   the Massive.com reference read on Nightly issues (`failed_steps`). The items those last panels list stay visible
   too, because the panels read their tables live.
 - **Page once.** Each monitor pages only what is new since the previous evaluated pass, read from the carried
-  artifacts (`cron_run_log.carried_inventory`). A known item is one quiet line. A `--catch-up` that skipped a
-  thesis carries that thesis's items from the last pass that covered it, so a catch-up neither re-pages nor
-  silences anything.
+  artifacts (`cron_run_log.carried_inventory`). A known item is one quiet line. A pass covers a thesis
+  unless a `--catch-up` skipped it or its whole ingest raised (`thesis_covered`); a call step that failed after
+  the ingest still counts. An uncovered thesis keeps its items from the last pass that covered it, so neither
+  case re-pages or silences anything.
 - **Nothing on `--no-live`.** A cache-only pass makes no monitor fetch and is never a baseline.
 
 ### The monitors

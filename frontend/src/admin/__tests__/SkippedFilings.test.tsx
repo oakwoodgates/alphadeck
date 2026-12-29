@@ -148,7 +148,7 @@ describe("SkippedFilings", () => {
     expect(screen.getByTestId("adm-skip-matched")).not.toHaveTextContent("partial");
   });
 
-  it("a catch-up that walked some theses is flagged above the counts and on the list", () => {
+  it("a pass that walked only some theses is flagged above the counts and on the list", () => {
     h.skips = {
       data: { ...readout([kind()]), partial: true, theses_covered: 3, theses_total: 7 },
       isError: false,
@@ -156,7 +156,7 @@ describe("SkippedFilings", () => {
     };
     h.rows = { data: rows({ partial: true }), isError: false, error: null };
     renderCard("/admin/issues?sk.kind=form4_unparseable");
-    expect(screen.getByTestId("adm-skip-partial")).toHaveTextContent("this catch-up walked 3 of 7 theses");
+    expect(screen.getByTestId("adm-skip-partial")).toHaveTextContent("this run walked 3 of 7 theses");
     expect(screen.getByTestId("adm-skip-matched")).toHaveTextContent("partial pass");
   });
 

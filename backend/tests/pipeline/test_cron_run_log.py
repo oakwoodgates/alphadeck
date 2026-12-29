@@ -1650,6 +1650,22 @@ def test_the_carry_forward_STOPS_at_the_newest_FULL_roster_pass(tmp_path):
     assert previous_stale_tapes(base_dir=tmp_path) == set()
 
 
+def test_a_pass_covers_a_thesis_unless_it_skipped_it_or_its_ingest_raised():
+    from pipeline.cron_run_log import is_full_roster, thesis_covered
+
+    cases = [
+        ({"error": None, "skipped": None}, True),
+        ({}, True),  # an older artifact without either key
+        ({"names_ingested": 0}, True),  # an empty basket: nothing to read is not a failed read
+        ({"error": "call: ingest: boom"}, True),  # the ingest was clean, the call step failed
+        ({"skipped": "on-time row stands"}, False),
+        ({"error": "ingest: boom"}, False),
+    ]
+    for entry, want in cases:
+        assert thesis_covered(entry) is want, entry
+        assert is_full_roster({"theses": [{"id": "x"}, entry]}) is want, entry
+
+
 def test_carried_inventory_reads_the_PAIRING_and_the_roster_order(tmp_path):
     """The carried view the Admin panels walk: the newest pass's roster order, each entry paired with the
     pass it came from; ``None`` with no qualifying pass at all (a --no-live pass, a not-evaluated one and a

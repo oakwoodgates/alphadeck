@@ -130,7 +130,11 @@ def test_not_evaluated_says_since_which_asof_and_an_old_artifact_says_nothing(
     skipped = [{"id": "a", "skipped": True}, {"id": "b", "skipped": True}]
     _art(cron_runs_dir, 4, "2099-01-03", fundamentals_evaluated=True, theses=skipped)
     assert _issues(client)["fundamentals_not_evaluated_since"] == "2099-01-02"
-    _art(cron_runs_dir, 5, "2099-01-04", fundamentals_evaluated=True, theses=run)
+    # nor does one that evaluated but whose ingest of both raised
+    raised = [{"id": t, "error": "ingest: boom"} for t in "ab"]
+    _art(cron_runs_dir, 5, "2099-01-03", fundamentals_evaluated=True, theses=raised)
+    assert _issues(client)["fundamentals_not_evaluated_since"] == "2099-01-02"
+    _art(cron_runs_dir, 6, "2099-01-04", fundamentals_evaluated=True, theses=run)
     assert _issues(client) is None
 
 
@@ -316,8 +320,12 @@ def test_a_retry_that_skips_failing_theses_keeps_their_count_until_they_run_clea
     assert got["thesis_fundamentals_errors"] == 2
     assert got["thesis_fundamentals_errors_asof"] == "2099-01-01"
     assert '"a"' not in json.dumps(got) and "theses" not in got
+    # an ingest that raised never reached the step, so it clears nothing
+    raised = [{"id": t, "name": "n", "error": "ingest: boom"} for t in "abc"]
+    _art(cron_runs_dir, 3, "2099-01-01", fundamentals_evaluated=True, theses=raised)
+    assert _issues(client)["thesis_fundamentals_errors"] == 2
     clean = [{"id": t, "name": "n", "fundamentals_error": None} for t in "abc"]
-    _art(cron_runs_dir, 3, "2099-01-02", fundamentals_evaluated=True, theses=clean)
+    _art(cron_runs_dir, 4, "2099-01-02", fundamentals_evaluated=True, theses=clean)
     assert _issues(client) is None
 
 

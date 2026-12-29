@@ -803,6 +803,9 @@ def test_thesis_level_ingest_RAISE_withholds_and_isolates(db, monkeypatch):
     by = {r.thesis_id: r for r in daily.run_daily(db, asof=_ASOF, allow_live=True)}
 
     assert by[bad].withheld_reason == "total ingest failure" and "ingest exploded" in by[bad].error
+    assert by[bad].error.startswith(
+        cron_run_log.INGEST_RAISED_PREFIX
+    )  # what `thesis_covered` reads
     assert len(_calls(db, bad)) == 0  # the `continue` prevented a call-on-failed-facts
     assert by[good].recorded is True and len(_calls(db, good)) == 1
 

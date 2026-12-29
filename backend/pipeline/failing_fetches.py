@@ -82,7 +82,7 @@ class _Pass:
     asof: date | None
     failed: dict[Key, dict] = field(default_factory=dict)
     holders: dict[Key, set[str]] = field(default_factory=dict)
-    cards: dict[str, _Card | None] = field(default_factory=dict)  # None: the pass tried nothing
+    cards: dict[str, _Card | None] = field(default_factory=dict)  # None: not covered
     unreadable: int = 0
     whole: bool = True  # false: part of the roster could not be read, so absence proves nothing
 
@@ -138,10 +138,9 @@ def _read_pass(doc: Mapping[str, Any]) -> _Pass:
                     continue
                 out.failed.setdefault((sid, leg), dict(r))
                 out.holders.setdefault((sid, leg), set()).add(tid)
-        tried = thesis_covered(dict(t)) and t.get("names_ingested") != 0
         out.cards[tid] = (
             _Card(families["name_errors"], families["filing_index_errors"], _untried(t))
-            if tried
+            if thesis_covered(t)
             else None
         )
     return out

@@ -22,6 +22,7 @@ from types import SimpleNamespace
 from uuid import UUID
 
 from pipeline import daily
+from pipeline.cron_run_log import INGEST_RAISED_PREFIX
 from pipeline.ingest_thesis import NameResult
 from pipeline.insider_amendment_scan import SweepOutcome
 from pipeline.missing_closes import MissingCloses
@@ -196,6 +197,17 @@ def skipped(thesis_id: UUID) -> daily.ThesisRunResult:
     — exactly ``run_daily``'s skip branch."""
     return daily.ThesisRunResult(
         thesis_id=thesis_id, name=f"thesis {str(thesis_id)[:8]}", skipped=ON_TIME
+    )
+
+
+def raised(thesis_id: UUID) -> daily.ThesisRunResult:
+    """A thesis whose whole ingest RAISED: no names, nothing judged, the call withheld, as ``run_daily``'s
+    except branch leaves it."""
+    return daily.ThesisRunResult(
+        thesis_id=thesis_id,
+        name=f"thesis {str(thesis_id)[:8]}",
+        error=f"{INGEST_RAISED_PREFIX}boom",
+        withheld_reason="total ingest failure",
     )
 
 
