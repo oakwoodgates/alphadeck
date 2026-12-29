@@ -23,6 +23,7 @@ from app.auth import CurrentUser, require_super_admin
 from app.deps import get_conn
 from app.schemas_api import (
     AdminAcknowledgeIn,
+    AdminAutoAdoptFailureOut,
     AdminCikChangeOut,
     AdminDeregistrationEventOut,
     AdminDeregistrationOut,
@@ -60,6 +61,7 @@ from ingest.massive_reference import MassiveRef
 from ingest.prices.source import DEFAULT_RANGE, PriceSource, YahooPriceSource
 from pipeline import successor_cik
 from pipeline.cron_run_log import carried_inventory, is_finished, list_run_logs
+from pipeline.nightly_issues import finished_live
 from pipeline.tape_health import is_unpriceable
 from repositories import (
     cik_change_repo,
@@ -87,6 +89,9 @@ router = APIRouter(prefix="/admin/price-feed", tags=["admin"])
 _SYMBOL = re.compile(r"^[A-Z0-9^][A-Z0-9.\-=^]{0,23}$")
 _DEFAULT_ACK_REASON = "kept unpriced by the operator"
 _MAX_ERROR = 300
+# the class name that leads a stored error ("OperationalError: ..."), and the phrase shown when none does
+_ERROR_CLASS = re.compile(r"([A-Z][A-Za-z0-9_]{0,59})(?::\s|:?$)")
+NO_ERROR_CLASS = "no error type; see the run record"
 
 BASIS_ADOPT = "operator:adopt"
 BASIS_SET = "operator:set"
@@ -311,6 +316,47 @@ def _candidates_out(rec: dict) -> list[AdminProbeCandidateOut]:
         for c in rec.get("candidates") or []
         if isinstance(c, dict) and c.get("symbol")
     ]
+
+
+def error_class(error: object) -> str:
+    """The class name a stored error leads with, else ``NO_ERROR_CLASS``. The rest of the text (which can
+    carry a URL, a path or a query) never leaves the server."""
+    m = _ERROR_CLASS.match(str(error))
+    return m.group(1) if m else NO_ERROR_CLASS
+
+
+def _auto_adopt_failures(
+    payloads: list[dict],
+) -> tuple[list[AdminAutoAdoptFailureOut], str | None, int]:
+    """``(failed adoptions, the whole step's failure, unread rows)`` from the newest finished live pass's
+    ``rename_probe`` block. Never carried from an older pass."""
+    live = finished_live(payloads)
+    block = live[0].get("rename_probe") if live else None
+    if not isinstance(block, dict):
+        return [], None, 0
+    out: list[AdminAutoAdoptFailureOut] = []
+    unread = 0
+    rows = block.get("auto_adopted") or []
+    if not isinstance(rows, list):
+        rows, unread = [], 1
+    for r in rows:
+        try:
+            if not r["error"]:
+                continue  # quiet: it was adopted, and shows with the standing repairs
+            out.append(
+                AdminAutoAdoptFailureOut(
+                    security_id=UUID(str(r["security_id"])),
+                    ticker=r.get("ticker"),
+                    from_symbol=r.get("from_symbol"),
+                    symbol=r.get("symbol"),
+                    reason=error_class(r["error"]),
+                )
+            )
+        except Exception:  # noqa: BLE001 — a malformed row is counted, never a raise
+            unread += 1
+            continue
+    error = block.get("auto_adopt_error")
+    return out, (error_class(error) if error else None), unread
 
 
 # --- the successor-CIK inventory ------------------------------------------------------------------
@@ -801,6 +847,7 @@ def price_repairs_out(conn: psycopg.Connection, payloads: list[dict]) -> AdminPr
         _limitation_out(lim, stale=inv.get(lim.security_id))
         for lim in price_feed_repo.feed_limitations(conn)
     ]
+    adopt_failed, adopt_error, adopt_unreadable = _auto_adopt_failures(payloads)
     return AdminPriceRepairsOut(
         successor_asof=_date((sdoc or {}).get("asof")),
         successor_evaluated=sdoc is not None,
@@ -815,6 +862,9 @@ def price_repairs_out(conn: psycopg.Connection, payloads: list[dict]) -> AdminPr
         ran_at=str(doc["started_at"]) if doc and doc.get("started_at") else None,
         probe_evaluated=probe_evaluated,
         probe_error=probe_error,
+        auto_adopt_failed=adopt_failed,
+        auto_adopt_error=adopt_error,
+        auto_adopt_unreadable=adopt_unreadable,
         renamed=renamed,
         unpriceable=unpriceable,
         acknowledged=acknowledged,

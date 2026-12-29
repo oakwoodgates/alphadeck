@@ -13,14 +13,14 @@
 window.FLOWCHART_DATA = {
   verified: {
     date: "2026-12-29",
-    fingerprint: "e6c6ad4409de66b0",
+    fingerprint: "05d4dbe7c7443b6c",
     files: {
       "backend/app/routers/admin.py": "152f878b9305",
       "backend/app/routers/admin_failing_fetches.py": "557f00bead25",
       "backend/app/routers/admin_insider_amendments.py": "15c344791f54",
       "backend/app/routers/admin_insider_holds.py": "f3a46b0e9b77",
       "backend/app/routers/admin_issues.py": "ed5806d79c6b",
-      "backend/app/routers/admin_price_feed.py": "1ce77740a7b2",
+      "backend/app/routers/admin_price_feed.py": "27ed7fd8242d",
       "backend/app/routers/admin_skips.py": "04bd97f16d3e",
       "backend/app/routers/admin_splits.py": "4cac06e3cfdf",
       "backend/app/routers/data_flags.py": "3f4d1c156145",
@@ -78,7 +78,7 @@ window.FLOWCHART_DATA = {
     { label: "Scans", value: "13: split basis, call-offs, jumps, missing closes, tape cross-check, Massive.com reference, rename probe, auto-adopt, successor CIK, Form 4/A, held rows, self-audit, shell sweep" },
     { label: "Change data by themselves", value: "After the loop: auto-adopt (`price_symbol`) and the shell sweep (the company's SEC profile on `security_master`: sector from SEC's SIC description, status, category, the origin and filer-form fields); the rest only raise. Before the loop: the Form 4/A sweep's system rows" },
     { label: "Steward clicks", value: "Each appends a row with its own Undo or Revoke; Adopt, Set and Adopt CIK also change `security_master` in place" },
-    { label: "Shown on no Admin page", value: "Massive.com's word on plain and closed stopped tapes; a failed auto-adopt and several scan faults" }
+    { label: "Shown on no Admin page", value: "Massive.com's word on plain and closed stopped tapes; several scan faults" }
   ],
   stages: [
     { id: "S1", shortLabel: "1. Where it goes", label: "1. Where a finding goes: the artifact, the page, the Admin read", sub: "pipeline/daily.py · pipeline/cron_run_log.py · app/routers/admin.py", x: 56, y: 20, w: 1428, h: 172 },
@@ -719,7 +719,7 @@ window.FLOWCHART_DATA = {
       details: [
         "The strict rule: at least `AUTO_ADOPT_MIN_OVERLAP` shared bars and a ratio reading x1.000.",
         "Writes through the Adopt path: a `price_symbol_change` row (basis `system:auto-adopt`) and the master's `price_symbol`, one commit per name. A name with any earlier auto-adopt row is never auto-adopted again, so an Undo sticks.",
-        "No page. A fault is `rename_probe.auto_adopt_error` or a per-name error, in the artifact and the cron log only."
+        "No page. A fault is `rename_probe.auto_adopt_error` or a per-name error in the artifact, loud on Price feed repairs."
       ],
       invariants: ["WB#1 Reversibility"],
       code: [
@@ -740,9 +740,9 @@ window.FLOWCHART_DATA = {
       title: "In Force: Adopted Automatically",
       sub: "applied · repairVerb",
       summary: "Each auto-adoption is a standing change, listed quietly as adopted automatically, with its Undo.",
-      details: ["A failed auto-adopt is on no Admin page; the renamed row and its recommendation stay loud."],
+      details: ["A failed auto-adopt is a loud line of its own (the company, the symbol it tried, the error's class name), read from the newest finished live pass and gone with the next one. The renamed row and its Adopt stay."],
       invariants: ["WB#2 Keep it visible"],
-      code: ["backend/app/routers/admin_price_feed.py::price_repairs_out", "frontend/src/admin/PriceFeedRepairs.tsx::repairVerb"]
+      code: ["backend/app/routers/admin_price_feed.py::price_repairs_out", "backend/app/routers/admin_price_feed.py::_auto_adopt_failures", "frontend/src/admin/PriceFeedRepairs.tsx::repairVerb"]
     },
     {
       id: "AA_CLICK",
@@ -1207,7 +1207,7 @@ window.FLOWCHART_DATA = {
       kicker: "GAP · ON NO ADMIN PAGE",
       title: "Detected, Not Shown",
       sub: "cron log and artifact only",
-      summary: "Massive.com's word on plain and closed stopped tapes; a failed auto-adopt; faults of the call-off, jump, Form 4/A, held-row and reference reads.",
+      summary: "Massive.com's word on plain and closed stopped tapes; faults of the jump, Form 4/A, held-row and reference reads.",
       details: ["For the last group the live panels still show the items themselves; only the failed check is unseen."],
       invariants: ["#6 Explainability"],
       code: []
@@ -1394,8 +1394,8 @@ window.FLOWCHART_DATA = {
       "The short-night share counts only judged companies. A vendor outage long enough to age tapes past `tape_stale_days` moves them onto the stale-feed page and out of the count.",
       "The tape cross-check re-checks an earlier finding against the Massive.com close read on its own night, or read again by the next pass (on a bar that is Massive.com's own the finding stays open and shows the updated close): a close Massive.com revises after that is not read. What that second read changed is one quiet line in Record freshness, under the missing closes. No click closes a finding, and one on a company that left every basket stays listed.",
       "Massive.com's reference (`massive_ref`) is drawn only on renamed and never-priced rows of Price feed repairs; a plain stopped tape on the Overview carries it on the API with no component to draw it, and a closed tape carries none.",
-      "A failed auto-adopt (`rename_probe.auto_adopt_error`, or a per-name error) is in the artifact and the cron log only; the renamed row stays loud, so the name is still visible, but not the failure.",
-      "Faults of the called-off check, the jump scan, the Form 4/A scan, the held-row scan and the Massive.com reference read reach the cron log (and some the artifact) only. Their items stay visible because those panels read live; the failed check is not.",
+      "A failed auto-adopt shows only its error's class name on Admin; the full text is in the artifact and the cron log.",
+      "Faults of the jump scan, the Form 4/A scan, the held-row scan and the Massive.com reference read reach the cron log (and some the artifact) only. Their items stay visible because those panels read live; the failed check is not.",
       "A held Form 4/A row pages once when new but takes no decision on Admin (409): it stays listed, quiet, with no click (not built).",
       "An unapplied recent split fails `splits_applied` for five sessions, then moves to the passing check's backlog line: the alarm stops without a repair.",
       "A close the vendor never serves while later bars keep arriving stays a loud missing close indefinitely; no click closes it.",

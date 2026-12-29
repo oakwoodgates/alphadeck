@@ -153,7 +153,7 @@ Reopen. To decide is open; Decided and No permanent reason are folded. Its own d
 ### Price feed repairs
 
 The stopped-feed inventory's decisions, read live from the repair log; shown only when one exists or a row of the
-successor scan could not be read.
+successor scan could not be read, or the last pass's probe, successor scan or automatic adoption failed.
 
 - **Renamed** (loud): a stopped tape EDGAR lists under another symbol, with the splice probe's verdicts.
   Adopt sets `price_symbol`; an unlisted symbol is 409 (use Set).
@@ -164,6 +164,9 @@ successor scan could not be read.
   or event that could not be read is said on the row.
 - **Acknowledged, closed and in force** (quiet): acknowledged and closed names and standing Adopts or Sets
   whose tape healed, each with its inverse.
+- **Failed automatic adoptions** (loud, no button): each company the newest finished live pass tried to move to its
+  new symbol and could not, with the symbol and the error's class name, and one line when the whole step stopped.
+  They leave with the next finished pass and add nothing to the owed count; the renamed row above keeps its Adopt.
 - **Known feed limitations** (quiet): names whose vendor serves no history ([FEED_MONITORS](FEED_MONITORS.md), "Known
   feed limitations"): an API mark with a reason, 409 unless a vendor fetch shows bars but no history; it quiets
   nothing else and has an undo.

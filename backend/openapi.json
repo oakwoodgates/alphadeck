@@ -12461,6 +12461,59 @@
         "title": "AdminAuditCheckOut",
         "description": "One check of a pass's nightly SELF-AUDIT (V1, ``pipeline/self_audit.py``), as the artifact recorded\nit. ``ok`` is ``true`` (checked, holds), ``false`` (checked, FAILS \u2014 it paged and makes the verdict\n``unhealthy``) or ``null`` (NOT APPLICABLE to that pass \u2014 e.g. a daytime manual pass cannot leave the\nnight's on-time row; never read as a pass). ``detail`` is plain English with counts and short ids, never\na thesis name."
       },
+      "AdminAutoAdoptFailureOut": {
+        "properties": {
+          "security_id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Security Id"
+          },
+          "ticker": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Ticker"
+          },
+          "from_symbol": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "From Symbol"
+          },
+          "symbol": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Symbol"
+          },
+          "reason": {
+            "type": "string",
+            "title": "Reason"
+          }
+        },
+        "type": "object",
+        "required": [
+          "security_id",
+          "reason"
+        ],
+        "title": "AdminAutoAdoptFailureOut",
+        "description": "A pinned rename the nightly pass tried to adopt and could not, so nothing changed for the company:\n``symbol`` is the one it tried, ``from_symbol`` the one still in use, ``reason`` the error's class name\nor a fixed phrase, never the error's own text."
+      },
       "AdminCikChangeOut": {
         "properties": {
           "id": {
@@ -17143,6 +17196,30 @@
             ],
             "title": "Probe Error"
           },
+          "auto_adopt_failed": {
+            "items": {
+              "$ref": "#/components/schemas/AdminAutoAdoptFailureOut"
+            },
+            "type": "array",
+            "title": "Auto Adopt Failed",
+            "default": []
+          },
+          "auto_adopt_error": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Auto Adopt Error"
+          },
+          "auto_adopt_unreadable": {
+            "type": "integer",
+            "title": "Auto Adopt Unreadable",
+            "default": 0
+          },
           "renamed": {
             "items": {
               "$ref": "#/components/schemas/AdminRenamedRowOut"
@@ -17269,7 +17346,7 @@
         },
         "type": "object",
         "title": "AdminPriceRepairsOut",
-        "description": "The \"Price feed repairs\" panel (T2 + Q8 + T3 + T7): one place for every feed decision the operator\nowes or has made. The INVENTORY (``renamed`` / ``unpriceable`` / ``closed``) comes from the newest\nfinished, full-roster live run artifact that evaluated recency (``asof`` / ``ran_at``); the DECISIONS are\nread LIVE from the append-only repair logs, so a click shows at once: an acknowledged name moves from\n``unpriceable`` to ``acknowledged``, an Adopt shows as the row's ``change`` with its Undo. Read-only.\n\n- ``renamed`` \u2014 loud: the splice-probed successors, each with Adopt (and Undo once adopted);\n- ``unpriceable`` \u2014 loud: never priced, not acknowledged \u2014 Set symbol / Acknowledge / Remove;\n- ``acknowledged`` \u2014 QUIET: every active acknowledgment, each revocable;\n- ``closed`` \u2014 QUIET: names that stopped trading (T1) \u2014 no repair; their vendor 404 is expected (T3);\n- ``applied`` \u2014 every STANDING operator price-symbol change, each with its Undo (the inverse stays\n  visible after the repair healed the tape and the name left the inventory, WB#1);\n- ``expected_misses`` \u2014 how many vendor 404s that pass excused as expected (closed / acknowledged);\n- ``successor`` (T7) \u2014 loud: members whose company now files under a NEW CIK (the filing legs read the\n  dead one), each with its recommended successor to Adopt (and Undo once adopted). From the newest\n  finished, full-roster live artifact whose successor scan RAN (``successor_asof``);\n- ``cik_applied`` (T7) \u2014 every STANDING successor-CIK re-point, each with its Undo (WB#1);\n- ``predecessor`` (S31) \u2014 successor issuers with no linked predecessor, each with its recommended\n  predecessor CIK (or none: the steward types it) to link. From the same scanned pass as ``successor``. A row\n  is loud only while ``owed``; one the relevance rules or the steward's \"No link needed\" quiet stays listed\n  with its reason (WB#2);\n- ``predecessor_linked`` (S31) \u2014 every STANDING predecessor link, each with its Undo (WB#1);\n- ``limitations`` (0056) \u2014 QUIET: the known feed limitations (\"the vendor serves no history\"), the\n  newest mark per name \u2014 active ones with their Undo, then undone ones (grayed, \"Mark again\").\n``probe_error`` = the rename probe failed on that pass (``renamed`` rows then carry no verdict);\n``successor_error`` = the newest live pass's successor scan failed (its rows then are the last good\npass's, or none). ``successor_unreadable`` / ``predecessor_unreadable`` count the rows of those two lists that\ncould not be read, so a company may be missing from them."
+        "description": "The \"Price feed repairs\" panel (T2 + Q8 + T3 + T7): one place for every feed decision the operator\nowes or has made. The INVENTORY (``renamed`` / ``unpriceable`` / ``closed``) comes from the newest\nfinished, full-roster live run artifact that evaluated recency (``asof`` / ``ran_at``); the DECISIONS are\nread LIVE from the append-only repair logs, so a click shows at once: an acknowledged name moves from\n``unpriceable`` to ``acknowledged``, an Adopt shows as the row's ``change`` with its Undo. Read-only.\n\n- ``renamed`` \u2014 loud: the splice-probed successors, each with Adopt (and Undo once adopted);\n- ``unpriceable`` \u2014 loud: never priced, not acknowledged \u2014 Set symbol / Acknowledge / Remove;\n- ``acknowledged`` \u2014 QUIET: every active acknowledgment, each revocable;\n- ``closed`` \u2014 QUIET: names that stopped trading (T1) \u2014 no repair; their vendor 404 is expected (T3);\n- ``applied`` \u2014 every STANDING operator price-symbol change, each with its Undo (the inverse stays\n  visible after the repair healed the tape and the name left the inventory, WB#1);\n- ``expected_misses`` \u2014 how many vendor 404s that pass excused as expected (closed / acknowledged);\n- ``successor`` (T7) \u2014 loud: members whose company now files under a NEW CIK (the filing legs read the\n  dead one), each with its recommended successor to Adopt (and Undo once adopted). From the newest\n  finished, full-roster live artifact whose successor scan RAN (``successor_asof``);\n- ``cik_applied`` (T7) \u2014 every STANDING successor-CIK re-point, each with its Undo (WB#1);\n- ``predecessor`` (S31) \u2014 successor issuers with no linked predecessor, each with its recommended\n  predecessor CIK (or none: the steward types it) to link. From the same scanned pass as ``successor``. A row\n  is loud only while ``owed``; one the relevance rules or the steward's \"No link needed\" quiet stays listed\n  with its reason (WB#2);\n- ``predecessor_linked`` (S31) \u2014 every STANDING predecessor link, each with its Undo (WB#1);\n- ``limitations`` (0056) \u2014 QUIET: the known feed limitations (\"the vendor serves no history\"), the\n  newest mark per name \u2014 active ones with their Undo, then undone ones (grayed, \"Mark again\").\n``probe_error`` = the rename probe failed on that pass (``renamed`` rows then carry no verdict);\n``successor_error`` = the newest live pass's successor scan failed (its rows then are the last good\npass's, or none). ``successor_unreadable`` / ``predecessor_unreadable`` count the rows of those two lists that\ncould not be read, so a company may be missing from them.\n``auto_adopt_failed`` = the automatic adoptions that failed on the newest finished live pass, and\n``auto_adopt_error`` = why that whole step stopped (a class name or fixed phrase); both leave with the next\nfinished pass. ``auto_adopt_unreadable`` counts its adoption rows that could not be read."
       },
       "AdminPriceSymbolChangeOut": {
         "properties": {

@@ -5592,6 +5592,27 @@ export interface components {
             detail: string;
         };
         /**
+         * AdminAutoAdoptFailureOut
+         * @description A pinned rename the nightly pass tried to adopt and could not, so nothing changed for the company:
+         *     ``symbol`` is the one it tried, ``from_symbol`` the one still in use, ``reason`` the error's class name
+         *     or a fixed phrase, never the error's own text.
+         */
+        AdminAutoAdoptFailureOut: {
+            /**
+             * Security Id
+             * Format: uuid
+             */
+            security_id: string;
+            /** Ticker */
+            ticker?: string | null;
+            /** From Symbol */
+            from_symbol?: string | null;
+            /** Symbol */
+            symbol?: string | null;
+            /** Reason */
+            reason: string;
+        };
+        /**
          * AdminCikChangeOut
          * @description One operator successor-CIK re-point (``security_cik_change``, migration 0049): an ``adopt`` or the
          *     ``undo`` of one. ``prior_cik`` / ``new_cik`` and ``prior_name`` / ``new_name`` are the headline values;
@@ -7869,6 +7890,9 @@ export interface components {
          *     ``successor_error`` = the newest live pass's successor scan failed (its rows then are the last good
          *     pass's, or none). ``successor_unreadable`` / ``predecessor_unreadable`` count the rows of those two lists that
          *     could not be read, so a company may be missing from them.
+         *     ``auto_adopt_failed`` = the automatic adoptions that failed on the newest finished live pass, and
+         *     ``auto_adopt_error`` = why that whole step stopped (a class name or fixed phrase); both leave with the next
+         *     finished pass. ``auto_adopt_unreadable`` counts its adoption rows that could not be read.
          */
         AdminPriceRepairsOut: {
             /** Asof */
@@ -7882,6 +7906,18 @@ export interface components {
             probe_evaluated: boolean;
             /** Probe Error */
             probe_error?: string | null;
+            /**
+             * Auto Adopt Failed
+             * @default []
+             */
+            auto_adopt_failed: components["schemas"]["AdminAutoAdoptFailureOut"][];
+            /** Auto Adopt Error */
+            auto_adopt_error?: string | null;
+            /**
+             * Auto Adopt Unreadable
+             * @default 0
+             */
+            auto_adopt_unreadable: number;
             /**
              * Renamed
              * @default []
