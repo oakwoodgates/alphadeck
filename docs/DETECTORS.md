@@ -249,7 +249,12 @@ Tests: `tests/signals/test_theme_conviction.py`, `tests/pipeline/test_theme_arm.
 
 **Fires** while a member has a live `technical_breakout` (the leader; `volume_breakout` or `breakout_52w`): each
 other voting member whose return over `laggard_return_days` trails the basket median by more than `laggard_lag_pts` and whose close is at or above its
-`laggard_trend_sma_window`-day average gets a flip confirmation. A leader is never its own laggard. **Window**:
+`laggard_trend_sma_window`-day average gets a flip confirmation. A leader is never its own laggard. **One session**:
+only returns that end on the same session are compared, the one most voting members' last bars are on, the newer
+on a tie (`align`). A member whose last bar is on another day, a held one's included, is left out of the median and
+is never the laggard; its breakout still counts as a leader's. The nightly lists it on Admin, Skipped filings
+(`pipeline/laggard_sessions.py`). Known limit: a member missing a bar inside the return window starts its return on
+an earlier day than the others. **Window**:
 `laggard_alpha_liveness_days` from the latest leader's breakout bar. Read over `laggard_lookback_days`; a
 price-path trigger. It confirms only; arming still needs the member's own conviction. Tests:
 `tests/signals/test_laggard.py`.

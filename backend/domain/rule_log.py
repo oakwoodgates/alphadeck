@@ -355,6 +355,17 @@ RULE_LOG: tuple[RuleEntry, ...] = (
             "to stay for good and could fire with an unknown filer."
         ),
     ),
+    RuleEntry(
+        id="2026-12-laggard-one-session",
+        date=date(2026, 12, 29),
+        label="the laggard check compares returns that end on the same day",
+        description=(
+            "The laggard check now compares only companies whose last price is for the same session: the one most "
+            "of the card's companies are on, the newer on a tie. A company whose last price is for another day is "
+            "left out of the median and cannot be named a laggard that night. It used to mix returns ending on "
+            "different days, which could create or miss a laggard."
+        ),
+    ),
 )
 
 

@@ -1,13 +1,15 @@
 from __future__ import annotations
 
 import uuid
-from datetime import date
+from datetime import date, timedelta
 
 from calls.assembler import assemble_call
 from domain.config import DEFAULT_CONFIG
 from domain.enums import Grade, Kind, Role, State
+from domain.split_hold import Hold, SplitStep
 from domain.thesis import BasketMember, Thesis
-from signals import laggard
+from domain.trading_days import is_scheduled_day
+from signals import laggard, split_hold
 from tests.calls.factories import breakout_event, insider_event
 
 _LEADER = uuid.UUID(int=0x1EAD)
@@ -21,16 +23,33 @@ _ASOF = date(
 
 class _FakePit:
     """The narrow slice of the point-in-time view the laggard detector reads: ascending EOD closes per
-    security. Dates are irrelevant to the detector (it works on close-series + the leader's event
-    date), so bars carry only ``close``."""
+    security, dated on the sessions up to ``_ASOF`` or to the member's own ``ends``."""
 
     asof = _ASOF
 
-    def __init__(self, closes_by_sid: dict[uuid.UUID, list[float]]) -> None:
+    def __init__(
+        self,
+        closes_by_sid: dict[uuid.UUID, list[float]],
+        ends: dict[uuid.UUID, date] | None = None,
+    ) -> None:
         self._closes = closes_by_sid
+        self._ends = ends or {}
 
     def price_history(self, security_id, lookback_days=None):
-        return [{"close": c} for c in self._closes.get(security_id, [])]
+        closes = self._closes.get(security_id, [])
+        days = _days_to(self._ends.get(security_id, _ASOF), len(closes))
+        return [{"d": d, "close": c} for d, c in zip(days, closes)]
+
+
+def _days_to(end: date, n: int) -> list[date]:
+    """``end`` and the ``n - 1`` sessions before it, ascending."""
+    out = [end]
+    while len(out) < n:
+        d = out[-1] - timedelta(days=1)
+        while not is_scheduled_day(d):
+            d -= timedelta(days=1)
+        out.append(d)
+    return out[::-1][-n:] if n else []
 
 
 def _ramp(segments: list[tuple[int, float, float]]) -> list[float]:
@@ -140,3 +159,60 @@ def test_leaders_and_unresolved_members_never_fire():
     pit = _FakePit({_LEADER: _LEADER_UP, _B: _B_LAG, _C: _C_UP})
     events = [_leader_breakout(), breakout_event(grade=Grade.FLIP, security_id=_B)]
     assert laggard.detect(pit, thesis, events, _ASOF, DEFAULT_CONFIG) == []
+
+
+# --- only returns that end on one session are compared -------------------------------------------------
+
+_D = uuid.UUID(int=0x0D)
+_PRIOR = date(2026, 6, 1)  # the session before _ASOF
+_SATURDAY = date(2026, 5, 30)
+# D: a long uptrend, then -10% over 30 bars: in the median it would hide B's lag, and it would lag itself
+_D_LAG = _ramp([(180, 60.0, 160.0), (30, 160.0, 144.0)])
+_ALL = {_LEADER: _LEADER_UP, _B: _B_LAG, _C: _C_UP, _D: _D_LAG}
+
+
+def _run(ends, view=lambda pit: pit, closes=_ALL):
+    out = laggard.detect(
+        view(_FakePit(closes, ends)), _four(), [_leader_breakout()], _ASOF, DEFAULT_CONFIG
+    )
+    return {e.security_id: e.provenance[0].detail["median"] for e in out}
+
+
+def _four() -> Thesis:
+    thesis = _thesis()
+    thesis.basket.append(BasketMember(ticker="LATE", role="m", security_id=_D))
+    return thesis
+
+
+def test_a_member_without_the_sessions_bar_is_out_of_the_median_and_never_the_laggard():
+    assert _run({}) == {_D: 0.075}  # all four compared: D's return hides B's lag
+    assert _run({_D: _PRIOR}) == {_B: 0.2}  # D's return ends a day early: B's lag is seen
+
+
+def test_a_night_most_of_the_basket_missed_is_compared_on_the_session_they_share():
+    assert _run({_LEADER: _PRIOR, _B: _PRIOR, _C: _PRIOR}) == {_B: 0.2}  # only D has tonight's bar
+    assert _run(dict.fromkeys(_ALL, _PRIOR)) == {_D: 0.075}  # nobody has it
+
+
+def test_a_leader_left_out_of_the_median_is_still_the_cue():
+    closes = _ALL | {_D: _C_UP}
+    assert _run({_B: _PRIOR, _C: _PRIOR, _D: _PRIOR}, closes=closes) == {_B: 0.2}
+
+
+def test_align_takes_the_most_shared_session_the_newer_on_a_tie_and_never_a_non_session():
+    a, b, c = _LEADER, _B, _C
+    assert laggard.align({a: _ASOF, b: _PRIOR, c: _PRIOR}) == (_PRIOR, {a: _ASOF})
+    assert laggard.align({a: _ASOF, b: _PRIOR}) == (_ASOF, {b: _PRIOR})
+    assert laggard.align({a: _SATURDAY, b: _SATURDAY, c: _PRIOR}) == (
+        _PRIOR,
+        {a: _SATURDAY, b: _SATURDAY},
+    )
+    assert laggard.align({a: _SATURDAY}) == (None, {a: _SATURDAY})
+    assert laggard.align({}) == (None, {})
+
+
+def test_a_held_members_cut_bars_are_not_compared():
+    """The held view stops at the bar before the step, so the held member's return ends early."""
+    step = SplitStep(_PRIOR, _ASOF, 1.0, 16.0, 1000.0, 60.0)
+    held = _run({}, view=lambda pit: split_hold.HeldPriceView(pit, {_D: Hold(step, "why")}))
+    assert held == {_B: 0.2}
