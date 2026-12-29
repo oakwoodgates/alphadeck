@@ -1401,6 +1401,22 @@ describe("Admin — the price feed repairs panel takes the rows it can act on (T
     expect(screen.queryByTestId("adm-closed-tapes")).toBeNull();
   });
 
+  it("a plain stopped tape says what Massive.com lists, quietly, and stays where it is; an unread row says nothing", () => {
+    const gap = TAPE_WITH_RENAMED.stale.find((t) => t.ticker === "AAA")!;
+    const ref = { symbol: "AAA", read_on: "2026-07-17", listed: true, active: false, type: "CS", delisted_utc: "2026-07-01" };
+    const unread = { ...gap, security_id: "s-unread", ticker: "BBB", massive_ref: null };
+    const tape = { ...TAPE_WITH_RENAMED, stale: [{ ...gap, massive_ref: ref }, unread] };
+    h.status = { ...h.status, data: { ...STATUS_CURRENT, tape, price_repairs: REPAIRS } };
+    renderAdmin();
+    const [read, none] = within(screen.getByTestId("adm-stale-tapes")).getAllByRole("listitem");
+    const line = within(read).getByTestId("adm-massive-ref");
+    expect(line.textContent).toBe("Massive.com: CS, inactive, delisted 2026-07-01");
+    expect(line).toHaveClass("adm-sub");
+    expect(none.textContent).toContain("BBB");
+    expect(within(none).queryByTestId("adm-massive-ref")).toBeNull();
+    expect(screen.queryByTestId("adm-closed-tapes")).toBeNull(); // delisted there is evidence, never the closed class
+  });
+
   it("without the panel (an older backend) every row stays in the freshness card", () => {
     h.status = { ...h.status, data: { ...STATUS_CURRENT, tape: TAPE_WITH_RENAMED } };
     const { unmount } = renderAdmin("prices-splits");

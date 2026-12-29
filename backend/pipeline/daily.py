@@ -84,7 +84,13 @@ from pipeline.cron_run_log import (
 )
 from pipeline.detect_splits import SplitDetection, SplitDetector, check_called_off
 from pipeline.edgar_coverage import EdgarCoverage, company_sets, coverage_of
-from pipeline.failed_steps import CATCH_UP_READ, failure_text
+from pipeline.failed_steps import (
+    CATCH_UP_READ,
+    JUMP_SCAN,
+    MASSIVE_REFERENCE,
+    error_class,
+    failure_text,
+)
 from pipeline.fundamentals_failures import FundamentalsPage
 from pipeline.ingest_fundamentals import NameResult as FundamentalsResult
 from pipeline.ingest_fundamentals import PassMemo
@@ -1341,7 +1347,7 @@ class DailyPassOutcome:
     fundamentals: FundamentalsPage = field(default_factory=FundamentalsPage)
     # W6-4 — the Massive.com reference reads for the stale price rows (``pipeline/massive_evidence.py``): the
     # evidence itself rides each row (``StaleTape.massive_ref``, in the artifact); this is the reads' count for
-    # the one report line. Not an artifact field.
+    # the one report line. Not an artifact field; a failure is noted in ``failed_steps``.
     massive_reference: ReferenceRun = field(default_factory=ReferenceRun)
     # V2 W3c — the platform-extraction step's block (``pipeline/nightly_extraction.py``): LATE in the pass,
     # added to the FINISHED artifact afterwards (``cron_run_log.amend_run_block``). Not a ``payload_kwargs`` field:
@@ -1886,6 +1892,14 @@ def _run_daily_pass_locked(
         tenant_id=DATA_TENANT_ID,  # the price tape + the dismissals are DATA (domain.scopes)
         connect=_pass_connect,
     )
+    # neither has a block of its own on the run record, so a failure is noted for Admin's Nightly issues:
+    # its class name only (the full text is on the report's own line)
+    for step, fault in (
+        (MASSIVE_REFERENCE, massive_reference.error or massive_reference.failed_type),
+        (JUMP_SCAN, jumps.error),
+    ):
+        if fault:
+            failed_steps[step] = error_class(fault)
     # T2 — THE RENAME PROBE (`pipeline/rename_probe.py`, operator Q7 = nightly): for every stopped price
     # tape T1 marked `renamed`, ONE vendor fetch per EDGAR-listed candidate into a throwaway cache, spliced
     # against our stored tape (>= 5 shared dates, median close ratio within 1% = verified). A pending
@@ -2725,7 +2739,11 @@ def _report(
             line = a.describe()
             print(f"RENAME AUTO-ADOPT FAILED — {line}" if a.error else f"price feed: {line}")
         if probe.auto_adopt_error:
-            print(f"RENAME AUTO-ADOPT FAILED — {probe.auto_adopt_error} (nothing adopted tonight)")
+            kept = sum(1 for a in probe.auto_adopted if not a.error)
+            print(
+                f"RENAME AUTO-ADOPT FAILED — {probe.auto_adopt_error} (the step stopped before it "
+                f"finished; {kept} adopted before that)"
+            )
     closed = [s for s in stale.values() if s.closed]
     if closed:
         print(

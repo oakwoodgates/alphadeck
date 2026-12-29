@@ -17,8 +17,20 @@ from ingest.edgar.dailyindex import IndexFiling
 from ingest.funds.polygon import PolygonFundSource, PolygonUnreadable
 from ingest.funds.source import FIRST_SOURCE_FAILED, IssuerFirstFundSource
 from pipeline import cron_run_log, daily, skip_list
-from pipeline.failed_steps import CATCH_UP_READ, SPLIT_CALLOFFS, SPLIT_LIST, failed_steps
+from pipeline.failed_steps import (
+    AMENDMENT_SCAN,
+    AMENDMENT_SWEEP,
+    CATCH_UP_READ,
+    HOLD_SCAN,
+    JUMP_SCAN,
+    MASSIVE_REFERENCE,
+    SPLIT_CALLOFFS,
+    SPLIT_LIST,
+    failed_steps,
+)
 from pipeline.ingest_skips import diff_skips
+from pipeline.insider_amendment_scan import AmendmentScan, SweepOutcome, run_amendment_scan
+from pipeline.insider_hold_scan import HoldScan, run_hold_scan
 from pipeline.nightly_issues import asof_of
 from radar import spac
 from skips.kinds import FILING_LIST_UNREAD, SPAC_ITEMS_UNREAD
@@ -55,6 +67,59 @@ def test_a_failed_split_source_stands_with_its_passes_and_clears_on_a_clean_pass
     assert failed_steps([_doc("2026-11-07"), *bad], asof_of) == []
 
 
+def _refused():
+    raise psycopg.OperationalError("refused")
+
+
+def _record(night: int, **over) -> dict:
+    """A pass's run record, from the real payload builder, as Admin reads it back."""
+    at = datetime(2026, 11, night, 3, 30, tzinfo=timezone.utc)
+    scans = {"amendments": AmendmentScan(evaluated=True), "holds": HoldScan(evaluated=True)}
+    return json.loads(
+        json.dumps(
+            cron_run_log.build_run_payload(
+                [],
+                asof=date(2026, 11, night),
+                allow_live=True,
+                started_at=at,
+                finished_at=at,
+                **{**scans, **over},
+            )
+        )
+    )
+
+
+def test_the_insider_scans_faults_are_read_off_their_own_blocks():
+    none = {"allow_live": True, "connect": _refused, "previous": lambda: None, "clock": lambda: 0.0}
+    bad = _record(
+        6,
+        amendments=run_amendment_scan(**none, sweep=SweepOutcome(error="KeyError: 'x'", ran=True)),
+        holds=run_hold_scan(**none),
+    )
+    got = {s.step: s for s in failed_steps([bad, _record(5)], asof_of)}
+    assert {k: (s.detail, s.passes) for k, s in got.items()} == {
+        AMENDMENT_SWEEP: ("KeyError", 1),
+        AMENDMENT_SCAN: ("OperationalError", 1),
+        HOLD_SCAN: ("OperationalError", 1),
+    }
+    # the stored blocks keep the whole text
+    assert bad["insider_holds"]["error"] == "OperationalError: refused"
+    assert bad["insider_amendments"]["sweep_error"] == "KeyError: 'x'"
+    assert failed_steps([_record(7), bad], asof_of) == []
+    # the sweep ran clean on a night whose scan failed: only the scan still stands
+    scan_only = _record(7, amendments=run_amendment_scan(**none, sweep=SweepOutcome(ran=True)))
+    (still,) = failed_steps([scan_only, bad], asof_of)
+    assert (still.step, still.passes) == (AMENDMENT_SCAN, 2)
+
+
+def test_the_noted_scans_stand_until_a_pass_without_the_note():
+    noted = {JUMP_SCAN: "OperationalError", MASSIVE_REFERENCE: "MassiveReferenceError"}
+    bad = [_record(6, failed_steps=noted), _record(5, failed_steps=noted), _record(4)]
+    got = {s.step: (s.detail, s.passes, s.since) for s in failed_steps(bad, asof_of)}
+    assert got == {k: (v, 2, date(2026, 11, 5)) for k, v in noted.items()}
+    assert failed_steps([_record(7), *bad], asof_of) == []
+
+
 @pytest.mark.parametrize(
     ("status", "detail"),
     [
@@ -72,7 +137,10 @@ def test_a_partial_split_list_is_shown_and_a_source_turned_off_is_not(status, de
     "block", ["x", None, {"evaluated": True}, {"evaluated": True, "polygon": 3}]
 )
 def test_a_damaged_block_never_raises(block):
-    assert failed_steps([{"split_detect": block, "failed_steps": block}], asof_of) == []
+    doc = {"split_detect": block, "failed_steps": block}
+    assert (
+        failed_steps([{**doc, "insider_amendments": block, "insider_holds": block}], asof_of) == []
+    )
 
 
 def test_a_catch_up_that_could_not_read_the_recorded_theses_says_so(monkeypatch):

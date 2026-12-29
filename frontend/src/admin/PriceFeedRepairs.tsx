@@ -186,8 +186,9 @@ function unpricedEvidence(u: AdminUnpriceableRowOut): string | null {
   return parts.some(Boolean) ? evidenceSummary(parts) : null;
 }
 
-/** W6-4 — what Massive.com says of the row's symbol, one quiet line (evidence; nothing is decided by it). */
-function MassiveLine({ m }: { m: AdminUnpriceableRowOut["massive_ref"] | undefined }) {
+/** W6-4 — what Massive.com says of the row's symbol, one quiet line (evidence; nothing is decided by it). Also drawn
+ *  on a plain stopped tape in the Overview's stopped feeds (Admin.tsx). */
+export function MassiveLine({ m }: { m: AdminUnpriceableRowOut["massive_ref"] | undefined }) {
   const words = massiveClause(m);
   return words ? <div className="adm-sub" data-testid="adm-massive-ref">{words}</div> : null;
 }
@@ -323,6 +324,7 @@ export function PriceFeedRepairs({ repairs }: { repairs: AdminPriceRepairsOut })
   const predecessor = repairs.predecessor ?? [];
   const predecessorLinked = repairs.predecessor_linked ?? [];
   const limitations = repairs.limitations ?? [];
+  const autoAdoptFailed = repairs.auto_adopt_failed ?? [];
   const activeLimits = limitations.filter((l) => l.active).length;
   const busy =
     adopt.isPending ||
@@ -348,7 +350,10 @@ export function PriceFeedRepairs({ repairs }: { repairs: AdminPriceRepairsOut })
     repairs.successor_error ||
     repairs.successor_unreadable ||
     repairs.predecessor_unreadable ||
-    repairs.probe_error;
+    repairs.probe_error ||
+    autoAdoptFailed.length ||
+    repairs.auto_adopt_error ||
+    repairs.auto_adopt_unreadable;
   // the header's expand/collapse-all over the owed rows' evidence; absent when no owed row has a fold
   const evidence = useEvidenceAll(
     successor.some((r) => successorEvidence(r) != null) ||
@@ -697,6 +702,34 @@ export function PriceFeedRepairs({ repairs }: { repairs: AdminPriceRepairsOut })
           <div className="adm-line adm-loud" data-testid="adm-probe-error">
             The rename probe could not run on the last pass ({repairs.probe_error}) — renamed names carry
             no splice verdict tonight.
+          </div>
+        )}
+
+        {autoAdoptFailed.length > 0 && (
+          <div className="adm-stale" data-testid="adm-auto-adopt-failed">
+            <div className="adm-line adm-loud">
+              The automatic adoption of a renamed company&apos;s new symbol failed on the last pass
+            </div>
+            <ul className="adm-repairs">
+              {autoAdoptFailed.map((f) => (
+                <li key={f.security_id} data-testid="adm-auto-adopt-failed-row">
+                  <b>{f.ticker ?? f.security_id}</b> — tried {f.symbol ?? "an unrecorded symbol"}
+                  {f.from_symbol ? <>, was priced under {f.from_symbol}</> : null} · {f.reason}
+                </li>
+              ))}
+            </ul>
+          </div>
+        )}
+        {repairs.auto_adopt_error && (
+          <div className="adm-line adm-loud" data-testid="adm-auto-adopt-error">
+            The automatic adoption of renamed companies&apos; new symbols stopped before it finished on the last
+            pass ({repairs.auto_adopt_error}).
+          </div>
+        )}
+        {(repairs.auto_adopt_unreadable ?? 0) > 0 && (
+          <div className="adm-line adm-loud" data-testid="adm-auto-adopt-unreadable">
+            {repairs.auto_adopt_unreadable} of the last pass&apos;s automatic adoption rows could not be read, so a
+            failed one may be missing here.
           </div>
         )}
 

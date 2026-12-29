@@ -2852,6 +2852,18 @@ class AdminPredecessorRowOut(BaseModel):
     owed: bool = True
 
 
+class AdminAutoAdoptFailureOut(BaseModel):
+    """A pinned rename the nightly pass tried to adopt and could not, so nothing changed for the company:
+    ``symbol`` is the one it tried, ``from_symbol`` the one still in use, ``reason`` the error's class name
+    or a fixed phrase, never the error's own text."""
+
+    security_id: UUID
+    ticker: str | None = None
+    from_symbol: str | None = None
+    symbol: str | None = None
+    reason: str
+
+
 class AdminPriceRepairsOut(BaseModel):
     """The "Price feed repairs" panel (T2 + Q8 + T3 + T7): one place for every feed decision the operator
     owes or has made. The INVENTORY (``renamed`` / ``unpriceable`` / ``closed``) comes from the newest
@@ -2881,12 +2893,18 @@ class AdminPriceRepairsOut(BaseModel):
     ``successor_error`` = the newest live pass's successor scan failed (its rows then are the last good
     pass's, or none). ``successor_unreadable`` / ``predecessor_unreadable`` count the rows of those two lists that
     could not be read, so a company may be missing from them.
+    ``auto_adopt_failed`` = the automatic adoptions that failed on the newest finished live pass, and
+    ``auto_adopt_error`` = why that whole step stopped (a class name or fixed phrase); both leave with the next
+    finished pass. ``auto_adopt_unreadable`` counts its adoption rows that could not be read.
     """
 
     asof: date | None = None
     ran_at: str | None = None
     probe_evaluated: bool = False
     probe_error: str | None = None
+    auto_adopt_failed: list[AdminAutoAdoptFailureOut] = []
+    auto_adopt_error: str | None = None
+    auto_adopt_unreadable: int = 0
     renamed: list[AdminRenamedRowOut] = []
     unpriceable: list[AdminUnpriceableRowOut] = []
     acknowledged: list[AdminPriceFeedAckOut] = []
@@ -3402,8 +3420,9 @@ class AdminNightlyIssuesOut(BaseModel):
     ``passenger_failures`` = the passenger legs that failed on the newest finished live pass that reported
     its legs (``asof``), each with how many such passes running. ``late_steps_unfinished_asof`` = the newest finished
     live pass's late steps did not finish and its run timeout has passed.
-    ``failed_steps`` = the pass's own steps that failed while it carried on: Massive.com's split list, the check for
-    canceled splits, and a catch-up's read of the theses already recorded.
+    ``failed_steps`` = the pass's own steps that failed while it carried on: Massive.com's split list, the checks for
+    canceled splits and unlisted split-shaped jumps, Massive.com's word on stopped price feeds, the Form 4/A sweep
+    and inventory, the held-insider-row check, and a catch-up's read of the theses already recorded.
     ``thesis_fundamentals_errors`` = how many theses' whole fundamentals step raised, each judged on the newest pass
     that evaluated the refresh and ran that thesis (a catch-up's skipped theses keep their earlier verdict); the
     as-of is the newest deciding pass's. A count, never a card name.

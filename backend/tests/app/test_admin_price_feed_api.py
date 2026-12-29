@@ -13,7 +13,10 @@ import uuid
 from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 
+import pytest
+
 from app.routers import admin_price_feed
+from app.routers.admin_price_feed import _auto_adopt_failures
 from db.session import DEFAULT_TENANT_ID
 from domain.feed_kinds import StaleFeedLabel
 from domain.settings import Settings
@@ -21,9 +24,11 @@ from ingest.edgar.submissions import Deregistration, DeregistrationEvent
 from ingest.prices.eod_loader import ingest_prices, parse_yahoo_chart
 from pipeline.cron_run_log import write_cron_run_log
 from pipeline.daily import ThesisRunResult
+from pipeline.failed_steps import NO_ERROR_CLASS, error_class
 from pipeline.ingest_thesis import NameResult
 from pipeline.price_feed import ExpectedPriceMiss
 from pipeline.rename_probe import (
+    AutoAdoption,
     RenameProbe,
     RenameRecommendation,
     UnpricedCandidate,
@@ -341,6 +346,96 @@ def test_a_failed_probe_shows_its_error_and_the_renamed_row_stays_listed(client,
     assert p["probe_error"] == "OperationalError: server closed the connection"
     (r,) = p["renamed"]
     assert r["security_id"] == str(ids["hllk"]) and r["probed"] is False and r["candidates"] == []
+
+
+def _finished(day: int, probe: RenameProbe, *, live: bool = True) -> None:
+    at = datetime(2026, 10, day, 2, 30, tzinfo=timezone.utc)
+    write_cron_run_log(
+        [],
+        asof=date(2026, 10, day - 1),
+        allow_live=live,
+        started_at=at,
+        finished_at=at + timedelta(minutes=5),
+        rename_probe=probe,
+    )
+
+
+def _adoption(sid: uuid.UUID, symbol: str, error: str | None) -> AutoAdoption:
+    return AutoAdoption(
+        security_id=sid,
+        ticker=symbol,
+        from_symbol="OLDX",
+        symbol=symbol,
+        overlap=30,
+        ratio=1.0,
+        error=error,
+    )
+
+
+def test_a_failed_auto_adopt_shows_its_company_symbol_and_error_class_only(client, db):
+    failed = uuid.uuid4()
+    raw = "OperationalError: could not reach postgresql://u:hunter2@db:5432/x at C:/app/repo.py"
+    _finished(
+        17,
+        RenameProbe(
+            evaluated=True,
+            auto_adopted=(_adoption(failed, "NEWX", raw), _adoption(uuid.uuid4(), "GOOD", None)),
+            auto_adopt_error="https://vendor.example/secret?key=1",
+        ),
+    )
+    r = client.get("/admin/status")
+    p = r.json()["price_repairs"]
+    assert p["auto_adopt_failed"] == [
+        {
+            "security_id": str(failed),
+            "ticker": "NEWX",
+            "from_symbol": "OLDX",
+            "symbol": "NEWX",
+            "reason": "OperationalError",
+        }
+    ]
+    assert p["auto_adopt_error"] == NO_ERROR_CLASS and p["auto_adopt_unreadable"] == 0
+    assert "hunter2" not in r.text and "vendor.example" not in r.text and "repo.py" not in r.text
+
+
+def test_a_failed_auto_adopt_leaves_with_the_next_finished_live_pass(client, db):
+    broken = RenameProbe(evaluated=True, auto_adopt_error="InterfaceError: connection is closed")
+    _finished(17, broken)
+    _finished(18, RenameProbe(), live=False)  # an offline run tried nothing, so it clears nothing
+    assert _panel(client)["auto_adopt_error"] == "InterfaceError"
+    _finished(19, RenameProbe(evaluated=True))
+    p = _panel(client)
+    assert (p["auto_adopt_failed"], p["auto_adopt_error"], p["auto_adopt_unreadable"]) == (
+        [],
+        None,
+        0,
+    )
+
+
+def test_an_unreadable_auto_adopt_row_is_counted_and_the_rest_still_show():
+    good = _adoption(uuid.uuid4(), "NEWX", "KeyError: 'x'").to_json()
+    doc = {
+        "mode": "live",
+        "status": "finished",
+        "rename_probe": {"auto_adopted": ["junk", {**good, "security_id": "?"}, good]},
+    }
+    rows, error, unread = _auto_adopt_failures([doc])
+    assert [r.reason for r in rows] == ["KeyError"] and error is None and unread == 2
+    doc["rename_probe"] = {"auto_adopted": "junk"}
+    assert _auto_adopt_failures([doc]) == ([], None, 1)
+
+
+@pytest.mark.parametrize(
+    ("stored", "shown"),
+    [
+        ("TimeoutError: ", "TimeoutError"),
+        ("TimeoutError", "TimeoutError"),
+        ("C:/app/data/file.json", NO_ERROR_CLASS),
+        ("Could not open /srv/x", NO_ERROR_CLASS),
+    ],
+)
+def test_error_class_never_passes_the_text_on(stored, shown):
+    assert error_class(stored) == shown
 
 
 def test_a_renamed_row_CARRIED_across_a_catch_up_keeps_its_probe_and_stays_adoptable(client, db):

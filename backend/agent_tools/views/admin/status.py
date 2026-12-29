@@ -54,7 +54,7 @@ CONFLICTS_UNREAD = (
     "successor_scan_unread",
 )
 ROW_UNREAD = ("evidence_unreadable", "unreadable")
-REPAIRS_UNREAD = ("successor_unreadable", "predecessor_unreadable")
+REPAIRS_UNREAD = ("successor_unreadable", "predecessor_unreadable", "auto_adopt_unreadable")
 # a newer run whose record could not be read or saved: what is shown is an earlier run's
 LINE_UNREAD = ("unreadable", "newer_unreadable", "unsaved_at")
 PANEL_UNREAD = ("unreadable", "newer_unreadable")
@@ -317,6 +317,9 @@ def _default(payload: dict[str, Any], req: ResearchRequest) -> dict[str, Any]:
             out[key] = len(repairs.get(key) or [])
         out.update(_predecessor_counts(repairs.get("predecessor")))
         out.update(_unread(repairs, REPAIRS_UNREAD))
+        out.update(_unread(repairs, ("auto_adopt_error",)))
+        if repairs.get("auto_adopt_failed"):
+            out["auto_adopt_failed"] = len(repairs["auto_adopt_failed"])
         # W4-2 — the never-priced names whose company filed a Form 15 (their rows carry the evidence)
         out["deregistered"] = sum(
             1
@@ -547,7 +550,10 @@ def view(payload: dict[str, Any], req: ResearchRequest) -> dict[str, Any]:
             )
         )
         reply.update(_unread(panel, REPAIRS_UNREAD))
-        lists = [(k, panel.get(k) or []) for k in PRICE_REPAIR_LISTS]
+        # a failed automatic adoption, only when there is one: its rows lead, so a cut page never hides them
+        reply.update(_unread(panel, ("auto_adopt_error",)))
+        failed = ("auto_adopt_failed",) if panel.get("auto_adopt_failed") else ()
+        lists = [(k, panel.get(k) or []) for k in (*failed, *PRICE_REPAIR_LISTS)]
         lists = [(k, [_massive(_deregistered(_read_row(r))) for r in rows]) for k, rows in lists]
     elif section == "master_refresh":
         # the company-list conflicts, every field, the basket-touching rows first (the API's order)

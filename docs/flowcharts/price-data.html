@@ -13,10 +13,10 @@
 window.FLOWCHART_DATA = {
   verified: {
     date: "2026-12-29",
-    fingerprint: "848e7c58461a00c0",
+    fingerprint: "3c8ddbfbb905176a",
     files: {
       "backend/app/routers/admin.py": "152f878b9305",
-      "backend/app/routers/admin_price_feed.py": "1ce77740a7b2",
+      "backend/app/routers/admin_price_feed.py": "32ae24f8e4b8",
       "backend/app/routers/admin_splits.py": "4cac06e3cfdf",
       "backend/app/routers/workbench.py": "d09509cc0cb0",
       "backend/db/bitemporal.py": "db8d7726283c",
@@ -27,7 +27,7 @@ window.FLOWCHART_DATA = {
       "backend/domain/trading_days.py": "afc7446b0bfa",
       "backend/ingest/edgar/split_filing.py": "ffdb6a6e8875",
       "backend/ingest/http.py": "ff2b8ff9f963",
-      "backend/ingest/massive_bars.py": "3784f310a1d0",
+      "backend/ingest/massive_bars.py": "8d61288032db",
       "backend/ingest/polygon_splits.py": "8fa3891e7f38",
       "backend/ingest/prices/eod_loader.py": "15ecebf4ddac",
       "backend/ingest/prices/gap_fill.py": "1684c477470b",
@@ -46,7 +46,7 @@ window.FLOWCHART_DATA = {
       "backend/ingest/prices/symbol_search.py": "9bb621c2afc6",
       "backend/ingest/prices/vendor_read.py": "093df45cd311",
       "backend/pipeline/backfill_splits.py": "32be1f757517",
-      "backend/pipeline/daily.py": "a3ddbcda8144",
+      "backend/pipeline/daily.py": "b3460ba3df4b",
       "backend/pipeline/data_flags.py": "93e47a28ae0b",
       "backend/pipeline/detect_splits.py": "c18ae3816417",
       "backend/pipeline/fill_price_gaps.py": "74d013e82567",
@@ -63,7 +63,7 @@ window.FLOWCHART_DATA = {
       "backend/pipeline/split_basis.py": "55b14068dd31",
       "backend/pipeline/split_history.py": "8f34a2041193",
       "backend/pipeline/split_jumps.py": "57ab8ed084f0",
-      "backend/pipeline/tape_crosscheck.py": "e584e89f0319",
+      "backend/pipeline/tape_crosscheck.py": "7aa8aa2242d6",
       "backend/pipeline/tape_health.py": "e99bd2035003",
       "backend/replay/pit.py": "a4c8a4e6ba33",
       "backend/repositories/price_feed_repo.py": "23fd0ca796f5",
@@ -396,6 +396,7 @@ window.FLOWCHART_DATA = {
         "Each fill writes a `price_bar_fill` row naming the exact bar version it explains: source `massive`, vendor symbol, raw close and volume, factor (1 when filled; a rescaled bar's row is copied with the split's factor) and reason (`split_window`, `vendor_silent`, `tonight`, `reread`, `all`; `session_source` for a bar chosen while Yahoo had a close or could not be read).",
         "With `price_session_source` set to `massive` (`yahoo` by default), Massive.com is asked first for tonight's bar and Yahoo is the check (`session_pick.pick`): the fill rule no longer decides tonight, only older holes. A Yahoo outage then loses only the check; a symbol Yahoo does not list still fails the leg.",
         "The previous session's file is read once more a night (`fetch_reread`, one request). A stored Massive.com bar of that session whose price or volume differs gets one new version with its own `price_bar_fill` row, and stays protected (`plan_reread`). A bar that is Yahoo's is never touched.",
+        "A grouped day with no bars is never cached, so the next ask that night goes back to Massive.com. On a scheduled session (`domain.trading_days.is_scheduled_day`) `fetch_grouped` makes it a failed read for the fill, the cross-check and the Massive.com-first rule alike: no file, so nothing is filled from it and Yahoo's bar, if any, is the one stored. Only a run by hand for a closed day reads it as a closure.",
         "Fail-open: a Massive.com fault costs only the fill (`fill_error`); the vendor's bars still land. A stored bar is never replaced by a gap fill.",
         "With `price_protect_massive` off, Yahoo's next close for the session replaces the fill. On, the bar stays, Yahoo's answers are appended to `price_bar_vendor_read`, and split evidence reads its first print there. A listed split rescales a protected bar with its history and its fill row is copied to the new version."
       ],

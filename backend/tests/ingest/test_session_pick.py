@@ -410,6 +410,31 @@ def test_no_answer_from_massive_stores_yahoos_and_counts_why(db, sec, source, wh
     assert _close(db, sec.id) == 10.0
 
 
+def test_an_empty_file_falls_back_as_any_other_failed_read(db, sec, source):  # noqa: F811
+    _night_of(db, sec, WED, file=_file(WED, 10.0))
+
+    class Empty:
+        def day(self, session, **k):
+            return _file(session, 1.0, symbols=())
+
+    read = tc.fetch_grouped(asof=THU, allow_live=True, source=Empty())
+    assert (read.status, read.day) == (tc.STATUS_FAILED, None)
+    with pytest.raises(_Http):  # nothing stands in for a Yahoo that is down
+        _night_of(db, sec, THU, file=read.day, yahoo=_Raises(_Http(503)))
+    db.rollback()
+    assert _close(db, sec.id) is None and _close(db, sec.id, WED) == 10.0
+    got = _night_of(db, sec, THU, file=read.day)
+    assert (got.session.label, got.session.source, got.session.why) == (
+        ONE_SOURCE,
+        Y,
+        gf.WHY_NO_FILE,
+    )
+    assert _close(db, sec.id) == 10.0
+    # the retry pass finds the file: its bar takes the session as on any night
+    got = _night_of(db, sec, THU, file=_file(THU, 10.1))
+    assert (got.session.label, got.session.source, _close(db, sec.id)) == (AGREED, M, 10.1)
+
+
 def test_neither_source_stores_nothing(db, sec, source):  # noqa: F811
     out, got = _thursday(db, sec, None, closes={THU: None})
     assert out == (None, None) and got.total == 0 and _close(db, sec.id) is None

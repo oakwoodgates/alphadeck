@@ -113,9 +113,9 @@ The first card, from `GET /admin/status`.
 - **Stopped feeds** (`tape`): price tapes and ETF fund-shares samples past their threshold, from the newest finished
   live pass covering each card, with that pass's thresholds. Loud rows, one per security; closed tapes quiet. A plain
   gap is repaired by setting `security_master.price_symbol` ([DATA_SOURCES](DATA_SOURCES.md), "Prices (Yahoo)");
-  renamed, never-priced and closed names move to Price feed repairs. Open rows carry `massive_traded` and
-  `massive_ref` on the API, but this block draws neither: the cross-check line below names each stopped tape that
-  traded, and `massive_ref` here is an open issue for the operator
+  renamed, never-priced and closed names move to Price feed repairs. An open price row says quietly what Massive.com
+  lists for its symbol (`massive_ref`) once a pass has read it: evidence, never a class. `massive_traded` is on the
+  API only: the cross-check line below names each stopped tape that traded
   ([FEED_MONITORS](FEED_MONITORS.md), "Massive.com's word on a stale row"). Rows of the pass's list that cannot be
   read are counted in one line (`tape.unreadable`, `tape.massive_unreadable`), shown with no stopped feed too.
 - **Missing closes:** one quiet line each night; loud here only for a close still missing after the next session's
@@ -153,7 +153,7 @@ Reopen. To decide is open; Decided and No permanent reason are folded. Its own d
 ### Price feed repairs
 
 The stopped-feed inventory's decisions, read live from the repair log; shown only when one exists or a row of the
-successor scan could not be read.
+successor scan could not be read, or the last pass's probe, successor scan or automatic adoption failed.
 
 - **Renamed** (loud): a stopped tape EDGAR lists under another symbol, with the splice probe's verdicts.
   Adopt sets `price_symbol`; an unlisted symbol is 409 (use Set).
@@ -164,6 +164,9 @@ successor scan could not be read.
   or event that could not be read is said on the row.
 - **Acknowledged, closed and in force** (quiet): acknowledged and closed names and standing Adopts or Sets
   whose tape healed, each with its inverse.
+- **Failed automatic adoptions** (loud, no button): each company the newest finished live pass tried to move to its
+  new symbol and could not, with the symbol and the error's class name, and one line when the whole step stopped.
+  They leave with the next finished pass and add nothing to the owed count; the renamed row above keeps its Adopt.
 - **Known feed limitations** (quiet): names whose vendor serves no history ([FEED_MONITORS](FEED_MONITORS.md), "Known
   feed limitations"): an API mark with a reason, 409 unless a vendor fetch shows bars but no history; it quiets
   nothing else and has an undo.

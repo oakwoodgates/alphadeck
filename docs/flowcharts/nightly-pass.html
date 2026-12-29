@@ -13,7 +13,7 @@
 window.FLOWCHART_DATA = {
   verified: {
     date: "2026-12-29",
-    fingerprint: "f13ac91db7aef7b0",
+    fingerprint: "a26ee38dfe97ede0",
     files: {
       "backend/app/routers/admin.py": "152f878b9305",
       "backend/app/routers/admin_issues.py": "ed5806d79c6b",
@@ -32,7 +32,7 @@ window.FLOWCHART_DATA = {
       "backend/pipeline/call_for_thesis.py": "51e2e51e173d",
       "backend/pipeline/cron_run_log.py": "faa0b4dc3315",
       "backend/pipeline/cron_steps.py": "591582756d54",
-      "backend/pipeline/daily.py": "a3ddbcda8144",
+      "backend/pipeline/daily.py": "b3460ba3df4b",
       "backend/pipeline/daily_job.py": "d428a1e584e0",
       "backend/pipeline/detect_splits.py": "c18ae3816417",
       "backend/pipeline/edgar_coverage.py": "c97aa05a3232",
@@ -44,7 +44,7 @@ window.FLOWCHART_DATA = {
       "backend/pipeline/ingest_thesis.py": "a89910e81758",
       "backend/pipeline/insider_amendment_scan.py": "5817926fc90d",
       "backend/pipeline/insider_hold_scan.py": "d8fdc53d907d",
-      "backend/pipeline/massive_evidence.py": "0422bcde5288",
+      "backend/pipeline/massive_evidence.py": "592e938bb2dd",
       "backend/pipeline/missing_closes.py": "586849719a41",
       "backend/pipeline/nightly_extraction.py": "ed2ab006e6e3",
       "backend/pipeline/nightly_issues.py": "ef9e75445ad3",
@@ -61,7 +61,7 @@ window.FLOWCHART_DATA = {
       "backend/pipeline/split_basis.py": "55b14068dd31",
       "backend/pipeline/split_jumps.py": "57ab8ed084f0",
       "backend/pipeline/successor_cik.py": "1e3d818a175d",
-      "backend/pipeline/tape_crosscheck.py": "e584e89f0319",
+      "backend/pipeline/tape_crosscheck.py": "7aa8aa2242d6",
       "backend/pipeline/tape_health.py": "e99bd2035003",
       "backend/pipeline/term_mentions.py": "5cc8064343ef",
       "backend/pipeline/vendor_share_check.py": "89406ad360a6",
@@ -493,7 +493,7 @@ window.FLOWCHART_DATA = {
       sub: "fetch_grouped",
       summary: "Tonight's grouped raw bars, fetched once for the tape cross-check, the stale-row evidence and the price gap fill, the benchmarks' included. With `price_session_source` set to `massive` (`yahoo` by default) it is also asked first for tonight's bar.",
       details: [
-        "Read while the cross-check or the price fill is on, or Massive.com is asked first. Fail-open: off (no `MASSIVE_API_KEY`, or all three switched off), not served yet (HTTP 403 before the vendor's end of day), uncached or failed is a status.",
+        "Read while the cross-check or the price fill is on, or Massive.com is asked first. Fail-open: off (no `MASSIVE_API_KEY`, or all three switched off), not served yet (HTTP 403 before the vendor's end of day), uncached or failed is a status. A file with no bars is never cached, and on a scheduled session it is a failed read.",
         "Then the previous session's file is read once more (`fetch_reread`, one request, while the price fill is on or Massive.com is asked first), because Massive.com revises it. A failed read changes nothing and never pages."
       ],
       invariants: [],
@@ -825,7 +825,7 @@ window.FLOWCHART_DATA = {
       sub: "run_massive_reference",
       summary: "Each open stale price row carries what Massive.com says of its symbol: listed, active, type, delisted date.",
       details: [
-        "Read only for rows no earlier pass read, capped a night (`Settings.massive_reference_max_names`). Evidence, never a class."
+        "Read only for rows no earlier pass read, capped a night (`Settings.massive_reference_max_names`). Evidence, never a class. A failed read is noted under `failed_steps` for Nightly issues."
       ],
       invariants: ["#10 Model recommends; person decides"],
       code: ["backend/pipeline/massive_evidence.py::run_massive_reference"]
@@ -842,7 +842,7 @@ window.FLOWCHART_DATA = {
       title: "Unlisted Split-shaped Jumps",
       sub: "run_jump_scan",
       summary: "A split-shaped jump the split-night hold released that no source listed.",
-      details: ["One quiet report line for the operator, never a page."],
+      details: ["One quiet report line for the operator, never a page. A fault is noted under `failed_steps` for Nightly issues."],
       invariants: ["#7 Inverse loudness"],
       code: ["backend/pipeline/split_jumps.py::run_jump_scan"]
     },
@@ -877,7 +877,7 @@ window.FLOWCHART_DATA = {
       sub: "run_auto_adopt",
       summary: "A rename the company-list refresh pinned to its old ticker is adopted onto SEC's new ticker when the probe verifies it under the strict rule.",
       details: [
-        "Through the existing Adopt path, shown on Admin, undoable; an undone one is never re-applied. Every other recommendation stays the steward's click."
+        "Through the existing Adopt path, shown on Admin, undoable; an undone one is never re-applied. Every other recommendation stays the steward's click. A failed adoption is loud on Price feed repairs, never paged."
       ],
       invariants: ["WB#1 Reversibility"],
       code: ["backend/pipeline/rename_probe.py::run_auto_adopt"]

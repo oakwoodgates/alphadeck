@@ -242,6 +242,7 @@ def test_a_failed_read_stops_the_nights_reads_and_the_rest_wait(cap):
         "MTMTY",
     )
     assert run.failed and "HTTP 500" in run.failed and run.error is None
+    assert run.failed_type == "MassiveReferenceError"
     refs = _refs(results)
     assert refs["SNDK"].read_on == NOV25 and refs["SCNI"] == MassiveRef("SCNI", traded_on=NOV25)
 

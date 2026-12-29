@@ -35,7 +35,7 @@ import { ModelRouting } from "./ModelRouting";
 import { Onboarding } from "./Onboarding";
 import { CompanyListConflicts } from "./CompanyListConflicts";
 import { useAdminOwed, type OwedQueue } from "./owed";
-import { PriceFeedRepairs, repairHandledIds } from "./PriceFeedRepairs";
+import { MassiveLine, PriceFeedRepairs, repairHandledIds } from "./PriceFeedRepairs";
 import { DataFlagList } from "./DataFlagList";
 import { FactCoverage } from "./FactCoverage";
 import { FactsPanel } from "./FactsPanel";
@@ -181,6 +181,8 @@ function StaleFeedBlock({
                 · renamed — EDGAR lists {(t.edgar_tickers ?? []).join(", ") || "another symbol"}
               </span>
             )}
+            {/* Massive.com's word on the symbol: quiet evidence, absent until a pass has read it */}
+            <MassiveLine m={t.massive_ref} />
           </li>
         ))}
       </ul>
