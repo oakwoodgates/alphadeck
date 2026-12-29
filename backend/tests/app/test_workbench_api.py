@@ -122,13 +122,11 @@ def test_scored_flags_thin_price_history_including_the_zero_bar_blind_spot(clien
 def test_scored_healthy_history_is_not_flagged(client, db, security_id):
     """A full year of tape (>= 200 bar-dates in the trailing year) reads thin_price_history=False — the
     healthy common case shows no flag (honest loudness)."""
-    from datetime import timedelta
-
     from ingest.prices.eod_loader import ingest_prices
+    from ingest.prices.gap_fill import recent_sessions
 
     tid = _scored_thesis(db, security_id)
-    base = date(2026, 6, 1)
-    ingest_prices(db, security_id, [_bar(base - timedelta(days=i), 10.0) for i in range(200)])
+    ingest_prices(db, security_id, [_bar(d, 10.0) for d in recent_sessions(date(2026, 6, 1), 200)])
     db.commit()
     m = client.get(f"/workbench/theses/{tid}/scored", params={"asof": "2026-06-02"}).json()[
         "members"
