@@ -50,6 +50,12 @@ page-0 SEC EDGAR Full-Text Search (EFTS) probe before any card is saved. Every L
   invariant 11) are named in `cut_notes`, which the wizard shows. So are a link, term, ETF or catalyst the model
   sent in a form the parser cannot read, and a failed read of the anchors' stored business text. The commit's reply
   names the anchors it did not add (`anchors_not_added`), and the wizard shows them before it opens the card.
+- **Anchor limits:** the draft takes 30 anchor tickers and 20 ETFs, the save 50 and 30 (`BlueprintRequest`,
+  `CommitBlueprintRequest`; the wizard's copy is `ANCHOR_LIMITS`). The wizard sends the typed ones up to each limit
+  and names the rest: added to the card but not read by the draft, or not added. The save's ETFs include the checked
+  suggestions, placed after the typed ones.
+- **Links that do not save:** an included link with no name, an earlier link's name or a built-in link's name is not
+  saved, nor are its terms. The wizard says so on the row.
 - **Cut-off drafts:** a Blueprint draft cut off at the token limit is kept and marked `truncated`, and the wizard
   says links or terms may be missing; a cut-off web research pass reads `web_research_status = "truncated"` and its
   partial text is still used as context.
@@ -75,17 +81,19 @@ no links (the narrative and its first ten terms) and the tail-sweep (below).
 The run report counts every name a net found and left out, with its reason (Invariant #9): an EFTS filer, a SPAC
 radar match or a fund-radar ticker with no `security_master` row is dropped, never guessed, and counted
 (`efts_unbound_count`, `spac_unbound_count`, `fund_unbound_count`), and the companies themselves go to Admin's
-Skipped filings card, which lists those with a ticker at SEC ([ADMIN](ADMIN.md) "Skipped filings"; `workbench/discovery_skip_log.py`); a corpus hit with no security id
+Skipped filings card, which lists those with a ticker at SEC ([ADMIN](ADMIN.md) "Skipped filings"; `workbench/discovery_skip_log.py`); a fund launch that matches the terms and has no
+symbol yet is counted (`fund_no_symbol_count`); a corpus hit with no security id
 (`corpus_no_id_count`) and an unresolved fund holding with no name (`etf_nameless_count`) are counted; an attached
 ETF whose holdings were not read is named with its reason (`etf_unread`: no ticker, no fund series, no N-PORT
 filing, another series, a read fault, not in the master), and so is one read from a filing that may not be its
-latest, because a listed N-PORT gives no readable date; an attached ETF whose CUSIP-to-ticker lookup failed is
+latest, because a listed N-PORT gives no readable date, no accession number or no trust link; an attached ETF whose CUSIP-to-ticker lookup failed is
 named in `etf_lookup_failed` with the number of holdings left unanswered (those stay `unresolved`; the holdings
 OpenFIGI did answer bind in the same run, and the next run asks only for the rest); and a corpus query or radar read that failed is named in
 `failed_nets`, not only logged. So is the half of the business-text search that matches by meaning when the
 embedding provider gives no vector for a query: that query then matched on words alone. When the read of the stored
-business text fails, the names go to the model without it and are counted (`business_text_unread`). The discovery strip shows the unbound counts in its quiet line, since most runs have
-some, and goes loud on the rest. Unresolved fund holdings merge on the Inbox's own key for an unbound row (ticker and
+business text fails, the names go to the model without it and are counted (`business_text_unread`). Names that qualified for the model's screen and fell past its limit are counted
+too (`grounding_skipped_count`); each keeps its tier. The discovery strip shows the unbound counts and the launches
+with no symbol in its quiet line, since most runs have some, and goes loud on the rest. Unresolved fund holdings merge on the Inbox's own key for an unbound row (ticker and
 name, case-insensitive) and keep every fund's weight. The five nets:
 
 1. Link-scoped SEC EFTS (`ingest.edgar.fulltext.discover`) splitting operating filings (`10-K`, `10-Q`, `20-F`,
@@ -155,7 +163,8 @@ hit caps, report and every row; 404 for a `v1` run), which the MCP tool `get_dis
 
 Loading a past run leaves human-decided states (`voting`, `silent`, `excluded`, `retired`) and `unresolved` rows
 untouched, validates `security_id` against `security_master`, and adapts legacy `v1` `draft.placements` (splitting
-matched terms by tier and mapping discovery sources) into the Build Studio Inbox schema.
+matched terms by tier and mapping discovery sources) into the Build Studio Inbox schema. A `v1` row is `grounded`
+only when it carries the model's prose or its off-thesis verdict.
 
 The reply accounts for every row of the file: `row_count` is `loaded_count` plus `skipped_decided_count` plus the
 `left_out` counts, and the strip above the Inbox shows them. A row is left out as `damaged` (the row or its company
@@ -190,7 +199,8 @@ and `2A` (Accept all, Context all, Exclude all) take screened rows only; the uns
 `Not LLM-screened` sub-drawer, each still actionable on its own. (`2B` holds screened rows by its rule; Tier 3 is
 never grounded by design.) In `1A` and `1B` the sub-drawer starts open and has
 no bulk action; `2A`'s starts collapsed and keeps `Exclude all unscreened`. The discovery strip shows
-`M of N LLM-screened` (`grounded_count` of `grounding_attempted`) and goes loud when M is short. Two semantics:
+`M of N LLM-screened` (`grounded_count` of `grounding_attempted`) and goes loud when M is short or when names fell
+past the limit (`grounding_skipped_count`). Two semantics:
 
 - `grounded` means "ever screened". A failed re-run keeps the earlier `fit_summary`
   (`candidate_repo.upsert_candidates`), so the name reads as screened with the earlier verdict.

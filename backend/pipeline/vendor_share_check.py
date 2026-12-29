@@ -30,7 +30,7 @@ from domain.scopes import DATA_TENANT_ID
 from domain.settings import get_settings
 from domain.splits import ListedSplit, listed_from_row
 from ingest import CacheMiss
-from ingest.edgar.client import EdgarClient
+from ingest.edgar.client import RECURRING_CACHE_TTL_S, EdgarClient
 from ingest.massive_bars import massive_symbol
 from ingest.massive_reference import (
     MassiveReferenceError,
@@ -710,7 +710,7 @@ def main(argv: list[str] | None = None, *, out: TextIO | None = None) -> int:
     print(f"{NAME} · {mode} · market day {day.isoformat()}", file=out)
 
     def edgar() -> EdgarClient:
-        return EdgarClient(allow_live=not args.no_live)
+        return EdgarClient(allow_live=not args.no_live, cache_ttl_s=RECURRING_CACHE_TTL_S)
 
     conn = connect()
     try:

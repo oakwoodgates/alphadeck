@@ -95,7 +95,7 @@ A run with any gap is one event in the steward's issue log when its final state 
 (`workbench/discovery_issues.py`, area `discovery`): failed search pages, capped terms, a tail-sweep cut off, failed
 or busy, unread sweep lines, a failed net, an attached ETF not read, read from what may be an older
 filing or whose ticker lookup failed, company details
-not read, not stored or not looked up, and a corpus hit or fund holding left out for having no id or no name. A name
+not read, not stored or not looked up, names past the grounding limit, and a corpus hit or fund holding left out for having no id or no name. A name
 left out for having no master row is not a gap of the run: it rides the run report
 ([BUILD_STUDIO](BUILD_STUDIO.md) "Multi-net discovery and grounding") and Admin's Skipped filings card. The job
 writes those companies once, to one file per run under `data/discovery_skips/`, with no card, user or term; a write

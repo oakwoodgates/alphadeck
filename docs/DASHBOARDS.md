@@ -142,8 +142,9 @@ got = cached(conn, "<slug>", params, asof, compute, workspace=workspace)
 (the clock; the countdown origin). `got` carries `value`, `status` (`hit` or `computed`) and `compute_ms`. Cache the
 expensive read per as-of; derive each grouping or toggle per request.
 
-It clears on events, never a clock: a cron run or `data_repair` row clears everything; a roster snapshot or a card
-created, archived, renamed or switched to a meta index clears page entries; a company's change stamp clears page
+It clears on events, never a clock: a cron run or `data_repair` row clears everything; a roster snapshot, a card
+created, archived, renamed or switched to a meta index, new term mentions, a new `calls` row or a new edition page
+clears page entries; a company's change stamp clears page
 entries and that company's pieces. The module docstring holds the contract. The hard generation's two reads (the
 newest cron run, the newest `data_repair` row) live in `backend/pipeline/cache_generation.py`, shared with the
 steward queue's market cap cache (`platform_values.cap_cache`, [ADMIN_FACTS](ADMIN_FACTS.md)). For authors:

@@ -232,7 +232,8 @@ def spac_attach(
     """Add a radar name to a thesis basket — the operator's click, so ``operator_set`` (#10: the
     radar recommended, the operator decided). The member lands uncharacterized (role "—", no
     segment — the finalize rail characterizes it, item F), with ``surfaced_terms`` frozen from
-    the stored term matches (factual provenance, never client-supplied). Idempotent:
+    the stored term matches (factual provenance, never client-supplied). An exclusion of the name on this
+    card is cleared, as Build Studio's accept does. Idempotent:
     already-in-basket returns ``already`` and writes nothing. A company it ADDS has its data load started after
     the commit exactly as any basket write's new name does (``start_member_load``): the fast-lane job or the
     onboarding queue, carried in ``ingest`` / ``onboarding``. Reversible via detach (#1). A company that would
@@ -251,7 +252,10 @@ def spac_attach(
         surfaced_terms=surfaced,
         authored_by=Authorship.OPERATOR_SET,
     )
-    updated = thesis.model_copy(update={"basket": [*thesis.basket, member]})
+    kept_exclusions = [e for e in thesis.exclusions if e.security_id != sid]
+    updated = thesis.model_copy(
+        update={"basket": [*thesis.basket, member], "exclusions": kept_exclusions}
+    )
     workspace_caps.check(
         conn,
         workspace,
@@ -260,6 +264,8 @@ def spac_attach(
         company_ids_after={m.security_id for m in updated.basket if m.security_id},
     )
     thesis_repo.upsert(conn, updated)
+    if len(kept_exclusions) != len(thesis.exclusions):
+        thesis_repo.set_exclusions(conn, thesis.id, kept_exclusions, tenant_id=workspace)
     # Keep Build Studio's durable thesis_candidate table in sync with Radar attach clicks.
     sec = master.get_many(conn, [sid], tenant_id=DATA_TENANT_ID).get(sid)
     candidate_repo.upsert_candidates(

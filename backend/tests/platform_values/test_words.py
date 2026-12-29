@@ -149,7 +149,7 @@ def test_the_pending_line_names_the_newer_filing_by_date_and_no_figure():
 def test_the_awaiting_line_says_which_meter_waits():
     assert words.awaiting_line("shares_outstanding", date(2026, 3, 31)) == (
         "The steward has not checked the share count read from the filing dated Mar 31, 2026. "
-        "Market cap is not shown until a count is verified."
+        "Market cap is not shown until the steward checks it."
     )
     assert words.awaiting_line("cash_burn", date(2026, 7, 26)) == (
         "The steward has not checked the cash and burn read from the filing dated Jul 26, 2026. "
