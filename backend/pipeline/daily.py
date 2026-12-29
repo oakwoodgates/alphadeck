@@ -2725,7 +2725,11 @@ def _report(
             line = a.describe()
             print(f"RENAME AUTO-ADOPT FAILED — {line}" if a.error else f"price feed: {line}")
         if probe.auto_adopt_error:
-            print(f"RENAME AUTO-ADOPT FAILED — {probe.auto_adopt_error} (nothing adopted tonight)")
+            kept = sum(1 for a in probe.auto_adopted if not a.error)
+            print(
+                f"RENAME AUTO-ADOPT FAILED — {probe.auto_adopt_error} (the step stopped before it "
+                f"finished; {kept} adopted before that)"
+            )
     closed = [s for s in stale.values() if s.closed]
     if closed:
         print(

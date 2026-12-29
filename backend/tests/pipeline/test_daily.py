@@ -35,7 +35,7 @@ from pipeline.ingest_thesis import NameResult
 from pipeline.insider_amendment_scan import AmendmentScan, SweepOutcome
 from pipeline.insider_hold_scan import HoldScan
 from pipeline.missing_closes import MissingCloses
-from pipeline.rename_probe import RenameProbe
+from pipeline.rename_probe import AutoAdoption, RenameProbe
 from pipeline.split_basis import SplitScan
 from pipeline.split_jumps import JumpScan
 from pipeline.successor_cik import SuccessorScan
@@ -3684,6 +3684,22 @@ def test_report_carries_the_probe_verdict_and_the_QUIET_lines(capsys):
     )
     daily._report([res], probe=RenameProbe(error="OperationalError: boom"))
     assert "RENAME PROBE FAILED — OperationalError: boom" in capsys.readouterr().out
+
+
+def test_report_of_a_stopped_auto_adopt_counts_what_was_adopted_before_it(capsys):
+    def row(symbol: str, error: str | None = None) -> AutoAdoption:
+        return AutoAdoption(uuid.uuid4(), symbol, "OLDX", symbol, 30, 1.0, error=error)
+
+    boom = "OperationalError: boom"
+    daily._report(
+        [],
+        probe=RenameProbe(
+            evaluated=True, auto_adopted=(row("NEWX"), row("BADX", boom)), auto_adopt_error=boom
+        ),
+    )
+    out = capsys.readouterr().out
+    assert "price feed: NEWX: adopted NEWX automatically" in out
+    assert "(the step stopped before it finished; 1 adopted before that)" in out
 
 
 def test_report_names_the_never_priced_probe_beside_the_UNPRICEABLE_row(capsys):
