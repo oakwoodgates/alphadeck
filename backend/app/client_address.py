@@ -31,7 +31,7 @@ def _resolve(name: str) -> frozenset[str]:
     try:
         infos = socket.getaddrinfo(name, None)
     except (OSError, UnicodeError):
-        return frozenset()
+        return frozenset()  # quiet: no nginx by that name, so the peer's own address is the key
     return frozenset(str(info[4][0]) for info in infos)
 
 

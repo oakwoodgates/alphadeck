@@ -666,7 +666,7 @@ def _dates_in(text: str) -> set[date]:
             else:
                 out.add(date(int(m.group("y3")), int(m.group("m3")), int(m.group("d3"))))
         except ValueError:
-            continue
+            continue  # quiet: no such calendar date; supersede words left with none are reported
     return out
 
 
@@ -997,7 +997,7 @@ def in_window_codes(
         code = r.get("txn_code")
         d = _row_date(r)
         if code not in horizons or d is None or d > asof:
-            continue
+            continue  # quiet: another code, undated, or after the as-of date
         days = horizons[code]
         if days is None or d >= asof - timedelta(days=days):
             out.add(str(code))

@@ -76,10 +76,10 @@ def score(
             break  # bars are ascending; everything earlier is past the freshness window too
         base_high = max(closes[max(0, i - cfg.breakout_52w_base_bars) : i])
         if base_high <= 0.0 or closes[i] <= base_high:
-            continue
+            continue  # quiet: not above its prior high; an older bar may be
         rvol = _rvol(bars, i, cfg)
         if rvol is None or rvol < cfg.breakout_52w_volume_mult:
-            continue
+            continue  # quiet: volume too low or not measurable; an older bar may pass
         idx, hit_rvol = i, rvol
         break
     if idx is None:

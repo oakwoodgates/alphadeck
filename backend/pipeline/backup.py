@@ -420,7 +420,7 @@ def list_backups(*, base_dir: Path | None = None) -> list[BackupInfo]:
         try:
             size = p.stat().st_size
         except OSError:  # a vanished/unreadable file is skipped, never a failed read
-            continue
+            continue  # quiet: vanished or unreadable, so never offered as a backup
         out.append(BackupInfo(name=p.name, bytes=size, created_at=created_at, labeled=labeled))
     return out
 

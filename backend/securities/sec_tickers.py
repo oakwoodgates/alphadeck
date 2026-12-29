@@ -150,7 +150,7 @@ def rows_from_raw(raw: dict) -> list[dict[str, str | None]]:
     for r in raw["data"]:
         cik, ticker = r[idx["cik"]], r[idx["ticker"]]
         if cik is None or not ticker:
-            continue  # exact mappings only — never a fuzzy guess (INVARIANT #11)
+            continue  # quiet: no CIK or no ticker is no exact mapping (invariant #11)
         out.append(
             {
                 "cik": f"{int(cik):010d}",

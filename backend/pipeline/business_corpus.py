@@ -54,6 +54,8 @@ class CorpusRunResult:
     days_not_cached: int = 0
     no_embedder: bool = False  # --embed-only with no embedding provider set: nothing was tried
     errors: list[str] = field(default_factory=list)
+    # filings passed over for an unreadable date when a profile's filing was chosen; never an error
+    undated: SkipTally[Skip] = field(default_factory=SkipTally)
     edgar_fetches: int = 0
 
     @property
@@ -71,6 +73,8 @@ class CorpusRunResult:
             parts.append(f"{self.profiles_no_filing} no_filing")
         if self.profiles_section_not_found:
             parts.append(f"{self.profiles_section_not_found} section_not_found")
+        if self.undated:
+            parts.append(f"{len(self.undated)} filing(s) left out for an unreadable date")
         if self.skipped_cache_miss:
             parts.append(f"{self.skipped_cache_miss} cache_miss")
         if self.mode == "daily":
@@ -334,7 +338,11 @@ def run_corpus_ingest(
     for cik, sid in items:
         result.ciks_considered += 1
         try:
-            profile = extract_profile_for_cik(client, cik)
+            profile = extract_profile_for_cik(
+                client,
+                cik,
+                skips=result.undated.reporter(security_id=None, ticker=None, cik=cik),
+            )
         except CacheMiss:
             result.skipped_cache_miss += 1
             continue
@@ -533,6 +541,8 @@ def main(argv: list[str] | None = None) -> int:
         conn.close()
 
     print(f"business_corpus: {result.summary}")
+    for skip in result.undated:
+        print(skip.line())
     for err in result.errors:
         print(f"  ERROR: {err}")
     return 1 if result.errors else 0

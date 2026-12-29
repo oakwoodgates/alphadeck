@@ -14,6 +14,7 @@ import { api } from "../api/client";
 import { LIMITS } from "../api/limits";
 import { ErrorToast } from "../components/ErrorToast";
 import { errText } from "../workbench/format";
+import { reservedLinkName } from "../workbench/useChainDraft";
 import "./build.css";
 
 export interface BlueprintWizardProps {
@@ -233,7 +234,7 @@ export function BlueprintWizard({
     const seen = new Set<string>();
     return links.filter((l) => {
       const lbl = l.label.trim();
-      if (!l.included || !lbl) return false;
+      if (!l.included || !lbl || reservedLinkName(lbl)) return false;
       const key = lbl.toLowerCase();
       if (seen.has(key)) return false;
       seen.add(key);
@@ -657,6 +658,12 @@ export function BlueprintWizard({
                       {ROLE_LABEL[link.role]}
                     </span>
                   </div>
+                  {link.included && reservedLinkName(link.label) && (
+                    <div className="bs-tier-sub" role="alert">
+                      Context, ETFs and Bench are built-in links on every card. Rename this link, or it and its
+                      terms are not saved.
+                    </div>
+                  )}
 
                   <input
                     className="bs-input"

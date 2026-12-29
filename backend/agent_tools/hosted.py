@@ -208,7 +208,7 @@ class _ReportingBearerBackend(BearerAuthBackend):
             return
         try:
             self.on_refused(hashlib.sha256(token.encode("utf-8")).hexdigest(), reason, subject)
-        except Exception as exc:  # noqa: BLE001 - a report never costs the request
+        except Exception as exc:  # noqa: BLE001  # quiet: the mounted hook counts its own failures
             log.warning("refusal report failed (%s)", type(exc).__name__)
 
     async def authenticate(self, conn: HTTPConnection):  # type: ignore[no-untyped-def]

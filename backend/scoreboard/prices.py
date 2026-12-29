@@ -124,7 +124,7 @@ class PgRealizedPrices:
             rows = cur.fetchall()
         for r in rows:
             if r["close"] is None or closure_name(r["d"]) is not None:  # no holiday bar
-                continue
+                continue  # quiet: no close, or a bar dated a market holiday
             sid = r["security_id"]
             d = r["d"]
             self._tapes[sid].append(

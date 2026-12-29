@@ -224,7 +224,7 @@ def resolve_business_type(
             # A stored override this enum no longer knows (a manual DB edit, or a since-removed
             # leaf). The write path validates, so this is out-of-contract data: fall through to
             # the derived read rather than 500-ing every scored row over one bad value.
-            leaf = None
+            leaf = None  # quiet: the type is derived below instead
     if leaf is None and ticker:
         leaf = TICKER_OVERRIDES.get(ticker.strip().upper())
     if leaf is None and sec:

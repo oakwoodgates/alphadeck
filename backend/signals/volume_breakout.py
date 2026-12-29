@@ -99,7 +99,7 @@ def score(
         base_high = max(closes[i - cfg.breakout_base_window : i])
         ref = closes[i - cfg.breakout_return_days]
         if base_high <= 0.0 or ref <= 0.0:
-            continue
+            continue  # quiet: no positive base to measure a return from
         ret = closes[i] / ref - 1.0
         if closes[i] > base_high and ret >= cfg.breakout_min_return:
             idx = i

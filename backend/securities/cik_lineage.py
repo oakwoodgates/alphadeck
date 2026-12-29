@@ -65,7 +65,7 @@ def predecessor_ciks(
     for r in rows:
         c = cik10(r["cik"])
         if c is None or c == cik10(r["current_cik"]):
-            continue  # an adopt undone by a later re-point back, or a malformed value: not a predecessor
+            continue  # quiet: the company's current CIK (an adopt undone by a re-point), or not a CIK
         out.setdefault(r["security_id"], set()).add(c)
     return {sid: tuple(sorted(v)) for sid, v in out.items()}
 

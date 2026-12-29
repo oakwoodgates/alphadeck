@@ -148,14 +148,14 @@ def parse_yahoo_chart(payload: dict) -> YahooBars:
             or not isinstance(t, (int, float))
             or not math.isfinite(t)
         ):
-            continue
+            continue  # quiet: no readable day to file the bar under, so none is stored
         close = closes[i] if i < len(closes) else None
         if (
             close is None
             or isinstance(close, bool)
             or (isinstance(close, (int, float)) and not math.isfinite(close))
-        ):  # Yahoo emits nulls for half-days / gaps
-            continue
+        ):
+            continue  # quiet: Yahoo sent no close for that day, so no bar is stored; tonight's are listed by the missing-closes check
         d = datetime.fromtimestamp(t, tz=timezone.utc).date()
         if float(close) <= 0:
             refused.add(d)

@@ -273,7 +273,7 @@ def _restore_triggers(conn: Any, tables: Sequence[str]) -> None:
         conn.commit()
     except (
         Exception
-    ):  # noqa: BLE001 - the original failure is the one to report; a dead session rolled back
+    ):  # noqa: BLE001  # quiet: the rollback restored them; the caller raises the failure
         try:
             conn.rollback()
         except Exception:  # noqa: BLE001  # quiet: its transaction is already gone

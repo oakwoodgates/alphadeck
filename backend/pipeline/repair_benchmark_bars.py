@@ -256,7 +256,7 @@ def basis_disagreement(
     for n in sorted(neighbors):
         v, s = by_d.get(n), stored.get(n)
         if v is None or s is None or v.get("close") is None or s.get("close") is None:
-            continue
+            continue  # quiet: no close on one side, so nothing to compare
         vc, sc = float(v["close"]), float(s["close"])
         if sc == 0 or abs(vc / sc - 1.0) > _BASIS_TOL:
             return f"{n} stored {sc:.6f} vs vendor {vc:.6f}"

@@ -246,7 +246,7 @@ def discover(dirs: list[Path], index: dict[str, dict[str, Any]]) -> list[Item]:
         for p in files:
             name = p.name[: -len(".gz")] if p.name.endswith(".gz") else p.name
             if not name.lower().endswith(_SUFFIXES):
-                continue
+                continue  # quiet: not a filing document by its extension
             items.append(_item(p, index))
     return items
 

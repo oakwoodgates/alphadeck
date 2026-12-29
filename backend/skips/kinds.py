@@ -58,6 +58,7 @@ SHARE_COUNT_PART_UNREAD = "share_count_part_unread"
 CASH_PART_UNREAD = "cash_part_unread"
 SPLIT_PART_UNREAD = "split_part_unread"
 PURITY_EXHIBIT_UNREAD = "purity_exhibit_unread"
+BLUEPRINT_LINK_NOT_SAVED = "blueprint_link_not_saved"
 
 # the kinds the SPAC and fund radars report: their filings belong to no thesis
 RADAR_KINDS = (INDEX_DATE_UNREADABLE, SPAC_ITEMS_UNREAD)
@@ -276,7 +277,7 @@ KINDS: dict[str, SkipKind] = {
             FLAG_FUNDAMENTALS_UNREAD,
             "Fundamentals checks",
             "SEC's data file or filing list kept for the company is missing or damaged, or lists a recent "
-            "report with no readable date, so nothing sure says whether its fundamentals are current. It leaves this list once a nightly run stores a good copy.",
+            "report with no readable date or no accession number, so nothing sure says whether its fundamentals are current. It leaves this list once a nightly run stores a good copy.",
             LOSS,
             FLAG_INPUTS,
         ),
@@ -340,8 +341,8 @@ KINDS: dict[str, SkipKind] = {
         _kind(
             SHARE_COUNT_PART_UNREAD,
             "Part of a filing's share count could not be read",
-            "A foreign filer's ADS ratio change or ADR program ending, or a newer 6-K, was left out of the share "
-            "count reading. Open the filing before approving the count.",
+            "A count tagged on the filing's cover, a foreign filer's ADS ratio change or ADR program ending, or a "
+            "newer 6-K was left out of the share count reading. Open the filing before approving the count.",
             LOSS,
             OPS_ISSUE,
         ),
@@ -366,6 +367,14 @@ KINDS: dict[str, SkipKind] = {
             "An annual report's exhibit could not be read for a purity estimate",
             "The financial statements exhibit could not be searched, so the passages came from the main document "
             "alone. Running the extract again tries it again.",
+            LOSS,
+            OPS_ISSUE,
+        ),
+        _kind(
+            BLUEPRINT_LINK_NOT_SAVED,
+            "A blueprint link was not saved because its name is taken by a built-in link",
+            "Context, ETFs and Bench are built-in links on every card, so a drafted link with one of those names "
+            "was left out with its search terms. The card's owner can add the terms on the card.",
             LOSS,
             OPS_ISSUE,
         ),

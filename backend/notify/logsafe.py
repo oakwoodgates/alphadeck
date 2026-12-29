@@ -139,7 +139,7 @@ def scrub(record: logging.LogRecord) -> None:
     except (
         Exception
     ):  # noqa: BLE001 - a log hook must never raise; an unredacted line beats a lost one
-        pass
+        pass  # quiet: the line is still written
 
 
 class RedactWebhookUrls(logging.Filter):

@@ -1471,3 +1471,33 @@ def test_a_saved_run_load_counts_every_row_it_leaves_out(env, draft_runs_dir, fm
     inbox = [c for c in studio["candidates"] if c["state"] == "inbox"]
     assert [(c["security_id"], c["fit_summary"]) for c in inbox] == [(str(loads), "first")]
     assert not [c for c in studio["candidates"] if c["state"] == "unresolved"]
+
+
+@pytest.mark.parametrize("mode", ["single_card", "playbook"])
+def test_a_link_named_for_a_built_in_one_is_left_out_and_counted(env, ops_issue_sink, mode):
+    """The steward's log gets the counts, never the workspace, the label or the terms; a blank label is silent."""
+
+    def save(name: str, *labels: str) -> dict:
+        terms = [{"term": "zirconium cladding"}, {"term": "fuel pellets"}]
+        r = env["a"].post(
+            "/build/commit-blueprint",
+            json={
+                "mode": mode,
+                "name": name,
+                "narrative": "Fuel is scarce.",
+                "links": [{"label": lbl, "terms": terms} for lbl in labels],
+            },
+        )
+        assert r.status_code == 200, r.text
+        return r.json()
+
+    def counted() -> list:
+        return [r for r in ops_issue_sink.reports if r.kind == "blueprint_link_not_saved"]
+
+    save("Plain", "Fuel", "  ")
+    assert counted() == []
+    body = save("Named", "Fuel", " context ", "BENCH")
+    assert [c["terms_count"] for c in body["cards"]] == [2]
+    (rep,) = counted()
+    assert rep.message == "links left out: 2, with search terms: 4"
+    assert rep.user_id is None and rep.subject is None

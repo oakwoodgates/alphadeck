@@ -11,7 +11,7 @@ from pathlib import Path
 
 import pytest
 
-from ingest.edgar import ads_ratio, annual_shares, nport, statement_sources
+from ingest.edgar import ads_ratio, annual_shares, inline_xbrl, nport, statement_sources
 from ingest.edgar import extract as ex
 from ingest.edgar import interim_6k as i6
 from ingest.edgar.annual_runway import extract_annual_runway
@@ -378,6 +378,8 @@ def test_a_cash_figure_tagged_with_two_values_is_collected_and_never_picked():
 class _Annual:
     """A made-up foreign filer: a 20-F and one tagged 6-K with no period end."""
 
+    tags = ""  # inline XBRL after the cover
+
     def get_json(self, url: str, cache_key: str, **_: object) -> dict:
         if cache_key.startswith("submissions/"):
             return {
@@ -400,6 +402,7 @@ class _Annual:
             "as of the close of the period covered by the annual report: 10,000,000 ordinary shares as of "
             f"December 31, 2025. {_CHANGE} "
         )
+        cover += self.tags
         line = "Net cash from operating activities of discontinued operations (300) — "
         return cover + _STATEMENTS.format(split=line)
 
@@ -416,6 +419,86 @@ def test_an_annual_filers_parts_are_reported_under_their_own_filings():
         (SHARE_COUNT_PART_UNREAD, "A-20F", "20-F"),
         (CASH_PART_UNREAD, "A-20F", "20-F"),
     }
+
+
+_COVER_TAGS = """<html><ix:resources>
+<xbrli:context id="cA"><xbrli:segment><xbrldi:explicitMember dimension="us-gaap:StatementClassOfStockAxis">
+us-gaap:CommonClassAMember</xbrldi:explicitMember></xbrli:segment><xbrli:instant>2026-10-31</xbrli:instant>
+</xbrli:context><xbrli:context id="cU"><xbrli:instant>soon</xbrli:instant></xbrli:context>
+</ix:resources>{facts}</html>"""
+
+
+def _cover_doc(*contexts: str) -> str:
+    return _COVER_TAGS.format(
+        facts="".join(
+            f'<ix:nonFraction name="dei:EntityCommonStockSharesOutstanding" contextRef="{c}">1,000'
+            "</ix:nonFraction>"
+            for c in contexts
+        )
+    )
+
+
+@pytest.mark.parametrize(
+    "contexts, said",
+    [
+        (("cA",), []),
+        (("cA", "cB"), ["a tagged count whose context or end is not in the document"]),
+        (("cA", "cU"), ["a tagged count with no readable date"]),
+    ],
+)
+def test_a_cover_count_that_cannot_be_placed_is_collected_and_the_cover_reads_the_same(
+    contexts, said
+):
+    raw = _cover_doc(*contexts)
+    assert inline_xbrl.unread_cover_counts(raw) == said
+    assert inline_xbrl.read_cover(raw) == inline_xbrl.read_cover(
+        raw.replace('contextRef="cB"', 'contextRef="cX"')
+    )
+    collected: list[str] = []
+    day = date(2026, 9, 30)
+    got = ex._shares({}, "", "ref", day, raw=raw, filed=date(2026, 11, 9), dropped=collected)
+    assert collected == said
+    assert got == ex._shares({}, "", "ref", day, raw=raw, filed=date(2026, 11, 9))
+
+
+class _Domestic(_Annual):
+    """A 10-Q filer whose cover tags one class it can place and one it cannot."""
+
+    def get_json(self, url: str, cache_key: str, **_: object) -> dict:
+        if "submissions" not in cache_key:
+            return {"facts": {}}
+        recent = {
+            "form": ["10-Q"],
+            "accessionNumber": ["A-10Q"],
+            "primaryDocument": ["q.htm"],
+            "filingDate": ["2026-11-09"],
+            "reportDate": ["2026-09-30"],
+            "acceptanceDateTime": ["2026-11-09T21:05:00.000Z"],
+        }
+        return {"filings": {"recent": recent}}
+
+    def get_text(self, url: str, cache_key: str, **_: object) -> str:
+        return _cover_doc("cA", "cB")
+
+
+def test_a_domestic_filers_unplaced_cover_count_is_reported_under_its_filing():
+    tally = _tally()
+    rep = tally.reporter(security_id=None, ticker=None)
+    got = ex.extract_for_security(_Domestic(), 1, skips=rep)  # type: ignore[arg-type]
+    assert got == ex.extract_for_security(_Domestic(), 1)  # type: ignore[arg-type]
+    assert [(s.kind, s.accession, s.form) for s in tally] == [
+        (SHARE_COUNT_PART_UNREAD, "A-10Q", "10-Q")
+    ]
+
+
+def test_an_annual_covers_unplaced_count_is_reported_with_its_other_parts():
+    client = _Annual()
+    client.tags = _cover_doc("cB")
+    tally = _tally()
+    rep = tally.reporter(security_id=None, ticker=None)
+    ex.extract_with_annual_fallback(client, 1, today=date(2026, 12, 4), skips=rep)  # type: ignore[arg-type]
+    (row,) = [s for s in tally if s.accession == "A-20F" and s.kind == SHARE_COUNT_PART_UNREAD]
+    assert "a tagged count whose context or end is not in the document" in row.reason
 
 
 def test_a_purity_exhibit_that_fails_is_collected_and_the_main_document_stands(monkeypatch):

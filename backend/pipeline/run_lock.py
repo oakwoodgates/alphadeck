@@ -166,7 +166,7 @@ def describe_holder(
     try:
         return _read_holder(conn, lock_id)
     except Exception:  # noqa: BLE001 — a descriptive read never changes the refusal
-        return None
+        return None  # quiet: the refusal stands; it only names no holder
 
 
 def call_of_record_holder(conn: psycopg.Connection, *, job: str | None) -> str | None:

@@ -23,6 +23,8 @@ from ingest.edgar.client import EdgarClient
 from ingest.edgar.converts import clean_filing_text
 from ingest.edgar.extract import _segment_passages
 from ingest.edgar.submissions import fetch_submissions, filings_of, parse_acceptance
+from skips.dates import filed_or_report
+from skips.tally import SkipReporter
 
 # Hard character ceiling for one extracted business section (~10k tokens).
 MAX_SECTION_CHARS = 40_000
@@ -370,21 +372,30 @@ def _doc_url(cik: int, accession: str, primary_doc: str) -> str:
     return f"{get_settings().sec_archives_base}/{cik}/{accession.replace('-', '')}/{doc}"
 
 
-def _pick_best_filing(submissions: dict[str, Any]) -> tuple[str, dict[str, str]] | None:
+def _filed(form: str, row: dict[str, str], skips: SkipReporter | None) -> date | None:
+    return filed_or_report(
+        row.get("filed"), skips, accession=row.get("accession"), form=form, parse=parse_filing_date
+    )
+
+
+def _pick_best_filing(
+    submissions: dict[str, Any], skips: SkipReporter | None = None
+) -> tuple[str, dict[str, str]] | None:
     """Choose the best filing for a company's business profile.
 
     Newest filing wins, preferring annual reports (``10-K``, ``20-F``, ``40-F``) over older
     ``S-1`` / ``F-1`` filings (and over recent resale ``S-1`` filings when a current annual
     report exists within 365 days). Brand-new IPOs with no annual filing select ``S-1``/``F-1``.
+    A filing passed over for an unreadable date goes to ``skips``.
     """
     best_annual: tuple[date, int, str, dict[str, str]] | None = None
     for priority, form in enumerate(ANNUAL_FORMS):
         for row in filings_of(submissions, form):
             if not row.get("primary_doc"):
-                continue
-            filed = parse_filing_date(row.get("filed"))
+                continue  # quiet: the filing lists no main document to read
+            filed = _filed(form, row, skips)
             if filed is None:
-                continue
+                continue  # quiet: ``filed_or_report`` put it on the caller's tally
             key = (filed, -priority)
             if best_annual is None or key > (best_annual[0], best_annual[1]):
                 best_annual = (filed, -priority, form, row)
@@ -394,10 +405,10 @@ def _pick_best_filing(submissions: dict[str, Any]) -> tuple[str, dict[str, str]]
     for priority, form in enumerate(IPO_FORMS):
         for row in filings_of(submissions, form):
             if not row.get("primary_doc"):
-                continue
-            filed = parse_filing_date(row.get("filed"))
+                continue  # quiet: the filing lists no main document to read
+            filed = _filed(form, row, skips)
             if filed is None:
-                continue
+                continue  # quiet: ``filed_or_report`` put it on the caller's tally
             key = (filed, -priority)
             if best_ipo is None or key > (best_ipo[0], best_ipo[1]):
                 best_ipo = (filed, -priority, form, row)
@@ -429,7 +440,9 @@ def _extract_business_for_form(form: str, cleaned_text: str) -> str | None:
     return None
 
 
-def extract_profile_for_cik(client: EdgarClient, cik: str | int) -> ExtractedBusinessProfile:
+def extract_profile_for_cik(
+    client: EdgarClient, cik: str | int, *, skips: SkipReporter | None = None
+) -> ExtractedBusinessProfile:
     """Fetch submissions + primary filing via ``client`` and extract the company's business profile.
 
     Uses immutable ``forms/<accession>/<doc>`` cache keys. Never fabricates: returns
@@ -439,7 +452,7 @@ def extract_profile_for_cik(client: EdgarClient, cik: str | int) -> ExtractedBus
     cik_int = int(cik)
     cik10 = f"{cik_int:010d}"
     submissions = fetch_submissions(client, cik_int)
-    picked = _pick_best_filing(submissions)
+    picked = _pick_best_filing(submissions, skips)
     if picked is None:
         return ExtractedBusinessProfile(
             cik=cik10,
