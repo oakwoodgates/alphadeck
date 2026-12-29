@@ -145,6 +145,55 @@ def test_a_benchmarks_refused_close_is_filled_and_counted(db, tmp_path, capsys):
     assert f"close of SPY on 2026-12-17: {REASON}" in capsys.readouterr().out
 
 
+def _broken(*_a, **_k):
+    raise RuntimeError("the store went away")
+
+
+def test_a_refused_close_is_reported_when_the_price_leg_then_fails(
+    db, monkeypatch, tmp_path, basket  # noqa: F811
+):
+    from ingest.prices import ingest_security
+
+    tid, cos = basket
+    zero, zero_id = cos[0]
+    for tk, _ in cos:
+        _cache(tmp_path, tk, {TUE: 10.0, WED: 10.0, THU: 0.0 if tk == zero else 10.0})
+    monkeypatch.setattr(IT, "fetch_submissions", lambda client, cik: _subs([]))
+    monkeypatch.setattr(ingest_security, "withhold_unsettled", _broken)
+    out = IT.ingest_thesis(
+        db,
+        tid,
+        allow_live=False,
+        edgar_client=_FakeClient(),
+        price_source=YahooPriceSource(cache_dir=tmp_path),
+        now=_night(THU),
+    )
+    db.commit()
+    assert _count(db, "fact_price_eod") == 0  # every price leg failed after its pull
+    assert [(s.kind, s.security_id) for r in out for s in r.ingest_skips] == [
+        (PRICE_CLOSE_REFUSED, zero_id)
+    ]
+
+
+def test_a_benchmarks_refused_close_is_reported_when_its_leg_then_fails(db, monkeypatch, tmp_path):
+    from pipeline import ingest_benchmarks as IB
+
+    _cache(tmp_path, "SPY", {TUE: 10.0, WED: 10.0, THU: 0.0})
+    _cache(tmp_path, "IWM", {TUE: 10.0, WED: 10.0, THU: 10.0})
+    monkeypatch.setattr(IB, "stored_bars", _broken)
+    out = ingest_benchmarks(
+        db,
+        allow_live=False,
+        source=YahooPriceSource(cache_dir=tmp_path),
+        window_sessions=10,
+        now=_night(THU),
+    )
+    got = {r.ticker: r for r in out}
+    assert got["SPY"].error and got["IWM"].error
+    assert [s.accession for s in got["SPY"].ingest_skips] == ["close of SPY on 2026-12-17"]
+    assert got["IWM"].ingest_skips == ()
+
+
 def test_onboarding_refuses_and_prints_the_close(db, tmp_path, basket, capsys):  # noqa: F811
     _, cos = basket
     tk, sid = cos[0]

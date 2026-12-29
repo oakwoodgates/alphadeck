@@ -137,7 +137,7 @@ its backend container (`python -m replay.run`, [REPLAY](REPLAY.md); `python -m b
 ### The deploy script
 
 `scripts/deploy.sh` is the only way code reaches prod: backup, build of the named services from the merged `main`,
-the frontend restart rule, then verification. Run it from Git Bash in the main checkout; `bash` typed in PowerShell
+a second look at the locks and the sweep, the recreate, the frontend restart rule, then verification. Run it from Git Bash in the main checkout; `bash` typed in PowerShell
 is WSL.
 
 - **It refuses, changing nothing,** on a linked worktree, no `.env`, a dirty tree, a branch other than `main`, `HEAD`
@@ -150,6 +150,8 @@ is WSL.
   ([CRON_SIDECAR](CRON_SIDECAR.md), "Schedules"): the sweep takes about 6 hours, holds no lock and has no retry until the
   next week, so the script looks for its process with `docker top`. Wait for it, or leave the cron alone
   (`--backend-only`, or `frontend` by itself). A check it cannot make is a refusal.
+- **It checks the locks and the sweep again just before the recreate,** because the backup and the build take minutes. A
+  refusal there changes no container; the backup and the built images stay, and the same deploy is run again later.
 - **It does not refuse on** the per-company write lock (an interrupted ingest leg rolls back and the next run
   appends what is missing) or the onboarding job (it resumes from its per-name checkpoint, and its lock dies with the
   container).
@@ -315,7 +317,7 @@ which warns on its own terminal.
 
 ## Contracts
 
-- `deploy.sh`: exit 0 deployed and verified (or a clean dry run), 2 usage, 3 refused with nothing changed, 4 a step
+- `deploy.sh`: exit 0 deployed and verified (or a clean dry run), 2 usage, 3 refused with no container changed, 4 a step
   failed, 5 deployed but a check failed; greppable `ok:`, `REFUSE:`, `OK:` and `FAIL:` lines; a failed step or
   check names the `stack-recovery` skill (`tests/ops/test_deploy_script.py` asserts it).
 - The image's command waits for the database before migrating, and every command that runs uvicorn (the image's

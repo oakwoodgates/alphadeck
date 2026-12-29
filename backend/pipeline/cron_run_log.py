@@ -25,7 +25,7 @@ from domain.feed_kinds import StaleFeedLabel, feed_kind
 from pipeline.edgar_coverage import EdgarCoverage, pass_fresh
 from pipeline.failed_steps import FAILED_STEPS_KEY
 from pipeline.fundamentals_failures import FundamentalsPage, assess, flat_error
-from pipeline.ingest_skips import SkipDiff, stored_accessions, thesis_skips
+from pipeline.ingest_skips import SkipDiff, stored_names, thesis_skips
 from pipeline.insider_amendment_scan import AmendmentScan
 from pipeline.insider_hold_scan import HoldScan
 from pipeline.massive_reread import RereadRun
@@ -38,7 +38,7 @@ from pipeline.split_basis import SplitScan, defect_keys_of
 from pipeline.successor_cik import SuccessorScan
 from pipeline.tape_crosscheck import TapeCrossCheck
 from skips.kinds import PRICE_CLOSE_REFUSED, RADAR_KINDS
-from skips.tally import dedup_skips
+from skips.tally import dedup_skips, row_name
 
 if TYPE_CHECKING:  # avoid importing the pipeline module at import time (keeps the layering one-way)
     from pipeline.daily import ThesisRunResult
@@ -530,12 +530,14 @@ def build_run_payload(
                     }
                     for e in name_errors_of(r.ingested)
                 ],
-                # Q18 — the FILINGS this thesis's legs skipped tonight, one row per (kind, accession): the
+                # Q18 — the FILINGS this thesis's legs skipped tonight, one row per (kind, name): the
                 # per-thesis inventory the next pass's skip baseline carries forward (`previous_ingest_skips`
                 # through `carried_inventory`), so a catch-up counts for the theses it covered. Empty for a
                 # thesis the pass did not cover (`thesis_covered`) — the carry-forward reads past it.
                 "ingest_skips": [
                     {"kind": s.kind, "accession": s.accession}
+                    # words that stand in for an accession number need the company to name the row
+                    | ({"security_id": str(s.security_id)} if s.name != s.accession else {})
                     for s in dedup_skips(thesis_skips(r)).values()
                 ],
                 "form4_appended": sum(x.form4_appended for x in r.ingested),
@@ -1116,7 +1118,7 @@ def previous_name_errors(
 def previous_ingest_skips(
     *, base_dir: Path | None = None, runs: Iterable[dict] | None = None
 ) -> dict[str, set[str]] | None:
-    """``kind -> {accession}`` for every filing a leg skipped in the carried inventory
+    """``kind -> {name}`` (``skips.tally.row_name``) for every filing a leg skipped in the carried inventory
     (``ingest_skips_evaluated`` passes): the baseline that makes a filing known. ``None`` = no
     qualifying artifact, or no carried entry has a per-thesis ``ingest_skips`` list, so every skip
     prints. The radars' filings and a benchmark's refused closes come from
@@ -1133,16 +1135,19 @@ def previous_ingest_skips(
         attributed = True
         for r in rows:
             if isinstance(r, dict) and r.get("kind") and r.get("accession"):
-                out.setdefault(str(r["kind"]), set()).add(str(r["accession"]))
+                name = row_name(str(r["accession"]), r.get("security_id"))
+                out.setdefault(str(r["kind"]), set()).add(name)
     if not attributed:
         return None
     for doc in _history(runs, base_dir):
         if doc.get("mode") == "live" and is_finished(doc) and doc.get("ingest_skips_evaluated"):
             for kind in RADAR_KINDS:
-                if listed := stored_accessions(doc, kind):
+                if listed := stored_names(doc, kind):
                     out[kind] = listed
-            if listed := stored_accessions(doc, PRICE_CLOSE_REFUSED):
-                out.setdefault(PRICE_CLOSE_REFUSED, set()).update(listed)
+            if listed := stored_names(doc, PRICE_CLOSE_REFUSED):
+                held = out.setdefault(PRICE_CLOSE_REFUSED, set())
+                # a thesis's older entry names the same row by its bare words: one row, counted once
+                held.update({n for n in listed if n.rpartition(":")[0] not in held})
             break
     return out
 

@@ -13,10 +13,10 @@
 window.FLOWCHART_DATA = {
   verified: {
     date: "2026-12-29",
-    fingerprint: "abe4aa70bd773526",
+    fingerprint: "12a53f9078b659b3",
     files: {
       "backend/agent_tools/views/research/build_studio.py": "c884e6fe1d0a",
-      "backend/app/routers/build_studio.py": "b6fac864ba65",
+      "backend/app/routers/build_studio.py": "435f449a2b43",
       "backend/dashboards/etfs.py": "0c402811cf0b",
       "backend/domain/thesis.py": "dcff19db5da9",
       "backend/ingest/edgar/client.py": "295e18489286",
@@ -29,7 +29,7 @@ window.FLOWCHART_DATA = {
       "backend/securities/fund_tickers.py": "b2aabf3b1163",
       "backend/securities/master.py": "7d250c0bf9f3",
       "backend/signals/display/etf_flow.py": "0d396eddfc52",
-      "backend/workbench/discovery_v2.py": "98dc1084adb5",
+      "backend/workbench/discovery_v2.py": "db8dd044e718",
       "backend/workbench/etf_overlap.py": "fd0a14268976",
     }
   },
@@ -149,7 +149,7 @@ window.FLOWCHART_DATA = {
     {
       id: "B_PARSE", stage: "S2", kind: "process", x: 540, y: 566, w: 360, h: 76,
       kicker: "ATOM PARSE + TRUST CIK", title: "Parse Entries & Extract Trust CIK", sub: "NPORT-P* prefix · _HREF_CIK from filing-href",
-      summary: "Walks `{*}entry/{*}content` defensively, keeping entries with `filing-type` starting with `NPORT-P` (matching both `NPORT-P` and `NPORT-P/A`) and valid ISO `filing-date`. An N-PORT entry whose date does not read is no candidate; Net 3 names it in `etf_unread`, since an older filing may then be the one read.",
+      summary: "Walks `{*}entry/{*}content` defensively, keeping entries with `filing-type` starting with `NPORT-P` (matching both `NPORT-P` and `NPORT-P/A`) and valid ISO `filing-date`. An N-PORT entry whose date does not read, or that has no accession number or trust link, is no candidate; Net 3 names the fund in `etf_unread`, since an older filing may then be the one read.",
       details: [
         "Extracts `trust_cik` (zero-padded 10 digits) from `filing-href` via `/Archives/edgar/data/(\\d+)/` (`_HREF_CIK`).",
         "NEVER uses the accession prefix as the Archives CIK: N-PORT accessions carry the filing agent's CIK, which 404s on EDGAR Archives.",

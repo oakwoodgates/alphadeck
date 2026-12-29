@@ -12,13 +12,13 @@
 <script>
 window.FLOWCHART_DATA = {
   verified: {
-    date: "2026-12-28",
-    fingerprint: "ded523c6301e4560",
+    date: "2026-12-29",
+    fingerprint: "d583ae84ea1ec4f2",
     files: {
       "backend/agent_tools/client.py": "a99213fd069d",
       "backend/agent_tools/hosted.py": "278e6300ff5f",
       "backend/agent_tools/principal.py": "1b6ae8c392ec",
-      "backend/app/allowance.py": "735240807424",
+      "backend/app/allowance.py": "44b493e66fde",
       "backend/app/auth.py": "50729bc1c216",
       "backend/app/call_cache.py": "e722dbd66a86",
       "backend/app/client_address.py": "ca6ae1ae1a85",
@@ -27,15 +27,15 @@ window.FLOWCHART_DATA = {
       "backend/app/oauth/provider.py": "25c6409baf20",
       "backend/app/oauth/server.py": "88d21608afe3",
       "backend/app/oauth/store.py": "b0880a46fb70",
-      "backend/app/routers/admin.py": "152f878b9305",
+      "backend/app/routers/admin.py": "60d23bd662ca",
       "backend/app/routers/admin_users.py": "a719152cc53b",
       "backend/app/routers/auth.py": "fc47b3e93e44",
       "backend/app/routers/oauth_consent.py": "da0411d4f56e",
-      "backend/app/routers/workbench.py": "d09509cc0cb0",
+      "backend/app/routers/workbench.py": "d9949e9db76d",
       "backend/app/session_cookie.py": "79ea83b1d0da",
       "backend/app/throttle.py": "7d163b07be09",
       "backend/app/workspace_caps.py": "8bd2e4d76bd9",
-      "backend/dashboards/cache.py": "17ef95e3e39c",
+      "backend/dashboards/cache.py": "e818196154da",
       "backend/domain/scopes.py": "fff6adf97ea1",
       "backend/pipeline/users.py": "d7f8bc759856",
       "backend/repositories/thesis_repo.py": "3607d6258681",
@@ -463,7 +463,7 @@ window.FLOWCHART_DATA = {
     {
       id: "COUNT", stage: "S6", kind: "store", x: 84, y: 2500, w: 400, h: 100,
       kicker: "USER-KEYED · NO TENANT", title: "user_action_count", sub: "(user, action, market day) -> count",
-      summary: "One upsert that adds the units only while the total stays within the day's limit, so racing requests cannot pass it. It commits before the fetch: a fetch that then fails still spent its unit. A limit of 0 is no limit; the day is today's market date.",
+      summary: "One upsert that adds the units only while the total stays within the day's limit, so racing requests cannot pass it. It commits before the fetch: a fetch that then fails still spent its unit. The one exception: `price_pull` units taken for a member load that never starts are given back (`allowance.give_back`). A limit of 0 is no limit; the day is today's market date.",
       details: [
         "The nightly prune deletes counts of old market days."
       ],

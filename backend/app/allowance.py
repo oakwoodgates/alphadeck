@@ -108,6 +108,22 @@ def consume(
     return taken
 
 
+def give_back(
+    conn: psycopg.Connection, user_id: UUID, action: Action, n: int, *, day: date
+) -> None:
+    """Return ``n`` units ``consume`` took for ``day``, for a load that never started, and COMMIT. The count never
+    goes below zero; with no limit nothing was taken, so nothing comes back."""
+    if limit_for(action) == 0 or n <= 0:
+        return
+    with conn.cursor() as cur:
+        cur.execute(
+            "UPDATE user_action_count SET count = greatest(count - %s, 0), updated_at = now() "
+            "WHERE user_id = %s AND action = %s AND market_day = %s",
+            (n, user_id, action, day),
+        )
+    conn.commit()
+
+
 def used(
     conn: psycopg.Connection, user_id: UUID, action: Action, *, day: date | None = None
 ) -> int:
@@ -147,6 +163,7 @@ __all__ = [
     "charge",
     "consume",
     "exempt",
+    "give_back",
     "limit_for",
     "market_day",
     "over_message",

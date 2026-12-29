@@ -1002,6 +1002,101 @@ describe("BlueprintWizard — single-card vs Playbook commit", () => {
     await waitFor(() => expect(sent()).toEqual(["Benchmarks", "SMR Reactors"]));
   });
 
+  it("says a blank or repeated link is not saved, and saves it once renamed", async () => {
+    const user = userEvent.setup();
+    h.commitBlueprintMutateAsync.mockResolvedValue({ mode: "single_card", cards: [] });
+    render(
+      <QueryClientProvider client={new QueryClient()}>
+        <BlueprintWizard mode="create" onCreated={vi.fn()} />
+      </QueryClientProvider>,
+    );
+    await user.type(screen.getByLabelText("Blueprint thesis name"), "Fuel");
+    await user.type(screen.getByLabelText("Blueprint thesis narrative"), "A narrative.");
+    await user.click(screen.getByRole("button", { name: /Generate Blueprint/i }));
+    const label = await screen.findByLabelText("Link label 2");
+    const repeat = /An earlier link has this name/i;
+    const blank = /This link has no name/i;
+
+    await user.clear(label);
+    expect(screen.getByText(blank)).toBeInTheDocument();
+    await user.type(label, " uranium FUEL");
+    expect(screen.queryByText(blank)).not.toBeInTheDocument();
+    expect(screen.getByText(repeat)).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: /Create & Start Discovery/i }));
+    const sent = () => h.commitBlueprintMutateAsync.mock.lastCall?.[0].links.map((l: { label: string }) => l.label);
+    await waitFor(() => expect(sent()).toEqual(["Uranium Fuel"]));
+
+    // an unchecked link is out on purpose: it says nothing, and no longer makes the other a repeat
+    await user.click(screen.getByLabelText("Include link Uranium Fuel"));
+    expect(screen.queryByText(repeat)).not.toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: /Create & Start Discovery/i }));
+    await waitFor(() => expect(sent()).toEqual(["uranium FUEL"]));
+  });
+
+  it("sends the typed anchors up to the server's limits and names the ones past them", async () => {
+    const user = userEvent.setup();
+    h.commitBlueprintMutateAsync.mockResolvedValue({ mode: "single_card", cards: [] });
+    const made = (prefix: string, n: number) => Array.from({ length: n }, (_, i) => `${prefix}${i + 1}`);
+    const tickers = made("ZT", 52);
+    const etfs = made("ZF", 30);
+    render(
+      <QueryClientProvider client={new QueryClient()}>
+        <BlueprintWizard
+          mode="create"
+          onCreated={vi.fn()}
+          initialName="Fuel"
+          initialNarrative="A narrative."
+          initialAnchorTickers={[...tickers, "zt1"]}
+          initialAnchorEtfs={etfs}
+        />
+      </QueryClientProvider>,
+    );
+    expect(screen.getByText(/first 30 anchor tickers/)).toHaveTextContent(
+      /not read: ZT31, .*ZT50\. A save takes 50 anchor tickers\. Not added to the card: ZT51, ZT52\.$/,
+    );
+    expect(screen.getByText(/first 20 anchor ETFs/)).toHaveTextContent(/not read: ZF21, .*ZF30\. ?$/);
+    await user.click(screen.getByRole("button", { name: /Generate Blueprint/i }));
+    await screen.findByLabelText("Link label 1");
+    const drafted = h.generateBlueprintMutateAsync.mock.lastCall?.[0];
+    expect(drafted.anchor_tickers).toEqual(tickers.slice(0, 30));
+    expect(drafted.anchor_etfs).toEqual(etfs.slice(0, 20));
+
+    // the suggested ETF is the one past the save's limit, never a typed one
+    expect(screen.getByText(/A save takes 50 anchor tickers/)).toHaveTextContent(/Not added to the card: ZT51, ZT52\.$/);
+    expect(screen.getByText(/A save takes 30 ETFs/)).toHaveTextContent(/Not added to the card: URA\.$/);
+    await user.click(screen.getByRole("button", { name: /Create & Start Discovery/i }));
+    await waitFor(() => expect(h.commitBlueprintMutateAsync).toHaveBeenCalledTimes(1));
+    const saved = h.commitBlueprintMutateAsync.mock.lastCall?.[0];
+    expect(saved.anchor_tickers).toEqual(tickers.slice(0, 50));
+    expect(saved.anchor_etfs).toEqual(etfs);
+  });
+
+  it("sends the seed terms up to the server's limit and names the ones past it, panel open or hidden", async () => {
+    const user = userEvent.setup();
+    const seeds = Array.from({ length: 52 }, (_, i) => `made up term ${i + 1}`);
+    render(
+      <QueryClientProvider client={new QueryClient()}>
+        <BlueprintWizard
+          mode="create"
+          onCreated={vi.fn()}
+          initialName="Fuel"
+          initialNarrative="A narrative."
+          initialSeedTerms={["Made Up Term 1", ...seeds.slice(1), "MADE UP TERM 2"]}
+        />
+      </QueryClientProvider>,
+    );
+    const past = () => screen.getByText(/takes 50 seed terms/);
+    expect(past()).toHaveTextContent(/Not used: made up term 51, made up term 52\.$/);
+    await user.click(screen.getByRole("button", { name: /Hide optional seeds/i }));
+    expect(past()).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: /Generate Blueprint/i }));
+    await screen.findByLabelText("Link label 1");
+    expect(h.generateBlueprintMutateAsync.mock.lastCall?.[0].seed_terms).toEqual([
+      "Made Up Term 1",
+      ...seeds.slice(1, 50),
+    ]);
+  });
+
   it("Quick Create commits one bare card through commit-blueprint, never the old promote", async () => {
     const user = userEvent.setup();
     const onCreated = vi.fn();
@@ -1393,6 +1488,11 @@ describe("PuritySprintModal — reactive queue advancement", () => {
       { business_text_unread: 1 },
       /Stored business text could not be read for 1 name \(screened without it\)/i,
     ],
+    [
+      "names past the screening limit",
+      { grounded_count: 250, grounding_attempted: 250, grounding_skipped_count: 12 },
+      /250 of 250 LLM-screened.*12 names past the screening limit, not screened \(kept under Not LLM-screened\)/i,
+    ],
     ["a run that was not saved", { run_not_saved: true }, /This run was not saved, so it will not be under past runs/i],
   ])("%s is a gap: the strip goes loud (#9)", (label, patch, text) => {
     const base = makeStudio([makeCandidate({ id: "c1", state: "inbox", sub_tier: "1a" })]);
@@ -1453,6 +1553,7 @@ describe("PuritySprintModal — reactive queue advancement", () => {
           efts_unbound_count: 37,
           spac_unbound_count: 0,
           fund_unbound_count: 2,
+          fund_no_symbol_count: 1,
           tail_unbulleted_count: 3,
           tail_unbulleted_lines: ["Zeta Gadgets (ZZGQ) — widgets"],
         },
@@ -1473,6 +1574,7 @@ describe("PuritySprintModal — reactive queue advancement", () => {
       /39 not in the company master, left out \(filing search 37, fund radar 2\)/i,
     );
     expect(strip).toHaveTextContent(/3 tail-sweep lines outside the list format, each kept as a row/i);
+    expect(strip).toHaveTextContent(/1 matching fund launch with no symbol yet, left out/i);
     expect(strip).not.toHaveTextContent(/gaps/i);
     expect(screen.getByTitle("Zeta Gadgets (ZZGQ) — widgets")).toBeInTheDocument();
   });

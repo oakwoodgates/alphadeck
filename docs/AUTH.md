@@ -206,7 +206,9 @@ Build Studio is unusable without it. Each fetch is bounded:
 - **A daily allowance per user and action** (`app/allowance.py`): each fetch counts one unit in
   `user_action_count` for the current market day (`domain.market_time.market_today`). Past the day's allowance the
   route answers 429 naming the reset. The count is one upsert, so racing requests never pass the limit; a request
-  is counted when admitted, so a fetch that then fails still spent its unit. `0` means no limit. The steward and
+  is counted when admitted, so a fetch that then fails still spent its unit. The one exception: units spent on
+  loading new names at once are given back when that load does not start (`allowance.give_back`). `0` means no
+  limit. The steward and
   the system principal are never counted; a steward's bearer without the `steward` scope is
   counted. The actions are extract, chain draft (a Build Studio discovery run), term runs (the Build Studio
   blueprint draft), flags (they bound the steward's Slack messages; a refused flag spends

@@ -128,12 +128,12 @@ End-to-end processing of the EDGAR daily master filing index (`daily-index/YYYY/
 ## Known limits
 
 - An 8-K from a never-seen SPAC shell whose CIK is neither `Blank Checks` in `security_master` nor already in `fact_spac_event` is skipped (whole-market 8-K volume prevents per-8-K submissions lookups). The pre-radar shell sweep (only companies already in `security_master` with a units ticker or an acquisition-company name) and merger-specific `ACCRETE_FORMS` narrow this gap; they do not close it.
-- An 8-K whose item codes were unknown when scanned (not yet listed in the filer's submissions, or the read failed, which Admin's Skipped filings card lists) keeps `items` NULL once it leaves the 3-day window, so a 1.01, 1.02 or 2.01 on it never moves `deal_state`.
+- An 8-K whose item codes were unknown when scanned (not yet listed in the filer's submissions, or the read failed, which Admin's Skipped filings card lists) keeps `items` NULL once it leaves the radar's window (the last three sessions), so a 1.01, 1.02 or 2.01 on it never moves `deal_state`.
 - `fact_spac_match` captures matched terms at scan time (a later card term-set edit re-matches stored filings only when `pipeline.spac_radar` is re-run with a `--days` window that covers them).
 - Neither `company_tickers_mf.json` nor the Nasdaq Trader symbol directories carry historical dates, so `fact_fund_symbol` dates each symbol to the night first observed and a `--since` backfill marks symbols once on the night it runs.
 - Nasdaq listing sightings match only symbols already discovered via SEC's ticker file or a filing header, so an out-of-order backfill can date an older listing to the night its ticker first appeared.
 - Name-only 1933 Act ETP rows (`S-1`/`F-1` without a `<SERIES>` block) carry `series_id=NULL`, so symbol legs cannot track them automatically to `ticker` or `listed` stages; they surface as `filed` and queue to Build Studio Inbox as `unresolved`.
-- `pipeline.business_corpus --daily` is an operator CLI and does not run automatically inside `daily_cron.sh`; off-master CIKs in the daily index are ignored by `--daily` because `security_business_profile` requires a canonical `security_master` foreign key.
+- `pipeline.business_corpus --daily` is an operator CLI and does not run automatically inside `daily_cron.sh`; off-master CIKs in the daily index are left out by `--daily` (it prints how many) because `security_business_profile` requires a canonical `security_master` foreign key.
 - A DA full-submission document exceeding `_MAX_RAW` or `_MAX_TEXT` is truncated before regex matching (marked `truncated=true` on `fact_spac_match` so the cap is visible).
 
 ## Acceptance questions

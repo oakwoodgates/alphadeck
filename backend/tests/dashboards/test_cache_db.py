@@ -129,6 +129,37 @@ def test_a_SOFT_move_clears_the_pages_and_keeps_every_piece(db, run):
     assert _get(cache, db, page).status == "computed" and page.reads == [a, b]
 
 
+def test_a_new_call_and_a_new_edition_page_clear_the_pages_and_keep_every_piece(db, run):
+    a, tid = _company(db, "AAA"), _card(db)
+    cache, page = DashboardCache(), Page(db, [a])
+    assert _get(cache, db, page).status == "computed" and _get(cache, db, page).status == "hit"
+    with db.cursor() as cur:
+        cur.execute(
+            "INSERT INTO calls (tenant_id, thesis_id, asof, state, verdict, card) "
+            "VALUES (%s, %s, %s, 'WATCH', 'NONE', '{}')",
+            (DEFAULT_TENANT_ID, tid, D),
+        )
+    db.commit()
+    assert _get(cache, db, page).status == "computed"
+    assert _get(cache, db, page).status == "hit"
+    with db.cursor() as cur:
+        cur.execute(
+            "INSERT INTO edition (tenant_id, number, label, causes, engine_fingerprint, config_hash, "
+            "data_known_by, first_night) VALUES (%s, 1, 'one', '{initial}', 'f', 'c', now(), %s) RETURNING id",
+            (DEFAULT_TENANT_ID, D),
+        )
+        eid = cur.fetchone()["id"]
+        cur.execute(
+            "INSERT INTO edition_call (tenant_id, edition_id, thesis_id, asof, state, verdict, card, "
+            "data_known_by, engine_fingerprint, page_kind, computed_at) "
+            "VALUES (%s, %s, %s, %s, 'WATCH', 'NONE', '{}', now(), 'f', 'nightly', now())",
+            (DEFAULT_TENANT_ID, eid, tid, D),
+        )
+    db.commit()
+    assert _get(cache, db, page).status == "computed"
+    assert page.reads == [a]  # no company was read again
+
+
 def test_one_companys_STAMP_drops_its_pieces_only_and_clears_the_pages(db, run):
     a, b, c = (_company(db, t) for t in ("AAA", "BBB", "CCC"))
     cache, page = DashboardCache(), Page(db, [a, b, c])

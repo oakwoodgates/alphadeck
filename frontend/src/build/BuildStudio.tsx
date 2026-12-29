@@ -1177,6 +1177,10 @@ export function BuildStudio({
         const tailLeftOut = num(r.tail_left_out_count);
         const tailLeftOutLines = lines(r.tail_left_out_lines);
         const textUnread = num(r.business_text_unread);
+        // names that qualified for the model and fell past its limit: kept, in Not LLM-screened (#9)
+        const groundingSkipped = num(r.grounding_skipped_count);
+        // matching fund launches with no symbol yet: expected, so quiet (WB#3)
+        const fundNoSymbol = num(r.fund_no_symbol_count);
         const runNotSaved = r.run_not_saved === true;
         const hasGap =
           enrichUnread.length > 0 ||
@@ -1184,6 +1188,7 @@ export function BuildStudio({
           etfLookupFailed.length > 0 ||
           tailLeftOut > 0 ||
           textUnread > 0 ||
+          groundingSkipped > 0 ||
           runNotSaved ||
           failedNets.length > 0 ||
           etfUnread.length > 0 ||
@@ -1221,6 +1226,11 @@ export function BuildStudio({
               .filter(([, n]) => n > 0)
               .map(([src, n]) => `${src} ${n}`)
               .join(", ")})`,
+          );
+        }
+        if (fundNoSymbol > 0) {
+          summaryParts.push(
+            `${fundNoSymbol} matching fund launch${fundNoSymbol === 1 ? "" : "es"} with no symbol yet, left out`,
           );
         }
         if (tailUnbulleted > 0) {
@@ -1270,6 +1280,16 @@ export function BuildStudio({
                     {(groundingAttempted ?? 0) - (groundedCount ?? 0)} names not screened (a model batch
                     failed; they sit under Not LLM-screened)
                   </strong>
+                </>
+              )}
+              {groundingSkipped > 0 && (
+                <>
+                  {" · "}
+                  <strong>
+                    {groundingSkipped} name{groundingSkipped === 1 ? "" : "s"} past the screening limit, not
+                    screened
+                  </strong>{" "}
+                  (kept under Not LLM-screened)
                 </>
               )}
               {tailUnparsed > 0 && (

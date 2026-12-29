@@ -13,13 +13,13 @@
 window.FLOWCHART_DATA = {
   verified: {
     date: "2026-12-29",
-    fingerprint: "bd1292d7c2811238",
+    fingerprint: "52769b180f98f3ed",
     files: {
       "backend/agent_tools/budget.py": "a6ad9ed6edba",
       "backend/agent_tools/client.py": "a99213fd069d",
       "backend/agent_tools/hosted.py": "278e6300ff5f",
       "backend/agent_tools/principal.py": "1b6ae8c392ec",
-      "backend/agent_tools/server.py": "b4717ac7551d",
+      "backend/agent_tools/server.py": "f038b7fde3e9",
       "backend/agent_tools/window.py": "838964cc5716",
       "backend/app/auth.py": "50729bc1c216",
       "backend/app/call_cache.py": "e722dbd66a86",
@@ -36,7 +36,7 @@ window.FLOWCHART_DATA = {
       "backend/app/warm_hook.py": "c238b6f156cc",
       "backend/app/workspace_caps.py": "8bd2e4d76bd9",
       "backend/dashboards/baskets.py": "45f368901dad",
-      "backend/dashboards/cache.py": "17ef95e3e39c",
+      "backend/dashboards/cache.py": "e818196154da",
       "backend/domain/market_time.py": "2729a07a94b8",
       "backend/pipeline/call_for_thesis.py": "51e2e51e173d",
       "backend/pipeline/warm_dashboards.py": "df218693e589",
@@ -73,7 +73,7 @@ window.FLOWCHART_DATA = {
   stats: [
     { label: "The live call", value: "Recomputed per read with `record=False`; cached until the workspace token or the card itself changes; never the record" },
     { label: "The record", value: "The `calls` row with the greatest (asof, seq) on or before the as-of; read by `with_call`, the Scoreboard, Playbooks and the dashboards" },
-    { label: "Cache clears", value: "On events, never a clock. Call cache: a cron run, a data repair, a change stamp, a roster or card change, a decision, a calls row. Dashboard cache: a cron run or data repair (everything); a change stamp, a roster snapshot, a live-card change or new term mentions (pages)" },
+    { label: "Cache clears", value: "On events, never a clock. Call cache: a cron run, a data repair, a change stamp, a roster or card change, a decision, a calls row. Dashboard cache: a cron run or data repair (everything); a change stamp, a roster snapshot, a live-card change, new term mentions, a new `calls` row or a new edition page (pages)" },
     { label: "What a screen writes", value: "A decision (the override is a take), card edits, a flag on a shared value; nothing a dashboard route does writes" }
   ],
   stages: [
@@ -284,7 +284,7 @@ window.FLOWCHART_DATA = {
     {
       id: "D_GEN", stage: "S4", kind: "decision", x: 560, y: 1480, w: 380, h: 100,
       kicker: "DECISION · dashboards.cache.cached", title: "Page Cached for This Generation?", sub: "key (workspace, slug, params, asof)",
-      summary: "The workspace is required in the key, so one workspace's page is never served to another. Each lookup reads the generation: a new cron run artifact (a pass's start and its finish each move it) or `data_repair` row clears every page and piece; a roster snapshot, a live card's archive, name, meta index or term set, or new term mentions clears pages; a company's change stamp clears pages and that company's pieces.",
+      summary: "The workspace is required in the key, so one workspace's page is never served to another. Each lookup reads the generation: a new cron run artifact (a pass's start and its finish each move it) or `data_repair` row clears every page and piece; a roster snapshot, a live card's archive, name, meta index or term set, new term mentions, a new `calls` row or a new edition page clears pages; a company's change stamp clears pages and that company's pieces.",
       details: [
         "Single flight per key; a value computed while the generation moved is returned but not stored.",
         "Nothing is deleted on a move: the next lookup drops the memory entries, and a disk file keyed by the old generation is never read again (old files are pruned by count).",

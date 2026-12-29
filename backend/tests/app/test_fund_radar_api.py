@@ -12,7 +12,15 @@ import pytest
 from db.session import DEFAULT_TENANT_ID
 from domain.enums import Authorship, TermTier
 from domain.scopes import WORKSPACE_ANY
-from domain.thesis import BasketMember, Catalyst, KillCriterion, Segment, TermSetEntry, Thesis
+from domain.thesis import (
+    BasketMember,
+    Catalyst,
+    ExcludedName,
+    KillCriterion,
+    Segment,
+    TermSetEntry,
+    Thesis,
+)
 from radar import fund_repo
 from repositories import thesis_repo
 
@@ -618,6 +626,27 @@ def test_attach_adds_one_etfs_row_idempotently_and_detach_reverses_it(client, db
     d2 = client.post("/radar/funds/detach", json={"thesis_id": str(t.id), "symbol": "TSTX"}).json()
     assert d2["removed"] is False
     assert _tables(db) == before
+
+
+def test_attaching_an_excluded_fund_clears_its_exclusion_only(client, db):
+    sid = _security(db, "TSTX", name="Test Wrapper ETF", kind="etf")
+    other = _security(db, "TSTY", name="Test Other ETF", kind="etf")
+    t = _card(db)
+    thesis_repo.set_exclusions(
+        db,
+        t.id,
+        [
+            ExcludedName(security_id=sid, ticker="TSTX", reason="not yet"),
+            ExcludedName(security_id=other, ticker="TSTY", reason="never"),
+        ],
+        tenant_id=DEFAULT_TENANT_ID,
+    )
+    db.commit()
+    body = {"thesis_id": str(t.id), "symbol": "TSTX"}
+    assert client.post("/radar/funds/attach", json=body).json()["added"] is True
+    now = thesis_repo.get(db, t.id, workspace=WORKSPACE_ANY)
+    assert [(m.security_id, m.segment) for m in now.basket] == [(sid, ETFS)]
+    assert [(e.security_id, e.reason) for e in now.exclusions] == [(other, "never")]
 
 
 def test_attach_refuses_a_fund_already_on_the_card_in_another_link(client, db):

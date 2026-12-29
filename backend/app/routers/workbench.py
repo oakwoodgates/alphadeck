@@ -597,10 +597,13 @@ def start_member_load(
     # `price_pull` unit per name; when today's allowance cannot cover them all, it takes none and the names wait
     # for the staged onboarding job (cold ones are already queued by the plan) and the nightly. The write itself
     # never fails over the allowance. A steward is not counted.
-    if plan.fast and not (
-        allowance.exempt(user) or allowance.consume(conn, user.id, "price_pull", n=len(new_ids))
-    ):
-        plan = onboarding.PromotePlan(plan.cold, False, FAST_LANE_ALLOWANCE_SPENT)
+    spent = 0  # given back below when the load does not start, to the day it was taken from
+    day = allowance.market_day()
+    if plan.fast and not allowance.exempt(user):
+        if allowance.consume(conn, user.id, "price_pull", n=len(new_ids), day=day):
+            spent = len(new_ids)
+        else:
+            plan = onboarding.PromotePlan(plan.cold, False, FAST_LANE_ALLOWANCE_SPENT)
     not_started = False
     if plan.fast:
         try:
@@ -613,6 +616,8 @@ def start_member_load(
         elif plan.fast:
             not_started = True
             plan = onboarding.PromotePlan(plan.cold, False, LOAD_NOT_STARTED)
+        if job is None:
+            allowance.give_back(conn, user.id, "price_pull", spent, day=day)
     if not plan.fast:
         onboarding_ref = PromoteOnboardingRef(
             queued=len(plan.cold),

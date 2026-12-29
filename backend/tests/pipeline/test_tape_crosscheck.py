@@ -34,6 +34,8 @@ from pipeline.cron_run_log import build_run_payload
 from pipeline.ingest_thesis import NameResult
 from pipeline.tape_health import StaleTape
 from repositories import split_repo
+from securities.benchmarks import seed_benchmarks
+from tests.pipeline.test_missing_closes import _basket
 
 FIX = Path(__file__).resolve().parents[1] / "fixtures" / "massive" / "grouped"
 NOV18, NOV19, NOV20, NOV25, NOV26 = (date(2026, 11, d) for d in (18, 19, 20, 25, 26))
@@ -598,6 +600,7 @@ ARTIFACT_KEYS = {
     "carried_ok",
     "carried_error",
     "carried_unreadable",
+    "left",
     "duration_s",
 }
 
@@ -754,6 +757,7 @@ NIGHT = datetime(2026, 11, 21, 3, 30, tzinfo=timezone.utc)
 
 def test_a_DISAGREEMENT_survives_later_passes_and_leaves_once_the_stored_close_agrees(db):
     mara = _security(db, "MARA")
+    _basket(db, "T", [("MARA", mara)])
     _bar(db, mara, NOV20, "6.10", NIGHT)  # Massive.com 5.085
     walked = [_thesis(NameResult("MARA", mara, 0, 1, tape_edge=NOV25))]
     first = _run(_grouped(NOV20), walked, connect=connect)
@@ -786,6 +790,7 @@ def test_a_DISAGREEMENT_survives_later_passes_and_leaves_once_the_stored_close_a
 
 def test_a_RE_RUN_of_the_same_night_lists_a_finding_once_and_keeps_the_earlier_ones(db):
     mara, sndk = _security(db, "MARA"), _security(db, "SNDK")
+    _basket(db, "T", [("MARA", mara), ("SNDK", sndk)])
     _bar(db, mara, NOV20, "6.10", NIGHT)
     _bar(db, mara, NOV25, "9.99", NIGHT + timedelta(days=5))
     walked = [_thesis(NameResult("MARA", mara, 0, 1, tape_edge=NOV25))]
@@ -808,6 +813,7 @@ def test_a_RE_RUN_of_the_same_night_lists_a_finding_once_and_keeps_the_earlier_o
 
 def test_a_VENDOR_GAP_leaves_when_its_close_arrives_right_and_stays_when_it_arrives_wrong(db):
     mara, sndk = _security(db, "MARA"), _security(db, "SNDK")
+    _basket(db, "T", [("MARA", mara), ("SNDK", sndk)])
     walked = [
         _thesis(
             NameResult("MARA", mara, 0, 0, tape_edge=NOV19),
@@ -825,6 +831,7 @@ def test_a_VENDOR_GAP_leaves_when_its_close_arrives_right_and_stays_when_it_arri
 
 def test_a_STOPPED_TAPE_is_one_finding_under_its_first_night_until_that_close_is_stored(db):
     sndk = _security(db, "SNDK")
+    _basket(db, "T", [("SNDK", sndk)])
     _bar(db, sndk, NOV19, "94.395", NIGHT)
     stopped = [
         _thesis(
@@ -848,6 +855,32 @@ def test_a_STOPPED_TAPE_is_one_finding_under_its_first_night_until_that_close_is
     assert _open(resumed) == [("SNDK", "vendor_gap", NOV20)]
     _bar(db, sndk, NOV20, "79.24", NIGHT + timedelta(days=6))
     assert _run(_off(NOV26), connect=connect, payloads=docs).carried == ()
+
+
+def test_a_finding_closes_as_left_once_its_company_is_on_no_card(db):
+    """On a live card it stays; on an archived card or none it leaves for good. SPY is on no card and stays."""
+    kept, archived, gone = (_security(db, t) for t in ("ZQ01", "ZQ02", "ZQ03"))
+    spy = seed_benchmarks(db)["SPY"]
+    db.commit()
+    _basket(db, "live", [("ZQ01", kept)])
+    _basket(db, "old", [("ZQ02", archived)], archived=True)
+    found = tuple(
+        tc.OpenFinding(sid, t, t, 6.0, 5.0, 1000.0, 1.2, kind="disagree", session=NOV20, raw=5.0)
+        for t, sid in (("ZQ01", kept), ("ZQ02", archived), ("ZQ03", gone), ("SPY", spy))
+    )
+    for sid in (kept, archived, gone, spy):
+        _bar(db, sid, NOV20, "6.00", NIGHT)
+    docs = [_artifact(tc.TapeCrossCheck(carried=found, carried_ok=True), NOV20)]
+    out = _run(_off(NOV25), connect=connect, payloads=docs)
+    assert out.carried_error is None
+    assert sorted(f.ticker for f in out.carried) == ["SPY", "ZQ01"]
+    left = out.payload()["tape_crosscheck"]["left"]
+    assert [(r["ticker"], r["session"], r["why"]) for r in left] == [
+        ("ZQ02", "2026-11-20", "left_basket"),
+        ("ZQ03", "2026-11-20", "left_basket"),
+    ]
+    docs.insert(0, _artifact(out, NOV25))
+    assert {f.ticker for f in tc.open_findings(docs)} == {"SPY", "ZQ01"}
 
 
 def test_the_recheck_reads_the_as_traded_close_on_the_lists_scale_of_the_pass():

@@ -47,7 +47,7 @@ _STATE_LABELS: dict[tuple[str, SetBy | None], str] = {
 
 _WHAT: dict[FactType, str] = {"shares_outstanding": "share count", "cash_burn": "cash and burn"}
 _WHAT_WAITS: dict[FactType, str] = {
-    "shares_outstanding": "Market cap is not shown until a count is verified.",
+    "shares_outstanding": "Market cap is not shown until the steward checks it.",
     "cash_burn": "Runway is not shown until the steward checks it.",
 }
 

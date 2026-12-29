@@ -8,7 +8,8 @@
 #
 # Usage:
 #   scripts/deploy.sh --label <label> <service>... [--dry-run]
-#       services: frontend | backend | cron (one or more). backup -> build -> restart rule -> verify.
+#       services: frontend | backend | cron (one or more). backup -> build -> check again -> recreate ->
+#       restart rule -> verify.
 #       Naming backend also rebuilds cron from the same sha (the cron's image carries the nightly code, and
 #       /admin/status alarms "one image is stale" when the two shas differ), unless --backend-only or --hold-cron.
 #   scripts/deploy.sh --label <label> --backend-only backend [--dry-run]
@@ -43,6 +44,8 @@
 # editions lock is free (an editions job, the nightly page job or a hand `editions.run cut`, dies with the cron)
 # and no vendor share sweep (`pipeline.vendor_share_check`, weekly, about 6 hours, no retry until the next week) is
 # in the cron container's process list: the sweep takes no lock and records no run, so its process is the one sign.
+# The two locks and the sweep are checked AGAIN just before the containers are recreated, after the backup and the
+# build: a refusal there is exit 3 too, with every container as it was (the backup and the built images stay).
 #
 # Verifies: the backend is healthy; :8080/api/health answers 200 (the /api PROXY); ALPHADECK_IMAGE_SHA
 # in each rebuilt backend/cron container equals the sha built (with --env-only: is unchanged from before the
@@ -50,7 +53,7 @@
 # boot lines (with --hold-cron: stayed stopped); /admin/status reads, with no new cron.alarms line and no
 # quiet -> loud cron.status.
 #
-# Exit: 0 deployed + verified (or a clean dry-run) · 2 usage · 3 refused (nothing changed) ·
+# Exit: 0 deployed + verified (or a clean dry-run) · 2 usage · 3 refused (no container changed) ·
 #       4 a step failed · 5 deployed but a verification failed. On 4/5: the stack-recovery skill.
 # Knobs: DEPLOY_WAIT_S (default 240) bounds each readiness poll; DEPLOY_POLL_S (default 5) is its interval;
 #        DEPLOY_RETRY_S (default 1) is the pause before the one retry of a local read at the same address.
@@ -101,8 +104,8 @@ STATUS_PY="import json,sys; d=json.load(sys.stdin); c=d.get('cron') or {}; u=d.g
 # Is an advisory lock held in the pass-lock namespace (pipeline/run_lock.py)? $1 names the lock id constant:
 # LOCK_ID_CALL_OF_RECORD (a daily pass, an Admin "Run daily now", or a backfill) or LOCK_ID_EDITIONS (the nightly
 # editions page job, or a hand `editions.run cut`: both take it through acquire_editions_lock). A READ of
-# pg_locks, never pipeline.run_lock.probe_pass_lock: that one TAKES the lock for an instant and could make a pass
-# starting in that instant refuse itself. Prints `free` or `held: <who>`.
+# pg_locks that never takes the lock, so it cannot make a pass starting in that instant refuse itself. Prints
+# `free` or `held: <who>`.
 lock_py() {
   printf '%s' "from db.session import connect; from pipeline.run_lock import LOCK_NAMESPACE as k1, LOCK_ID_$1 as k2, describe_holder; c=connect(); n=c.execute('SELECT count(*) AS n FROM pg_locks WHERE locktype = %s AND granted AND classid = %s AND objid = %s AND objsubid = 2 AND database = (SELECT oid FROM pg_database WHERE datname = current_database())', ('advisory', k1, k2)).fetchone()['n']; print(('held: ' + (describe_holder(c, lock_id=k2) or 'an unnamed session')) if n else 'free'); c.close()"
 }
@@ -337,6 +340,73 @@ read_sweep() {
   esac
 }
 
+# The checks that find work a recreate would break: the call-of-record lock, and when the cron is recreated the
+# editions lock and the vendor share sweep. Run before anything changes and again just before the containers are
+# recreated, because the backup and the build between them take minutes. Each failure is one refuse().
+check_busy() {
+  local lock
+  if lock="$(docker exec "$BACKEND_C" python -c "$LOCK_PY" 2>&1)"; then
+    lock="${lock//$'\r'/}"
+    lock="${lock##*$'\n'}"
+    case "$lock" in
+      free)   ok "the call-of-record lock is free" ;;
+      held:*) refuse "the call-of-record lock is ${lock} — a daily pass or a backfill is writing calls; wait for it to finish" ;;
+      *)      refuse "the call-of-record lock read gave '${lock}' — a running pass cannot be ruled out" ;;
+    esac
+  else
+    refuse "cannot read the call-of-record lock (${lock##*$'\n'}) — a running pass or backfill cannot be ruled out"
+  fi
+  if [ "$RECREATES_CRON" -eq 1 ]; then
+    # Read like the call-of-record lock: both editions jobs (the nightly page job, `editions.run cut`) take
+    # LOCK_ID_EDITIONS, and recreating the cron container kills whichever is running in it.
+    if lock="$(docker exec "$BACKEND_C" python -c "$EDITIONS_LOCK_PY" 2>&1)"; then
+      lock="${lock//$'\r'/}"
+      lock="${lock##*$'\n'}"
+      case "$lock" in
+        free)   ok "the editions lock is free" ;;
+        held:*) refuse "the editions lock is ${lock} — an editions job (the nightly page job or a hand editions cut) is running, and recreating the cron would kill it; wait for it to finish" ;;
+        *)      refuse "the editions lock read gave '${lock}' — a running editions job cannot be ruled out" ;;
+      esac
+    else
+      refuse "cannot read the editions lock (${lock##*$'\n'}) — a running editions job cannot be ruled out, and recreating the cron would kill it"
+    fi
+    read_sweep
+    case "$SWEEP" in
+      none:*)  ok "no vendor share sweep is running (${SWEEP#none: })" ;;
+      running) refuse "the weekly vendor share sweep (pipeline.vendor_share_check) is running in $CRON_C — recreating the cron would kill it, and it has no retry until next week; wait for it to finish (a full sweep takes about 6 hours), or leave the cron alone: --backend-only backend, or frontend by itself" ;;
+      *)       refuse "cannot tell whether the vendor share sweep is running (${SWEEP#unknown: }) — a running sweep cannot be ruled out, and recreating the cron would kill it" ;;
+    esac
+  fi
+}
+
+# check_busy again, just before a recreate: any refusal stops here, with every container as it was.
+recheck_busy() {
+  local kept="$1"
+  if [ "$RECREATES_CRON" -eq 1 ]; then
+    say "the two locks and the share sweep again, just before the recreate"
+  else
+    say "the call-of-record lock again, just before the recreate"
+  fi
+  if [ "$DRY_RUN" -eq 1 ]; then
+    print_busy_reads
+    return 0
+  fi
+  REFUSED=0
+  check_busy
+  if [ "$REFUSED" -gt 0 ]; then
+    echo "FAIL: refused — $REFUSED check(s) failed just before the recreate (the REFUSE: lines above); no container was changed${kept}. Run the same deploy again once they clear" >&2
+    exit 3
+  fi
+}
+
+print_busy_reads() { # the dry-run lines of check_busy
+  echo "    would read: docker exec $BACKEND_C python -c <pg_locks read> — refuse if the call-of-record lock is held (pipeline/run_lock.py)"
+  if [ "$RECREATES_CRON" -eq 1 ]; then
+    echo "    would read: docker exec $BACKEND_C python -c <pg_locks read> — refuse if the editions lock is held (LOCK_ID_EDITIONS: the nightly editions job or a hand editions cut; recreating the cron kills it)"
+    echo "    would read: docker inspect --format '{{.State.Status}}' $CRON_C, then docker top $CRON_C -eo pid,args — refuse if the vendor share sweep is running (pipeline.vendor_share_check; recreating the cron kills it)"
+  fi
+}
+
 # --- args --------------------------------------------------------------------------------------------
 LABEL=""
 ENV_ONLY=0
@@ -498,11 +568,7 @@ ENV_SHA_BEFORE=""
 if [ "$DRY_RUN" -eq 1 ]; then
   say "stack checks — a dry-run touches no stack; the real run makes these READS before it changes anything:"
   echo "    would read: curl -fsS -g --connect-timeout 5 --max-time 60 $ADMIN_URLS $OPS_NOTE ($TRY_NOTE; refuse only if every address fails) | docker exec -i $BACKEND_C python -c <parse> — refuse if a pass is running (cron.status running, or unfinished_run running inside its timeout)"
-  echo "    would read: docker exec $BACKEND_C python -c <pg_locks read> — refuse if the call-of-record lock is held (pipeline/run_lock.py)"
-  if [ "$RECREATES_CRON" -eq 1 ]; then
-    echo "    would read: docker exec $BACKEND_C python -c <pg_locks read> — refuse if the editions lock is held (LOCK_ID_EDITIONS: the nightly editions job or a hand editions cut; recreating the cron kills it)"
-    echo "    would read: docker inspect --format '{{.State.Status}}' $CRON_C, then docker top $CRON_C -eo pid,args — refuse if the vendor share sweep is running (pipeline.vendor_share_check; recreating the cron kills it)"
-  fi
+  print_busy_reads
   if [ "$HOLD_CRON" -eq 1 ]; then
     echo "    would read: docker inspect --format '{{.State.Status}}' $CRON_C — refuse unless it is stopped (--hold-cron)"
   fi
@@ -522,38 +588,7 @@ else
   else
     refuse "cannot read cron.status from $S_WHERE ($S_ERR) — a running pass cannot be ruled out. If the backend is down this is a recovery, not a deploy: $RECOVERY"
   fi
-  if lock="$(docker exec "$BACKEND_C" python -c "$LOCK_PY" 2>&1)"; then
-    lock="${lock//$'\r'/}"
-    lock="${lock##*$'\n'}"
-    case "$lock" in
-      free)   ok "the call-of-record lock is free" ;;
-      held:*) refuse "the call-of-record lock is ${lock} — a daily pass or a backfill is writing calls; wait for it to finish" ;;
-      *)      refuse "the call-of-record lock read gave '${lock}' — a running pass cannot be ruled out" ;;
-    esac
-  else
-    refuse "cannot read the call-of-record lock (${lock##*$'\n'}) — a running pass or backfill cannot be ruled out"
-  fi
-  if [ "$RECREATES_CRON" -eq 1 ]; then
-    # Read like the call-of-record lock: both editions jobs (the nightly page job, `editions.run cut`) take
-    # LOCK_ID_EDITIONS, and recreating the cron container kills whichever is running in it.
-    if lock="$(docker exec "$BACKEND_C" python -c "$EDITIONS_LOCK_PY" 2>&1)"; then
-      lock="${lock//$'\r'/}"
-      lock="${lock##*$'\n'}"
-      case "$lock" in
-        free)   ok "the editions lock is free" ;;
-        held:*) refuse "the editions lock is ${lock} — an editions job (the nightly page job or a hand editions cut) is running, and recreating the cron would kill it; wait for it to finish" ;;
-        *)      refuse "the editions lock read gave '${lock}' — a running editions job cannot be ruled out" ;;
-      esac
-    else
-      refuse "cannot read the editions lock (${lock##*$'\n'}) — a running editions job cannot be ruled out, and recreating the cron would kill it"
-    fi
-    read_sweep
-    case "$SWEEP" in
-      none:*)  ok "no vendor share sweep is running (${SWEEP#none: })" ;;
-      running) refuse "the weekly vendor share sweep (pipeline.vendor_share_check) is running in $CRON_C — recreating the cron would kill it, and it has no retry until next week; wait for it to finish (a full sweep takes about 6 hours), or leave the cron alone: --backend-only backend, or frontend by itself" ;;
-      *)       refuse "cannot tell whether the vendor share sweep is running (${SWEEP#unknown: }) — a running sweep cannot be ruled out, and recreating the cron would kill it" ;;
-    esac
-  fi
+  check_busy
   if [ "$HOLD_CRON" -eq 1 ]; then
     cron_up || true
     case "$LAST" in
@@ -582,20 +617,30 @@ else
 fi
 
 if [ "$ENV_ONLY" -eq 1 ]; then
-  say "recreate $ENV_SVC with its new env (no build: it keeps its image)"
   if [ "$DRY_RUN" -eq 0 ]; then
     ENV_SHA_BEFORE="$(image_sha "alphadeck-$ENV_SVC-1")"
   fi
+  recheck_busy ""
+  say "recreate $ENV_SVC with its new env (no build: it keeps its image)"
   run docker compose "${PROD[@]}" up -d --no-deps --no-build "$ENV_SVC" \
     || step_fail "the $ENV_SVC recreate failed"
 else
   say "build ${SERVICES[*]} at ${SHA:0:12} (GIT_SHA from git rev-parse HEAD)"
   if [ "$DRY_RUN" -eq 1 ]; then
-    echo "    would run: GIT_SHA=$SHA docker compose ${PROD[*]} up -d --build --no-deps ${SERVICES[*]}"
+    echo "    would run: GIT_SHA=$SHA docker compose ${PROD[*]} build ${SERVICES[*]}"
   else
-    echo "+ GIT_SHA=$SHA docker compose ${PROD[*]} up -d --build --no-deps ${SERVICES[*]}"
-    GIT_SHA="$SHA" docker compose "${PROD[@]}" up -d --build --no-deps "${SERVICES[@]}" \
-      || step_fail "the rebuild failed (docker compose up --build)"
+    echo "+ GIT_SHA=$SHA docker compose ${PROD[*]} build ${SERVICES[*]}"
+    GIT_SHA="$SHA" docker compose "${PROD[@]}" build "${SERVICES[@]}" \
+      || step_fail "the image build failed (docker compose build); no container was changed"
+  fi
+  recheck_busy " (the backup was taken and the new images are built, but nothing runs them yet)"
+  say "recreate ${SERVICES[*]} on the images just built"
+  if [ "$DRY_RUN" -eq 1 ]; then
+    echo "    would run: GIT_SHA=$SHA docker compose ${PROD[*]} up -d --no-deps --no-build ${SERVICES[*]}"
+  else
+    echo "+ GIT_SHA=$SHA docker compose ${PROD[*]} up -d --no-deps --no-build ${SERVICES[*]}"
+    GIT_SHA="$SHA" docker compose "${PROD[@]}" up -d --no-deps --no-build "${SERVICES[@]}" \
+      || step_fail "the recreate failed (docker compose up)"
   fi
 fi
 

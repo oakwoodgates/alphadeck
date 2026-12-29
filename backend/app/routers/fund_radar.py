@@ -20,6 +20,7 @@ from app import workspace_caps
 from app.auth import CurrentUser, require_user
 from app.deps import get_conn, get_thesis_or_404, get_workspace
 from app.errors import fail
+from app.routers.radar import clear_exclusion
 from app.routers.workbench import start_member_load
 from app.schemas_api import (
     FundAttachOut,
@@ -517,6 +518,7 @@ def fund_attach(
     ETFs, a model draft, signed off and no conviction, and the card is re-written whole from the stored copy, so
     nothing it carries (context roles, catalysts, kill criteria...) is wiped. The write goes through the card's
     fixed-link rules (``silent_conflicts`` / ``fund_conflicts``), so a fund can never land outside ETFs.
+    An exclusion of the fund on this card is cleared.
     Idempotent: already in ETFs returns ``already`` and writes nothing, and starts nothing. A fund it ADDS has its
     data load started after the commit like any new name (``start_member_load``, V2 W7b): the fast-lane job
     (``ingest``) or the onboarding queue (``onboarding``), bounded by the global ingest cap and, for a plain user,
@@ -569,6 +571,7 @@ def fund_attach(
         company_ids_after={m.security_id for m in updated.basket if m.security_id},
     )
     thesis_repo.upsert(conn, updated)
+    clear_exclusion(conn, thesis, sec.security_id, workspace=workspace)
     conn.commit()
     ingest, onboarding = start_member_load(conn, user, thesis.id, {sec.security_id})
     return FundAttachOut(

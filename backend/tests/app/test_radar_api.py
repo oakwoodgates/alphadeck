@@ -9,7 +9,7 @@ from datetime import date, timedelta
 
 from db.session import DEFAULT_TENANT_ID
 from domain.scopes import WORKSPACE_ANY
-from domain.thesis import Thesis
+from domain.thesis import ExcludedName, Thesis
 from radar import repo
 from repositories import candidate_repo, thesis_repo
 
@@ -159,6 +159,29 @@ def test_attach_is_operator_set_idempotent_and_reversible(client, db, pinned_tod
     assert "SPAC DA" in studio_after["candidates"][0]["badges"]
     # detach again: idempotent no-op
     assert client.post("/radar/spac/detach", json=payload).json()["removed"] is False
+
+
+def test_attaching_an_excluded_name_clears_its_exclusion_only(client, db, pinned_today):
+    sid = _master(db, "0000002233", "ZZQS", "Blank Checks")
+    other = _master(db, "0000002234", "ZZQT", "Blank Checks")
+    t = _thesis(db)
+    thesis_repo.set_exclusions(
+        db,
+        t.id,
+        [
+            ExcludedName(security_id=sid, ticker="ZZQS", reason="not yet"),
+            ExcludedName(security_id=other, ticker="ZZQT", reason="never"),
+        ],
+        tenant_id=DEFAULT_TENANT_ID,
+    )
+    db.commit()
+    payload = {"thesis_id": str(t.id), "cik": "0000002233"}
+    assert client.post("/radar/spac/attach", json=payload).json()["added"] is True
+    loaded = thesis_repo.get(db, t.id, workspace=WORKSPACE_ANY)
+    assert [m.security_id for m in loaded.basket] == [sid]
+    assert [(e.security_id, e.reason) for e in loaded.exclusions] == [(other, "never")]
+    cand = candidate_repo.get_candidate_by_security(db, t.id, sid, DEFAULT_TENANT_ID)
+    assert cand is not None and cand.state == "voting"
 
 
 def test_attach_rejects_unknown_cik_and_unlisted(client, db):
