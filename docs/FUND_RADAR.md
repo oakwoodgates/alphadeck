@@ -140,7 +140,8 @@ Bodies: `backend/openapi.json`.
   (`instrument_kind='etf'`), else 404 with nothing written; a steward's attach resolves the symbol through
   `fund_radar._resolve_fund`, which may create the master row and refuses anyone else. Attach builds the ETFs member
   and rewrites the card under the fixed-link rules (`silent_conflicts`, `fund_conflicts`), so a fund never lands
-  outside ETFs; a conflict is a 422 with nothing written. A fund already there answers `already`. After the commit
+  outside ETFs; a conflict is a 422 with nothing written. It clears the fund's exclusion on that card, as
+  the SPAC attach does (`radar.clear_exclusion`). A fund already there answers `already`. After the commit
   it starts the fund's data load as a Build Studio add does (`start_member_load`,
   [PLATFORM_VALUES](PLATFORM_VALUES.md)). Detach removes only that fund's ETFs row.
 

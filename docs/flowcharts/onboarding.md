@@ -72,7 +72,7 @@ What happens between a write that adds companies to a card and those companies h
 | Cold | A queued, in-progress or failed row, or no row and no other live card holds the name | Queued; counts toward the fast-lane limit | `PLAN` |
 | Fast lane | No cold name, or at most the limit of cold names and outside the nightly window | Background ingest now, else wait for the job | `PLAN` |
 | Global ingest cap | Fewer running ingest jobs than the cap, or this card already has one | Kick or merge, else wait for the job | `LANE` |
-| Allowance | A plain user has one `price_pull` unit left per new name | Units taken and the job kicked, else none taken and wait | `LANE` |
+| Allowance | A plain user has one `price_pull` unit left per new name | Units taken and the job kicked, else none taken and wait; units come back if the job does not start | `LANE` |
 | May it run | Outside the window, no other batch, no pass holding the call-of-record lock, and that lock readable | Run, else refused with one line | `GUARD` |
 | Batch bounds | Names this run, wall time, names attempted today | Stop between names or legs; the rest resume next run | `WORK` |
 | Done | Form 4, 8-K and 13D/G legs all succeeded | done; else re-queued, failed after the attempts | `FINISH` |

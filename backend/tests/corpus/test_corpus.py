@@ -553,6 +553,30 @@ def test_daily_counts_each_day_of_the_window(monkeypatch: pytest.MonkeyPatch) ->
     assert len(result.errors) == 1 and result.errors[0].startswith("2026-03-03")
 
 
+def test_daily_counts_unlisted_filers_and_the_names_max_names_cut(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    ciks = [f"000999000{i}" for i in range(5)]
+    asked: list[str] = []
+
+    def _extract(client: Any, cik: str, **kw: Any) -> Any:
+        asked.append(cik)
+        raise CacheMiss("not cached")
+
+    monkeypatch.setattr(corpus_cli, "_collect_daily_ciks", lambda *a, **kw: ciks)
+    monkeypatch.setattr(
+        corpus_cli.master, "ids_for_ciks", lambda conn, c, **kw: {x: uuid4() for x in ciks[1:]}
+    )
+    monkeypatch.setattr(corpus_cli, "extract_profile_for_cik", _extract)
+    result = corpus_cli.run_corpus_ingest(
+        _Conn([]), mode="daily", max_names=3, edgar_client=EdgarClient(allow_live=False)
+    )
+    assert asked == ciks[1:4]  # what is selected does not change
+    assert (result.ciks_not_listed, result.names_cut) == (1, 1)
+    assert "1 filers with no company-list entry · 1 names cut by --max-names" in result.summary
+    assert result.errors == []  # neither is an error: the exit code stays 0
+
+
 @pytest.mark.parametrize("blobs,lost", [([], 3), ([b"", b"x", b""], 2), ([b"x"] * 3, 0)])
 def test_embed_only_counts_the_chunks_left_without_a_vector(
     monkeypatch: pytest.MonkeyPatch,

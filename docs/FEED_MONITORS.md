@@ -161,11 +161,12 @@ With no key, `ALPHADECK_TAPE_CROSSCHECK=false`, a session Massive.com has not se
 block carries the status, the line says the check is off or the night was not checked, and nothing is judged. The switch
 turns off the check, not the file, which is still read while the price fill is on. The check never writes the tape; the
 price leg's fill does, from the same grouped day ([INGEST](INGEST.md)). One quiet line gives the count per class,
-leaving out a class with none. Admin shows it with the newest judged pass's findings and the earlier ones still open
+leaving out a class with none. Admin shows it with the newest finished live pass's findings and the earlier ones still open
 ([ADMIN](ADMIN.md), "Record freshness").
 
 A `disagree`, a `vendor_gap` or a stopped tape that traded stays open until our stored close for the night it was
-found agrees with the Massive.com close read that night. Every live pass, one with no grouped day included, re-checks
+found agrees with the Massive.com close read that night, or until its company is on no card (SPY and IWM, priced on no
+card, stay followed): the run record then lists it under `tape_crosscheck.left`. Every live pass, one with no grouped day included, re-checks
 the open findings and writes the ones still true to the artifact's `tape_crosscheck.carried`, the next pass's list
 (`open_findings`, `recheck`). The re-check makes no Massive.com request:
 
@@ -303,7 +304,7 @@ issues is the block on Overview, Cron health ([ADMIN](ADMIN.md), "Cron health");
 | A Slack message that was due did not go, or went without part of itself (an Armed push, a digest or one of its lines, a health or crash page, a SPAC, edition or repeated-failure line, or every workspace's messages) | Issues, Last 7 days (the issue log), by message kind and reason |
 | The failure alert itself was not delivered | Issues, Last 7 days, for seven days, with why |
 | A step is off or refused; the newest dump on disk; step files with no scheduler | Issues, Facts (records, not issues) |
-| The tape cross-check found a disagreement, a missing close or a stopped tape that traded; or could not run | Overview, Record freshness, until the stored close for that night agrees; a check that could not run, until the next pass |
+| The tape cross-check found a disagreement, a missing close or a stopped tape that traded; or could not run | Overview, Record freshness, until the stored close for that night agrees or the company is on no card; a check that could not run, until the next pass |
 | An automatic adoption of a renamed company's new symbol failed, or the whole step did | Prices & splits, Price feed repairs, until the next finished pass |
 | Massive.com's word on an open stopped tape | The row itself, on Overview or in Price feed repairs, once read |
 

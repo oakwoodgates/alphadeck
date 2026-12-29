@@ -232,12 +232,19 @@ def test_the_frontend_form_limits_mirror_the_backend():
     import re
     from pathlib import Path
 
+    from app.routers.build_studio import BlueprintRequest, CommitBlueprintRequest
     from domain import text_types as tt
 
     src = (
         Path(__file__).resolve().parents[3] / "frontend" / "src" / "api" / "limits.ts"
     ).read_text(encoding="utf-8")
     fe = {k: int(v) for k, v in re.findall(r"^\s*(\w+): (\d+),", src, re.MULTILINE)}
+
+    def most(model: type, name: str) -> int:
+        return next(
+            m.max_length for m in model.model_fields[name].metadata if hasattr(m, "max_length")
+        )
+
     assert fe == {
         "line": tt.LINE_MAX,
         "prose": tt.PROSE_MAX,
@@ -248,4 +255,10 @@ def test_the_frontend_form_limits_mirror_the_backend():
         "passwordMax": tt.PASSWORD_MAX,
         "search": tt.SEARCH_Q_MAX,
         "decisionNoteMin": tt.DECISION_NOTE_MIN,
+        # ``BLUEPRINT_LIMITS``: what the Blueprint draft and its save take
+        "draftTickers": most(BlueprintRequest, "anchor_tickers"),
+        "draftEtfs": most(BlueprintRequest, "anchor_etfs"),
+        "draftSeedTerms": most(BlueprintRequest, "seed_terms"),
+        "saveTickers": most(CommitBlueprintRequest, "anchor_tickers"),
+        "saveEtfs": most(CommitBlueprintRequest, "anchor_etfs"),
     }

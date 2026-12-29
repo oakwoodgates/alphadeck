@@ -1,5 +1,6 @@
 """With Yahoo as the session source (the default), a run of nights stores, flags and says exactly what it did before
-the session source could be chosen: ``golden/yahoo_source_nights.json`` was written by the code of that time.
+the session source could be chosen, as ``golden/yahoo_source_nights.json`` records, but for a bar whose close is
+outside its range (the two split companies'): its open, high and low are blank and it is a skip row.
 
 Real settings, price legs, monitors and writers on the test database; every company and price is made up. Ids are
 written as tickers and stamps as version numbers. Regenerate only for an intended change to the default path:
@@ -203,6 +204,8 @@ def _pass(db, monkeypatch, tid, session, docs, faults=None) -> dict:
     )
     again = mr.reread_run(reread, walked and results, bench, cross)
     blocks = {**missing.payload(), **cross.payload(), **again.payload()}
+    # newer than the golden file: the findings whose company left every card, none here
+    assert blocks["tape_crosscheck"].pop("left") == []
     docs.insert(0, {"status": "finished", "mode": "live", **blocks})
     keep = ("price_bars", "price_fill", "price_split", "price_reread", "leg_errors", "error")
     names = {

@@ -13,7 +13,7 @@ import json
 import logging
 import math
 import re
-from collections.abc import Collection, Mapping
+from collections.abc import Callable, Collection, Mapping
 from dataclasses import dataclass, field, replace
 from datetime import date, datetime, timezone
 from decimal import Decimal
@@ -308,13 +308,15 @@ def ingest_bars_for_security(
     now: datetime | None = None,
     gap_source: GapSource | None = None,
     settle: Settle | None = None,
+    on_refused: Callable[[tuple[date, ...]], None] | None = None,
+    on_ranges: Callable[[tuple[RefusedRange, ...]], None] | None = None,
 ) -> BarsResult:
     """Ingest a security's EOD bars; idempotent, and the caller commits. A ticker-less security
     contributes nothing.
 
-    ``now`` (aware; default UTC wall clock) is the settle guard's clock and the held-revert pull
-    date. Only a real re-fetch (``force_refresh`` with ``allow_live``) may start, confirm or clear a
-    hold. ``gap_source`` ``None`` means no fill; ``settle``: ``session_plan.settle_traded``."""
+    ``now`` (aware) is the settle guard's clock and the held-revert pull date. Only a real re-fetch may
+    start, confirm or clear a hold. ``gap_source`` ``None``: no fill. ``on_refused`` and ``on_ranges``
+    hear of a refusal before the leg can fail."""
     if not sec.ticker:
         return BarsResult(0, 0)
     now = now or datetime.now(timezone.utc)
@@ -332,6 +334,11 @@ def ingest_bars_for_security(
         allow_live=allow_live,
         force_refresh=force_refresh,
     )
+    refused = refused_sessions(pulled, now=now)
+    if on_refused is not None:
+        on_refused(refused)
+    if on_ranges is not None:  # Yahoo's; called again with all of them before the first write
+        on_ranges(refused_ranges(pulled, (), now=now))
     fresh, withheld = withhold_unsettled(pulled, now=now)
     # a bar dated a day with no session (a weekend, an NYSE closure) is never a close: dropped
     # before every write path, counted, never stored (``settle.withhold_closed_days``)
@@ -455,6 +462,11 @@ def ingest_bars_for_security(
         tenant_id=tenant_id,
         moved=moves.unlisted > 0,
     )
+    ranges = refused_ranges(
+        pulled, [*fill.fills, *([newer] if newer is not None else [])], now=now, kept=protected
+    )
+    if on_ranges is not None:
+        on_ranges(ranges)
 
     # the all-or-nothing gate for a guarded split's pre-split writes (``split_guard``)
     guarded = (
@@ -565,10 +577,8 @@ def ingest_bars_for_security(
         split_provenance=guarded.provenance if guarded and stamp is not None else None,
         scale_unread=scale_unread,
         fill_unreadable=fill.unreadable,
-        refused_closes=refused_sessions(pulled, now=now),
-        refused_ranges=refused_ranges(
-            pulled, [*fill.fills, *([newer] if newer is not None else [])], now=now, kept=protected
-        ),
+        refused_closes=refused,
+        refused_ranges=ranges,
         protected_unlisted=moves.unlisted,
         protected_unclear=moves.unclear,
         protected_revised=moves.revised,

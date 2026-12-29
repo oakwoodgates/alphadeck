@@ -1473,6 +1473,33 @@ def test_a_saved_run_load_counts_every_row_it_leaves_out(env, draft_runs_dir, fm
     assert not [c for c in studio["candidates"] if c["state"] == "unresolved"]
 
 
+def test_a_v1_row_the_model_never_judged_loads_as_unscreened(env, draft_runs_dir):
+    db = env["db"]
+    tid = _commit_sample_card(env)
+    judged = {"ZZQB": ("Makes widgets.", False), "ZZQC": ("", True), "ZZQD": ("  ", False)}
+    rows = [
+        {
+            "security_id": str(_security(db, t, cik=f"000999001{i}", name=f"Example {t} Inc")),
+            "ticker": t,
+            "name": f"Example {t} Inc",
+            "matched_terms": ["psilocybin"],
+            "discovery_source": "edgar",
+            "prose": prose,
+            "off_thesis": off,
+        }
+        for i, (t, (prose, off)) in enumerate(judged.items())
+    ]
+    run_dir = draft_runs_dir / str(tid)
+    run_dir.mkdir(parents=True, exist_ok=True)
+    payload = {"term_set": [], "draft": {"placements": rows}}
+    (run_dir / "20260101T120000Z-v1.json").write_text(json.dumps(payload), encoding="utf-8")
+    r = env["a"].post(f"/build/theses/{tid}/runs/20260101T120000Z-v1/load", json={})
+    assert r.status_code == 200 and r.json()["loaded_count"] == 3, r.text
+    studio = env["a"].get(f"/build/theses/{tid}/studio").json()
+    loaded = {c["ticker"]: c["grounded"] for c in studio["candidates"] if c["ticker"] in judged}
+    assert loaded == {"ZZQB": True, "ZZQC": True, "ZZQD": False}
+
+
 @pytest.mark.parametrize("mode", ["single_card", "playbook"])
 def test_a_link_named_for_a_built_in_one_is_left_out_and_counted(env, ops_issue_sink, mode):
     """The steward's log gets the counts, never the workspace, the label or the terms; a blank label is silent."""

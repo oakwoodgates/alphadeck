@@ -495,6 +495,7 @@ class MultiNetRunReport(DomainModel):
     efts_unbound_count: int = 0  # full-text-search filers
     spac_unbound_count: int = 0  # SPAC radar matches
     fund_unbound_count: int = 0  # fund radar tickers
+    fund_no_symbol_count: int = 0  # fund radar launches that match the terms and have no symbol yet
     corpus_no_id_count: int = 0  # business-text hits that carried no company id
     etf_nameless_count: int = 0  # unresolved fund holdings with no name to show
     # attached ETFs whose holdings were not read, or were read from a filing that may not be the latest,
@@ -528,6 +529,8 @@ class MultiNetRunReport(DomainModel):
     # names sent to the grounding model (at most ``_MAX_GROUND_CANDIDATES``): fewer grounded than attempted means a
     # batch failed or a row was skipped, and those names carry ``grounded: false`` (never shown as screened, #9)
     grounding_attempted: int = 0
+    # names that qualified for the grounding model and fell past its limit: kept in their tier, never screened
+    grounding_skipped_count: int = 0
     # names screened without their stored business text, because the read of it failed: the model saw only what
     # the search quoted, and no purity could be estimated
     business_text_unread: int = 0
@@ -857,15 +860,22 @@ def _run_etf_net(
                 unread.append(f"{sec.ticker}: no fund series found for the ticker")
                 continue
             undated: SkipTally[Skip] = SkipTally()
+            dropped: list[str] = []  # listed filings with no accession or trust link
             ref = nport.latest_nport_accession(
                 edgar,
                 ident.series_id,
                 skips=undated.reporter(security_id=etf_sid, ticker=sec.ticker),
+                dropped=dropped,
+            )
+            no_link = (
+                f"{len(dropped)} listed N-PORT filing{'' if len(dropped) == 1 else 's'} had no "
+                "accession number or trust link"
             )
             if ref is None:
                 unread.append(
                     f"{sec.ticker}: no N-PORT holdings filing "
                     + ("with a readable date" if len(undated) else "found")
+                    + (f" ({no_link})" if dropped else "")
                 )
                 continue
             xml = nport.fetch_nport(edgar, ref.trust_cik, ref.accession)
@@ -909,10 +919,15 @@ def _run_etf_net(
             )
             unread.append(f"{sec.ticker}: the holdings could not be read")
             continue
+        doubts: list[str] = []  # one line per fund: the report counts the lines as funds
         if len(undated):
             accs = ", ".join(s.accession for s in undated)
+            doubts.append(f"the filing date of N-PORT {accs} could not be read")
+        if dropped:
+            doubts.append(no_link)
+        if doubts:
             unread.append(
-                f"{sec.ticker}: the filing date of N-PORT {accs} could not be read, so the holdings "
+                f"{sec.ticker}: {' and '.join(doubts)}, so the holdings "
                 f"filed {ref.filed.isoformat()} were used and may be older"
             )
 
@@ -1060,6 +1075,7 @@ def _run_radar_nets(
 
                 matched_tickers: dict[str, tuple[list[str], list[str], str]] = {}
                 view_by_ticker: dict[str, fund_repo.SeriesView] = {}
+                no_symbol: set[str] = set()  # by series: one launch can be in several filings
                 for v in views:
                     if v.private_to_public:
                         continue  # quiet: an old fund going public, not a launch
@@ -1067,6 +1083,8 @@ def _run_radar_nets(
                     if not sig_hit and not brd_hit:
                         continue  # quiet: the fund's name matches none of the card's terms
                     tkrs = sym_by_series.get(v.series_id or "", [])
+                    if not tkrs:
+                        no_symbol.add(v.series_key)
                     for tkr in tkrs:
                         matched_tickers.setdefault(
                             tkr, (list(sig_hit), list(brd_hit), v.source_ref)
@@ -1094,6 +1112,7 @@ def _run_radar_nets(
                     )
             if report is not None:
                 report.fund_unbound_count += len(unbound_funds)
+                report.fund_no_symbol_count += len(no_symbol)
             for tkr, sid in tkr_ids.items():
                 sig_hit, brd_hit, sref = matched_tickers[tkr]
                 fund_hits += 1
@@ -1871,6 +1890,7 @@ def run_multinet_discovery(
         )
     )
     to_ground = ground_candidates_pool[:_MAX_GROUND_CANDIDATES]
+    report.grounding_skipped_count = len(ground_candidates_pool) - len(to_ground)
     to_ground_sids = [acc.security_id for _, acc, _ in to_ground]
     report.tier1_count = sum(1 for tier, _, _ in tiered if tier == 1)
     report.tier2_count = sum(1 for tier, _, _ in tiered if tier == 2)

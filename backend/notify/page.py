@@ -42,14 +42,16 @@ EXIT_UNREACHED = 4  # no answer from Slack
 class RunFailurePage(HealthEvent):
     """A health page whose news is one failure the shell observed, not a pass's counts. A
     ``HealthEvent`` subclass so it rides ``Notifier.notify_health``; ``label`` ignores the inherited
-    counts. ``asof`` may be ``None`` when the shell's date did not parse."""
+    counts. ``asof`` may be ``None`` when the shell's date did not parse. ``not_run``: the pass never
+    started, so the line does not say it failed."""
 
     reason: str = _DEFAULT_REASON
+    not_run: bool = False
 
     @property
     def label(self) -> str:
         night = self.asof.isoformat() if self.asof else "(asof unknown)"
-        return f"cron {night}: FAILED — {self.reason}"
+        return f"cron {night}: {'DID NOT RUN' if self.not_run else 'FAILED'} — {self.reason}"
 
 
 def _clean(reason: str | None) -> str:
@@ -66,7 +68,9 @@ def _parse_asof(raw: str | None) -> date | None:
         return None  # quiet: the page says the night is unknown
 
 
-def failure_event(asof: date | None, reason: str | None) -> RunFailurePage:
+def failure_event(
+    asof: date | None, reason: str | None, *, not_run: bool = False
+) -> RunFailurePage:
     """The page for one failure, zero counts (see ``RunFailurePage``)."""
     return RunFailurePage(
         asof=asof,  # None is allowed here (the field is typed ``date``); ``label`` handles it
@@ -77,6 +81,7 @@ def failure_event(asof: date | None, reason: str | None) -> RunFailurePage:
         edgar_fetches=0,
         frozen=False,
         reason=_clean(reason),
+        not_run=not_run,
     )
 
 
@@ -115,12 +120,18 @@ def _fallback_post(text: str) -> int:
         return EXIT_REFUSED if isinstance(exc, urllib.error.HTTPError) else EXIT_UNREACHED
 
 
-def send_page(asof: date | None, reason: str | None, *, notifier: Notifier | None = None) -> int:
+def send_page(
+    asof: date | None,
+    reason: str | None,
+    *,
+    not_run: bool = False,
+    notifier: Notifier | None = None,
+) -> int:
     """Deliver one failure page and return the exit code that says whether it went. When the notify
     seam cannot be built or raises, the stdlib fallback decides. Never raises. ``notifier`` is the
     test seam; without it ``get_notifier()`` is resolved here, so a broken Settings lands in the fallback.
     """
-    event = failure_event(asof, reason)
+    event = failure_event(asof, reason, not_run=not_run)
     failures: list[str] = []
     try:
         sink = (
@@ -165,17 +176,23 @@ def main(argv: list[str] | None = None) -> int:
         default=None,
         help="what failed, in a few words (no thesis names; the shell composes it)",
     )
+    p.add_argument(
+        "--not-run",
+        action="store_true",
+        help="the pass never started (another held the run lock): the page says so instead of FAILED",
+    )
     asof: date | None = None
     reason: str | None = None
+    not_run = False
     try:
         args = p.parse_args(argv)
-        asof, reason = _parse_asof(args.asof), args.reason
+        asof, reason, not_run = _parse_asof(args.asof), args.reason, args.not_run
     except SystemExit:  # --help / --version print and exit; nothing failed, so nothing to page
         return 0  # quiet: only --help exits here; a usage error raises ValueError and pages
     except Exception:  # noqa: BLE001 — a malformed call must still page
         reason = "the failure page was called with unparseable arguments"  # quiet: the page still goes out, saying the call was malformed
     try:
-        return send_page(asof, reason)
+        return send_page(asof, reason, not_run=not_run)
     except Exception:  # noqa: BLE001 — send_page never raises; a traceback would exit 1 as well
         _log.exception("failure page: unexpected error")  # quiet: the exit code records it
         return EXIT_NOT_BUILT

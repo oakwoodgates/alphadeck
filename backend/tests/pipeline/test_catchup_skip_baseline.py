@@ -24,9 +24,15 @@ from types import SimpleNamespace
 
 import pytest
 
-from pipeline import cron_run_log, daily
-from pipeline.ingest_skips import ROWS_KEY, stored_accessions
-from skips.kinds import FORM4_UNPARSEABLE, INDEX_DATE_UNREADABLE
+from pipeline import cron_run_log, daily, skip_list
+from pipeline import ingest_thesis as IT
+from pipeline.ingest_skips import ROWS_KEY, stored_names
+from skips.kinds import (
+    FORM4_UNPARSEABLE,
+    INDEX_DATE_UNREADABLE,
+    PRICE_CLOSE_REFUSED,
+    PRICE_RANGE_REFUSED,
+)
 from skips.tally import Skip, skip_key
 from tests.pipeline.catchup_pass_stubs import Name, covered, next_second, prime_pass, skipped
 
@@ -268,5 +274,37 @@ def test_a_filing_a_radar_left_out_is_new_once_then_standing(pager, monkeypatch)
         assert _new(out) == new
         doc = json.loads(out.log_path.read_text(encoding="utf-8"))
         assert [r[0] for r in doc[ROWS_KEY][FORM4_UNPARSEABLE]] == [walked]
-        assert stored_accessions(doc, INDEX_DATE_UNREADABLE) == {listed}
+        assert stored_names(doc, INDEX_DATE_UNREADABLE) == {listed}
         assert doc["ingest_skips"][INDEX_DATE_UNREADABLE]["new"] == (1 if new else 0)
+
+
+@pytest.mark.parametrize("kind", [PRICE_CLOSE_REFUSED, PRICE_RANGE_REFUSED])
+def test_two_companies_with_one_ticker_are_two_rows_and_an_older_record_keeps_both_known(
+    pager, monkeypatch, kind
+):
+    words = "close of ZQ01 on 2026-12-16"
+    one, two = uuid.uuid4(), uuid.uuid4()
+    names = [
+        IT.NameResult("ZQ01", sid, 0, 0, ingest_skips=(Skip(kind, words, sid, "ZQ01", "x"),))
+        for sid in (one, two)
+    ]
+    roster = [
+        daily.ThesisRunResult(thesis_id=uuid.uuid4(), name="T", recorded=True, ingested=names)
+    ]
+    _, first = _run(monkeypatch, pager, roster, asof=date(2026, 12, 16))
+    assert {s.security_id for s in first.skips.new} == {one, two}
+    doc = json.loads(first.log_path.read_text(encoding="utf-8"))
+    assert doc["ingest_skips"][kind]["total"] == 2
+    assert len(doc[ROWS_KEY][kind]) == 2
+    raw = [{"accession": r[0], "security_id": r[1]} for r in doc[ROWS_KEY][kind]]
+    assert len({r.row_id for r in skip_list.to_rows(raw, {})}) == 2
+
+    # the record as it was written before a row's name held the company: one bare row
+    for t in doc["theses"]:
+        t["ingest_skips"] = [{"kind": kind, "accession": words}]
+    doc[ROWS_KEY][kind] = doc[ROWS_KEY][kind][:1]
+    first.log_path.write_text(json.dumps(doc), encoding="utf-8")
+    _, second = _run(monkeypatch, pager, roster, asof=date(2026, 12, 17))
+    assert second.skips.new == ()
+    _, third = _run(monkeypatch, pager, roster, asof=date(2026, 12, 18))
+    assert third.skips.new == ()

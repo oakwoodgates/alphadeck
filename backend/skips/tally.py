@@ -8,6 +8,7 @@ is recorded. A row is a ``Skip`` (a filing), a ``MissingCompany`` (no company-li
 
 from __future__ import annotations
 
+import re
 from collections import Counter
 from collections.abc import Collection, Iterable, Iterator
 from dataclasses import dataclass
@@ -20,10 +21,21 @@ from skips.kinds import kind_of
 # the reason is kept for a reader, not to grep a traceback out of
 MAX_REASON_CHARS = 200
 
+_NAMES_A_CIK = re.compile(r"\bCIK \d")
+
 
 def skip_key(kind: str, accession: str) -> str:
     """The cross-pass identity of one skipped filing: ``"<kind>:<accession>"``."""
     return f"{kind}:{accession}"
+
+
+def row_name(accession: str, security_id: UUID | str | None) -> str:
+    """What names one row within its kind: the filing's accession number, or the words that stand in for one
+    (``close of ABC on <day>``) with the company's id, because two companies can share a ticker. An
+    accession number has no space; words that give a CIK already name one company."""
+    if security_id is None or " " not in accession or _NAMES_A_CIK.search(accession):
+        return accession
+    return f"{accession}:{security_id}"
 
 
 def clip_reason(reason: object) -> str:
@@ -31,10 +43,21 @@ def clip_reason(reason: object) -> str:
     return s if len(s) <= MAX_REASON_CHARS else s[: MAX_REASON_CHARS - 1] + "…"
 
 
-def is_known(known: Collection[str] | None, kind: str, accession: str) -> bool:
+def is_known(
+    known: Collection[str] | None,
+    kind: str,
+    accession: str,
+    security_id: UUID | str | None = None,
+) -> bool:
     """Did this filing skip the same way on the previous finished pass? ``None`` = no baseline: nothing
-    is known."""
-    return known is not None and skip_key(kind, accession) in known
+    is known. The bare words count too: a stored record can hold a row without its company.
+    """
+    if known is None:
+        return False
+    return (
+        skip_key(kind, row_name(accession, security_id)) in known
+        or skip_key(kind, accession) in known
+    )
 
 
 @dataclass(frozen=True)
@@ -55,8 +78,12 @@ class Skip:
     cik: str | None = None
 
     @property
+    def name(self) -> str:
+        return row_name(self.accession, self.security_id)
+
+    @property
     def key(self) -> str:
-        return skip_key(self.kind, self.accession)
+        return skip_key(self.kind, self.name)
 
     @property
     def company(self) -> str:

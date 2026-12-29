@@ -39,7 +39,8 @@ description: >-
    audit.
 4. **No run at all: is the sidecar up?**
    `docker compose -f docker-compose.yml -f docker-compose.prod.yml ps cron`, then `... logs --tail 50 cron`.
-   Search the log for `PAGING` (a night or backup failed for good), `TIMED OUT`, `heartbeat`
+   Search the log for `PAGING` (a night or backup failed for good), `NOT RUN` (another pass held
+   the run lock), `TIMED OUT`, `heartbeat`
    (`sent`, `held`, `FAILED`) and `backup:`. A box that was off shows only in the external heartbeat.
 5. **Runs happen but data looks frozen:** suspect cache freshness. Compare a stale-looking name's newest
    insider fact date with EDGAR's filings (`docs/DATA_SOURCES.md`, "Cache freshness").

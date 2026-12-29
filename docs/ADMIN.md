@@ -130,8 +130,9 @@ The first card, from `GET /admin/status`.
   tapes still trade, opening to a table that sorts, filters by finding and pages. One quiet line gives the count per
   class: agree with Yahoo's close, with its last price that day, disagree, from Massive.com alone, no trade. Plain, never
   loud; that line alone when it found nothing, is off or the night was not checked; loud when the check, or its re-check of earlier findings,
-  failed. A finding from an earlier night stays in the table, with the night it was found, until Yahoo's stored
-  close for it agrees ([FEED_MONITORS](FEED_MONITORS.md), "The tape cross-check"). A stored result that is damaged reads
+  failed. It is always the newest finished live pass's own, also when that pass's missing-closes check failed and the
+  lines above are an older pass's. A finding from an earlier night stays in the table, with the night it was found, until Yahoo's stored
+  close for it agrees or its company is on no card ([FEED_MONITORS](FEED_MONITORS.md), "The tape cross-check"). A stored result that is damaged reads
   `status: unreadable`, loud.
 - **Split-basis defects:** loud rows per name and kind, marking those that paged; flaps no reader sees are one
   quiet settled line. They never change the verdict.
@@ -364,7 +365,7 @@ before). Two tones:
 | `schedule13_identity` | Loss | A 13D/G stored with no filer or stake because the filer could not be read; retried nightly |
 | `schedule13_stake_unread` | Loss | A 13D/G whose first percent of class is not a number, stored with no stake or with a later filer's on the same cover. Leaves after a night, as above |
 | `filing_date_unreadable` | Loss | A filing SEC's own list for the company gives no readable date, so whatever needs the date went without it; read again nightly |
-| `index_date_unreadable` | Loss | A SPAC or fund filing SEC's daily index gives no readable date, so its radar left it out. Its company need not be on our list: the row then shows the CIK alone. It leaves once its day is out of the radars' three-day window, read or not |
+| `index_date_unreadable` | Loss | A SPAC or fund filing SEC's daily index gives no readable date, so its radar left it out. Its company need not be on our list: the row then shows the CIK alone. It leaves once its day is out of the radars' window of three market sessions, read or not |
 | `spac_items_unread` | Loss | A SPAC's 8-K stored without its item codes because SEC's filing list for the company could not be read. Leaves with its day, as above |
 | `filing_list_unread` | Loss | A company whose SEC filing list could not be read, so the delisting, name-change, deregistration and succession checks went without it; read again nightly |
 | `fund_shares_backup` | Loss | A fund whose share count came from a backup source because the first one failed or could not be read; asked again nightly |
@@ -427,7 +428,8 @@ Runs from before the list existed gave counts only, so their companies show afte
 `POST /admin/run-daily` starts the cron's unit of work (`run_daily_pass`: live ingest, the call of record, the
 artifact, the health page) as a background job (202, a job id to poll); 409 while a pass runs, the slot is busy or
 the day is no session; 503 with the database down. A child process runs it, bounded by `cron_run_timeout_s`: past
-it the child stops, its artifact reads crashed and one crash page goes out. The run history is the authority over a
+it the child stops, its artifact reads crashed and one crash page goes out. The job's result is the run's record,
+with the side steps that failed after it was written (`passenger_failures`). The run history is the authority over a
 lost job. A run before that night's `RUN_AT` does not satisfy the catch-up ([FEED_LOOP](FEED_LOOP.md), "Missed and
 late nights").
 

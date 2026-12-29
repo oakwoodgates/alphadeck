@@ -148,6 +148,55 @@ def test_a_benchmarks_refused_close_is_filled_and_counted(db, tmp_path, capsys):
     assert f"close of SPY on 2026-12-17: {REASON}" in capsys.readouterr().out
 
 
+def _broken(*_a, **_k):
+    raise RuntimeError("the store went away")
+
+
+def test_a_refused_close_is_reported_when_the_price_leg_then_fails(
+    db, monkeypatch, tmp_path, basket  # noqa: F811
+):
+    from ingest.prices import ingest_security
+
+    tid, cos = basket
+    zero, zero_id = cos[0]
+    for tk, _ in cos:
+        _cache(tmp_path, tk, {TUE: 10.0, WED: 10.0, THU: 0.0 if tk == zero else 10.0})
+    monkeypatch.setattr(IT, "fetch_submissions", lambda client, cik: _subs([]))
+    monkeypatch.setattr(ingest_security, "withhold_unsettled", _broken)
+    out = IT.ingest_thesis(
+        db,
+        tid,
+        allow_live=False,
+        edgar_client=_FakeClient(),
+        price_source=YahooPriceSource(cache_dir=tmp_path),
+        now=_night(THU),
+    )
+    db.commit()
+    assert _count(db, "fact_price_eod") == 0  # every price leg failed after its pull
+    assert [(s.kind, s.security_id) for r in out for s in r.ingest_skips] == [
+        (PRICE_CLOSE_REFUSED, zero_id)
+    ]
+
+
+def test_a_benchmarks_refused_close_is_reported_when_its_leg_then_fails(db, monkeypatch, tmp_path):
+    from pipeline import ingest_benchmarks as IB
+
+    _cache(tmp_path, "SPY", {TUE: 10.0, WED: 10.0, THU: 0.0})
+    _cache(tmp_path, "IWM", {TUE: 10.0, WED: 10.0, THU: 10.0})
+    monkeypatch.setattr(IB, "stored_bars", _broken)
+    out = ingest_benchmarks(
+        db,
+        allow_live=False,
+        source=YahooPriceSource(cache_dir=tmp_path),
+        window_sessions=10,
+        now=_night(THU),
+    )
+    got = {r.ticker: r for r in out}
+    assert got["SPY"].error and got["IWM"].error
+    assert [s.accession for s in got["SPY"].ingest_skips] == ["close of SPY on 2026-12-17"]
+    assert got["IWM"].ingest_skips == ()
+
+
 def test_onboarding_refuses_and_prints_the_close(db, tmp_path, basket, capsys):  # noqa: F811
     _, cos = basket
     tk, sid = cos[0]
@@ -349,3 +398,64 @@ def test_a_benchmarks_refused_range_is_listed(db, tmp_path):
     ]
     assert got["IWM"].ingest_skips == ()
     assert _ohlc(db, got["SPY"].security_id, THU) == (None, None, None, 20.0)
+
+
+# where the leg fails: before anything is planned, then at the first write; and whose bar the row then names
+_FAILS = [("withhold_unsettled", "Yahoo"), ("ingest_prices", "Massive.com")]
+
+
+@pytest.mark.parametrize("step, source", _FAILS)
+def test_a_refused_range_is_reported_when_the_price_leg_then_fails(
+    db, monkeypatch, tmp_path, basket, step, source  # noqa: F811
+):
+    """Yahoo's bad bar is on Wednesday, Massive.com's fill of Thursday is bad too."""
+    from ingest.prices import ingest_security
+
+    tid, cos = basket
+    bad, bad_id = cos[0]
+    for tk, _ in cos:
+        _cache(tmp_path, tk, {TUE: 10.0, WED: 20.0 if tk == bad else 10.0, THU: None})
+    monkeypatch.setattr(IT, "fetch_submissions", lambda client, cik: _subs([]))
+    monkeypatch.setattr(ingest_security, step, _broken)
+    out = IT.ingest_thesis(
+        db,
+        tid,
+        allow_live=False,
+        edgar_client=_FakeClient(),
+        price_source=YahooPriceSource(cache_dir=tmp_path),
+        now=_night(THU),
+        gap_source=GapSource(_NoRanges(), tonight=_bad_file([bad]), scope=SCOPE_TONIGHT),
+    )
+    db.commit()
+    assert _count(db, "fact_price_eod") == 0 and all(r.error for r in out)
+    rows = [s for r in out for s in r.ingest_skips]
+    assert {(s.kind, s.security_id) for s in rows} == {(PRICE_RANGE_REFUSED, bad_id)}
+    want = [(f"price range of {bad} on 2026-12-16", "Yahoo's")]
+    if source == "Massive.com":
+        want.append((f"price range of {bad} on 2026-12-17", "Massive.com's"))
+    assert [(s.accession, s.reason.split()[0]) for s in rows] == want
+
+
+@pytest.mark.parametrize("step, source", [("stored_bars", "Yahoo"), _FAILS[1]])
+def test_a_benchmarks_refused_range_is_reported_when_its_leg_then_fails(
+    db, monkeypatch, tmp_path, step, source
+):
+    from pipeline import ingest_benchmarks as IB
+
+    _cache(tmp_path, "SPY", {TUE: 10.0, WED: 20.0, THU: None})
+    _cache(tmp_path, "IWM", {TUE: 10.0, WED: 10.0, THU: 10.0})
+    monkeypatch.setattr(IB, step, _broken)
+    out = ingest_benchmarks(
+        db,
+        allow_live=False,
+        source=YahooPriceSource(cache_dir=tmp_path),
+        window_sessions=10,
+        now=_night(THU),
+        gap_source=GapSource(_NoRanges(), tonight=_bad_file(["SPY"]), scope=SCOPE_TONIGHT),
+    )
+    got = {r.ticker: r for r in out}
+    assert got["SPY"].error and got["IWM"].error and got["IWM"].ingest_skips == ()
+    want = [("price range of SPY on 2026-12-16", "Yahoo's")]
+    if source == "Massive.com":
+        want.append(("price range of SPY on 2026-12-17", "Massive.com's"))
+    assert [(s.accession, s.reason.split()[0]) for s in got["SPY"].ingest_skips] == want

@@ -166,7 +166,7 @@ def _value(fact_type: str, state: str, reason: str | None, label: str, i: int) -
         v["awaiting"] = {
             "event_date": "2026-09-30",
             "line": "The steward has not checked the share count read from the filing dated Sep 30, 2026. "
-            "Market cap is not shown until a count is verified.",
+            "Market cap is not shown until the steward checks it.",
         }
     elif state in ("from_filing", "verified"):
         v["set_by"] = "machine" if state == "from_filing" else "steward"
@@ -441,6 +441,7 @@ def _build_run(
                 "efts_unbound_count": 6,
                 "spac_unbound_count": 0,
                 "fund_unbound_count": 1,
+                "fund_no_symbol_count": 2,
                 "corpus_no_id_count": 2,
                 "etf_nameless_count": 1,
                 "etf_unread": ["ETF02: the holdings report could not be read"],
@@ -448,6 +449,12 @@ def _build_run(
                 "tail_sweep_status": "ran",
                 "tail_unparsed_count": 2,
                 "tail_unparsed_lines": ["- " + text(100, 1), "- " + text(100, 2)],
+                "tail_unbulleted_count": 1,
+                "tail_unbulleted_lines": [text(100, 3)],
+                "tail_left_out_count": 1,
+                "tail_left_out_lines": [text(100, 4)],
+                "grounding_skipped_count": 5,
+                "business_text_unread": 3,
                 "enriched_count": len(rows) - unresolved,
                 "grounded_count": grounded,
                 "grounding_attempted": grounded + 4,

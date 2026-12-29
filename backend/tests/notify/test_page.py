@@ -300,8 +300,17 @@ def test_the_fallback_without_a_webhook_only_logs(monkeypatch, caplog):
 
 def _record_send(monkeypatch) -> list[tuple[date | None, str | None]]:
     sent: list[tuple[date | None, str | None]] = []
-    monkeypatch.setattr(page, "send_page", lambda asof, reason: sent.append((asof, reason)) or 0)
+    monkeypatch.setattr(
+        page, "send_page", lambda asof, reason, **_k: sent.append((asof, reason)) or 0
+    )
     return sent
+
+
+def test_a_pass_that_never_started_is_not_headed_failed(caplog):
+    argv = ["--asof", "2026-10-12", "--reason", "another pass held the run lock", "--not-run"]
+    assert page.main(argv) == 0
+    assert "cron 2026-10-12: DID NOT RUN — another pass held the run lock" in caplog.text
+    assert "FAILED" not in caplog.text
 
 
 def test_main_parses_and_pages(monkeypatch):

@@ -60,7 +60,7 @@ from skips.kinds import (
     kind_of,
     kinds_showing,
 )
-from skips.tally import Skip, SkipTally, UnreadInput, clip_reason, is_known, skip_key
+from skips.tally import Skip, SkipTally, UnreadInput, clip_reason, is_known, row_name, skip_key
 
 _BACKEND = Path(__file__).resolve().parents[2]
 FLAG_KINDS = kinds_showing(FLAG_INPUTS)
@@ -200,6 +200,25 @@ def test_helpers():
     assert line == "  skip [form4_unparseable]: AAA 4/A A-1: why"
 
 
+def test_a_row_named_by_ticker_is_one_row_per_company():
+    """Two companies can share a ticker. A filing's accession, or words with a CIK, name one row on their own."""
+    one, two = uuid.uuid4(), uuid.uuid4()
+    words = "close of ZQ01 on 2026-12-16"
+    t: SkipTally[Skip] = SkipTally()
+    for sid in (one, two, one):
+        t.add(Skip(kinds.PRICE_CLOSE_REFUSED, words, sid, "ZQ01", "x"))
+    assert [s.security_id for s in t.rows()] == [one, two]
+    assert skip_key(FORM4_UNPARSEABLE, row_name("0000000001-26-000001", one)) == (
+        "form4_unparseable:0000000001-26-000001"
+    )
+    assert row_name("SEC filing list of CIK 1", one) == "SEC filing list of CIK 1"
+    assert row_name("close of CIK on 2026-12-16", one).endswith(f":{one}")
+    # a record from before the name held the company still makes the row known
+    for known in ({f"{FORM4_UNPARSEABLE}:{words}"}, {f"{FORM4_UNPARSEABLE}:{words}:{one}"}):
+        assert is_known(known, FORM4_UNPARSEABLE, words, one)
+    assert not is_known({f"{FORM4_UNPARSEABLE}:{words}:{two}"}, FORM4_UNPARSEABLE, words, one)
+
+
 def test_the_issue_log_kinds_are_derived_from_the_registry():
     """``db.ops_issue.KINDS`` holds exactly the registry's kinds routed to the issue log, under its own area, and
     no skip kind collides with an issue kind of another meaning."""
@@ -291,5 +310,5 @@ def test_the_package_is_outside_every_fingerprint_path_and_imports_only_the_stdl
                 }
             if isinstance(node, ast.Import):
                 assert all(
-                    a.name.split(".")[0] in {"collections", "dataclasses"} for a in node.names
+                    a.name.split(".")[0] in {"collections", "dataclasses", "re"} for a in node.names
                 )

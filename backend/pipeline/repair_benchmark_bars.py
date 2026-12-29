@@ -45,11 +45,13 @@ FIELDS: tuple[str, ...] = ("open", "high", "low", "close", "volume")
 
 # Per-bar outcomes. APPEND: the stored version differs from the vendor's bar, so the vendor's is appended
 # as a new version. MATCHES: already equal within the restatement tolerance, nothing to do. NO_VENDOR_BAR:
-# the vendor has no bar for the date (a holiday, a gap), reported and skipped. NO_STORED_BAR: nothing is
+# the vendor has no bar for the date (a holiday, a gap), reported and skipped. REFUSED_CLOSE: the vendor sent
+# one whose close is zero or less, which the reader refuses (``ingest/prices/refused_close.py``). NO_STORED_BAR: nothing is
 # stored for the date; a hole is a backfill, not a repair, so it is skipped.
 APPEND = "append"
 MATCHES = "matches"
 NO_VENDOR_BAR = "no_vendor_bar"
+REFUSED_CLOSE = "refused_close"
 NO_STORED_BAR = "no_stored_bar"
 # BASIS_DIFFERS: the bar differs, but a NEIGHBOR's stored close disagrees with the vendor's too — the vendor
 # tape is on another basis (a split re-base); appending would plant a mixed-basis bar, so it is skipped.
@@ -61,6 +63,7 @@ ACTIONS: tuple[str, ...] = (
     APPEND,
     MATCHES,
     NO_VENDOR_BAR,
+    REFUSED_CLOSE,
     NO_STORED_BAR,
     BASIS_DIFFERS,
     PROTECTED,
@@ -215,13 +218,16 @@ def plan_repairs(
     stored: dict[date, dict[str, Any]],
 ) -> list[BarRepair]:
     """PURE: the outcome per requested date. A bar is APPENDed only when the vendor has one, the store has
-    one, and at least one OHLCV field moved beyond the restatement tolerance (``_moved``)."""
+    one, and at least one OHLCV field moved beyond the restatement tolerance (``_moved``). ``vendor`` is the
+    pull as the source returned it: it names the days whose close was refused."""
+    refused = set(getattr(vendor, "refused_closes", ()))
     by_d = {r["d"]: r for r in vendor}
     out: list[BarRepair] = []
     for d in sorted(set(dates)):
         v, s = by_d.get(d), stored.get(d)
         if v is None:
-            out.append(BarRepair(ticker, security_id, d, NO_VENDOR_BAR, s, None))
+            action = REFUSED_CLOSE if d in refused else NO_VENDOR_BAR
+            out.append(BarRepair(ticker, security_id, d, action, s, None))
         elif s is None:
             out.append(BarRepair(ticker, security_id, d, NO_STORED_BAR, None, v))
         else:
@@ -607,6 +613,7 @@ def report(result: RepairResult) -> None:
             APPEND: f"APPEND ({', '.join(b.changed)} differ)",
             MATCHES: "matches the vendor — nothing to append",
             NO_VENDOR_BAR: "the vendor has NO bar for this date — skipped (never fabricated)",
+            REFUSED_CLOSE: "refused: zero or less (the vendor's close for this date) — skipped",
             NO_STORED_BAR: "nothing stored for this date — skipped (a hole is a backfill, not a repair)",
             BASIS_DIFFERS: (
                 f"differs ({', '.join(b.changed)}), but the vendor tape is on ANOTHER BASIS around it "
@@ -637,11 +644,16 @@ def report(result: RepairResult) -> None:
     stamp = f" · recorded_at {result.recorded_at.isoformat()}" if result.recorded_at else ""
     basis = f" · basis differs {result.count(BASIS_DIFFERS)}" if result.count(BASIS_DIFFERS) else ""
     kept = f" · protected {result.count(PROTECTED)}" if result.count(PROTECTED) else ""
+    refused = (
+        f" · refused (zero or less) {result.count(REFUSED_CLOSE)}"
+        if result.count(REFUSED_CLOSE)
+        else ""
+    )
     known = sum(1 for b in result.bars if result.limited(b))
     limited = f" ({known} a known feed limitation)" if known else ""
     print(
         f"SUMMARY: {verb} {n} · matches {result.count(MATCHES)} · no vendor bar "
-        f"{result.count(NO_VENDOR_BAR)}{limited} · no stored bar {result.count(NO_STORED_BAR)}"
+        f"{result.count(NO_VENDOR_BAR)}{limited}{refused} · no stored bar {result.count(NO_STORED_BAR)}"
         f"{basis}{kept}{stamp}"
     )
 

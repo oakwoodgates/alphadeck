@@ -523,7 +523,9 @@ def lane(monkeypatch):
         lambda conn, tid, tenant, ids: onboarding.PromotePlan(frozenset(ids), True),
     )
     monkeypatch.setattr(
-        wb, "_kick_member_ingest", lambda tid, ids, tenant_id=None: kicks.append(set(ids))
+        wb,
+        "_kick_member_ingest",
+        lambda tid, ids, tenant_id=None: kicks.append(set(ids)) or _Job("job-lane"),
     )
     return kicks
 
@@ -745,6 +747,42 @@ def test_an_attach_at_the_global_ingest_cap_queues_and_spends_nothing(
     assert (
         allowance.used(db, people["p_id"], "price_pull") == 0
     )  # the cap is checked before the allowance
+
+
+@pytest.mark.parametrize("why", ["the cap was reached", "the start failed"])
+def test_units_come_back_when_the_load_they_paid_for_does_not_start(
+    people, db, limits, kicked, monkeypatch, why
+):
+    from app.routers import workbench as wb
+    from workbench import ingest_jobs
+
+    def no_start(tid, ids, tenant_id=None):
+        if why == "the cap was reached":
+            raise ingest_jobs.IngestCapReached(str(tid))
+        return None
+
+    limits(price_pull=2)
+    assert allowance.consume(db, people["p_id"], "price_pull")  # an earlier load's unit stays spent
+    monkeypatch.setattr(wb, "_kick_member_ingest", no_start)
+    _fund(db)
+    body = _attach_fund(people["p"], people["p_card"]).json()
+    assert body["ingest"] is None and body["onboarding"]["new_members"] == 1
+    assert body["onboarding"]["not_started"] is (why == "the start failed")
+    assert allowance.used(db, people["p_id"], "price_pull") == 1
+
+
+def test_giving_back_never_goes_below_zero_or_touches_another_day(people, db, limits):
+    limits(price_pull=5)
+    uid, today = people["p_id"], allowance.market_day()
+    other = today - timedelta(days=1)
+    assert allowance.consume(db, uid, "price_pull", n=2, day=today)
+    assert allowance.consume(db, uid, "price_pull", n=2, day=other)
+    allowance.give_back(db, uid, "price_pull", 3, day=today)
+    assert allowance.used(db, uid, "price_pull", day=today) == 0
+    assert allowance.used(db, uid, "price_pull", day=other) == 2
+    limits(price_pull=0)  # no limit: nothing was taken, so nothing comes back
+    allowance.give_back(db, uid, "price_pull", 1, day=other)
+    assert allowance.used(db, uid, "price_pull", day=other) == 2
 
 
 def test_an_already_attached_fund_starts_nothing(people, db, limits, kicked):

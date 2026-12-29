@@ -148,8 +148,9 @@ sits behind `ingest/prices/source.py`'s `PriceSource` ([DATA_SOURCES](DATA_SOURC
    or less, or not a number, is left blank; a high below the low, or a close outside the range by more than the
    larger of a cent and 0.5% of the close, blanks all three. The close and volume stay, and no figure is guessed.
    Each such session is a `price_range_refused` row on the same card, under the same rules, and names whose bar it
-   was; Yahoo's is not listed for a session Massive.com's bar holds. A stored bar keeps its figures, because only a
-   changed close or volume writes a version.
+   was; Yahoo's is not listed for a session Massive.com's bar holds. When the price leg fails after its pull, both
+   kinds are still listed: of the ranges, Yahoo's, and Massive.com's once the bars to write were chosen. A stored
+   bar keeps its figures, because only a changed close or volume writes a version.
 4. **Split normalization** (`split_normalize.py`): each vendor bar dated before a split in force is put on the
    split list's scale before storing. A run of bars is rescaled only when the store's own boundary proves the
    step is the vendor's, never on a read alone, because a genuine vendor re-base of a raw store reads the same
@@ -412,7 +413,7 @@ it leads to stay append-only.
   the cold names are queued and the response carries `onboarding` instead of the ingest job. A plain user's fast
   lane spends their daily allowance of new names ([AUTH](AUTH.md), "User-triggered fetches"); without enough
   left, the cold names queue and a warm new name waits for the nightly. A fast lane that cannot start answers the same
-  way with `onboarding.not_started`, and the steward's issue log counts it (`member_load_not_started`). A queue fault falls back to loading every
+  way with `onboarding.not_started`, gives back the units it spent, and the steward's issue log counts it (`member_load_not_started`). A queue fault falls back to loading every
   new name at once. Why the limit: its worst case must finish inside the ingest job's reaper TTL and before the
   window opens (the setting's comment).
 - **The job** (`python -m pipeline.onboarding`, fired by the sidecar every `ONBOARD_EVERY_S`). It walks queued

@@ -433,10 +433,20 @@ def test_discovery_default_carries_the_report_the_counts_and_the_first_page_of_r
     assert report["efts_failed_terms"] == rfx.FAILED_TERMS
     assert report["failed_nets"] == RUN["report"]["failed_nets"]
     assert report["etf_unread"] == RUN["report"]["etf_unread"]
-    for key in ("efts_unbound_count", "fund_unbound_count", "corpus_no_id_count"):
+    for key in (
+        "efts_unbound_count",
+        "fund_unbound_count",
+        "fund_no_symbol_count",
+        "corpus_no_id_count",
+        "tail_unbulleted_count",
+        "tail_left_out_count",
+        "grounding_skipped_count",
+        "business_text_unread",
+    ):
         assert report[key] == RUN["report"][key], key
     assert report["tail_sweep_status"] == "ran" and report["tail_unparsed_count"] == 2
-    assert "tail_unparsed_lines" not in report  # section=report carries them
+    for key in ("tail_unparsed_lines", "tail_unbulleted_lines", "tail_left_out_lines"):
+        assert key not in report  # section=report carries them
     counts = reply["counts"]
     assert counts["candidates_total"] == 600 and counts["unresolved"] == rfx.RUN_UNRESOLVED
     assert counts["by_sub_tier"] == rfx.RUN_SUB_TIERS
@@ -569,7 +579,8 @@ def test_discovery_report_section_carries_the_unread_lines_and_the_rows_behind_e
     reply = call("get_discovery", **DISCOVERY, section="report")
     report = reply["report"]
     assert report["capped_terms"] == rfx.CAPPED_TERMS
-    assert report["tail_unparsed_lines"] == RUN["report"]["tail_unparsed_lines"]
+    for key in ("tail_unparsed_lines", "tail_unbulleted_lines", "tail_left_out_lines"):
+        assert report[key] == RUN["report"][key] and report[key], key
     hits = reply["term_hits"]
     for kind, terms in (
         ("capped", rfx.CAPPED_TERMS),

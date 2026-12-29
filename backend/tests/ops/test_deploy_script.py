@@ -109,34 +109,35 @@ case "$url" in
 esac
 """
 
-# A `--build` records the GIT_SHA each rebuilt backend/cron image would carry; `printenv` reads it back
+# A `compose build` records the GIT_SHA each rebuilt backend/cron image would carry; `printenv` reads it back
 # (FAKE_BUILT_SHA simulates an image that did not pick it up). Containers not rebuilt carry FAKE_OLD_SHA.
 _FAKE_DOCKER = r"""#!/usr/bin/env bash
 echo "docker[GIT_SHA=${GIT_SHA-<unset>}] $*" >> "$SHIM_LOG"
+# FAKE_<X>_LATER: what a lock or the process list answers once the backup or the build has run
+later() { if [ -f "$SHIM_STATE/acted" ] && [ -n "$1" ]; then echo "$1"; else echo "$2"; fi; }
 case "$1" in
   compose)
     case " $* " in
       *" exec "*)
+        : > "$SHIM_STATE/acted"
         [ -z "${FAKE_BACKUP_FAIL-}" ] || { echo "pg_dump: error: connection refused" >&2; exit 1; }
         echo "backup: wrote alphadeck-20261016T180500-label.sql (123 bytes)" ;;
-      *" up "*)
+      *" build "*)
+        : > "$SHIM_STATE/acted"
         [ -z "${FAKE_BUILD_FAIL-}" ] || { echo "failed to solve: process did not complete" >&2; exit 17; }
+        for s in backend cron; do
+          built="${FAKE_BUILT_SHA-$GIT_SHA}"
+          if [ "$s" = cron ]; then built="${FAKE_BUILT_SHA_CRON-$built}"; fi   # the cron alone picks up a wrong sha
+          case " $* " in *" $s "*) printf '%s' "$built" > "$SHIM_STATE/image_$s" ;; esac
+        done ;;
+      *" up "*)
         : > "$SHIM_STATE/upped"
-        case " $* " in
-          *" --build "*)
-            for s in backend cron; do
-              built="${FAKE_BUILT_SHA-$GIT_SHA}"
-              if [ "$s" = cron ]; then built="${FAKE_BUILT_SHA_CRON-$built}"; fi   # the cron alone picks up a wrong sha
-              case " $* " in *" $s "*) printf '%s' "$built" > "$SHIM_STATE/sha_$s" ;; esac
-            done ;;
-          *)
-            # FAKE_RECREATED_SHA: a no-build recreate that came up on a DIFFERENT image (the env-only check)
-            if [ -n "${FAKE_RECREATED_SHA-}" ]; then
-              for s in backend cron; do
-                case " $* " in *" $s "*) printf '%s' "$FAKE_RECREATED_SHA" > "$SHIM_STATE/sha_$s" ;; esac
-              done
-            fi ;;
-        esac ;;
+        for s in backend cron; do
+          case " $* " in *" $s "*) ;; *) continue ;; esac
+          if [ -f "$SHIM_STATE/image_$s" ]; then cp "$SHIM_STATE/image_$s" "$SHIM_STATE/sha_$s"; fi
+          # FAKE_RECREATED_SHA: a no-build recreate that came up on a DIFFERENT image (the env-only check)
+          if [ -n "${FAKE_RECREATED_SHA-}" ]; then printf '%s' "$FAKE_RECREATED_SHA" > "$SHIM_STATE/sha_$s"; fi
+        done ;;
       *) echo "fake docker: unexpected compose: $*" >&2; exit 64 ;;
     esac ;;
   inspect)
@@ -164,8 +165,8 @@ case "$1" in
         case "$3" in
           *LOCK_ID_EDITIONS*)
             [ -z "${FAKE_EDITIONS_LOCK_FAIL-}" ] || { echo "OperationalError: connection refused" >&2; exit 1; }
-            echo "${FAKE_EDITIONS_LOCK:-free}" ;;
-          *run_lock*) echo "${FAKE_LOCK:-free}" ;;
+            later "${FAKE_EDITIONS_LOCK_LATER-}" "${FAKE_EDITIONS_LOCK:-free}" ;;
+          *run_lock*) later "${FAKE_LOCK_LATER-}" "${FAKE_LOCK:-free}" ;;
           *) exec "$SHIM_PYTHON" -c "$3" ;;
         esac ;;
       *) echo "fake docker: unexpected exec: $*" >&2; exit 64 ;;
@@ -173,7 +174,7 @@ case "$1" in
   top)
     [ -z "${FAKE_TOP_FAIL-}" ] || { echo "Error response from daemon: ps: exit status 1" >&2; exit 1; }
     echo "PID                 COMMAND"
-    echo "${FAKE_TOP-20729               sh /app/scripts/daily_cron.sh}" ;;
+    later "${FAKE_TOP_LATER-}" "${FAKE_TOP-20729               sh /app/scripts/daily_cron.sh}" ;;
   logs)
     echo "daily-cron: scheduled for 22:30 (America/New_York), Mon-Fri"
     echo "${FAKE_CRON_BOOT_LINE-daily-cron: each pass bounded at 5400s - heartbeat on - backup heartbeat on}" ;;
@@ -634,7 +635,7 @@ def test_the_dry_run_prints_every_command_and_changes_nothing(deploy):
     pc = "docker compose -f docker-compose.yml -f docker-compose.prod.yml"
     for line in [
         f"would run: {pc} exec -T backend python -m pipeline.backup --label pre-deploy",
-        f"would run: GIT_SHA={HEAD} {pc} up -d --build --no-deps backend",
+        f"would run: GIT_SHA={HEAD} {pc} up -d --no-deps --no-build backend",
         "would run: docker restart alphadeck-frontend-1",
         "would verify: docker inspect --format '{{.State.Health.Status}}' alphadeck-backend-1 -> healthy",
         f"would verify: curl -fsS -g --max-time 10 -w '\\n%{{http_code}}' {PROXY_V6} or {PROXY_V4} "
@@ -650,7 +651,11 @@ def test_the_dry_run_prints_every_command_and_changes_nothing(deploy):
     ]:
         assert line in r.out, line
     # the backup comes before the build, the build before the restart
-    assert r.out.index("pipeline.backup") < r.out.index("--build") < r.out.index("docker restart")
+    assert (
+        r.out.index("pipeline.backup")
+        < r.out.index("prod.yml build ")
+        < r.out.index("docker restart")
+    )
     # it touched no Docker, read no endpoint, and fetched nothing (ls-remote moves no ref)
     assert r.calls("docker") == [] and r.calls("curl") == []
     assert "git ls-remote origin refs/heads/main" in r.log
@@ -664,7 +669,7 @@ def test_the_dry_run_of_a_backend_deploy_prints_both_images(deploy):
     for line in [
         "deploy PLAN for backend cron (rebuild)",
         _CRON_WITH_BACKEND,
-        f"would run: GIT_SHA={HEAD} {pc} up -d --build --no-deps backend cron",
+        f"would run: GIT_SHA={HEAD} {pc} up -d --no-deps --no-build backend cron",
         "would run: docker restart alphadeck-frontend-1",  # the backend was recreated without the frontend
         f"would verify: docker exec alphadeck-backend-1 printenv ALPHADECK_IMAGE_SHA -> {HEAD}",
         f"would verify: docker exec alphadeck-cron-1 printenv ALPHADECK_IMAGE_SHA -> {HEAD}",
@@ -673,7 +678,11 @@ def test_the_dry_run_of_a_backend_deploy_prints_both_images(deploy):
         "OK: dry-run",
     ]:
         assert line in r.out, line
-    assert r.out.index("pipeline.backup") < r.out.index("--build") < r.out.index("docker restart")
+    assert (
+        r.out.index("pipeline.backup")
+        < r.out.index("prod.yml build ")
+        < r.out.index("docker restart")
+    )
     assert "would show:   docker exec alphadeck-cron-1" not in r.out  # the cron is no bystander now
     assert r.calls("docker") == [] and r.calls("curl") == []
 
@@ -697,7 +706,7 @@ def test_the_happy_path_backs_up_builds_at_HEAD_restarts_and_verifies(deploy):
     assert f"OK: deployed {HEAD[:12]} to prod: backend cron (rebuild)" in r.out
 
     backup = r.index("exec -T backend python -m pipeline.backup --label pre-deploy")
-    build = r.index("up -d --build --no-deps backend cron")
+    build = r.index("up -d --no-deps --no-build backend cron")
     restart = r.index("docker[GIT_SHA=<unset>] restart alphadeck-frontend-1")
     assert backup < build < restart
     assert r.log[build].startswith(f"docker[GIT_SHA={HEAD}] compose ")
@@ -737,7 +746,7 @@ def test_the_frontend_restart_rule(deploy, services, restarts):
     restarted = [c for c in r.calls("docker") if " restart alphadeck-frontend-1" in c]
     assert bool(restarted) is restarts, r.log
     if restarts:
-        assert r.index(" up -d --build ") < r.index(" restart alphadeck-frontend-1")
+        assert r.index(" up -d --no-deps --no-build ") < r.index(" restart alphadeck-frontend-1")
 
 
 def test_a_frontend_only_deploy_checks_no_sha_it_did_not_build(deploy):
@@ -938,8 +947,10 @@ def test_a_failed_backup_stops_before_the_build(deploy):
 def test_a_failed_build_stops_before_the_restart_and_the_checks(deploy):
     r = deploy("--label", "pre-deploy", "backend", FAKE_BUILD_FAIL="1")
     assert r.code == 4, r.out
-    assert "FAIL: the rebuild failed" in r.out and "stack-recovery" in r.out
-    assert not [c for c in r.calls("docker") if " restart " in c or " printenv " in c]
+    assert "FAIL: the image build failed" in r.out and "stack-recovery" in r.out
+    assert not [
+        c for c in r.calls("docker") if " up " in c or " restart " in c or " printenv " in c
+    ]
 
 
 # --- the login door: the /admin/status probes carry ALPHADECK_OPS_TOKEN (docs/AUTH.md) --------------------
@@ -1019,7 +1030,7 @@ def test_hold_cron_deploys_and_verifies_the_cron_stayed_down(deploy):
     assert "ok: alphadeck-cron-1 is 'exited' (held stopped by --hold-cron)" in r.out
     # the backup, then a build that never names (so never starts) the cron
     backup = r.index("exec -T backend python -m pipeline.backup --label pre-v2-cutover")
-    build = r.index("up -d --build --no-deps frontend backend")
+    build = r.index("up -d --no-deps --no-build frontend backend")
     assert backup < build
     compose = [c for c in r.calls("docker") if " compose " in c]
     assert not [c for c in compose if c.endswith(" cron") or " cron " in c], compose
@@ -1058,7 +1069,7 @@ def test_hold_cron_dry_run_prints_the_plan(deploy):
         "would read: docker inspect --format '{{.State.Status}}' alphadeck-cron-1 — refuse unless "
         "it is stopped (--hold-cron)",
         f"would run: {_PC} exec -T backend python -m pipeline.backup --label pre-v2-cutover",
-        f"would run: GIT_SHA={HEAD} {_PC} up -d --build --no-deps frontend backend",
+        f"would run: GIT_SHA={HEAD} {_PC} up -d --no-deps --no-build frontend backend",
         "would skip:   docker exec alphadeck-cron-1 printenv ALPHADECK_IMAGE_SHA (held stopped by "
         "--hold-cron)",
         "would verify: docker inspect --format '{{.State.Status}}' alphadeck-cron-1 -> NOT running "
@@ -1099,9 +1110,9 @@ def test_naming_backend_rebuilds_the_cron_from_the_same_sha_and_verifies_both(de
     ups = _compose_up(r)
     assert len(ups) == 1, ups  # one build: both images from one sha, one command
     assert ups[0].startswith(f"docker[GIT_SHA={HEAD}] compose ")
-    assert ups[0].endswith(" up -d --build --no-deps backend cron")
+    assert ups[0].endswith(" up -d --no-deps --no-build backend cron")
     # both containers' ALPHADECK_IMAGE_SHA were read back, after the build
-    build = r.index(" up -d --build ")
+    build = r.index(" up -d --no-deps --no-build ")
     assert build < r.index("exec alphadeck-backend-1 printenv ALPHADECK_IMAGE_SHA")
     assert build < r.index("exec alphadeck-cron-1 printenv ALPHADECK_IMAGE_SHA")
     assert f"ok: alphadeck-backend-1 ALPHADECK_IMAGE_SHA={HEAD} (the sha just built)" in r.out
@@ -1131,7 +1142,7 @@ def test_which_services_a_deploy_builds(deploy, args, built, implicit):
     r = deploy("--label", "pre-deploy", *args, **fake)
     assert r.code == 0, r.out
     ups = _compose_up(r)
-    assert len(ups) == 1 and ups[0].endswith(f" up -d --build --no-deps {built}"), ups
+    assert len(ups) == 1 and ups[0].endswith(f" up -d --no-deps --no-build {built}"), ups
     assert (_CRON_WITH_BACKEND in r.out) is implicit, r.out
 
 
@@ -1159,7 +1170,7 @@ def test_the_dry_run_of_backend_only_prints_the_warning_and_no_cron(deploy):
     assert r.code == 0, r.out
     assert "warning: --backend-only rebuilds the backend alone" in r.out
     assert "deploy PLAN for backend (rebuild)" in r.out
-    assert [ln for ln in r.out.splitlines() if ln.endswith(" up -d --build --no-deps backend")]
+    assert [ln for ln in r.out.splitlines() if ln.endswith(" up -d --no-deps --no-build backend")]
     assert (
         "would show:   docker exec alphadeck-cron-1 printenv ALPHADECK_IMAGE_SHA (not rebuilt"
         in r.out
@@ -1180,19 +1191,19 @@ def test_a_wrong_sha_in_the_cron_alone_fails_verification(deploy):
 # --- the editions lock: refuse while an editions job holds it and the cron would be recreated ---------------
 
 
-def test_a_free_editions_lock_is_read_once_after_the_pass_lock_and_before_anything_changes(deploy):
+def test_a_free_editions_lock_is_read_before_anything_changes_and_again_before_the_recreate(deploy):
     r = deploy("--label", "pre-deploy", "backend")
     assert r.code == 0, r.out
     assert "ok: the editions lock is free" in r.out
     reads = _editions_reads(r)
-    assert len(reads) == 1, reads
+    assert len(reads) == 2, reads
     assert "pg_locks" in reads[0] and "pg_try_advisory_lock" not in reads[0]  # a READ, never a take
     assert "LOCK_ID_CALL_OF_RECORD" not in reads[0]
     assert (
         r.index("LOCK_ID_CALL_OF_RECORD")
         < r.index("LOCK_ID_EDITIONS")
         < r.index("pipeline.backup")
-        < r.index(" up -d --build ")
+        < r.index(" up -d --no-deps --no-build ")
     )
 
 
@@ -1329,11 +1340,11 @@ def test_a_deploy_that_leaves_the_cron_alone_goes_through_during_the_share_sweep
     assert "share sweep" not in r.out
 
 
-def test_no_share_sweep_is_read_once_before_anything_changes(deploy):
+def test_no_share_sweep_is_read_before_anything_changes_and_again_before_the_recreate(deploy):
     r = deploy("--label", "pre-deploy", "backend")
     assert r.code == 0, r.out
     assert "ok: no vendor share sweep is running (not among alphadeck-cron-1's processes)" in r.out
-    assert len(_top_reads(r)) == 1
+    assert len(_top_reads(r)) == 2
     assert r.index("] top alphadeck-cron-1") < r.index("pipeline.backup")
 
 
@@ -1388,3 +1399,50 @@ def test_the_dry_run_names_the_share_sweep_read_when_the_cron_is_recreated(deplo
     r = deploy("--label", "pre-deploy", "frontend", "--dry-run")
     assert r.code == 0, r.out
     assert "share sweep" not in r.out
+
+
+# --- the same reads again just before the recreate ---------------------------------------------------------
+
+_HELD = "held: pid 4242 (alphadeck-pass:daily, connected 2026-10-16T14:00:00+00:00)"
+_LATER = [
+    ({"FAKE_LOCK_LATER": _HELD}, "REFUSE: the call-of-record lock is held: pid 4242"),
+    ({"FAKE_EDITIONS_LOCK_LATER": _EDITIONS_HOLDER}, "REFUSE: the editions lock is held: pid 4343"),
+    ({"FAKE_TOP_LATER": _SWEEP_TOP}, "REFUSE: the weekly vendor share sweep"),
+]
+
+
+@pytest.mark.parametrize("fake, says", _LATER)
+def test_work_that_started_during_the_build_refuses_before_any_container_changes(
+    deploy, fake, says
+):
+    r = deploy("--label", "pre-deploy", "backend", **fake)
+    assert r.code == 3, r.out
+    assert says in r.out
+    assert "no container was changed (the backup was taken and the new images are built" in r.out
+    assert r.index("pipeline.backup") < r.index("prod.yml build backend cron")
+    assert not [c for c in r.calls("docker") if " up " in c or " restart " in c]
+
+
+@pytest.mark.parametrize("fake, says", _LATER)
+def test_work_that_started_during_an_env_only_backup_refuses_too(deploy, fake, says):
+    r = deploy("--env-only", "cron", "--label", "pre-env", **fake)
+    assert r.code == 3, r.out
+    assert says in r.out and "no container was changed" in r.out
+    assert not [c for c in r.calls("docker") if " up " in c]
+
+
+def test_a_deploy_that_leaves_the_cron_alone_reads_only_the_pass_lock_again(deploy):
+    fake = {"FAKE_EDITIONS_LOCK_LATER": _EDITIONS_HOLDER, "FAKE_TOP_LATER": _SWEEP_TOP}
+    r = deploy("--label", "pre-deploy", "frontend", **fake)
+    assert r.code == 0, r.out
+    assert not _editions_reads(r) and not _top_reads(r)
+    assert len([c for c in r.calls("docker") if "LOCK_ID_CALL_OF_RECORD" in c]) == 2
+
+
+def test_the_dry_run_lists_the_second_reads_between_the_build_and_the_recreate(deploy):
+    r = deploy("--label", "pre-deploy", "backend", "--dry-run")
+    assert r.code == 0, r.out
+    again = r.out.index("the two locks and the share sweep again, just before the recreate")
+    assert r.out.index("prod.yml build ") < again < r.out.index("up -d --no-deps --no-build")
+    for words in ("the call-of-record lock is held", "the editions lock is held", "docker top"):
+        assert r.out.count(words) == 2, words

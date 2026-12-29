@@ -19,7 +19,7 @@ What each screen a user reads is built from, and when. Every screen (the Board, 
 - The user's writes: `operator_decision` rows (take, pass, close, void; the override is a take), card edits (archive, meta index, catalysts and their counting entries, kill criteria, exclusions) and a `value_flag` on a shared value.
 - The live call: Recomputed per read with `record=False`; cached until the workspace token or the card itself changes; never the record
 - The record: The `calls` row with the greatest (asof, seq) on or before the as-of; read by `with_call`, the Scoreboard, Playbooks and the dashboards
-- Cache clears: On events, never a clock. Call cache: a cron run, a data repair, a change stamp, a roster or card change, a decision, a calls row. Dashboard cache: a cron run or data repair (everything); a change stamp, a roster snapshot, a live-card change or new term mentions (pages)
+- Cache clears: On events, never a clock. Call cache: a cron run, a data repair, a change stamp, a roster or card change, a decision, a calls row. Dashboard cache: a cron run or data repair (everything); a change stamp, a roster snapshot, a live-card change, new term mentions, a new `calls` row or a new edition page (pages)
 - What a screen writes: A decision (the override is a take), card edits, a flag on a shared value; nothing a dashboard route does writes
 - Invariants: #1 No lookahead, #4 Deferential on the thesis, #5 Advisory only, #6 Explainability, #12 Two tenant scopes, #13 Pure assembler, WB#1 Reversibility
 

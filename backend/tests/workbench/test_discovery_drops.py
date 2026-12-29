@@ -6,6 +6,7 @@ are made up.
 
 from __future__ import annotations
 
+from dataclasses import replace
 from datetime import date
 from types import SimpleNamespace
 from typing import Any
@@ -369,6 +370,45 @@ def test_radar_matches_with_no_master_row_are_counted(monkeypatch):
     assert report.failed_nets == []
 
 
+def test_a_matched_launch_with_no_symbol_is_counted_once_per_fund(monkeypatch):
+    _radar_fakes(monkeypatch)
+    monkeypatch.setattr(discovery_v2.fund_repo, "symbol_rows", lambda c, *, tenant_id: [])
+    [launch] = discovery_v2.fund_repo.series_views(None, tenant_id=DATA_TENANT_ID)
+    views = [
+        launch,
+        replace(launch, accession="0009999999-26-000002"),  # the same fund's second filing
+        replace(
+            launch, series_key="k2", series_id=None
+        ),  # a second fund, with no series number yet
+        replace(launch, series_key="k3", series_name="Example Bond ETF"),  # matches no term
+        replace(launch, series_key="k4", private_to_public=True),  # not a launch
+    ]
+    monkeypatch.setattr(discovery_v2.fund_repo, "series_views", lambda c, **kw: views)
+    report = MultiNetRunReport()
+    hits = discovery_v2._run_radar_nets(
+        _Conn(),  # type: ignore[arg-type]
+        Thesis(id=uuid4(), name="Widgets", narrative="n", tenant_id=DATA_TENANT_ID),
+        [discovery_v2._NormalizedTerm(term="widget lattice", tier=TermTier.SIGNAL)],
+        data_tenant_id=DATA_TENANT_ID,
+        workspace_tenant_id=DATA_TENANT_ID,
+        accums={},
+        report=report,
+    )
+    assert hits == (0, 0)
+    assert (report.fund_no_symbol_count, report.fund_unbound_count) == (2, 0)
+
+
+def test_names_past_the_grounding_limit_are_counted_and_keep_their_tier(monkeypatch):
+    secs = [_sec(f"{c}{c}{c}W", f"000000600{i}") for i, c in enumerate("ABC")]
+    whole = _enrich_run(monkeypatch, secs, lambda edgar, ciks: {})
+    monkeypatch.setattr(discovery_v2, "_MAX_GROUND_CANDIDATES", 2)
+    cut = _enrich_run(monkeypatch, secs, lambda edgar, ciks: {})
+    assert (whole.grounding_attempted, whole.grounding_skipped_count) == (3, 0)
+    assert (cut.grounding_attempted, cut.grounding_skipped_count) == (2, 1)
+    tiers = ("tier1_count", "tier2_count", "tier3_count")
+    assert [getattr(cut, t) for t in tiers] == [getattr(whole, t) for t in tiers]
+
+
 def test_a_failed_radar_read_is_named_not_only_logged(monkeypatch):
     _radar_fakes(monkeypatch, fund_fails=True)
     report = MultiNetRunReport()
@@ -396,7 +436,16 @@ def test_the_etf_net_reports_unread_funds_and_keeps_every_funds_weight(monkeypat
     tickers stay two rows (the Inbox keys an unbound row on ticker and name)."""
     ids = {
         k: uuid4()
-        for k in ("good1", "good2", "noseries", "nofiling", "absent", "broken", "undated")
+        for k in (
+            "good1",
+            "good2",
+            "noseries",
+            "nofiling",
+            "absent",
+            "broken",
+            "undated",
+            "linkless",
+        )
     }
     secs = {
         sid: Security(id=sid, tenant_id=DATA_TENANT_ID, ticker=k.upper()[:5], name=f"{k} fund")
@@ -414,20 +463,33 @@ def test_the_etf_net_reports_unread_funds_and_keeps_every_funds_weight(monkeypat
             _holding("Omega Parts", ticker="OMGY", cusip=None, pct=1.5),
         ],
     }
-    series = {"GOOD1": "S1", "GOOD2": "S2", "NOFIL": "S3", "BROKE": "S4", "UNDAT": "S5"}
+    series = {
+        "GOOD1": "S1",
+        "GOOD2": "S2",
+        "NOFIL": "S3",
+        "BROKE": "S4",
+        "UNDAT": "S5",
+        "LINKL": "S6",
+    }
 
     def resolve(ticker, *, allow_live=False):
         sid = series.get(ticker)
         return FundIdentity(trust_cik="0000005000", series_id=sid, class_id="C1") if sid else None
 
-    def latest(edgar, series_id, *, skips):
+    def latest(edgar, series_id, *, skips, dropped):
         if series_id == "S3":
             return None
+        if series_id == "S6":
+            dropped.append(nport.NO_ACCESSION)
+            return None
+        if series_id == "S1":
+            dropped += [nport.NO_ACCESSION, "acc-linkless"]
         if series_id == "S5":
             skips.skip(FILING_DATE_UNREADABLE, "acc-undated", "the date is blank")
             return None
         if series_id == "S2":
             skips.skip(FILING_DATE_UNREADABLE, "acc-newer", "the date is blank")
+            dropped.append(nport.NO_ACCESSION)
         if series_id == "S4":
             raise RuntimeError("feed down")
         return nport.NportFilingRef(
@@ -488,13 +550,17 @@ def test_the_etf_net_reports_unread_funds_and_keeps_every_funds_weight(monkeypat
         "GOOD2: the ticker lookup failed for 1 holding",
     ]
     assert report.etf_unread == [
-        "GOOD2: the filing date of N-PORT acc-newer could not be read, so the holdings filed 2026-09-01 "
-        "were used and may be older",
+        "GOOD1: 2 listed N-PORT filings had no accession number or trust link, so the holdings filed "
+        "2026-09-01 were used and may be older",
+        "GOOD2: the filing date of N-PORT acc-newer could not be read and 1 listed N-PORT filing had no "
+        "accession number or trust link, so the holdings filed 2026-09-01 were used and may be older",
         "NOSER: no fund series found for the ticker",
         "NOFIL: no N-PORT holdings filing found",
         "an attached ETF: not in the company master",
         "BROKE: the holdings could not be read",
         "UNDAT: no N-PORT holdings filing with a readable date",
+        "LINKL: no N-PORT holdings filing found (1 listed N-PORT filing had no accession number or trust "
+        "link)",
     ]
 
 
@@ -530,7 +596,7 @@ def test_a_lookup_that_fails_partway_binds_the_holdings_it_answered(monkeypatch)
     monkeypatch.setattr(
         discovery_v2.nport,
         "latest_nport_accession",
-        lambda edgar, series_id, *, skips: nport.NportFilingRef(
+        lambda edgar, series_id, *, skips, dropped: nport.NportFilingRef(
             accession="acc-S1",
             filed=date(2026, 9, 1),
             trust_cik="0000005000",
@@ -578,6 +644,7 @@ def test_the_new_counts_reach_the_issue_log_as_counts_only():
         etf_nameless_count=1,
         tail_unbulleted_count=1,
         tail_unbulleted_lines=["Secret Gadgets (SECRV) — a widget maker"],
+        grounding_skipped_count=12,
         business_text_unread=3,
         run_not_saved=True,
     )
@@ -587,6 +654,7 @@ def test_the_new_counts_reach_the_issue_log_as_counts_only():
         "2 attached ETFs not read, or read from what may be an older filing",
         "2 business-text hits with no id",
         "1 fund holding with no name",
+        "12 names past the grounding limit",
         "business text not read for 3 names",
         "the run was not saved",
     ]
@@ -594,7 +662,8 @@ def test_the_new_counts_reach_the_issue_log_as_counts_only():
         "SECR" in g or "acc-newer" in g for g in gaps
     )  # a ticker never reaches the steward's log
     # a name dropped for having no master row is expected on most runs: on the report only, never a gap
-    assert discovery_issues.build_studio_gaps(MultiNetRunReport(efts_unbound_count=40)) == []
+    expected = MultiNetRunReport(efts_unbound_count=40, fund_no_symbol_count=2)
+    assert discovery_issues.build_studio_gaps(expected) == []
 
 
 def test_sweep_lines_with_no_bullet_ride_an_issue_and_never_make_one(monkeypatch):

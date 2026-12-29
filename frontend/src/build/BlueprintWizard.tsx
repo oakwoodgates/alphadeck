@@ -11,7 +11,7 @@ import {
   type ProbedTermOut,
 } from "../api/buildHooks";
 import { api } from "../api/client";
-import { LIMITS } from "../api/limits";
+import { BLUEPRINT_LIMITS, LIMITS } from "../api/limits";
 import { ErrorToast } from "../components/ErrorToast";
 import { errText } from "../workbench/format";
 import { reservedLinkName } from "../workbench/useChainDraft";
@@ -69,6 +69,65 @@ const parseList = (raw: string): string[] =>
     .split(/[,\n]+/)
     .map((s) => s.trim())
     .filter(Boolean);
+
+const parseTickers = (raw: string): string[] =>
+  Array.from(new Set(parseList(raw).map((t) => t.toUpperCase())));
+
+/** The typed seed terms, a repeat (in any case) dropped as the server drops it. */
+const parseTerms = (raw: string): string[] => {
+  const seen = new Set<string>();
+  return parseList(raw).filter((t) => {
+    const key = t.toLowerCase();
+    return !seen.has(key) && !!seen.add(key);
+  });
+};
+
+type LinkIssue = "reserved" | "blank" | "repeat";
+
+const LINK_ISSUE_TEXT: Record<LinkIssue, string> = {
+  reserved:
+    "Context, ETFs and Bench are built-in links on every card. Rename this link, or it and its terms are not saved.",
+  blank: "This link has no name. Name it, or it and its terms are not saved.",
+  repeat: "An earlier link has this name. Rename this one, or it and its terms are not saved.",
+};
+
+/** Why each included link would be left out of the save; null for one that saves or is unchecked. */
+function linkIssues(links: EditableLink[]): (LinkIssue | null)[] {
+  const seen = new Set<string>();
+  return links.map((l) => {
+    if (!l.included) return null;
+    const key = l.label.trim().toLowerCase();
+    if (!key) return "blank";
+    if (reservedLinkName(key)) return "reserved";
+    if (seen.has(key)) return "repeat";
+    seen.add(key);
+    return null;
+  });
+}
+
+/** What the server's limits leave out of the typed anchors: past the draft's limit, or past the save's. */
+function AnchorsPastLimit({
+  noun,
+  list,
+  draftMax,
+  saveMax,
+}: {
+  noun: string;
+  list: string[];
+  draftMax: number;
+  saveMax: number;
+}) {
+  const saveOnly = list.slice(draftMax, saveMax);
+  const left = list.slice(saveMax);
+  if (saveOnly.length === 0 && left.length === 0) return null;
+  return (
+    <div className="bs-tier-sub" role="alert">
+      {saveOnly.length > 0 &&
+        `The blueprint reads the first ${draftMax} ${noun}. Added to the card but not read: ${saveOnly.join(", ")}. `}
+      {left.length > 0 && `A save takes ${saveMax} ${noun}. Not added to the card: ${left.join(", ")}.`}
+    </div>
+  );
+}
 
 const ROLE_LABEL: Record<EditableLink["role"], string> = {
   direct: "Direct",
@@ -146,15 +205,27 @@ export function BlueprintWizard({
 
   const canGenerate = name.trim().length > 0 && narrative.trim().length > 0 && !generate.isPending;
 
+  const typedTickers = parseTickers(anchorTickersRaw);
+  const typedEtfs = parseTickers(anchorEtfsRaw);
+  const typedSeeds = parseTerms(seedTermsRaw);
+  const seedsPastLimit = typedSeeds.slice(BLUEPRINT_LIMITS.draftSeedTerms);
+  // the typed ETFs first, so a full list leaves out a suggested one before a typed one
+  const etfsToSave = Array.from(
+    new Set([
+      ...typedEtfs,
+      ...suggestedEtfs.filter((e) => e.included).map((e) => e.ticker.toUpperCase()),
+    ]),
+  );
+
   const handleGenerate = async () => {
     commit.reset?.();
     try {
       const res = await generate.mutateAsync({
         name: name.trim(),
         narrative: narrative.trim(),
-        anchor_tickers: parseList(anchorTickersRaw).map((t) => t.toUpperCase()).slice(0, 20),
-        anchor_etfs: parseList(anchorEtfsRaw).map((t) => t.toUpperCase()).slice(0, 20),
-        seed_terms: parseList(seedTermsRaw).slice(0, 50),
+        anchor_tickers: typedTickers.slice(0, BLUEPRINT_LIMITS.draftTickers),
+        anchor_etfs: typedEtfs.slice(0, BLUEPRINT_LIMITS.draftEtfs),
+        seed_terms: typedSeeds.slice(0, BLUEPRINT_LIMITS.draftSeedTerms),
         web_search: webSearch,
       });
       setBlueprint(res);
@@ -230,17 +301,8 @@ export function BlueprintWizard({
     }
   };
 
-  const includedLinks = (() => {
-    const seen = new Set<string>();
-    return links.filter((l) => {
-      const lbl = l.label.trim();
-      if (!l.included || !lbl || reservedLinkName(lbl)) return false;
-      const key = lbl.toLowerCase();
-      if (seen.has(key)) return false;
-      seen.add(key);
-      return true;
-    });
-  })();
+  const issues = linkIssues(links);
+  const includedLinks = links.filter((l, i) => l.included && issues[i] === null);
 
   const effectiveMode =
     mode === "upgrade" || includedLinks.length < 2 ? "single_card" : commitMode;
@@ -284,14 +346,6 @@ export function BlueprintWizard({
           : {}),
       }));
 
-    const anchorTickers = parseList(anchorTickersRaw).map((t) => t.toUpperCase()).slice(0, 20);
-    const anchorEtfs = Array.from(
-      new Set([
-        ...parseList(anchorEtfsRaw).map((t) => t.toUpperCase()),
-        ...suggestedEtfs.filter((e) => e.included).map((e) => e.ticker.toUpperCase()),
-      ]),
-    ).slice(0, 20);
-
     const draftCatalysts: CommitBlueprintCatalystIn[] = catalysts
       .filter((c) => c.included && c.description.trim())
       .map((c) => ({
@@ -313,8 +367,8 @@ export function BlueprintWizard({
         playbook_name: effectiveMode === "playbook" ? playbookName.trim() || `${name.trim()} Playbook` : null,
         links: commitLinks,
         umbrella_terms: commitUmbrella,
-        anchor_tickers: anchorTickers,
-        anchor_etfs: anchorEtfs,
+        anchor_tickers: typedTickers.slice(0, BLUEPRINT_LIMITS.saveTickers),
+        anchor_etfs: etfsToSave.slice(0, BLUEPRINT_LIMITS.saveEtfs),
         draft_catalysts: draftCatalysts,
         draft_kill_criteria: draftKillCriteria,
         existing_thesis_id: mode === "upgrade" ? existingThesisId ?? null : null,
@@ -473,6 +527,12 @@ export function BlueprintWizard({
                       onChange={(e) => setAnchorTickersRaw(e.target.value)}
                     />
                   </label>
+                  <AnchorsPastLimit
+                    noun="anchor tickers"
+                    list={typedTickers}
+                    draftMax={BLUEPRINT_LIMITS.draftTickers}
+                    saveMax={BLUEPRINT_LIMITS.saveTickers}
+                  />
                   <label style={{ display: "flex", flexDirection: "column", gap: 3 }}>
                     <span className="bs-metric-k">Anchor ETFs (comma-separated)</span>
                     <input
@@ -484,6 +544,12 @@ export function BlueprintWizard({
                       onChange={(e) => setAnchorEtfsRaw(e.target.value)}
                     />
                   </label>
+                  <AnchorsPastLimit
+                    noun="anchor ETFs"
+                    list={typedEtfs}
+                    draftMax={BLUEPRINT_LIMITS.draftEtfs}
+                    saveMax={BLUEPRINT_LIMITS.saveEtfs}
+                  />
                   <label style={{ display: "flex", flexDirection: "column", gap: 3 }}>
                     <span className="bs-metric-k">Initial seed terms (comma or newline separated)</span>
                     <textarea
@@ -496,6 +562,12 @@ export function BlueprintWizard({
                       onChange={(e) => setSeedTermsRaw(e.target.value)}
                     />
                   </label>
+                </div>
+              )}
+              {/* outside the seeds panel, so hiding the panel never hides it */}
+              {seedsPastLimit.length > 0 && (
+                <div className="bs-tier-sub" role="alert">
+                  The blueprint takes {BLUEPRINT_LIMITS.draftSeedTerms} seed terms. Not used: {seedsPastLimit.join(", ")}.
                 </div>
               )}
 
@@ -658,10 +730,9 @@ export function BlueprintWizard({
                       {ROLE_LABEL[link.role]}
                     </span>
                   </div>
-                  {link.included && reservedLinkName(link.label) && (
+                  {issues[idx] && (
                     <div className="bs-tier-sub" role="alert">
-                      Context, ETFs and Bench are built-in links on every card. Rename this link, or it and its
-                      terms are not saved.
+                      {LINK_ISSUE_TEXT[issues[idx]]}
                     </div>
                   )}
 
@@ -967,6 +1038,20 @@ export function BlueprintWizard({
               />
               <span>Start multi-net discovery right after saving (results land in Inbox for review)</span>
             </label>
+
+            {/* the draft has run by now, so only the save's limits are left to say */}
+            <AnchorsPastLimit
+              noun="anchor tickers"
+              list={typedTickers}
+              draftMax={BLUEPRINT_LIMITS.saveTickers}
+              saveMax={BLUEPRINT_LIMITS.saveTickers}
+            />
+            <AnchorsPastLimit
+              noun="ETFs"
+              list={etfsToSave}
+              draftMax={BLUEPRINT_LIMITS.saveEtfs}
+              saveMax={BLUEPRINT_LIMITS.saveEtfs}
+            />
 
             {commit.isError && (
               <ErrorToast>Couldn&apos;t save blueprint — {errText(commit.error)}.</ErrorToast>
