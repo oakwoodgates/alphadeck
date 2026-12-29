@@ -381,6 +381,7 @@ before). Two tones:
 | `run_file_unread` | Loss | The record of a job's newest run is damaged or cannot be opened, so the job's line shows the run before it |
 | `form4_other_issuer` | Correct | A Form 4 the company filed as reporting owner of another issuer; it belongs to that issuer |
 | `schedule13_outbound` | Correct | A 13D the company filed about another company; it belongs to that company |
+| `laggard_other_session` | Correct | A company left out of a card's laggard check: its last price is for another session than most of the card's ([DETECTORS](DETECTORS.md), "`laggard`"). Only while a breakout on the card is live |
 
 Only a new loss is loud, here and as one Nightly issues line per kind linking to this card; a standing loss is
 plain and a correct skip is quiet under its own heading (invariant 7). "show list" opens a kind's list, filtered,

@@ -117,6 +117,7 @@ differ as the skill says.
 | `pipeline.repair_insider_filer_text` | Form 4 filer text | on apply |
 | `pipeline.repair_insider_ownership` | Form 4 ownership evidence | on apply |
 | `pipeline.repair_insider_trading_symbol` | missing Form 4 titles that change a screen; the dry run lists every title it would write | on apply |
+| `pipeline.repair_outbound_stakes` | 13Ds stored with no filer that are about another company; `--live` fetches an uncached filing | on apply |
 | `pipeline.repair_shares_cover_dates` | typo cover dates on share counts | on apply |
 | `pipeline.repair_split_basis` | price bars onto the split scale | on apply; a revoke at once |
 | `pipeline.repoint_canonical` | members on a non-primary sibling | by default |

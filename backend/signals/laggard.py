@@ -1,22 +1,26 @@
-"""Laggard rotation: a cross-member sympathy confirmation at the thesis level.
+"""Laggard rotation confirmation (a second Key 2 source).
 
 While a basket member has a live breakout, each other member lagging the basket median return but
 above its trend SMA gets a flip-grade ``Kind.LAGGARD`` confirmation. It never arms on its own: the
-assembler arms a laggard that also carries its own conviction. Runs after the per-member loop
-because it reads the assembled member events. A member too thin to assess is not fired on
-(invariant 9).
+assembler arms a laggard that also carries its own conviction. Runs after the per-member loop. Only
+returns that end on one session are compared (``align``). A member too thin to assess is not fired
+on (invariant 9).
 """
 
 from __future__ import annotations
 
+from collections import Counter
+from collections.abc import Mapping
 from datetime import date
 from statistics import median
+from typing import NamedTuple
 from uuid import UUID
 
 from domain.config import DEFAULT_CONFIG, CallConfig
 from domain.enums import Grade, Kind, Role
 from domain.signal import SignalEvent
 from domain.thesis import Thesis
+from domain.trading_days import is_scheduled_day
 from signals.base import SignalPointInTimeData
 from signals.common import fired_signal, laggard_window, source_provenance
 
@@ -30,6 +34,37 @@ def HORIZONS(
     registered per-security detector, so it declares here): exactly the lookback ``detect`` passes to
     ``price_history`` for every basket member."""
     return {"fact_price_eod": cfg.laggard_lookback_days}
+
+
+class Alignment(NamedTuple):
+    """The ``session`` a night's returns are compared on (``None``: no member's last bar is on one) and
+    the members ``left_out``, each with the day of its own last bar."""
+
+    session: date | None
+    left_out: dict[UUID, date]
+
+
+def align(last_bars: Mapping[UUID, date]) -> Alignment:
+    """Pure: compare on the session most members' last bars are on, the newer on a tie; every member
+    whose last bar is on another day is left out. A day that is not a session never wins. Not simply
+    tonight or the newest: a feed that missed most of the basket must not end every confirmation."""
+    votes = Counter(d for d in last_bars.values() if is_scheduled_day(d))
+    session = max(votes, key=lambda d: (votes[d], d)) if votes else None
+    return Alignment(session, {sid: d for sid, d in last_bars.items() if d != session})
+
+
+def priced_bars(
+    pit: SignalPointInTimeData, thesis: Thesis, cfg: CallConfig = DEFAULT_CONFIG
+) -> dict[UUID, list[tuple[date, float]]]:
+    """Each resolved member's ``(day, close)`` bars over the laggard's lookback, oldest first; a
+    member with no close is absent."""
+    out: dict[UUID, list[tuple[date, float]]] = {}
+    for sid in dict.fromkeys(m.security_id for m in thesis.basket if m.security_id is not None):
+        bars = pit.price_history(sid, lookback_days=cfg.laggard_lookback_days)
+        priced = [(b["d"], float(b["close"])) for b in bars if b.get("close") is not None]
+        if priced:
+            out[sid] = priced
+    return out
 
 
 def _return(closes: list[float], days: int) -> float | None:
@@ -83,17 +118,17 @@ def detect(
     leader_date = max(e.asof for e in breakouts)
 
     # One price read per resolved member -> its trailing return (for the basket median) + its trend SMA.
+    bars = priced_bars(pit, thesis, cfg)
+    left_out = align({sid: b[-1][0] for sid, b in bars.items()}).left_out
     per_member: dict[UUID, dict[str, float | None]] = {}
-    for member in thesis.basket:
-        sid = member.security_id
-        if sid is None or sid in per_member:
-            continue  # quiet: an unmatched row has no price to read, and a repeat is already read (#9)
-        bars = pit.price_history(sid, lookback_days=cfg.laggard_lookback_days)
-        closes = [float(b["close"]) for b in bars if b.get("close") is not None]
+    for sid, priced in bars.items():
+        if sid in left_out:
+            continue  # quiet: the nightly lists it (``pipeline/laggard_sessions.py``)
+        closes = [c for _, c in priced]
         per_member[sid] = {
             "ret": _return(closes, cfg.laggard_return_days),
             "sma": _sma(closes, cfg.laggard_trend_sma_window),
-            "close": closes[-1] if closes else None,
+            "close": closes[-1],
         }
 
     rets = [m["ret"] for m in per_member.values() if m["ret"] is not None]

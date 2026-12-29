@@ -116,6 +116,7 @@ from pipeline.insider_amendment_scan import (
 from pipeline.insider_amendment_scan import report_lines as amendment_report_lines
 from pipeline.insider_hold_scan import HoldScan, previous_hold_keys, run_hold_scan
 from pipeline.insider_hold_scan import report_lines as hold_report_lines
+from pipeline.laggard_sessions import laggard_left_out
 from pipeline.massive_evidence import ReferenceRun, run_massive_reference
 from pipeline.massive_evidence import report_lines as massive_reference_report_lines
 from pipeline.massive_reread import KEY as MASSIVE_REREAD_KEY
@@ -318,6 +319,8 @@ class ThesisRunResult:
     # the CIK of each security the step read from the master (``_refresh_fundamentals`` already holds the rows,
     # so no extra query): the run artifact names a failing company by it (``pipeline/fundamentals_failures.py``)
     fundamentals_ciks: dict[UUID, str | None] = field(default_factory=dict)
+    # members the recorded call's laggard check left out (``pipeline/laggard_sessions.py``)
+    laggard_skips: tuple[Skip, ...] = ()
 
 
 @timed("fundamentals")  # X5 — the step's wall time on a metered pass (`pipeline/pass_timings.py`)
@@ -1119,6 +1122,10 @@ def _run_daily_loop(
         if committed_evt is not None:
             res.transition = committed_evt.label
             _send_transition(ws_notifiers.for_workspace(thesis.tenant_id), committed_evt)
+        if committed:
+            res.laggard_skips = laggard_left_out(
+                conn, thesis, card, asof=asof, known_at=known_at, cfg=cfg
+            )
         out.append(res)
     # O4 (Q13) — ONE quiet digest per pass, after the loop, only when a name newly armed or a thesis left Armed
     # (fail-open: a digest fault never costs a record or another push). A catch-up / late pass carries N1's label.

@@ -34,7 +34,7 @@ Each member's legs run in this order, under its company lock:
 |---|---|---|---|
 | Form 4, then its 4/A leg | `fact_insider_txn`; `insider_amendment`, `insider_amendment_link`; held rows in `insider_txn_hold` | Accessions already stored or held (`form4.existing_accessions`) | One unfetchable or unparseable filing is skipped and counted (`form4_skipped`), never stored, so it is retried; anything else fails the leg |
 | 8-K items | `fact_corporate_event` | Append-if-changed: an accession whose form, items and filing date match its latest stored version appends nothing | Fails the leg |
-| 13D/G | `fact_activist_stake` | Append-if-changed: an accession whose form, filing date, filer and percent match its latest stored version appends nothing | Fails the leg; a 13D-family filing for another subject is skipped and counted; a filing whose filer cannot be read is stored with a NULL filer and counted |
+| 13D/G | `fact_activist_stake` | Append-if-changed: an accession whose form, filing date, filer and percent match its latest stored version appends nothing | Fails the leg; a 13D-family filing for another subject is skipped and counted, and taken off the company if a failed read had stored it; a filing whose filer cannot be read is stored with a NULL filer and counted |
 | Filing index (display only) | `fact_filing_index` | Insert-only by accession | Recorded on `filing_index_error`, never a name error |
 | Split detection (nightly only) | `security_split` | One check per company per pass | The detector's fault, never a name error |
 | Price | `fact_price_eod` | Bars after the latest stored, plus restated bars ([The price write path](#the-price-write-path)) | Fails the leg |

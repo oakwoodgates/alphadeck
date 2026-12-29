@@ -1,10 +1,10 @@
 """Set-aside versions: the stored fact versions every read skips, defined once.
 
-Two sources: ``fundamentals_set_aside`` (rows the data-quality screen would have refused at ingest)
-for ``fact_fundamentals``, and, for ``fact_shares_outstanding`` and ``fact_cash_burn``, the version
-a steward approve or correct wrote once a later ``undo`` names that decision. Every as-of read and
-the replay mirror skip an active set-aside before the pick, so the superseded version reads as if
-the bad row were never stored. Trusted literals only."""
+The sources: ``fundamentals_set_aside`` (rows the quality screen would have refused); for the two
+platform value tables, the version a steward wrote once an ``undo`` names that decision; for
+``fact_activist_stake``, a filing a later version found to be about another company. Every as-of read
+and the replay mirror skip an active set-aside before the pick, as if the bad row were never stored.
+Trusted literals only."""
 
 from __future__ import annotations
 
@@ -49,13 +49,28 @@ _PLATFORM_VALUE_TYPES: dict[str, str] = {
 _SET_ASIDE_IDS.update({t: _undone_steward_writes(ft) for t, ft in _PLATFORM_VALUE_TYPES.items()})
 
 
+def _about_another_company(*, at: bool = False) -> str:
+    """The 13D source: every version of a filing recorded up to and including one that carries
+    ``other_subject_cik``. A version recorded after it is read as usual. ``at`` = the cut form."""
+    cut = " AND m.recorded_at <= {at}" if at else ""
+    return (
+        "SELECT v.id FROM fact_activist_stake m JOIN fact_activist_stake v "
+        "ON v.tenant_id = m.tenant_id AND v.security_id = m.security_id "
+        "AND v.accession = m.accession AND v.recorded_at <= m.recorded_at "
+        f"WHERE m.other_subject_cik IS NOT NULL{cut}"
+    )
+
+
+_SET_ASIDE_IDS["fact_activist_stake"] = _about_another_company()
+
+
 def has_set_aside(table: str) -> bool:
     """Can a stored version of ``table`` be set aside (does its read carry the exclusion)?"""
     return table in _SET_ASIDE_IDS
 
 
 def active_ids_sql(table: str) -> str:
-    """``SELECT s.fact_id ...`` — the ids of ``table``'s ACTIVE set-aside versions (a trusted literal)."""
+    """The SELECT of the ids of ``table``'s ACTIVE set-aside versions (a trusted literal)."""
     return _SET_ASIDE_IDS[table]
 
 
@@ -73,6 +88,7 @@ _SET_ASIDE_IDS_AT: dict[str, str] = {
 _SET_ASIDE_IDS_AT.update(
     {t: _undone_steward_writes(ft, at=True) for t, ft in _PLATFORM_VALUE_TYPES.items()}
 )
+_SET_ASIDE_IDS_AT["fact_activist_stake"] = _about_another_company(at=True)
 
 
 def active_ids(table: str, *, at: sql.Composable | None = None) -> sql.Composable:

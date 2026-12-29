@@ -85,6 +85,7 @@ current rule or fills a recurring gap.
 | `repair_insider_filer_text` | Form 4 filer text | one-off | yes | [DATA_SOURCES] |
 | `repair_insider_ownership` | Form 4 ownership evidence | one-off | yes | [DATA_SOURCES] |
 | `repair_insider_trading_symbol` | Form 4 titles that change a screen | one-off | yes | [DATA_SOURCES] |
+| `repair_outbound_stakes` | 13Ds with no filer, about another company | reusable | yes | [FILINGS] |
 | `repair_shares_cover_dates` | typo cover dates | one-off | yes | [PLATFORM_VALUES] |
 | `repair_split_basis` | bars onto the split scale | reusable | yes | [FEED_LOOP] |
 | `repoint_canonical` | members on a non-primary sibling | one-off | no | [DISCOVERY] |
@@ -112,6 +113,7 @@ Why the journal matters, the editions cut's repair trial: [SCOREBOARD](../../../
 [FEED_LOOP]: ../../../docs/FEED_LOOP.md
 [DATA_SOURCES]: ../../../docs/DATA_SOURCES.md
 [DISCOVERY]: ../../../docs/DISCOVERY.md
+[FILINGS]: ../../../docs/FILINGS.md
 [INVARIANTS]: ../../../docs/INVARIANTS.md
 [EDITIONS]: ../../../docs/EDITIONS.md
 [CALL_LOGIC]: ../../../docs/CALL_LOGIC.md

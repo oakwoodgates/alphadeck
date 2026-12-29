@@ -231,6 +231,10 @@ classification: 13D is a stake with intent, 13G passive.
   `SCHEDULE 13D`); `submissions.SCHEDULE13_FORMS` matches both eras, or every newer filing would drop silently.
 - **The true subject.** A 13D-family filing whose cover (`issuerCIK`) or header (`SUBJECT COMPANY`) names
   another company is the member's own outbound stake and is skipped, counted; an unresolved subject keeps the row.
+  When a later read of such a row finds another company, the leg appends a version carrying `other_subject_cik`
+  (migration 0248) and every read, live and replay, skips the filing (`db/set_aside.py`). A subject that is one of
+  the member's own predecessor CIKs is left to that CIK's feed. `pipeline.repair_outbound_stakes` does the same for
+  rows the nightly no longer walks.
 - **Filer identity** costs one immutable fetch per filing: the structured cover (`reportingPersonName`, CIK,
   `percentOfClass`) or the classic header's `FILED BY` block. A classic-era 13G is not fetched and keeps a NULL
   filer by design. A failed identity read stores the row with a NULL filer and a loud counter; a later run
