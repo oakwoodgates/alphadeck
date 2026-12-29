@@ -32,8 +32,8 @@ Every monitor here follows one discipline, and a new one must too:
   ingest or by one read-only query. Time is never ambient.
 - **Fail-open for the pass, loud for the steward.** Each monitor runs on its own connection; a fault becomes
   an `error` on its block and a loud report line, and the pass goes on. Admin draws the fault for the
-  split-basis scan, missing closes, the tape cross-check, the rename probe and the successor-CIK scan. A fault of the call-off check,
-  the jump scan, the auto-adopt, the Form 4/A scan, the held-row scan or the Massive.com
+  split-basis scan, missing closes, the tape cross-check, the rename probe, the auto-adopt and the successor-CIK scan. A fault of the
+  jump scan, the Form 4/A scan, the held-row scan or the Massive.com
   reference read reaches the cron log (and some the artifact) only: no Admin page shows it. That is an open issue for the operator. The items those
   panels list stay visible, because the panels read their tables live; the failed check does not.
 - **Page once.** Each monitor pages only what is new since the previous evaluated pass, read from the carried
@@ -50,7 +50,7 @@ Every monitor here follows one discipline, and a new one must too:
 | Stale feeds | `pipeline/tape_health.py`, `domain/feed_kinds.py` | A price tape `tape_stale_days` behind the as-of; an ETF sleeve's fund-shares sample `fund_shares_stale_days` behind | Newly stale pages once |
 | Stopped-tape classes | `tape_health.classify_stop`, `ingest/edgar/form25.py` | A stale price tape is closed, renamed, unpriceable or a plain feed gap | Closed is quiet; the others are loud until repaired |
 | Expected price misses | `pipeline/price_feed.py` | A vendor 404 on a name classified closed or acknowledged unpriceable | Quiet; removed from the name's errors |
-| Rename probe and auto-adopt | `pipeline/rename_probe.py` (`run_rename_probe`, `run_auto_adopt`) | A splice-verified successor symbol for each renamed tape, and a same-class fresh one for an unpriceable name; adopts only for a name the company-list refresh pinned | Recommendation on Admin; one quiet line |
+| Rename probe and auto-adopt | `pipeline/rename_probe.py` (`run_rename_probe`, `run_auto_adopt`) | A splice-verified successor symbol for each renamed tape, and a same-class fresh one for an unpriceable name; adopts only for a name the company-list refresh pinned | Recommendation on Admin; one quiet line; a failed adoption is loud on Admin, never paged |
 | Successor CIK | `pipeline/successor_cik.py`, `ingest/edgar/succession.py` | A member whose company now files under a new CIK; a successor issuer whose predecessor's CIK is not linked (with the recommended predecessor, or none), quiet when its report is old or its history is on its own CIK, wrong direction after its own Form 15 or 25 unless it kept reporting under a listed ticker | New owed ones page once; quiet ones are one line |
 | Split-basis defects | `pipeline/split_basis.py` | A stored tape that mixes two split bases (island, cliff, flap); a flap no reader sees is settled and named, never a defect | New ones page once |
 | Split-shaped jumps | `pipeline/split_jumps.py` | A jump the split-night hold released with no split listed | Admin Splits panel and one quiet line; never a page |
@@ -300,7 +300,8 @@ issues is the block on Overview, Cron health ([ADMIN](ADMIN.md), "Cron health");
 | The failure alert itself was not delivered | Issues, Last 7 days, for seven days, with why |
 | A step is off or refused; the newest dump on disk; step files with no scheduler | Issues, Facts (records, not issues) |
 | The tape cross-check found a disagreement, a missing close or a stopped tape that traded; or could not run | Overview, Record freshness, until the stored close for that night agrees; a check that could not run, until the next pass |
-| Massive.com's word on a plain stopped tape; a failed auto-adopt; a fault of the jump scan, Form 4/A scan, held-row scan or Massive.com reference read | No Admin page: the cron log, and for some the artifact, only. An open issue for the operator |
+| An automatic adoption of a renamed company's new symbol failed, or the whole step did | Prices & splits, Price feed repairs, until the next finished pass |
+| Massive.com's word on a plain stopped tape; a fault of the jump scan, Form 4/A scan, held-row scan or Massive.com reference read | No Admin page: the cron log, and for some the artifact, only. An open issue for the operator |
 
 ## Contracts
 

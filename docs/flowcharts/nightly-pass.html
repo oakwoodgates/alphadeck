@@ -877,7 +877,7 @@ window.FLOWCHART_DATA = {
       sub: "run_auto_adopt",
       summary: "A rename the company-list refresh pinned to its old ticker is adopted onto SEC's new ticker when the probe verifies it under the strict rule.",
       details: [
-        "Through the existing Adopt path, shown on Admin, undoable; an undone one is never re-applied. Every other recommendation stays the steward's click."
+        "Through the existing Adopt path, shown on Admin, undoable; an undone one is never re-applied. Every other recommendation stays the steward's click. A failed adoption is loud on Price feed repairs, never paged."
       ],
       invariants: ["WB#1 Reversibility"],
       code: ["backend/pipeline/rename_probe.py::run_auto_adopt"]

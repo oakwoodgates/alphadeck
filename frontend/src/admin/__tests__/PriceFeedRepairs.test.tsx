@@ -210,6 +210,36 @@ describe("PriceFeedRepairs — what it shows", () => {
   });
 });
 
+describe("PriceFeedRepairs — a failed automatic adoption", () => {
+  it("names the company, the symbol it tried and the reason, on its own, with no button and nothing owed", () => {
+    show({
+      ...EMPTY,
+      auto_adopt_failed: [
+        { security_id: "s1", ticker: "NEWX", from_symbol: "OLDX", symbol: "NEWX", reason: "OperationalError" },
+      ],
+    });
+    expect(screen.getByTestId("adm-auto-adopt-failed-row").textContent).toBe(
+      "NEWX — tried NEWX, was priced under OLDX · OperationalError",
+    );
+    expect(screen.queryByRole("button")).toBeNull();
+    expect(screen.queryByTestId("adm-repairs-owed-count")).toBeNull();
+    expect(screen.queryByTestId("adm-auto-adopt-error")).toBeNull();
+  });
+
+  it("a whole-step failure and unread rows each say so", () => {
+    show({ ...EMPTY, auto_adopt_error: "InterfaceError", auto_adopt_unreadable: 2 });
+    expect(screen.getByTestId("adm-auto-adopt-error").textContent).toContain("(InterfaceError)");
+    expect(screen.getByTestId("adm-auto-adopt-unreadable").textContent).toContain("2 of the last pass");
+  });
+
+  it("shows nothing when none failed", () => {
+    show({ ...NIGHT, auto_adopt_failed: [], auto_adopt_error: null, auto_adopt_unreadable: 0 });
+    expect(screen.queryByTestId("adm-auto-adopt-failed")).toBeNull();
+    expect(screen.queryByTestId("adm-auto-adopt-error")).toBeNull();
+    expect(screen.queryByTestId("adm-auto-adopt-unreadable")).toBeNull();
+  });
+});
+
 describe("PriceFeedRepairs — every action is the operator's click, with its inverse", () => {
   it("NOTHING fires on mount", () => {
     show({ ...NIGHT, acknowledged: [], applied: [CHANGE] });
