@@ -13,14 +13,14 @@
 window.FLOWCHART_DATA = {
   verified: {
     date: "2026-12-29",
-    fingerprint: "12a53f9078b659b3",
+    fingerprint: "652c1b45580e2ea0",
     files: {
       "backend/agent_tools/views/research/build_studio.py": "c884e6fe1d0a",
       "backend/app/routers/build_studio.py": "435f449a2b43",
       "backend/dashboards/etfs.py": "0c402811cf0b",
       "backend/domain/thesis.py": "dcff19db5da9",
       "backend/ingest/edgar/client.py": "295e18489286",
-      "backend/ingest/edgar/nport.py": "59512f506eb6",
+      "backend/ingest/edgar/nport.py": "a5ccccb1c7f3",
       "backend/ingest/sec_budget.py": "8ee5d084cde8",
       "backend/pipeline/populate_master.py": "522dd6042eb3",
       "backend/radar/funds.py": "fa0f50e4a142",
@@ -29,7 +29,7 @@ window.FLOWCHART_DATA = {
       "backend/securities/fund_tickers.py": "b2aabf3b1163",
       "backend/securities/master.py": "7d250c0bf9f3",
       "backend/signals/display/etf_flow.py": "0d396eddfc52",
-      "backend/workbench/discovery_v2.py": "db8dd044e718",
+      "backend/workbench/discovery_v2.py": "93be650fc28f",
       "backend/workbench/etf_overlap.py": "fd0a14268976",
     }
   },
@@ -67,7 +67,7 @@ window.FLOWCHART_DATA = {
   ],
   stages: [
     { id: "S1", shortLabel: "1. Series Resolve", label: "1. Triggers & Fund Series Resolution", sub: "build_studio.py · securities/fund_tickers.py", x: 56, y: 20, w: 1428, h: 416 },
-    { id: "S2", shortLabel: "2. Series Feed", label: "2. Series Feed & Filing Discovery", sub: "ingest/edgar/nport.py::browse_nport_url / latest_nport_accession", x: 56, y: 508, w: 1428, h: 304 },
+    { id: "S2", shortLabel: "2. Series Feed", label: "2. Series Feed & Filing Discovery", sub: "ingest/edgar/nport.py::browse_nport_url / listed_nports / latest_nport_holdings", x: 56, y: 508, w: 1428, h: 304 },
     { id: "S3", shortLabel: "3. XML Parse", label: "3. N-PORT XML Fetch & Parsing", sub: "ingest/edgar/nport.py::fetch_nport / parse_nport_holdings", x: 56, y: 884, w: 1428, h: 312 },
     { id: "S4", shortLabel: "4. Resolve & Split", label: "4. Security Resolution & Partition", sub: "securities/figi.py · master.py · workbench/etf_overlap.py", x: 56, y: 1268, w: 1428, h: 472 },
     { id: "S5", shortLabel: "5. Consumers", label: "5. Output, Staging & Consumers", sub: "thesis_candidate · Build Studio & MCP · isolation boundaries", x: 56, y: 1812, w: 1428, h: 326 }
@@ -81,7 +81,7 @@ window.FLOWCHART_DATA = {
       details: [
         "Gated by `get_thesis_or_404`, `_require_discovery_slot` (409 if thesis job active; 429 at `draft_jobs_max_running`), and `allowance.charge('chain_draft')` (steward exempt).",
         "The job's `EdgarClient` is `get_edgar_client()` (`allow_live=True`, the 12-hour interactive cache), so the fund file, the feed, the document and OpenFIGI may all go live.",
-        "Runs fail-open per ETF with no `asof` (the latest N-PORT on file): any raise (a fetch, parse or fund-file fault) logs a warning and moves to the next ETF; a fund not in the fund file, no filing in the feed, or a series mismatch skips with no log line (`continue`); each of these, and every raise, names the ETF and the reason in the run report's `etf_unread`."
+        "Runs fail-open per ETF with no `asof` (the fund's newest report period on file): any raise (a fetch, parse or fund-file fault) logs a warning and moves to the next ETF; a fund not in the fund file, no filing in the feed, or no filing that can be used skips (`continue`); a listed filing that cannot be read, states no usable report period or is for another series is passed over for the next one; each of these, and every raise, names the ETF and the reason in the run report's `etf_unread`."
       ],
       invariants: ["#2 Attaches to a thesis", "#9 Recall is sacred"],
       code: ["backend/app/routers/build_studio.py::start_discovery", "backend/workbench/discovery_v2.py::_run_etf_net"]
@@ -156,29 +156,29 @@ window.FLOWCHART_DATA = {
         "Malformed entries or entries missing an Archives CIK in `filing-href` are skipped defensively rather than guessed."
       ],
       invariants: ["#6 Explainability", "#9 Recall is sacred"],
-      code: ["backend/ingest/edgar/nport.py::latest_nport_accession", "backend/ingest/edgar/nport.py::_HREF_CIK"]
+      code: ["backend/ingest/edgar/nport.py::listed_nports", "backend/ingest/edgar/nport.py::_HREF_CIK"]
     },
     {
       id: "B_ASOF", stage: "S2", kind: "process", x: 1000, y: 566, w: 452, h: 76,
       kicker: "NO-LOOKAHEAD + WINNER SORT", title: "Filter filed <= asof & Pick Latest", sub: "Sort (filed, is_amendment, accession) DESC",
-      summary: "Applies point-in-time knowability (`filed <= asof`) and picks the winning filing deterministically so same-day amendments beat their originals. The pick is by filing date, never by report period (`repPdDate`): an amendment to an older quarter, filed after the newer quarter's original, wins, and the older holdings are shown.",
+      summary: "Applies point-in-time knowability (`filed <= asof`) and picks the winning filing deterministically so same-day amendments beat their originals. The list is ordered by filing date; the pick is by report period (`repPdDate`, read from each filing's document by `latest_nport_holdings`): the newest period wins, then the first listed for it, so an amendment to an older quarter filed after the newer quarter's original does not replace the newer holdings. The read walks the list newest filed first and stops at a filing filed on or before the best period found (it cannot report a period that had not ended), passes over a filing it cannot use, and gives up after three unreadable documents in a row. With no usable period anywhere, the newest filed is read.",
       details: [
         "No-lookahead (#1): when a caller sets `asof`, discards entries with `filed > asof` (Net 3 sets none). Filtering on `filed` is stronger than report-period date (`repPdDate`) because a period ends ~60 days before filing. `filed` is the entry's `filing-date`; the `updated` timestamp beside it is not read.",
         "Tie-breaking: newest `filed` first; on a same-day tie, `NPORT-P/A` (`is_amendment=True`) wins over `NPORT-P` (it amends the same period); `accession` breaks any remaining tie.",
-        "Returns `NportFilingRef(accession, filed, trust_cik, is_amendment, index_url)`."
+        "`listed_nports` returns the `NportFilingRef(accession, filed, trust_cik, is_amendment, index_url)` list in that order; `latest_nport_accession` is its first entry."
       ],
       invariants: ["#1 No lookahead", "#3 Deterministic triggers"],
-      code: ["backend/ingest/edgar/nport.py::latest_nport_accession", "backend/ingest/edgar/nport.py::NportFilingRef"]
+      code: ["backend/ingest/edgar/nport.py::listed_nports", "backend/ingest/edgar/nport.py::latest_nport_holdings", "backend/ingest/edgar/nport.py::NportFilingRef"]
     },
     {
       id: "D_REF", stage: "S2", kind: "decision", x: 560, y: 708, w: 320, h: 76,
       kicker: "DECISION", title: "Knowable N-PORT Found?", sub: "ref is not None & Atom fetch succeeded",
       summary: "Checks whether at least one valid, knowable `NPORT-P` or `NPORT-P/A` entry survived filtering within the 40-entry Atom window.",
       details: [
-        "Net 3 passes no `asof`, so `None` here means the feed lists no N-PORT for the series. With an `asof`, one predating the fund's first filing (or older than the 40-entry window) would also yield `None`."
+        "Net 3 passes no `asof`, so `None` here means the feed lists no N-PORT for the series, or none of the listed ones could be used (each is named in `etf_unread`). With an `asof`, one predating the fund's first filing (or older than the 40-entry window) would also yield `None`."
       ],
       invariants: ["#1 No lookahead"],
-      code: ["backend/ingest/edgar/nport.py::latest_nport_accession"]
+      code: ["backend/ingest/edgar/nport.py::latest_nport_holdings"]
     },
     {
       id: "SKIP_REF", stage: "S2", kind: "skip", x: 1120, y: 708, w: 332, h: 76,
@@ -473,7 +473,7 @@ window.FLOWCHART_DATA = {
   ],
   decisionRows: [
     { stage: "Resolve", name: "Exact MF table symbol match", cond: "Symbol absent from cached `company_tickers_mf.json` or missing keys", out: "Net 3 fail-open skip; `trust_cik` never written to `security_master`", dial: "Settings.sec_company_tickers_mf_url", node: "D_MF" },
-    { stage: "Discover", name: "No-lookahead & amendment winner", cond: "`asof` set (`filed > asof` dropped); same-day `NPORT-P` vs `NPORT-P/A`", out: "Only `filed <= asof` eligible; newest `(filed, is_amendment, accession)` wins; empty -> skip (Net 3)", dial: "Settings.sec_browse_edgar_url", node: "D_REF" },
+    { stage: "Discover", name: "No-lookahead & amendment winner", cond: "`asof` set (`filed > asof` dropped); same-day `NPORT-P` vs `NPORT-P/A`", out: "Only `filed <= asof` eligible; listed newest `(filed, is_amendment, accession)` first; the newest report period wins, then the first listed for it; none usable -> skip (Net 3)", dial: "Settings.sec_browse_edgar_url", node: "D_REF" },
     { stage: "Verify", name: "Series ID verification", cond: "`report.series_id != ident.series_id` or fetch/XML parse error", out: "Net 3 skips the fund (logs a warning on a fetch or parse exception)", dial: "Fixed (#6, #11)", node: "D_SER" },
     { stage: "Crosswalk", name: "CUSIP-to-ticker OpenFIGI leg", cond: "Holdings exist with `not h.ticker and h.cusip`", out: "Batch `figi.map_cusip()` cache-first (incl. negative cache); skipped (0 calls) when all holdings carry tickers", dial: "OPENFIGI_API_KEY, Settings.openfigi_url", node: "D_TK" },
     { stage: "Crosswalk", name: "OpenFIGI fault policy", cond: "Exception during live OpenFIGI POST", out: "Net 3 names the ETF in `etf_lookup_failed` and degrades to filing-stamped tickers plus the answers received before the fault", dial: "Fixed (#6, #9)", node: "D_FIGI" },
@@ -484,7 +484,7 @@ window.FLOWCHART_DATA = {
   codeRows: [
     { resp: "Fund ticker resolution & weekly atomic refresh", mod: "backend/securities/fund_tickers.py", sym: "resolve, refresh, FundIdentity, _fetch_live", node: "D_MF" },
     { resp: "Weekly company-list CLI (refreshes MF table fail-open)", mod: "backend/pipeline/populate_master.py", sym: "run, _refresh", node: "T_REF" },
-    { resp: "browse-edgar Atom locator, immutable fetch, pure XML parser", mod: "backend/ingest/edgar/nport.py", sym: "browse_nport_url, latest_nport_accession, nport_doc_url, fetch_nport, parse_nport_holdings, NportFilingRef, Holding, NportReport", node: "P_XML" },
+    { resp: "browse-edgar Atom locator, immutable fetch, pure XML parser", mod: "backend/ingest/edgar/nport.py", sym: "browse_nport_url, listed_nports, latest_nport_holdings, nport_doc_url, fetch_nport, parse_nport_holdings, NportFilingRef, Holding, NportReport", node: "P_XML" },
     { resp: "Key-classed EDGAR disk cache & global Postgres SEC budget", mod: "backend/ingest/edgar/client.py, ingest/sec_budget.py", sym: "EdgarClient, _IMMUTABLE_PREFIXES, sec_budget, LANE_INTERACTIVE", node: "B_URL" },
     { resp: "OpenFIGI CUSIP-to-US-ticker batch crosswalk & cache", mod: "backend/securities/figi.py", sym: "map_cusip, _fetch_cusips_live, _CUSIP_RE", node: "F_FIGI" },
     { resp: "Exact ticker-to-security_id lookup & ETF kind marking", mod: "backend/securities/master.py", sym: "ids_for_tickers, mark_instrument_kind, resolve", node: "M_LOOKUP" },

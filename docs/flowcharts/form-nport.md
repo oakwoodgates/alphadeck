@@ -26,7 +26,7 @@ Quarterly portfolio holdings filed by registered investment companies per fund s
   - `MF_CACHE` SEC company_tickers_mf.json: Raw SEC mutual-fund and ETF roster (`{cik, seriesId, classId, symbol}` rows).
   - `D_MF` Exact Symbol in MF Table?: Maps ticker to `FundIdentity(trust_cik, series_id, class_id)` on the fly by exact case-insensitive symbol match, skipping any row missing `cik`, `seriesId` ...
   - `SKIP_MF` Unresolved Fund (Skip): Non-1940-Act vehicles (such as 1933 Act spot commodity/crypto grantor trusts) and brand-new unrefreshed funds have no row in ...
-- **2. Series Feed & Filing Discovery** (ingest/edgar/nport.py::browse_nport_url / latest_nport_accession)
+- **2. Series Feed & Filing Discovery** (ingest/edgar/nport.py::browse_nport_url / listed_nports / latest_nport_holdings)
   - `B_URL` Fetch Series Atom Feed: Calls `browse-edgar?action=getcompany&CIK={seriesId}&type=NPORT-P&dateb=&owner=include&count=40&output=atom` through `EdgarClient`.
   - `B_PARSE` Parse Entries & Extract Trust CIK: Walks `{*}entry/{*}content` defensively, keeping entries with `filing-type` starting with `NPORT-P` (matching both `NPORT-P` and `NPORT-P/A`) and valid ISO ...
   - `B_ASOF` Filter filed <= asof & Pick Latest: Applies point-in-time knowability (`filed <= asof`) and picks the winning filing deterministically so same-day amendments beat their originals.
@@ -55,7 +55,7 @@ Quarterly portfolio holdings filed by registered investment companies per fund s
 | Decision or guard | Condition | Outcome | Node |
 |---|---|---|---|
 | Exact MF table symbol match | Symbol absent from cached `company_tickers_mf.json` or missing keys | Net 3 fail-open skip; `trust_cik` never written to `security_master` | `D_MF` |
-| No-lookahead & amendment winner | `asof` set (`filed > asof` dropped); same-day `NPORT-P` vs `NPORT-P/A` | Only `filed <= asof` eligible; newest `(filed, is_amendment, accession)` wins; empty -> skip (Net 3) | `D_REF` |
+| No-lookahead & amendment winner | `asof` set (`filed > asof` dropped); same-day `NPORT-P` vs `NPORT-P/A` | Only `filed <= asof` eligible; listed newest `(filed, is_amendment, accession)` first; the newest report period wins, then the first listed for it; none usable -> skip (Net 3) | `D_REF` |
 | Series ID verification | `report.series_id != ident.series_id` or fetch/XML parse error | Net 3 skips the fund (logs a warning on a fetch or parse exception) | `D_SER` |
 | CUSIP-to-ticker OpenFIGI leg | Holdings exist with `not h.ticker and h.cusip` | Batch `figi.map_cusip()` cache-first (incl. negative cache); skipped (0 calls) when all holdings carry tickers | `D_TK` |
 | OpenFIGI fault policy | Exception during live OpenFIGI POST | Net 3 names the ETF in `etf_lookup_failed` and degrades to filing-stamped tickers plus the answers received before the fault | `D_FIGI` |
@@ -77,7 +77,7 @@ Quarterly portfolio holdings filed by registered investment companies per fund s
 |---|---|---|---|
 | Fund ticker resolution & weekly atomic refresh | `backend/securities/fund_tickers.py` | `resolve, refresh, FundIdentity, _fetch_live` | `D_MF` |
 | Weekly company-list CLI (refreshes MF table fail-open) | `backend/pipeline/populate_master.py` | `run, _refresh` | `T_REF` |
-| browse-edgar Atom locator, immutable fetch, pure XML parser | `backend/ingest/edgar/nport.py` | `browse_nport_url, latest_nport_accession, nport_doc_url, fetch_nport, parse_nport_holdings, NportFilingRef, Holding, NportReport` | `P_XML` |
+| browse-edgar Atom locator, immutable fetch, pure XML parser | `backend/ingest/edgar/nport.py` | `browse_nport_url, listed_nports, latest_nport_holdings, nport_doc_url, fetch_nport, parse_nport_holdings, NportFilingRef, Holding, NportReport` | `P_XML` |
 | Key-classed EDGAR disk cache & global Postgres SEC budget | `backend/ingest/edgar/client.py, ingest/sec_budget.py` | `EdgarClient, _IMMUTABLE_PREFIXES, sec_budget, LANE_INTERACTIVE` | `B_URL` |
 | OpenFIGI CUSIP-to-US-ticker batch crosswalk & cache | `backend/securities/figi.py` | `map_cusip, _fetch_cusips_live, _CUSIP_RE` | `F_FIGI` |
 | Exact ticker-to-security_id lookup & ETF kind marking | `backend/securities/master.py` | `ids_for_tickers, mark_instrument_kind, resolve` | `M_LOOKUP` |
