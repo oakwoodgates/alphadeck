@@ -61,6 +61,7 @@ from ingest.massive_reference import MassiveRef
 from ingest.prices.source import DEFAULT_RANGE, PriceSource, YahooPriceSource
 from pipeline import successor_cik
 from pipeline.cron_run_log import carried_inventory, is_finished, list_run_logs
+from pipeline.failed_steps import error_class
 from pipeline.nightly_issues import finished_live
 from pipeline.tape_health import is_unpriceable
 from repositories import (
@@ -89,9 +90,6 @@ router = APIRouter(prefix="/admin/price-feed", tags=["admin"])
 _SYMBOL = re.compile(r"^[A-Z0-9^][A-Z0-9.\-=^]{0,23}$")
 _DEFAULT_ACK_REASON = "kept unpriced by the operator"
 _MAX_ERROR = 300
-# the class name that leads a stored error ("OperationalError: ..."), and the phrase shown when none does
-_ERROR_CLASS = re.compile(r"([A-Z][A-Za-z0-9_]{0,59})(?::\s|:?$)")
-NO_ERROR_CLASS = "no error type; see the run record"
 
 BASIS_ADOPT = "operator:adopt"
 BASIS_SET = "operator:set"
@@ -316,13 +314,6 @@ def _candidates_out(rec: dict) -> list[AdminProbeCandidateOut]:
         for c in rec.get("candidates") or []
         if isinstance(c, dict) and c.get("symbol")
     ]
-
-
-def error_class(error: object) -> str:
-    """The class name a stored error leads with, else ``NO_ERROR_CLASS``. The rest of the text (which can
-    carry a URL, a path or a query) never leaves the server."""
-    m = _ERROR_CLASS.match(str(error))
-    return m.group(1) if m else NO_ERROR_CLASS
 
 
 def _auto_adopt_failures(

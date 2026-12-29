@@ -16,7 +16,7 @@ from pathlib import Path
 import pytest
 
 from app.routers import admin_price_feed
-from app.routers.admin_price_feed import NO_ERROR_CLASS, _auto_adopt_failures, error_class
+from app.routers.admin_price_feed import _auto_adopt_failures
 from db.session import DEFAULT_TENANT_ID
 from domain.feed_kinds import StaleFeedLabel
 from domain.settings import Settings
@@ -24,6 +24,7 @@ from ingest.edgar.submissions import Deregistration, DeregistrationEvent
 from ingest.prices.eod_loader import ingest_prices, parse_yahoo_chart
 from pipeline.cron_run_log import write_cron_run_log
 from pipeline.daily import ThesisRunResult
+from pipeline.failed_steps import NO_ERROR_CLASS, error_class
 from pipeline.ingest_thesis import NameResult
 from pipeline.price_feed import ExpectedPriceMiss
 from pipeline.rename_probe import (

@@ -84,7 +84,13 @@ from pipeline.cron_run_log import (
 )
 from pipeline.detect_splits import SplitDetection, SplitDetector, check_called_off
 from pipeline.edgar_coverage import EdgarCoverage, company_sets, coverage_of
-from pipeline.failed_steps import CATCH_UP_READ, JUMP_SCAN, MASSIVE_REFERENCE, failure_text
+from pipeline.failed_steps import (
+    CATCH_UP_READ,
+    JUMP_SCAN,
+    MASSIVE_REFERENCE,
+    error_class,
+    failure_text,
+)
 from pipeline.fundamentals_failures import FundamentalsPage
 from pipeline.ingest_fundamentals import NameResult as FundamentalsResult
 from pipeline.ingest_fundamentals import PassMemo
@@ -1886,13 +1892,14 @@ def _run_daily_pass_locked(
         tenant_id=DATA_TENANT_ID,  # the price tape + the dismissals are DATA (domain.scopes)
         connect=_pass_connect,
     )
-    # neither has a block of its own on the run record, so a failure is noted for Admin's Nightly issues
+    # neither has a block of its own on the run record, so a failure is noted for Admin's Nightly issues:
+    # its class name only (the full text is on the report's own line)
     for step, fault in (
-        (MASSIVE_REFERENCE, massive_reference.error or massive_reference.failed),
+        (MASSIVE_REFERENCE, massive_reference.error or massive_reference.failed_type),
         (JUMP_SCAN, jumps.error),
     ):
         if fault:
-            failed_steps[step] = fault
+            failed_steps[step] = error_class(fault)
     # T2 — THE RENAME PROBE (`pipeline/rename_probe.py`, operator Q7 = nightly): for every stopped price
     # tape T1 marked `renamed`, ONE vendor fetch per EDGAR-listed candidate into a throwaway cache, spliced
     # against our stored tape (>= 5 shared dates, median close ratio within 1% = verified). A pending

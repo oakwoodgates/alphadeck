@@ -7,6 +7,7 @@ theirs), and any step under ``FAILED_STEPS_KEY`` (step -> what failed). Reportin
 
 from __future__ import annotations
 
+import re
 from collections.abc import Callable, Iterable, Mapping
 from dataclasses import dataclass
 from datetime import date
@@ -27,6 +28,9 @@ HOLD_SCAN = "insider_hold_scan"
 _AMENDMENTS, _HOLDS = "insider_amendments", "insider_holds"
 
 TEXT_CHARS = 200
+# the class name that leads a stored error ("OperationalError: ..."), and the phrase shown when none does
+_ERROR_CLASS = re.compile(r"([A-Z][A-Za-z0-9_]{0,59})(?::\s|:?$)")
+NO_ERROR_CLASS = "no error type recorded"
 _FAILED, _PARTIAL = "failed: ", "on ("  # ``SplitDetector.start``'s two statuses that lost something
 
 
@@ -34,9 +38,17 @@ def failure_text(exc: BaseException) -> str:
     return one_line(f"{type(exc).__name__}: {exc}", TEXT_CHARS)
 
 
+def error_class(error: object) -> str:
+    """The class name a stored error leads with, else ``NO_ERROR_CLASS``. The rest of the text (which can
+    carry a URL, a path or a query) never leaves the server."""
+    m = _ERROR_CLASS.match(str(error))
+    return m.group(1) if m else NO_ERROR_CLASS
+
+
 @dataclass(frozen=True)
 class StepRead:
-    """What one pass says of a step: ``what`` went wrong in plain words and its ``detail``."""
+    """What one pass says of a step: ``what`` went wrong in plain words and its ``detail``. A new step's
+    detail is its ``error_class``, never the error's own text."""
 
     what: str
     detail: str | None
@@ -71,13 +83,15 @@ def _split_calloffs(doc: Mapping[str, Any]) -> StepRead | None:
     )
 
 
-def _noted(step: str, what: str) -> Callable[[Mapping[str, Any]], StepRead | None]:
+def _noted(
+    step: str, what: str, detail: Callable[[object], str] = error_class
+) -> Callable[[Mapping[str, Any]], StepRead | None]:
     """The reader of a step the pass notes under ``FAILED_STEPS_KEY``."""
 
     def read(doc: Mapping[str, Any]) -> StepRead | None:
         block = doc.get(FAILED_STEPS_KEY)
         error = block.get(step) if isinstance(block, Mapping) else None
-        return StepRead(what, str(error)) if error else None
+        return StepRead(what, detail(error)) if error else None
 
     return read
 
@@ -100,7 +114,7 @@ def _on_block(
 
     def read(doc: Mapping[str, Any]) -> StepRead | None:
         error = fault(doc)
-        return StepRead(what, str(error)) if error else None
+        return StepRead(what, error_class(error)) if error else None
 
     return ran, read
 
@@ -116,6 +130,7 @@ _STEPS: dict[
         _noted(
             CATCH_UP_READ,
             "The catch-up could not read which theses were already recorded on time, so it ran every one again",
+            detail=str,
         ),
     ),
     JUMP_SCAN: (
