@@ -54,7 +54,7 @@ canonically; choosing a tab pushes, so Back walks tabs.
 | Stale companies | Stale companies |
 | Onboarding | Onboarding |
 | Runs & backups | Run daily now, Backups, Run history |
-| Issues | Open now, Last 7 days, Facts, Skipped filings (read-only, never owed) |
+| Issues | Open now, Last 7 days, Facts, Failing fetches, Skipped filings (read-only, never owed) |
 | Model routing | Model routing ([DATA_FLOW](DATA_FLOW.md)) |
 | Users | Users, Workspaces |
 
@@ -321,6 +321,29 @@ and degraded discovery runs (by user and counts; [DISCOVERY](DISCOVERY.md), "The
 only, never as open. **Facts**, folded: the newest dump on disk, steps off or refused, issue-log reports the backend process lost since it started. A user
 shows as an email, a company as ticker and CIK, never a card.
 
+### Failing fetches
+
+Every nightly fetch still failing, one row per company and fetch: insider filings, 8-K filings, 13D/G filings, prices,
+fund shares, the filing index, or a company missing from the company list (`GET /admin/failing-fetches`,
+`admin_failing_fetches.py`, derived by `pipeline/failing_fetches.py`). Read-only, plain, never owed, never paged; it adds
+no Open now line. Cron health's "newly failing" line names a failure on its first night only; this card keeps it.
+
+- **When a row leaves:** once a pass that tried the fetch gets it clean, or no card it failed on is on the roster. A pass
+  that did not try it changes nothing: a card a catch-up skipped or whose ingest raised, a company another job
+  held, one onboarding deferred. "Last failed" is then older than the newest pass.
+- **Passes running** counts the finished live passes in a row that tried the fetch and failed, a catch-up or a second
+  run the same night each as one. It comes from the newest 20 run records, so it never passes 20; a failure that
+  reaches the oldest of them reads "at least N", since "or earlier".
+- **Prices** are listed too, linking to Prices & splits, where a stopped tape is repaired: a failing price fetch shows
+  here before its tape counts as stopped. A 404 the pass expected (a closed or acknowledged name) is not a failure.
+- **Why** is the HTTP status, or "no HTTP status; see the cron log". The stored error text is not sent.
+- **What could not be read is said:** run records, damaged rows, or no finished live pass among the records. The card is
+  absent only when the records were read and nothing fails, or the nightly has never run.
+
+Every column sorts, with a filter by fetch. Known limit: a record does not list the companies fetched clean, only the
+failures. So a company on two cards that failed on one alone stays listed when a catch-up fetches it clean through the
+other, until a pass covers the first.
+
 ### Skipped filings
 
 The filings, prices and reported figures the nightly legs did not store, could not date or could not check, from the newest finished live pass, the listed companies Build
@@ -417,6 +440,7 @@ Wire shapes: `backend/openapi.json`. Every route below is steward-only.
 | `GET /admin/status` | Record freshness, Cron health | the summary; writes nothing |
 | `GET /admin/runs` | Run history | finished passes, newest first |
 | `GET /admin/issues` | Issues | open now, the last days, facts; writes nothing |
+| `GET /admin/failing-fetches` | Failing fetches | every nightly fetch still failing, from the newest 20 run records; writes nothing |
 | `GET /admin/skips`, `GET /admin/skips/{kind}` | Skipped filings | one line per kind, the listed companies discovery found with no company-list entry, the unread data-flag inputs and the jobs' unreadable run records included; the list under a kind, filtered, sorted and paged; writes nothing |
 | `GET /admin/stale-companies`, `POST /admin/stale-companies/{security_id}/decide`, `POST /admin/stale-companies/decisions/{decision_id}/reopen` | Stale companies | the tab; record a reason or decide; reopen |
 | `POST /admin/run-daily`, `GET /admin/run-daily/jobs/{job_id}` | Run daily now | start and poll |

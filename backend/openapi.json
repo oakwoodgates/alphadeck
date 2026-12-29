@@ -8279,6 +8279,28 @@
         }
       }
     },
+    "/admin/failing-fetches": {
+      "get": {
+        "tags": [
+          "admin"
+        ],
+        "summary": "Get Admin Failing Fetches",
+        "description": "Every nightly fetch still failing, one row per company and fetch, from the newest 20 run records. A row\nleaves once a pass that tried the fetch gets it clean. READ-ONLY.",
+        "operationId": "get_admin_failing_fetches_admin_failing_fetches_get",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AdminFailingFetchesOut"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/admin/share-audit": {
       "get": {
         "tags": [
@@ -13006,6 +13028,144 @@
         ],
         "title": "AdminEditionsNightlyOut",
         "description": "The Scoreboard editions' nightly page job (editions S5), as ONE plain-English line from its newest\nAPPLIED run artifact (``data/edition_runs``): which edition, which night it paged, how many theses, any held\nfor history still loading, and the self-check \u2014 e.g. \"Edition 1 \u00b7 page for Oct 23 added \u00b7 10 theses \u00b7\nself-check passed\". Backend-authored copy (the FE renders, never composes). ``attention`` is true only when\nthe self-check found a real mismatch or the job crashed \u2014 the one case worth a louder line."
+      },
+      "AdminFailingFetchOut": {
+        "properties": {
+          "security_id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Security Id"
+          },
+          "ticker": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Ticker"
+          },
+          "cik": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Cik"
+          },
+          "leg": {
+            "type": "string",
+            "title": "Leg"
+          },
+          "fetch": {
+            "type": "string",
+            "title": "Fetch"
+          },
+          "passes": {
+            "type": "integer",
+            "title": "Passes"
+          },
+          "at_least": {
+            "type": "boolean",
+            "title": "At Least"
+          },
+          "since": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Since"
+          },
+          "last_failed": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Last Failed"
+          },
+          "reason": {
+            "type": "string",
+            "title": "Reason"
+          }
+        },
+        "type": "object",
+        "required": [
+          "security_id",
+          "leg",
+          "fetch",
+          "passes",
+          "at_least",
+          "reason"
+        ],
+        "title": "AdminFailingFetchOut",
+        "description": "One company's failing fetch: ``leg`` its key, ``fetch`` its plain name. ``passes`` counts the passes\nrunning that failed; ``at_least`` = it was already failing on the oldest record read. ``reason`` is an HTTP\nstatus, or that there was none."
+      },
+      "AdminFailingFetchesOut": {
+        "properties": {
+          "asof": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Asof"
+          },
+          "passes_read": {
+            "type": "integer",
+            "title": "Passes Read",
+            "default": 0
+          },
+          "records_read": {
+            "type": "integer",
+            "title": "Records Read",
+            "default": 0
+          },
+          "unreadable_runs": {
+            "type": "integer",
+            "title": "Unreadable Runs",
+            "default": 0
+          },
+          "newer_unreadable": {
+            "type": "integer",
+            "title": "Newer Unreadable",
+            "default": 0
+          },
+          "unreadable_rows": {
+            "type": "integer",
+            "title": "Unreadable Rows",
+            "default": 0
+          },
+          "rows": {
+            "items": {
+              "$ref": "#/components/schemas/AdminFailingFetchOut"
+            },
+            "type": "array",
+            "title": "Rows",
+            "default": []
+          }
+        },
+        "type": "object",
+        "title": "AdminFailingFetchesOut",
+        "description": "The card. ``asof``: the newest finished live pass. ``passes_read`` 0 = none among the ``records_read``\nnewest run records, so nothing is known. ``unreadable_runs`` (``newer_unreadable`` of them newer than that\npass) and ``unreadable_rows`` count what could not be read, so a failure may be missing."
       },
       "AdminFeedLimitationIn": {
         "properties": {

@@ -27,6 +27,7 @@ import { errText } from "../workbench/format";
 import { InsiderAmendments } from "./InsiderAmendments";
 import { InsiderHistoryFlags } from "./InsiderHistoryFlags";
 import { InsiderHolds } from "./InsiderHolds";
+import { FailingFetches } from "./FailingFetches";
 import { IssuesTab, openIssueCount } from "./IssuesTab";
 import { SkippedFilings } from "./SkippedFilings";
 import { NightlyIssuesBlock, NoSecFactsLine } from "./NightlyIssues";
@@ -776,6 +777,7 @@ export function Admin({ header, tab, onSelectTab }: Props) {
         {issuesTab && (
           <div className="adm-body" data-testid="adm-panel-issues">
             <IssuesTab asof={asof} />
+            <FailingFetches />
             <SkippedFilings />
           </div>
         )}

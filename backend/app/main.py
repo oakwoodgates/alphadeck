@@ -14,6 +14,7 @@ from app.routers import (
     account,
     admin,
     admin_company_list,
+    admin_failing_fetches,
     admin_filings,
     admin_insider_amendments,
     admin_insider_history,
@@ -160,6 +161,8 @@ app.include_router(admin_llm.router, dependencies=_STEWARD)
 app.include_router(admin_issues.router, dependencies=_STEWARD)
 # the Issues tab's Skipped filings card: one line per skip kind and the list under it (read-only)
 app.include_router(admin_skips.router, dependencies=_STEWARD)
+# the Issues tab's Failing fetches card: every nightly fetch still failing (read-only)
+app.include_router(admin_failing_fetches.router, dependencies=_STEWARD)
 # the share-count audit's stored run (what the nightly audit found) and "Raise as findings" from its rows
 app.include_router(admin_share_audit.router, dependencies=_STEWARD)
 # the user's read of the platform values (state, words, the caller's own flag); any signed-in user

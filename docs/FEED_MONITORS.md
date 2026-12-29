@@ -46,7 +46,7 @@ Every monitor here follows one discipline, and a new one must too:
 
 | Monitor | Module | Flags | Loudness |
 |---|---|---|---|
-| Name errors | `pipeline/name_errors.py` | Each name's failed ingest leg, one row per name and leg | Newly failing names page; known ones are a quiet count |
+| Name errors | `pipeline/name_errors.py` | Each name's failed ingest leg, one row per name and leg | Newly failing names page; every one still failing stays on Admin, Issues, Failing fetches ([ADMIN](ADMIN.md)) |
 | Stale feeds | `pipeline/tape_health.py`, `domain/feed_kinds.py` | A price tape `tape_stale_days` behind the as-of; an ETF sleeve's fund-shares sample `fund_shares_stale_days` behind | Newly stale pages once |
 | Stopped-tape classes | `tape_health.classify_stop`, `ingest/edgar/form25.py` | A stale price tape is closed, renamed, unpriceable or a plain feed gap | Closed is quiet; the others are loud until repaired |
 | Expected price misses | `pipeline/price_feed.py` | A vendor 404 on a name classified closed or acknowledged unpriceable | Quiet; removed from the name's errors |
@@ -279,6 +279,7 @@ issues is the block on Overview, Cron health ([ADMIN](ADMIN.md), "Cron health");
 | `ALPHADECK_CRON_AT` is not a valid `HH:MM` (the sidecar runs at 22:30) | Nightly issues |
 | A catch-up or scheduled-shape run met a non-session date (exit 4) | Nightly issues, seven days, naming sidecar or person (`data/cron_non_session.json`) |
 | A Form 4 or a trade in it, the date of the amendment a 4/A replaces, a 13D/G filer or stake, a filing's date, a company's SEC filing list or a SPAC 8-K's item codes could not be read, a fund's share count came from a backup source, Yahoo sent a close of zero or less, or a price, a price's split scale, a fourth quarter or a share count could not be settled, new since the pass before (a loss kind) | Nightly issues, one line per kind, linking to Issues, Skipped filings |
+| A company's nightly fetch keeps failing (a leg, or the filing index) | Issues, Failing fetches, with passes running, until a pass gets it clean; the first night also on the run row and the page (the filing index aside) |
 | Any skipped filing, standing or new, loss or correct skip | Issues, Skipped filings: one line per kind, the list under it |
 | A company discovery found has a ticker at SEC and no entry in the shared company list | Issues, Skipped filings, until it has one; loud when the newest discovery run found it first |
 | SEC's cached ticker file is missing or unreadable, so those companies could not be told from unlisted filers | Issues, Skipped filings: "Could not check" |
