@@ -32,7 +32,8 @@ def is_clean(r: NameResult, known_skips: Collection[str] | None) -> bool:
     if r.sched13_identity_skipped:
         return False
     return not any(
-        s.kind == FORM4_UNPARSEABLE and not is_known(known_skips, s.kind, s.accession)
+        s.kind == FORM4_UNPARSEABLE
+        and not is_known(known_skips, s.kind, s.accession, s.security_id)
         for s in r.ingest_skips
     )
 

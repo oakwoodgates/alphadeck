@@ -658,6 +658,13 @@ _UNION_SQL = """
      WHERE t.archived_at IS NULL AND bm.security_id IS NOT NULL
 """
 
+
+def card_members(cur: psycopg.Cursor) -> set[UUID]:
+    """Every company on a live card."""
+    cur.execute(_UNION_SQL)
+    return {r["security_id"] for r in cur.fetchall()}
+
+
 _BENCH_SQL = """
     SELECT DISTINCT sm.ticker
       FROM fact_price_eod p JOIN security_master sm ON sm.id = p.security_id
@@ -725,8 +732,7 @@ def read_facts(
             stored = {(r["security_id"], r["d"]): r["first_at"] for r in cur.fetchall()}
             cur.execute(_EDGES_SQL, {"ids": sorted({e.security_id for e in carried})})
             edges = {r["security_id"]: r["d"] for r in cur.fetchall()}
-            cur.execute(_UNION_SQL)
-            members = {r["security_id"] for r in cur.fetchall()}
+            members = card_members(cur)
         ids = sorted(set(listed) | {e.security_id for e in carried})
         exchanges: dict[UUID, str | None] = {}
         if ids:

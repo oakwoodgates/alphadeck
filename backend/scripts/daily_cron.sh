@@ -387,6 +387,28 @@ catch_up_days() {
   done
 }
 
+# night_failed ASOF WHAT FIRST_RC LAST_RC -> the page for a night whose run and its ONE retry both ended with no
+# record. Exit 75 is a pass that never started because another held the run lock: the words say so, and the page is
+# headed FAILED only when one of the two did fail.
+night_failed() {
+  _nf_tail="the night may have no call-of-record"
+  case "${3}:${4}" in
+    75:75) page "$1" "neither the ${2} nor its ONE retry ran: another pass held the run lock both times (exit 75); ${_nf_tail}" --not-run ;;
+    75:*) page "$1" "the ${2} did not run (another pass held the run lock, exit 75) and its ONE retry FAILED (exit ${4}); ${_nf_tail}" ;;
+    *:75) page "$1" "the ${2} FAILED (exit ${3}) and its ONE retry did not run (another pass held the run lock, exit 75); ${_nf_tail}" ;;
+    *) page "$1" "the ${2} and its ONE retry both FAILED (last exit ${4}); ${_nf_tail}" ;;
+  esac
+}
+
+# run_words RC -> how a run that recorded nothing ended, for its log line.
+run_words() {
+  if [ "$1" = 75 ]; then
+    echo "did NOT RUN: another pass holds the run lock (exit 75)"
+  else
+    echo "FAILED (exit $1)"
+  fi
+}
+
 # catch_up_between TARGET LAST_EXPECTED [WHY] -> a `--catch-up` pass for each day catch_up_days lists (the
 # nights the sleep ALSO skipped, or that became expected while the boot block ran). Each day is its own log
 # line + its own fail-open invocation; `--catch-up` is a no-op when a live pass for that as-of already ran
@@ -407,6 +429,10 @@ catch_up_between() {
         echo "daily-cron: catch-up ${_cb} was PARTIAL (exit 3): some theses recorded, some did not (not retried here; continuing)"
         ;;
       4) echo "daily-cron: catch-up ${_cb} is not a market session by Python's calendar (exit 4): nothing recorded, no ping, no page (continuing)" ;;
+      75)
+        echo "daily-cron: catch-up ${_cb} $(run_words 75) (continuing)"
+        page "${_cb}" "the ${3:-late wake} catch-up did not run: another pass held the run lock (exit 75); the night may have no call-of-record" --not-run
+        ;;
       *)
         echo "daily-cron: catch-up ${_cb} FAILED (exit ${_cb_rc}) (continuing)"
         page "${_cb}" "the ${3:-late wake} catch-up FAILED (exit ${_cb_rc}); the night may have no call-of-record"
@@ -559,7 +585,7 @@ run_pass() {
   return "${_rp_rc}"
 }
 
-# page ASOF REASON -> the in-band failure page (H3; see the header): `python -m notify.page`, which needs no
+# page ASOF REASON [--not-run] -> the in-band failure page (H3; see the header): `python -m notify.page`, which needs no
 # DB, never raises and exits nonzero when Slack did not get the page. That exit code in the status file is the
 # only record of a lost page (Admin's Issues tab), so a later page that went never replaces it. Bounded by
 # `timeout` and fail-open, so a page that cannot run costs one log line, never a stalled loop (the external
@@ -567,7 +593,7 @@ run_pass() {
 page() {
   echo "daily-cron: PAGING — ${1}: ${2}"
   _pg_t0=$(date +%s)
-  timeout -k 10 120 python -m notify.page --asof "$1" --reason "$2"
+  timeout -k 10 120 python -m notify.page --asof "$1" --reason "$2" ${3:+"$3"}
   _pg_rc=$?
   if [ "${_pg_rc}" != 0 ] || [ ! -f "${STEPS_DIR}/failure_page.json" ] \
     || grep -q '"rc": 0,' "${STEPS_DIR}/failure_page.json" 2>/dev/null; then
@@ -1021,7 +1047,8 @@ else
   # of that night (the loop re-anchors to the next RUN_AT and nothing re-tries a past night). ONE retry,
   # RETRY_DELAY_S later through wait_until; still `--catch-up`, so a no-op if the night recorded meanwhile
   # (an operator's "Run daily now", or a pass that died after recording).
-  echo "daily-cron: boot catch-up ${_boot_target} FAILED (exit ${_rc}) — ONE retry in ${RETRY_DELAY_S}s (a no-op if the night recorded anyway)"
+  _first_rc="${_rc}"
+  echo "daily-cron: boot catch-up ${_boot_target} $(run_words "${_rc}") — ONE retry in ${RETRY_DELAY_S}s (a no-op if the night recorded anyway)"
   wait_until "$(( $(date +%s) + RETRY_DELAY_S ))"
   echo "daily-cron: $(date) — retrying boot catch-up ${_boot_target} (--catch-up)"
   run_pass --run-kind cron --catch-up --asof "${_boot_target}"
@@ -1036,8 +1063,8 @@ else
     echo "daily-cron: boot catch-up retry ${_boot_target} is not a market session (exit 4): nothing recorded (continuing to the schedule)"
   else
     # H3 — the boot's night failed for good: page it from here, since no pass lived to (the 10-01 shape)
-    echo "daily-cron: boot catch-up retry ${_boot_target} FAILED (exit ${_rc}) (continuing to the schedule)"
-    page "${_boot_target}" "the boot catch-up and its ONE retry both FAILED (last exit ${_rc}); the night may have no call-of-record"
+    echo "daily-cron: boot catch-up retry ${_boot_target} $(run_words "${_rc}") (continuing to the schedule)"
+    night_failed "${_boot_target}" "boot catch-up" "${_first_rc}" "${_rc}"
   fi
 fi
 _boot_rc="${_rc}" # 0 or 3: the boot's night has a record (recorded now, or a no-op over one already there)
@@ -1171,7 +1198,8 @@ while :; do
       # STARTED at/after tonight's RUN_AT already RECORDED for some thesis (cron_run_log.already_ran_live).
       # wait_until, not sleep: the same monotonic-clock reason as the schedule wait (a suspended host does
       # not advance `sleep`'s clock, so a raw sleep could overshoot by the whole suspend).
-      echo "daily-cron: run FAILED (exit ${_rc}) — ONE retry in ${RETRY_DELAY_S}s (a no-op if the night recorded anyway)"
+      _first_rc="${_rc}"
+      echo "daily-cron: run $(run_words "${_rc}") — ONE retry in ${RETRY_DELAY_S}s (a no-op if the night recorded anyway)"
       wait_until "$(( $(date +%s) + RETRY_DELAY_S ))"
       echo "daily-cron: $(date) — retrying ${target} (--catch-up)"
       run_pass --run-kind cron --catch-up --asof "${target}"
@@ -1186,8 +1214,8 @@ while :; do
         echo "daily-cron: retry ${target} is not a market session (exit 4): nothing recorded (continuing to the next day)"
       else
         # H3 — the night failed for good: page it from here, since no pass lived to say so
-        echo "daily-cron: retry ${target} FAILED (exit ${_rc}) (continuing to the next day)"
-        page "${target}" "the scheduled run and its ONE retry both FAILED (last exit ${_rc}); the night may have no call-of-record"
+        echo "daily-cron: retry ${target} $(run_words "${_rc}") (continuing to the next day)"
+        night_failed "${target}" "scheduled run" "${_first_rc}" "${_rc}"
       fi
     fi
   else

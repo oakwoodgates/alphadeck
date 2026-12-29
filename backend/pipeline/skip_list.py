@@ -17,6 +17,7 @@ from pipeline.cron_run_log import is_finished, thesis_covered
 from pipeline.hidden_runs import HiddenRun
 from pipeline.ingest_skips import ROW_COLUMNS, ROWS_KEY
 from skips.kinds import NIGHTLY_ISSUES, RUN_REPORT, SkipKind, kinds_showing
+from skips.tally import row_name
 from workbench.discovery_skip_log import FoundCompany
 
 SORTS = (
@@ -123,7 +124,7 @@ def new_loss_lines(payloads: Iterable[Mapping[str, Any]]) -> list[KindLine]:
 
 @dataclass(frozen=True)
 class SkipRow:
-    """One row of a kind's list. ``row_id`` is unique within the kind: the accession of a skipped filing,
+    """One row of a kind's list. ``row_id`` is unique within the kind: the name of a skipped filing's row (``skips.tally.row_name``),
     the company's identity for a company with no company-list entry (``security_id`` ``None``, as on a
     daily-index filing; only discovery rows have ``name``, ``found_by`` and ``last_found``), or an unread flag input's key (only those rows have
     ``source``, the file or record)."""
@@ -187,7 +188,7 @@ def to_rows(raw: Iterable[Mapping[str, Any]], ciks: Mapping[str, str | None]) ->
             continue  # quiet: the route counts it as a row it could not read
         out.append(
             SkipRow(
-                row_id=acc,
+                row_id=row_name(acc, sid),
                 accession=acc,
                 security_id=sid,
                 ticker=_str(r.get("ticker")),

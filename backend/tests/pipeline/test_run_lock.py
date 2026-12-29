@@ -133,7 +133,7 @@ def test_a_second_session_is_REFUSED_and_told_who_holds_it(db):
         assert probe_pass_lock() is not None  # the Admin probe sees the same holder
     finally:
         held.release()
-    # released -> free again (the probe takes and drops it)
+    # released -> free again
     assert probe_pass_lock() is None
 
 
@@ -142,6 +142,18 @@ def test_release_is_IDEMPOTENT_and_a_context_manager(db):
         assert probe_pass_lock() is not None
     assert lock.released
     lock.release()  # a second release is a no-op, never an error
+    assert probe_pass_lock() is None
+
+
+def test_the_probe_never_takes_the_lock(db, monkeypatch):
+    """A probe that took the lock could make a pass starting in that instant refuse itself."""
+    from pipeline import run_lock
+
+    def taken(*_a, **_k):
+        raise AssertionError("the probe tried to take the lock")
+
+    monkeypatch.setattr(run_lock, "acquire_pass_lock", taken)
+    monkeypatch.setattr(run_lock, "_acquire", taken, raising=False)
     assert probe_pass_lock() is None
 
 

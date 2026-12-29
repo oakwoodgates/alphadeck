@@ -42,7 +42,7 @@ The vendor share sweep reads Massive.com about once every 13 seconds, so every c
 inside the nightly window and checks the window again before every read. It has no retry and no run at boot: a
 run that is refused (exit 75), stops after three failed reads in a row (exit 1), fails or times out is one log line and
 waits for the next week. Why: a second run on a later market day would read every company again. The readings
-it stored are kept. `scripts/deploy.sh` refuses to recreate the cron while the sweep runs
+it stored are kept. `scripts/deploy.sh` refuses to recreate the cron while the sweep runs, checking twice
 ([OPERATIONS](OPERATIONS.md), "The deploy script"). A run ends with the filing search for the counts that differ
 ([VENDOR_SHARE_CHECK](VENDOR_SHARE_CHECK.md), "When it runs"), which never changes the exit code. It records no run kind. Like every job here it writes a step status file
 (`note_step vendor_share_check`), so Admin's Issues tab shows a failure or a run more than nine days old as open
@@ -113,10 +113,11 @@ a dashboard's cache, so the cache it fills is the one the morning visit reads; t
 | `date` cannot compute the next run in the loop | One log line, one slice of sleep, then it computes again; never a pass with an empty as-of |
 | Database not up at boot or at `RUN_AT` | Polls a cheap connect for up to `DB_WAIT_S`, then fires anyway |
 | Pass exits non-zero (the night has no record) | One retry after `RETRY_DELAY_S`, as `--catch-up` |
+| Pass exits 75 (it did not run: another pass held the call-of-record lock) | The same one retry, a no-op when the other pass recorded the night. If the retry cannot run either, a page headed DID NOT RUN says the lock was held and the night may have no record; it reads FAILED only when one of the two did fail. A catch-up night has no retry, so its 75 sends that page at once |
 | Pass exits 4 (not a session by Python's calendar: the shell's check fell back to Mon to Fri) | One log line; no ping, no retry, no page; Admin's Nightly issues shows it for seven days |
 | Pass exits 3 (newly partial: some theses recorded, some did not) | The heartbeat pings and nothing pages. The scheduled run and the boot catch-up get one `--catch-up --retry-partial --late-ok` after `RETRY_DELAY_S`; its failure or another 3 is one log line and the shell does not page; the retry pass sends its own health page if theses are still missing. A retry or a late-wake catch-up that exits 3 pings and is not retried |
 | Pass hangs | `timeout` stops it at `RUN_TIMEOUT_S` (exit 124; 137 for a kill), which flows into the same retry |
-| Retry, boot catch-up retry, or a catch-up night fails; a backup fails | `python -m notify.page`: no database, never raises, sends through the env notifier, names a date and an exit code, never a thesis. Its own exit code says whether Slack got it (0 also when no webhook is set) and goes in the `failure_page` status file, which a later delivered page does not overwrite; Admin's Issues tab shows a lost one for seven days |
+| Retry, boot catch-up retry, or a catch-up night fails; a backup fails | `python -m notify.page`: no database, never raises, sends through the env notifier, names a date and an exit code, never a thesis; `--not-run` heads it DID NOT RUN. Its own exit code says whether Slack got it (0 also when no webhook is set) and goes in the `failure_page` status file, which a later delivered page does not overwrite; Admin's Issues tab shows a lost one for seven days |
 | The whole box is down | Only the external heartbeat can tell |
 | A background job or post-pass step fails | One log line; the loop goes on |
 
@@ -214,8 +215,6 @@ The editions nightly is on in prod.
 - One retry per night. A night whose retry also fails pages and stays a hole until someone acts; a partial
   night whose retry is partial again keeps its missing theses until the next pass.
 - A multi-night outage catches up only the last expected night at boot; older holes need `pipeline.backfill`.
-- An exit 75 (another pass held the lock) on the scheduled run logs "run FAILED" and takes the retry, which then
-  no-ops or runs as a catch-up.
 - The external heartbeat expects a ping on weekdays; on a market holiday no pass runs, so it alerts unless its
   schedule knows the holiday.
 - A suspend that spans `RUN_AT` still fires late, within one slice of waking.

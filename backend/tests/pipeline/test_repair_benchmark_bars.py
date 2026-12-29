@@ -21,7 +21,7 @@ import pytest
 from db.bitemporal import as_of
 from db.clock import db_now
 from db.session import DEFAULT_TENANT_ID
-from ingest.prices.eod_loader import ingest_prices_backfill, parse_yahoo_chart
+from ingest.prices.eod_loader import YahooBars, ingest_prices_backfill, parse_yahoo_chart
 from pipeline import repair_benchmark_bars as RB
 from pipeline.ingest_benchmarks import DEFAULT_RANGE
 from pipeline.repair_benchmark_bars import (
@@ -479,3 +479,22 @@ def test_the_cli_refuses_today(db, cli, capsys):
         RB.main(["--dates", today.isoformat(), "--apply"])
 
     assert exc.value.code == 2 and "today or later" in capsys.readouterr().out
+
+
+def test_a_close_yahoo_sent_as_zero_reads_refused_and_a_missing_day_no_vendor_bar(db, capsys):
+    _seed_prod_tape(db)
+    before = _px_count(db)
+    spy = [b for b in _final("SPY") if b["d"] not in (D25, D27)]
+    source = _Source({"SPY": YahooBars(spy, refused_closes=[D25]), "IWM": _final("IWM")})
+    source.get_bars = lambda ticker, **_k: source.bars[ticker]
+    result = repair_benchmark_bars(db, [D25, D27], apply=True, source=source, now=NOW)
+    got = _by_key(result)
+    assert got[("SPY", D25)].action == RB.REFUSED_CLOSE
+    assert got[("SPY", D27)].action == NO_VENDOR_BAR
+    assert _px_count(db) == before + 2  # IWM's two; nothing for SPY
+    RB.report(result)
+    out = capsys.readouterr().out
+    assert "SPY 2026-08-25  refused: zero or less" in out
+    assert "SPY 2026-08-27  the vendor has NO bar" in out
+    assert "no vendor bar 1 · refused (zero or less) 1" in out
+    assert RB.build_payload(result)["summary"]["refused_close"] == 1

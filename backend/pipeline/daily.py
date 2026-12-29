@@ -38,7 +38,7 @@ from domain.trading_days import is_first_session_of_week, why_not_a_session
 from ingest.edgar.client import RECURRING_CACHE_TTL_S, EdgarClient
 from ingest.edgar.filing_index import SKIP_REASONS as FILING_INDEX_SKIP_REASONS
 from ingest.edgar.form25 import delisted_class_is_other
-from ingest.prices.gap_fill import GapSource, default_gap_source, why_no_source
+from ingest.prices.gap_fill import GapSource, default_gap_source, recent_sessions, why_no_source
 from ingest.prices.vendor_read import protecting
 from notify import (
     ARMED_PUSH,
@@ -1363,6 +1363,8 @@ class DailyPassOutcome:
     # step: the readings themselves are rows of ``vendor_share_reading``; this is the reads' count for the one
     # report line. Not an artifact field.
     vendor_share_evidence: ShareEvidenceRun = field(default_factory=ShareEvidenceRun)
+    # The passenger legs that failed, as ``_record_passengers`` adds them to the FINISHED artifact. None = none did.
+    passenger_failures: dict | None = None
 
     def payload_kwargs(self) -> dict:
         """Every run-level field ``cron_run_log.build_run_payload`` / ``write_cron_run_log`` take, from this
@@ -1404,6 +1406,17 @@ class DailyPassOutcome:
             "fundamentals": self.fundamentals,
             "failed_steps": self.failed_steps,
         }
+
+
+# How many market sessions back the SPAC and fund radars read SEC's daily index, the pass's own included.
+RADAR_SESSIONS = 3
+
+
+def radar_days(asof: date) -> int:
+    """The calendar days ending at ``asof`` that hold its last ``RADAR_SESSIONS`` sessions, so a Monday pass
+    reads the Friday before again. The days between are read too: SEC can publish an index on a market holiday.
+    """
+    return (asof - recent_sessions(asof, RADAR_SESSIONS)[0]).days + 1
 
 
 def build_gap_source(
@@ -2149,7 +2162,7 @@ def _run_daily_pass_locked(
                 rr = timed("spac_radar")(run_spac_radar)(
                     radar_conn,
                     until=asof,
-                    days=3,
+                    days=radar_days(asof),
                     allow_live=True,
                     notifier_for=ws_notifiers.for_workspace,
                     workspace=WORKSPACE_ANY,
@@ -2175,7 +2188,7 @@ def _run_daily_pass_locked(
             fund_conn = _pass_connect()
             try:
                 fr = timed("fund_radar")(run_fund_radar)(
-                    fund_conn, until=asof, days=3, allow_live=True
+                    fund_conn, until=asof, days=radar_days(asof), allow_live=True
                 )
             finally:
                 fund_conn.close()
@@ -2487,12 +2500,14 @@ def _repeat_legs(raised: list[str], previous: list[dict]) -> list[str]:
 def _record_passengers(
     outcome: DailyPassOutcome, passengers: list[dict], *, runs: Iterable[dict] | None = None
 ) -> None:
-    """Put the passenger legs' failures on this pass's finished artifact. Fail-open.
+    """Put the passenger legs' failures on the outcome and on this pass's finished artifact. Fail-open.
 
     No page on a first failure. A leg that failed whole on the previous finished live pass too gets
     one plain line through the env webhook, only on the night that first becomes true."""
     if not passengers:
         return
+    block = {"legs": passengers}
+    outcome.passenger_failures = block
     recorded = False
     try:
         raised = [p["leg"] for p in passengers if p["raised"]]
@@ -2509,7 +2524,7 @@ def _record_passengers(
                 outcome.log_path,
                 started_at=outcome.started_at,
                 key=PASSENGER_BLOCK_KEY,
-                block={"legs": passengers},
+                block=block,
             )
         recorded = True  # a block not written is counted by its writer
         if not repeat:
