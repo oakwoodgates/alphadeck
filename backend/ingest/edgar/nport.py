@@ -1,14 +1,15 @@
 """N-PORT holdings for one fund series: locate, fetch, parse.
 
 A trust files N-PORT per series under its own CIK, so the locator reads the browse-edgar ATOM feed
-filtered by series id (``browse_nport_url``). ``NPORT-P`` also matches ``NPORT-P/A``; the latest is
-the newest filed, an amendment winning a tie. The ATOM is mutably cached; each
+filtered by series id. ``NPORT-P`` also matches ``NPORT-P/A``. The feed states no report period:
+``latest_nport_holdings`` reads the documents for it. The ATOM is mutably cached; each
 ``primary_doc.xml`` lives under ``forms/``. ``asof`` keeps only filings with ``filed <= asof``
 (invariant #1). The parser is pure and namespace-aware; a missing or ``N/A`` field is ``None``.
 """
 
 from __future__ import annotations
 
+import logging
 import re
 import xml.etree.ElementTree as ET
 from dataclasses import dataclass, field
@@ -20,6 +21,8 @@ from ingest.edgar.client import EdgarClient
 from skips.dates import filed_or_report
 from skips.tally import SkipReporter
 
+_log = logging.getLogger(__name__)
+
 # The archives path key is the TRUST's CIK — parsed from the entry's filing-href (browse-edgar builds it
 # from the series' parent trust; N-PORT accessions are prefixed with the filing AGENT's CIK, which must
 # never be used for the URL — the same trap `ciks_for` documents).
@@ -30,6 +33,9 @@ _HREF_CIK = re.compile(r"/Archives/edgar/data/(\d+)/")
 _ATOM_COUNT = 40
 
 NO_ACCESSION = "no accession"
+
+# Documents that fail in a row before the read gives up: past this the source is down, not one filing.
+_MAX_FAILED_READS = 3
 
 
 @dataclass(frozen=True)
@@ -82,22 +88,22 @@ def browse_nport_url(series_id: str) -> str:
     )
 
 
-def latest_nport_accession(
+def listed_nports(
     client: EdgarClient,
     series_id: str,
     *,
     asof: date | None = None,
     skips: SkipReporter | None = None,
     dropped: list[str] | None = None,
-) -> NportFilingRef | None:
-    """The series' latest N-PORT filing (one ATOM fetch, mutable-cached), or ``None``.
+) -> list[NportFilingRef]:
+    """The series' listed N-PORT filings (one ATOM fetch, mutable-cached), newest filed first.
 
-    Only ``filed <= asof`` counts (#1). The newest ``filed`` wins, a same-day NPORT-P/A before its original,
-    then the accession. An unusable entry may be newer than the pick: ``skips`` takes one with no readable
+    Only ``filed <= asof`` counts (#1). A same-day NPORT-P/A comes before its original, then the
+    accession decides. An unusable entry may be newer than the rest: ``skips`` takes one with no readable
     date, ``dropped`` the accession (or ``NO_ACCESSION``) of one with no accession or trust link.
     """
     atom = client.get_text(browse_nport_url(series_id), f"browse-nport/{series_id}.atom")
-    candidates: list[tuple[date, bool, str, NportFilingRef]] = []
+    refs: list[NportFilingRef] = []
     for entry in ET.fromstring(atom).findall("{*}entry"):
         content = entry.find("{*}content")
         if content is None:
@@ -126,18 +132,74 @@ def latest_nport_accession(
             if dropped is not None:
                 dropped.append(accession)
             continue
-        ref = NportFilingRef(
-            accession=accession,
-            filed=filed,
-            trust_cik=f"{int(cik_m.group(1)):010d}",
-            is_amendment=ftype.endswith("/A"),
-            index_url=href,
+        refs.append(
+            NportFilingRef(
+                accession=accession,
+                filed=filed,
+                trust_cik=f"{int(cik_m.group(1)):010d}",
+                is_amendment=ftype.endswith("/A"),
+                index_url=href,
+            )
         )
-        candidates.append((filed, ref.is_amendment, accession, ref))
-    if not candidates:
-        return None
-    candidates.sort(key=lambda c: (c[0], c[1], c[2]), reverse=True)
-    return candidates[0][3]
+    return sorted(refs, key=lambda r: (r.filed, r.is_amendment, r.accession), reverse=True)
+
+
+def latest_nport_accession(
+    client: EdgarClient,
+    series_id: str,
+    *,
+    asof: date | None = None,
+    skips: SkipReporter | None = None,
+    dropped: list[str] | None = None,
+) -> NportFilingRef | None:
+    """The newest filed of ``listed_nports``, or ``None``. It may report an older period than another
+    filing: ``latest_nport_holdings`` picks the holdings in force."""
+    refs = listed_nports(client, series_id, asof=asof, skips=skips, dropped=dropped)
+    return refs[0] if refs else None
+
+
+def latest_nport_holdings(
+    client: EdgarClient,
+    series_id: str,
+    *,
+    asof: date | None = None,
+    skips: SkipReporter | None = None,
+    dropped: list[str] | None = None,
+    passed_over: list[str] | None = None,
+) -> tuple[NportFilingRef, NportReport] | None:
+    """The holdings for the series' newest report period and their filing, or ``None``.
+
+    Of one period's filings the first listed wins. The read stops at a filing no newer than the best period:
+    it cannot report one that had not ended. ``passed_over`` takes a line per unusable filing. With no
+    readable period anywhere, the newest filed is returned.
+    """
+    lost = passed_over if passed_over is not None else []
+    best: tuple[NportFilingRef, NportReport] | None = None
+    best_period: date | None = None
+    no_period: tuple[NportFilingRef, NportReport] | None = None
+    failed = 0
+    for ref in listed_nports(client, series_id, asof=asof, skips=skips, dropped=dropped):
+        if best_period is not None and ref.filed <= best_period:
+            break
+        try:
+            report = parse_nport_holdings(fetch_nport(client, ref.trust_cik, ref.accession))
+        except Exception as exc:  # noqa: BLE001 -- one bad document never hides the others (#9)
+            _log.warning("nport: %s of %s could not be read: %s", ref.accession, series_id, exc)
+            lost.append(f"N-PORT {ref.accession} could not be read")
+            failed += 1
+            if failed >= _MAX_FAILED_READS:
+                break
+            continue
+        failed = 0
+        period = report.report_date
+        if report.series_id != series_id:
+            lost.append(f"N-PORT {ref.accession} is for another fund series")
+        elif period is None or period > ref.filed:  # a period after its own filing is a misprint
+            lost.append(f"N-PORT {ref.accession} states no usable report period")
+            no_period = no_period or (ref, report)
+        elif best_period is None or period > best_period:
+            best, best_period = (ref, report), period
+    return best or no_period
 
 
 def nport_doc_url(trust_cik: str | int, accession: str) -> str:

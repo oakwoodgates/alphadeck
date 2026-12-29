@@ -14,7 +14,7 @@ import logging
 import re
 from collections.abc import Callable, Iterable, Mapping, Sequence
 from concurrent.futures import ThreadPoolExecutor
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from datetime import date
 from typing import Any, Literal
 from uuid import UUID
@@ -138,6 +138,15 @@ _TAIL_HEADING_WORDS = _TAIL_TYPE_LABELS | {
     "SEC",
 }
 _TAIL_LOOSE_NAME_WORDS = 8  # a longer run of words before the parenthesis is a sentence, not a name
+
+# What stands between one company's parenthesis and the next company's name on a line that names several.
+_TAIL_JOIN_RE = re.compile(r"\s*(?:(?:[,;/+&]|and\b)\s*)+", re.IGNORECASE)
+# Words that continue the company before them (``Acme (UK), Inc. (ACMB)``), so they never start another one. A
+# single letter counts as one of these.
+_TAIL_SUFFIX_WORDS = frozenset(
+    "inc incorporated ltd limited corp corporation co company llc lp plc sa ag nv se ab asa spa gmbh class "
+    "series common ordinary preferred share shares stock unit units warrant warrants adr ads otc".split()
+)
 
 SubTier = Literal["1a", "1b", "2a", "2b", "3a", "3b", "3c"]
 
@@ -510,7 +519,7 @@ class MultiNetRunReport(DomainModel):
     # bullet lines of the tail-sweep that did not parse: each still surfaced as an unresolved name (#9)
     tail_unparsed_count: int = 0
     tail_unparsed_lines: list[str] = Field(default_factory=list)  # up to ten, clipped
-    # lines of the tail-sweep that name a company outside the list format (no bullet); each one is a row
+    # lines of the tail-sweep that name a company outside the list format (no bullet); each one made a row or more
     tail_unbulleted_count: int = 0
     tail_unbulleted_lines: list[str] = Field(default_factory=list)  # up to ten, clipped
     # read from saved runs only, never written: there, such a line made no row
@@ -612,6 +621,7 @@ class _CandidateAccum:
     spac_source_ref: str | None = None
     fund_source_ref: str | None = None
     tail_role: str | None = None
+    tail_line: str | None = None
 
     def add_segment(self, seg: str | None) -> None:
         if seg and seg not in self.proposed_segments:
@@ -861,28 +871,32 @@ def _run_etf_net(
                 continue
             undated: SkipTally[Skip] = SkipTally()
             dropped: list[str] = []  # listed filings with no accession or trust link
-            ref = nport.latest_nport_accession(
+            passed_over: list[str] = []  # listed filings read and not usable
+            found = nport.latest_nport_holdings(
                 edgar,
                 ident.series_id,
                 skips=undated.reporter(security_id=etf_sid, ticker=sec.ticker),
                 dropped=dropped,
+                passed_over=passed_over,
             )
             no_link = (
                 f"{len(dropped)} listed N-PORT filing{'' if len(dropped) == 1 else 's'} had no "
                 "accession number or trust link"
             )
-            if ref is None:
+            if found is None and passed_over:
+                unread.append(
+                    f"{sec.ticker}: no N-PORT holdings filing could be used "
+                    f"({', '.join(passed_over)})"
+                )
+                continue
+            if found is None:
                 unread.append(
                     f"{sec.ticker}: no N-PORT holdings filing "
                     + ("with a readable date" if len(undated) else "found")
                     + (f" ({no_link})" if dropped else "")
                 )
                 continue
-            xml = nport.fetch_nport(edgar, ref.trust_cik, ref.accession)
-            holdings_report = nport.parse_nport_holdings(xml)
-            if holdings_report.series_id != ident.series_id:
-                unread.append(f"{sec.ticker}: the latest N-PORT filing is for another fund series")
-                continue
+            ref, holdings_report = found
             cusips = [h.cusip for h in holdings_report.holdings if not h.ticker and h.cusip]
             cusip_tickers: dict[str, str] = {}
             if cusips:
@@ -925,6 +939,7 @@ def _run_etf_net(
             doubts.append(f"the filing date of N-PORT {accs} could not be read")
         if dropped:
             doubts.append(no_link)
+        doubts += passed_over
         if doubts:
             unread.append(
                 f"{sec.ticker}: {' and '.join(doubts)}, so the holdings "
@@ -1135,7 +1150,8 @@ def _run_radar_nets(
 class _TailEntry:
     """One company line of the tail-sweep. ``ticker`` binds by exact match against the master
     (invariant #11); ``listing`` is a no-ticker marker or a non-US listing kept as evidence; ``raw``
-    is the line as written (clipped), set when it did not parse (``unread``) or had no bullet."""
+    is the line as written (clipped), set when it did not parse (``unread``) or had no bullet; ``line``
+    is always the line."""
 
     name: str
     ticker: str | None
@@ -1143,6 +1159,25 @@ class _TailEntry:
     listing: str | None = None
     raw: str | None = None
     unread: bool = False
+    line: str = ""
+
+
+def _join_text(joiner: str, *parts: str | None) -> str | None:
+    """The distinct non-empty parts, in order; ``None`` when there are none."""
+    pieces = [piece for part in parts if part for piece in part.split(joiner)]
+    return joiner.join(dict.fromkeys(pieces)) or None
+
+
+def _merge_entries(first: _TailEntry, again: _TailEntry) -> _TailEntry:
+    """Two entries for one ticker, or one name with none -> one, keeping both roles, listings and lines."""
+    return replace(
+        first,
+        role=_join_text("; ", first.role, again.role),
+        listing=_join_text("; ", first.listing, again.listing),
+        raw=again.raw if again.unread and not first.unread else first.raw or again.raw,
+        unread=first.unread or again.unread,
+        line=_join_text(" / ", first.line, again.line) or "",
+    )
 
 
 def _parse_ticker_spec(content: str) -> tuple[str | None, str | None] | None:
@@ -1191,14 +1226,81 @@ def _clean_tail_name(text: str) -> str:
     return " ".join(text.replace("**", "").replace("__", "").strip(" *_-—–:").split())
 
 
+def _masked(text: str) -> str:
+    """``text`` with every parenthetical blanked, positions kept, so a separator inside one is not found."""
+    return _TAIL_PAREN_RE.sub(lambda m: "\0" * len(m.group(0)), text)
+
+
+def _symbol_parens(text: str) -> list[re.Match[str]]:
+    """The parentheticals that read as a ticker, a listing or a no-ticker marker, type labels left out."""
+    return [
+        m
+        for m in _TAIL_PAREN_RE.finditer(text)
+        if m.group(1).strip().upper() not in _TAIL_TYPE_LABELS and _parse_ticker_spec(m.group(1))
+    ]
+
+
+def _starts_company(text: str) -> bool:
+    """Whether the text after a role's semicolon is another company line: a short name, its own ticker or
+    listing, then its own separator. A lower-case start is a clause of the role."""
+    sep = _TAIL_SEP_RE.search(_masked(text))
+    if sep is None:
+        return False
+    head = text[: sep.start()]
+    symbols = [m for m in _symbol_parens(head) if not _TAIL_NO_TICKER_RE.match(m.group(1).strip())]
+    if not symbols or _TAIL_PAREN_RE.sub("", head[symbols[-1].end() :]).strip():
+        return False
+    words = _TAIL_PAREN_RE.sub(" ", head[: symbols[0].start()]).split()
+    return 0 < len(words) <= _TAIL_LOOSE_NAME_WORDS and bool(re.search(r"[A-Z0-9]", words[0]))
+
+
+def _split_head(text: str) -> list[str]:
+    """``A (X), B (Y) and C (Z) — role`` -> one ``Name (TICKER) — role`` per company. Every piece holds a
+    symbol of its own, and the last piece holds the one the unsplit line reads as its ticker."""
+    sep = _TAIL_SEP_RE.search(_masked(text))
+    head, tail = (text[: sep.start()], text[sep.start() :]) if sep else (text, "")
+    symbols = _symbol_parens(head)
+    pieces: list[str] = []
+    start = 0
+    for m in _TAIL_PAREN_RE.finditer(head):
+        join = _TAIL_JOIN_RE.match(head, m.end())
+        following = next((x for x in symbols if join and x.start() >= join.end()), None)
+        if join is None or following is None:
+            continue  # quiet: no other company starts here; the text stays in this piece
+        words = re.findall(r"[^\W_]+", head[join.end() : following.start()].lower())
+        named = any(len(w) > 1 and w not in _TAIL_SUFFIX_WORDS for w in words)
+        if named and any(start <= x.start() < m.end() for x in symbols):
+            pieces.append(head[start : m.end()] + tail)
+            start = join.end()
+    return [*pieces, head[start:] + tail]
+
+
+def _split_companies(body: str) -> list[str]:
+    """One line's body -> a body per company it names with a symbol; the line itself when it names one. A
+    company named inside a role stays there, except after a semicolon as a full ``Name (TICKER) — role``.
+    """
+    masked = _masked(body)
+    sep = _TAIL_SEP_RE.search(masked)
+    out: list[str] = []
+    start = 0
+    for semi in re.finditer(";", masked):
+        if sep is None or semi.start() < sep.end():
+            continue  # quiet: before the role, a semicolon joins names (_split_head)
+        join = _TAIL_JOIN_RE.match(body, semi.start())
+        after = join.end() if join else semi.end()
+        if _starts_company(body[after:]):
+            out += _split_head(body[start : semi.start()])
+            start = after
+    return out + _split_head(body[start:])
+
+
 def _parse_tail_line(body: str, raw: str) -> _TailEntry:
     """One bullet's body -> an entry. The role separator is the first dash or colon outside
     parentheses; the last recognized parenthetical before it is the ticker (a security-type label
     beside another ticker never binds, invariant #11). With none before it, only a no-ticker marker
     after it reads; anything else is unread: a cleaned name, no ticker, the raw line kept."""
     parens = list(_TAIL_PAREN_RE.finditer(body))
-    masked = _TAIL_PAREN_RE.sub(lambda m: "\0" * len(m.group(0)), body)
-    sep = _TAIL_SEP_RE.search(masked)
+    sep = _TAIL_SEP_RE.search(_masked(body))
     cut = sep.start() if sep else len(body)
     role_text = body[sep.end() :] if sep else ""
     before = [(m, sp) for m in parens if m.end() <= cut if (sp := _parse_ticker_spec(m.group(1)))]
@@ -1242,14 +1344,14 @@ def _parse_tail_line(body: str, raw: str) -> _TailEntry:
 
 
 def _parse_tail_sweep_lines(synthesis: str | None) -> tuple[list[_TailEntry], list[str]]:
-    """Extract the company lines of a tail-sweep synthesis, and the raw lines of the kept entries
-    that did not parse. An unparsed bullet is never skipped: it becomes an entry with a cleaned
-    name, no ticker and its raw line (invariant #9). Entries dedup by ticker, else name,
-    case-insensitively."""
+    """The companies of a tail-sweep's bullets, and the raw lines of the entries that did not parse. An
+    unparsed bullet becomes an entry with a cleaned name, no ticker and its raw line (invariant #9). A line
+    that names several companies gives one entry each. Entries merge by ticker, else by name, in any case.
+    """
     if not synthesis or not synthesis.strip():
         return [], []
     out: list[_TailEntry] = []
-    seen: set[str] = set()
+    at: dict[tuple[bool, str], int] = {}
     for line in synthesis.splitlines():
         b = _TAIL_BULLET_RE.match(line)
         if not b:
@@ -1257,12 +1359,15 @@ def _parse_tail_sweep_lines(synthesis: str | None) -> tuple[list[_TailEntry], li
         body = b.group(1).replace("**", "").replace("__", "")
         if not re.search(r"[A-Za-z0-9]", body):
             continue  # quiet: a bare rule or a stray marker: nothing to show
-        entry = _parse_tail_line(body, line.strip()[:_TAIL_RAW_CLIP])
-        key = (entry.ticker or entry.name).casefold()
-        if key in seen:
-            continue  # quiet: the same company again, already listed
-        seen.add(key)
-        out.append(entry)
+        raw = line.strip()[:_TAIL_RAW_CLIP]
+        for part in _split_companies(body):
+            entry = replace(_parse_tail_line(part, raw), line=raw)
+            key = (entry.ticker is not None, (entry.ticker or entry.name).casefold())
+            if key not in at:
+                at[key] = len(out)
+                out.append(entry)
+            else:  # the same company again: one entry, with both texts
+                out[at[key]] = _merge_entries(out[at[key]], entry)
     return out, [e.raw for e in out if e.unread and e.raw]
 
 
@@ -1354,10 +1459,37 @@ def _parse_loose_line(line: str, raw: str) -> _TailEntry | None:
     return None
 
 
+def _parse_loose_companies(line: str, raw: str) -> list[_TailEntry]:
+    """Every company of a line with no bullet, each read by ``_parse_loose_line``. The ticker the unsplit line
+    binds always stays bound; where no role follows, the others are evidence only (invariant #11).
+    """
+    text = line.replace("**", "").replace("__", "").strip()
+    whole = _parse_loose_line(text, raw)
+    parts = _split_companies(text)
+    if len(parts) == 1:
+        return [whole] if whole else []
+    found = [e for part in parts if (e := _parse_loose_line(part, raw)) is not None]
+    if whole is None or any(e.ticker == whole.ticker and e.listing == whole.listing for e in found):
+        return found
+    symbol = whole.ticker or whole.listing
+    return [whole, *(e for e in found if symbol not in (e.ticker, e.listing))]
+
+
+def _parse_several_in_a_cell(cells: list[str], raw: str) -> list[_TailEntry]:
+    """The companies of the first table cell that names several (``A (X), B (Y)``); the cells after it are the
+    role. Empty when no cell does."""
+    for i, cell in enumerate(cells):
+        if len(_split_companies(cell)) > 1:
+            role = "; ".join(c for c in cells[i + 1 :] if re.search(r"[A-Za-z]", c))
+            return _parse_loose_companies(f"{cell} — {role}" if role else cell, raw)
+    return []
+
+
 def _parse_unbulleted_lines(synthesis: str | None, known: Iterable[str]) -> list[_TailEntry]:
-    """The companies named outside the bullet format, once each, unless ``known`` (tickers and names already in
-    the run) has them. Every entry carries its raw line: the shape match is looser than a bullet."""
+    """The companies named outside the bullet format, once each, unless ``known`` (the tickers already in the
+    run) has them. Every entry carries its raw line: the shape match is looser than a bullet."""
     seen = {k.casefold() for k in known}
+    at: dict[tuple[bool, str], int] = {}
     out: list[_TailEntry] = []
     ticker_col: int | None = None  # of the table being read
     for line in (synthesis or "").splitlines():
@@ -1370,24 +1502,192 @@ def _parse_unbulleted_lines(synthesis: str | None, known: Iterable[str]) -> list
         if _TAIL_BULLET_RE.match(line):
             continue  # quiet: a bullet is _parse_tail_sweep_lines' own
         raw = line.strip()[:_TAIL_RAW_CLIP]
-        entry = (
-            _parse_loose_line(line, raw)
-            if cells is None
-            else _parse_table_row(cells, ticker_col, raw)
-        )
-        if entry is None:
-            continue  # quiet: a heading, a sentence or a rule names no company
-        key = (entry.ticker or entry.name).casefold()
-        if key in seen or (entry.listing or "").casefold() in seen:
-            continue  # quiet: the run already has this name or symbol
-        seen.add(key)  # a symbol kept as evidence is not added: a later line may still bind it
-        out.append(entry)
+        if cells is None:
+            entries = _parse_loose_companies(line, raw)
+        elif (row := _parse_table_row(cells, ticker_col, raw)) is not None:
+            entries = [row]
+        else:
+            entries = _parse_several_in_a_cell(cells, raw)
+        for entry in entries:  # none for a heading, a sentence or a rule
+            symbol = (entry.ticker or entry.listing or "").casefold()
+            key = (entry.ticker is not None, (entry.ticker or entry.name).casefold())
+            entry = replace(entry, line=raw)
+            if key in at:
+                out[at[key]] = _merge_entries(out[at[key]], entry)
+            elif symbol not in seen:  # else the run already has this symbol
+                at[key] = len(out)
+                out.append(entry)
+                # a symbol kept as evidence is not added: a later line may bind it
+                if entry.ticker is not None:
+                    seen.add(symbol)
     return out
 
 
 def _parse_tail_sweep_entries(synthesis: str | None) -> list[tuple[str, str | None, str | None]]:
     """``(name, ticker_or_none, role_note_or_none)`` for every company line (``_parse_tail_sweep_lines``)."""
     return [(e.name, e.ticker, e.role) for e in _parse_tail_sweep_lines(synthesis)[0]]
+
+
+def _listed_symbols(listing: str | None) -> set[str]:
+    """The symbols a listing holds, each with its exchange when one was written; a no-ticker marker is none."""
+    parts = {p.strip().upper() for p in (listing or "").split("; ")}
+    return {p for p in parts if p and not _TAIL_NO_TICKER_RE.match(p)}
+
+
+def _other_symbols(entry: _TailEntry) -> set[str]:
+    """Every symbol an entry with no ticker carries: its listing's, or those an unread line shows."""
+    symbols = _listed_symbols(entry.listing)
+    if entry.unread:
+        for m in _symbol_parens(entry.line):
+            ticker, listing = _parse_ticker_spec(m.group(1)) or (None, None)
+            symbols |= {ticker} if ticker else _listed_symbols(listing)
+    return symbols
+
+
+@dataclass
+class _SweepRow:
+    """An unresolved row the tail-sweep made or added to, with the entries placed on it."""
+
+    payload: CandidatePayload
+    made: bool  # False: a fund holding's row, which the sweep never removes
+    entries: list[_TailEntry] = field(default_factory=list)
+
+
+class _SweepRows:
+    """Places the tail-sweep names that bind to nothing beside the unresolved rows already in the run.
+
+    A row is told by name and ticker, as the stored Inbox tells it. An entry with no ticker of its own
+    joins a row of its exact name; nothing here binds a company (invariant #11).
+    """
+
+    def __init__(self, unresolved: Sequence[CandidatePayload]) -> None:
+        self.rows = [_SweepRow(payload=u, made=False) for u in unresolved]
+
+    def _row_for(self, entry: _TailEntry) -> _SweepRow | None:
+        same = [r for r in self.rows if r.payload.name.casefold() == entry.name.casefold()]
+        tickers = [(r.payload.ticker or "").strip().upper() for r in same]
+        if entry.ticker is not None:
+            return next((r for r, t in zip(same, tickers) if t == entry.ticker), None)
+        plain = next((r for r, t in zip(same, tickers) if not t), None)
+        if plain is not None:
+            return plain
+        symbols = {s.rsplit(": ", 1)[-1] for s in _other_symbols(entry)}
+        return next((r for r, t in zip(same, tickers) if not symbols or symbols == {t}), None)
+
+    def place(self, entry: _TailEntry) -> None:
+        """Put one entry on its row, a new one when no row is its own."""
+        row = self._row_for(entry)
+        made = row is None
+        if row is None:
+            row = _SweepRow(
+                CandidatePayload(
+                    ticker=entry.ticker, name=entry.name, state="unresolved", triage_tier=2
+                ),
+                made=True,
+            )
+            self.rows.append(row)
+        row.entries.append(entry)
+        payload, evidence = row.payload, row.payload.evidence_json
+        if "tail_sweep" not in payload.discovery_sources:
+            payload.discovery_sources.append("tail_sweep")
+        for key, joiner, text in (
+            ("tail_sweep_role", "; ", entry.role),
+            ("tail_sweep_listing", "; ", entry.listing),
+            ("tail_sweep_line", " / ", None if made and not entry.raw else entry.line),
+        ):
+            if joined := _join_text(joiner, evidence.get(key), text):
+                evidence[key] = joined
+
+    def fold_into(self, acc: _CandidateAccum, bound: _TailEntry) -> None:
+        """Move the text of a sweep-made row with ``bound``'s exact name onto its bound company and drop the
+        row. A row that shows any other symbol may be another company, so it stays."""
+        kept: list[_SweepRow] = []
+        for row in self.rows:
+            symbols = set().union(*(_other_symbols(e) for e in row.entries))
+            if (
+                row.made
+                and not row.payload.ticker
+                and row.payload.name.casefold() == bound.name.casefold()
+                and symbols <= {bound.ticker}
+            ):
+                roles = [e.role for e in row.entries]
+                acc.tail_role = _join_text("; ", acc.tail_role or bound.role, *roles)
+                acc.tail_line = _join_text(" / ", acc.tail_line, *(e.line for e in row.entries))
+            else:
+                kept.append(row)
+        self.rows = kept
+
+
+def _place_tail_sweep(
+    synthesis: str,
+    accums: dict[UUID, _CandidateAccum],
+    unresolved: Sequence[CandidatePayload],
+    ids_for: Callable[[list[str]], Mapping[str, UUID]],
+    report: MultiNetRunReport,
+) -> list[CandidatePayload]:
+    """Bind the sweep's companies by exact ticker (invariant #11: ``ids_for`` is the master's allowlist) and
+    return the unresolved rows, the given ones included. The report counts the lines behind the rows (#9).
+    """
+    bullets, _ = _parse_tail_sweep_lines(synthesis)
+    in_run = [e.ticker for e in bullets if e.ticker]
+    in_run += [acc.ticker for acc in accums.values() if acc.ticker]
+    unbulleted = _parse_unbulleted_lines(synthesis, in_run)
+    # every ticker line, those of companies already in the run included: each can settle a twin below
+    named = [e for e in [*bullets, *_parse_unbulleted_lines(synthesis, ())] if e.ticker]
+    ids = ids_for([e.ticker for e in named if e.ticker]) if named else {}
+    rows = _SweepRows(unresolved)
+    bound_lines: list[str] = []  # the lines with no bullet that made a bound row
+
+    for te in bullets:
+        sid = ids.get(te.ticker) if te.ticker else None
+        if sid is None:
+            rows.place(te)
+            continue  # quiet: kept as an unresolved row
+        acc = accums.setdefault(
+            sid, _CandidateAccum(security_id=sid, name=te.name, ticker=te.ticker)
+        )
+        acc.discovery_sources.add("tail_sweep")
+        if te.role and not acc.tail_role:
+            acc.tail_role = te.role
+
+    # a line with no bullet binds the same way, after every bullet
+    for te in unbulleted:
+        sid = ids.get(te.ticker) if te.ticker else None
+        if sid is None:
+            rows.place(te)
+        elif sid not in accums:  # else the run already has the company, under another ticker
+            accums[sid] = _CandidateAccum(
+                security_id=sid,
+                name=te.name,
+                ticker=te.ticker,
+                discovery_sources={"tail_sweep"},
+                tail_role=te.role,
+            )
+            bound_lines.append(te.line)
+
+    for te in named:
+        acc_or_none = accums.get(ids[te.ticker]) if te.ticker in ids else None
+        if acc_or_none is not None:
+            rows.fold_into(acc_or_none, te)
+
+    placed = [r for r in rows.rows if r.entries]
+    loose = {id(e) for e in unbulleted}
+    row_lines = [r.entries[0].line for r in placed if r.made and id(r.entries[0]) in loose]
+    wanted = {*bound_lines, *row_lines}
+    lines = [ln for ln in dict.fromkeys(e.line for e in unbulleted) if ln in wanted]
+    report.tail_unbulleted_count = len(lines)
+    report.tail_unbulleted_lines = lines[:_TAIL_UNPARSED_SAMPLE]
+    # one per row that carries an unread line (a duplicate name is one row, counted once)
+    carried = [next((e.raw for e in r.entries if e.unread and e.raw), None) for r in placed]
+    unread = [raw for raw in carried if raw]
+    report.tail_unparsed_count = len(unread)
+    report.tail_unparsed_lines = unread[:_TAIL_UNPARSED_SAMPLE]
+    if unread:
+        _log.warning(
+            "discovery_v2: %d tail-sweep line(s) could not be read; kept as unresolved names",
+            len(unread),
+        )
+    return [r.payload for r in rows.rows]
 
 
 def _load_corpus_profiles(
@@ -1742,88 +2042,13 @@ def run_multinet_discovery(
     # Resolve tail-sweep names strictly via exact ticker allowlist (invariant #11: never fuzzy
     # bind).
     if tail_sweep.synthesis:
-        tail_entries, _ = _parse_tail_sweep_lines(tail_sweep.synthesis)
-        in_run = [e.ticker or e.name for e in tail_entries]
-        in_run += [acc.ticker for acc in accums.values() if acc.ticker]
-        unbulleted = _parse_unbulleted_lines(tail_sweep.synthesis, in_run)
-        unbulleted_rows: list[str] = []  # their lines, one per row made
-        carried: list[str] = []  # the unread lines, one per unresolved row that carries it
-        tail_tickers = [e.ticker for e in [*tail_entries, *unbulleted] if e.ticker]
-        tail_ticker_ids = (
-            master.ids_for_tickers(conn, tail_tickers, tenant_id=data_tenant_id)
-            if tail_tickers
-            else {}
+        unresolved = _place_tail_sweep(
+            tail_sweep.synthesis,
+            accums,
+            unresolved,
+            lambda tickers: master.ids_for_tickers(conn, tickers, tenant_id=data_tenant_id),
+            report,
         )
-        seen_unres = {u.name.casefold() for u in unresolved}
-
-        def _add_unresolved(te: _TailEntry) -> None:
-            if te.unread and te.raw:
-                carried.append(te.raw)
-            unresolved.append(
-                CandidatePayload(
-                    security_id=None,
-                    ticker=te.ticker,
-                    name=te.name,
-                    state="unresolved",
-                    triage_tier=2,
-                    discovery_sources=["tail_sweep"],
-                    evidence_json={
-                        k: v
-                        for k, v in (
-                            ("tail_sweep_role", te.role),
-                            ("tail_sweep_listing", te.listing),
-                            ("tail_sweep_line", te.raw),
-                        )
-                        if v
-                    },
-                )
-            )
-
-        for te in tail_entries:
-            sid = tail_ticker_ids.get(te.ticker) if te.ticker else None
-            if sid is not None:
-                acc = accums.setdefault(
-                    sid, _CandidateAccum(security_id=sid, name=te.name, ticker=te.ticker)
-                )
-                acc.discovery_sources.add("tail_sweep")
-                if te.role and not acc.tail_role:
-                    acc.tail_role = te.role
-            elif te.name.casefold() not in seen_unres:
-                seen_unres.add(te.name.casefold())
-                _add_unresolved(te)
-
-        # A line with no bullet binds the same way, after every bullet, so it only ever adds a row. The
-        # unresolved ones are told apart by name and ticker: a table's label can repeat as the name.
-        seen_pairs = {(u.name.casefold(), u.ticker or "") for u in unresolved}
-        for te in unbulleted:
-            sid = tail_ticker_ids.get(te.ticker) if te.ticker else None
-            if sid is not None:
-                if sid in accums:
-                    continue  # quiet: the run already has the company, under another ticker
-                accums[sid] = _CandidateAccum(
-                    security_id=sid,
-                    name=te.name,
-                    ticker=te.ticker,
-                    discovery_sources={"tail_sweep"},
-                    tail_role=te.role,
-                )
-            else:
-                pair = (te.name.casefold(), te.ticker or "")
-                if pair in seen_pairs:
-                    continue  # quiet: the same name and ticker is already an unresolved row
-                seen_pairs.add(pair)
-                _add_unresolved(te)
-            unbulleted_rows.append(te.raw or te.name)
-        report.tail_unbulleted_count = len(unbulleted_rows)
-        report.tail_unbulleted_lines = unbulleted_rows[:_TAIL_UNPARSED_SAMPLE]
-        # the count equals the rows that carry an unread line (a duplicate name is one row, counted once)
-        report.tail_unparsed_count = len(carried)
-        report.tail_unparsed_lines = carried[:_TAIL_UNPARSED_SAMPLE]
-        if carried:
-            _log.warning(
-                "discovery_v2: %d tail-sweep line(s) could not be read; kept as unresolved names",
-                len(carried),
-            )
 
     # Refresh master map for any newly bound tail-sweep security_ids and apply identity overlays.
     all_secs = master.get_many(conn, accums.keys(), tenant_id=data_tenant_id) if accums else {}
@@ -2058,6 +2283,8 @@ def run_multinet_discovery(
             evidence["fund_source_ref"] = acc.fund_source_ref
         if acc.tail_role:
             evidence["tail_sweep_role"] = acc.tail_role
+        if acc.tail_line:
+            evidence["tail_sweep_line"] = acc.tail_line
 
         est_purity_source_ref: str | None = None
         est_purity_basis: str | None = None
