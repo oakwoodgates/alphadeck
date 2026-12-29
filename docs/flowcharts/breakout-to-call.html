@@ -13,7 +13,7 @@
 window.FLOWCHART_DATA = {
   verified: {
     date: "2026-12-29",
-    fingerprint: "6bed11a23e4f65b2",
+    fingerprint: "8578fcb693483f7a",
     files: {
       "backend/calls/assembler.py": "13c37d59e279",
       "backend/calls/confidence.py": "6e01537aeed2",
@@ -27,7 +27,8 @@ window.FLOWCHART_DATA = {
       "backend/notify/policy.py": "fb943fe8701c",
       "backend/pipeline/call_for_thesis.py": "51e2e51e173d",
       "backend/pipeline/core.py": "157378209595",
-      "backend/pipeline/daily.py": "e487316edfdd",
+      "backend/pipeline/daily.py": "a3ddbcda8144",
+      "backend/pipeline/laggard_sessions.py": "1144a28c2fd7",
       "backend/pipeline/push_policy.py": "42fe12141753",
       "backend/repositories/calls_repo.py": "a3398772b0b6",
       "backend/signals/activist_stake.py": "62e496fe42f3",
@@ -41,7 +42,7 @@ window.FLOWCHART_DATA = {
       "backend/signals/dilution_clock.py": "81dbc6755475",
       "backend/signals/insider_conviction.py": "23c8d6f73636",
       "backend/signals/insider_sell.py": "650d295aa53c",
-      "backend/signals/laggard.py": "3b0611ed4f98",
+      "backend/signals/laggard.py": "919aadc4311f",
       "backend/signals/revenue_acceleration.py": "f25300c5fd04",
       "backend/signals/share_creep.py": "ee823492d10f",
       "backend/signals/split_hold.py": "95f5e849306d",
@@ -184,12 +185,12 @@ window.FLOWCHART_DATA = {
       summary: "Runs after the per-member loop. While any member carries a fired `technical_breakout` (the leader; the 8-day or the 52-week one), every other voting member whose 30-bar return trails the basket median by more than 15 points, and whose close sits at or above its 200-day average, gets a flip `laggard` confirmation dated at the freshest leader breakout.",
       details: [
         "The leader set is any `technical_breakout` event, so a 52-week breakout leads too; the code comment and `docs/DETECTORS.md` say `volume_breakout`.",
-        "The median is over every member with a readable 30-bar return, leaders included. A member with too few bars for the return or the SMA is not fired on.",
+        "The median is over every member with a readable 30-bar return, leaders included. A member with too few bars for the return or the SMA is not fired on. Only returns that end on one session are compared: the session most members' last prices are on (the newer on a tie); a member whose last price is for another day is left out of the median and cannot be named a laggard that night, and the nightly lists it on Admin's Skipped filings card.",
         "Score `min(0.45 + gap, 0.7)`. The window is 15 calendar days from the leader's breakout date, so a laggard anchored on a 52-week breakout older than that is emitted and then dropped by the live filter.",
         "A leader is never its own laggard. A laggard with no conviction of its own lands in the watch tier."
       ],
       invariants: ["#3 Deterministic triggers", "#9 Recall is sacred"],
-      code: ["backend/signals/laggard.py::detect", "backend/signals/laggard.py::_score", "backend/signals/common.py::laggard_window"]
+      code: ["backend/signals/laggard.py::detect", "backend/signals/laggard.py::align", "backend/signals/laggard.py::_score", "backend/signals/common.py::laggard_window", "backend/pipeline/laggard_sessions.py::laggard_left_out"]
     },
     {
       id: "VB_CORE", stage: "S2", kind: "event", x: 84, y: 600, w: 400, h: 90,
@@ -582,7 +583,7 @@ window.FLOWCHART_DATA = {
     { stage: "Detector", name: "Breakout grade", cond: "`vol_ratio >= 1.5` and not (`close_strength < 0.70` with grade-down on)", out: "core, else flip", dial: "breakout_volume_mult, breakout_close_strength_min, breakout_weak_close_grade_down", node: "VB_GRADE" },
     { stage: "Detector", name: "Follow-through score cut", cond: "Weak close; next close at or below the base high", out: "Score multiplier minus 0.30 and minus 0.35, floored at 0; grade unchanged", dial: "breakout_weak_close_penalty, breakout_failed_hold_penalty", node: "VB_GRADE" },
     { stage: "Detector", name: "52-week breakout", cond: "Close > max(prior 252 closes), more than 245 bars, RVOL >= 1.5 over 50 bars", out: "core `technical_breakout`, 45 days", dial: "breakout_52w_* dials", node: "B52" },
-    { stage: "Detector", name: "Laggard", cond: "A fired `technical_breakout` on another member; 30-bar return < median - 0.15; close >= 200-day SMA", out: "flip `laggard`, 15 days from the leader's breakout", dial: "laggard_return_days, laggard_lag_pts, laggard_trend_sma_window, laggard_alpha_liveness_days", node: "LAG" },
+    { stage: "Detector", name: "Laggard", cond: "A fired `technical_breakout` on another member; last price on the session most members share; 30-bar return < median - 0.15; close >= 200-day SMA", out: "flip `laggard`, 15 days from the leader's breakout", dial: "laggard_return_days, laggard_lag_pts, laggard_trend_sma_window, laggard_alpha_liveness_days", node: "LAG" },
     { stage: "Assembler", name: "Live filter", cond: "`next_scheduled_day(asof) <= fire date + alpha_liveness_days`", out: "Kept in `live_entry`, else dropped", dial: "each family's alpha-liveness dial", node: "D_LIVE" },
     { stage: "Assembler", name: "Co-location", cond: "Live conviction and live confirmation on the same security", out: "Member in the arming pool; else one key only", dial: "arming_requires_confirmation, conviction_kinds, confirmation_kinds, revenue_accel_key", node: "D_COLOC" },
     { stage: "Assembler", name: "Risk veto", cond: "Grade-blind risk on the member with score >= 0.7", out: "Member withheld; `missing[]` line", dial: "risk_block_severity", node: "D_VETO" },

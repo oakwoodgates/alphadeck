@@ -209,6 +209,14 @@ def _activist(monkeypatch, tmp_path):
     return m, [], ["--apply"], ("repair_activist_misattribution", 3)
 
 
+def _outbound_stakes(monkeypatch, tmp_path):
+    from pipeline import repair_outbound_stakes as m
+
+    monkeypatch.setattr(m, "scan", lambda conn, client, **k: [])
+    monkeypatch.setattr(m, "apply", lambda conn, rows: 2)
+    return m, [], ["--apply"], ("repair_outbound_stakes", 2)
+
+
 def _adr(monkeypatch, tmp_path):
     from pipeline import repair_adr_insider_misattribution as m
 
@@ -311,6 +319,7 @@ TOOLS = {
     "reingest_fundamentals": _reingest,
     "backfill_splits": _backfill_splits,
     "repair_activist_misattribution": _activist,
+    "repair_outbound_stakes": _outbound_stakes,
     "repair_adr_insider_misattribution": _adr,
     "repair_impossible_txn_dates": _impossible,
     "repair_catalyst_dates": _catalyst_dates,

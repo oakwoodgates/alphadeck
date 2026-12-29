@@ -12,8 +12,8 @@
 <script>
 window.FLOWCHART_DATA = {
   verified: {
-    date: "2026-12-28",
-    fingerprint: "9e1c500c63ed694f",
+    date: "2026-12-29",
+    fingerprint: "e2308cda8c580361",
     files: {
       "backend/app/deps.py": "32b0df9e01a8",
       "backend/dashboards/filings.py": "ca12f7fd64ad",
@@ -30,7 +30,7 @@ window.FLOWCHART_DATA = {
       "backend/ingest/edgar/filing_index.py": "3ea7a71845fb",
       "backend/ingest/edgar/form4a.py": "84f34a42ab67",
       "backend/ingest/edgar/form8k.py": "b7c5a870d2da",
-      "backend/ingest/edgar/schedule13.py": "2ebaefac6b63",
+      "backend/ingest/edgar/schedule13.py": "a103aaa14f2c",
       "backend/ingest/edgar/submissions.py": "c7697efc1c71",
       "backend/ingest/edgar/succession.py": "e3a88799a35c",
       "backend/ingest/http.py": "ff2b8ff9f963",
@@ -39,16 +39,16 @@ window.FLOWCHART_DATA = {
       "backend/pipeline/backfill_accepted.py": "c3c9b3664c68",
       "backend/pipeline/backfill_predecessor_filings.py": "2b485766a78f",
       "backend/pipeline/backfill_splits.py": "32be1f757517",
-      "backend/pipeline/daily.py": "e487316edfdd",
+      "backend/pipeline/daily.py": "a3ddbcda8144",
       "backend/pipeline/detect_splits.py": "c18ae3816417",
       "backend/pipeline/edgar_coverage.py": "c97aa05a3232",
       "backend/pipeline/fetch_ahead.py": "981c7df5d5dd",
       "backend/pipeline/ingest_fundamentals.py": "cb647e90f6b4",
-      "backend/pipeline/ingest_thesis.py": "c93437e3f803",
-      "backend/pipeline/onboarding.py": "620e0736cbb7",
+      "backend/pipeline/ingest_thesis.py": "a89910e81758",
+      "backend/pipeline/onboarding.py": "ba8cc784dcb0",
       "backend/pipeline/rename_probe.py": "8a1fef44a48f",
       "backend/pipeline/tape_health.py": "e99bd2035003",
-      "backend/pipeline/walk_memo.py": "ed51563718a5",
+      "backend/pipeline/walk_memo.py": "68f6029e0fc7",
       "backend/radar/ipos.py": "f6ddefef84da",
       "backend/radar/spac.py": "5b7f376bfe1f",
       "backend/repositories/platform_extraction_repo.py": "825a010aefa7",
@@ -295,7 +295,7 @@ window.FLOWCHART_DATA = {
       kicker: "LEG 3 · ACTIVIST STAKES", title: "Schedule 13D/G Leg", sub: "schedule13_filings -> fact_activist_stake",
       summary: "Matches all 8 form strings in `SCHEDULE13_FORMS` across classic (`SC`) and structured-XML (`SCHEDULE`) eras (windowed by `filed_since` during onboarding) using EDGAR's subject indexing at zero extra enumeration fetches.",
       details: [
-        "Fetches structured `.xml` covers and non-XML 13D SGML headers inline (non-XML 13G skips document fetch by design), screens outbound 13D-family stakes (`subject_cik != owner_cik`; a 13G is not screened), and appends to `fact_activist_stake`."
+        "Fetches structured `.xml` covers and non-XML 13D SGML headers inline (non-XML 13G skips document fetch by design), screens outbound 13D-family stakes (`subject_cik != owner_cik`; a 13G is not screened), and appends to `fact_activist_stake`. A row stored earlier with no filer and now found outbound gets a version with `other_subject_cik`, and every read then skips the filing."
       ],
       invariants: ["#1 No lookahead", "#3 Deterministic triggers", "#9 Recall is sacred"],
       code: ["backend/pipeline/ingest_thesis.py::_schedule13_leg", "backend/ingest/edgar/submissions.py::schedule13_filings", "backend/ingest/edgar/schedule13.py"]

@@ -13,7 +13,7 @@
 window.FLOWCHART_DATA = {
   verified: {
     date: "2026-12-29",
-    fingerprint: "acdb670775121ede",
+    fingerprint: "83c22f8506e53939",
     files: {
       "backend/app/decision_log.py": "856f7f403557",
       "backend/app/routers/theses.py": "8f29d99a07a9",
@@ -42,7 +42,7 @@ window.FLOWCHART_DATA = {
       "backend/signals/horizons.py": "f088099ad0a3",
       "backend/signals/insider_conviction.py": "23c8d6f73636",
       "backend/signals/insider_sell.py": "650d295aa53c",
-      "backend/signals/laggard.py": "3b0611ed4f98",
+      "backend/signals/laggard.py": "919aadc4311f",
       "backend/signals/registry.py": "a088c40af99f",
       "backend/signals/revenue_acceleration.py": "f25300c5fd04",
       "backend/signals/share_creep.py": "ee823492d10f",
@@ -258,11 +258,11 @@ window.FLOWCHART_DATA = {
       kicker: "KEY 2 · laggard (FLIP)", title: "The Laggard Rotation", sub: "laggard.detect(held_view, thesis, events)",
       summary: "While any member carries a fired `technical_breakout` (either breakout), every other voting member whose 30-bar return trails the basket median by more than 15 points, closing at or above its 200-day average, gets a flip `laggard` confirmation dated at the freshest leader breakout, for 15 days.",
       details: [
-        "A leader is never its own laggard. On a held night it reads the held view; a laggard the hold withheld is named in `missing[]`.",
+        "A leader is never its own laggard. On a held night it reads the held view; a laggard the hold withheld is named in `missing[]`. Only returns that end on one session are compared: the session most members' last prices are on (the newer on a tie); a member whose last price is for another day is left out of the median and cannot be named a laggard that night, and the nightly lists it on Admin's Skipped filings card.",
         "The test is strict: `ret < median - 0.15`."
       ],
       invariants: ["#3 Deterministic triggers", "#9 Recall is sacred"],
-      code: ["backend/signals/laggard.py::detect", "backend/signals/laggard.py::_score"]
+      code: ["backend/signals/laggard.py::detect", "backend/signals/laggard.py::align", "backend/signals/laggard.py::_score"]
     },
     {
       id: "HOLDNOTE", stage: "S3", kind: "process", x: 1020, y: 980, w: 440, h: 90,
@@ -677,7 +677,7 @@ window.FLOWCHART_DATA = {
     { stage: "Seam", name: "Voting roster", cond: "Row in Context, ETFs or Bench; meta index card", out: "Removed; empty basket", dial: "Fixed (`domain/thesis.py`)", node: "VOTING" },
     { stage: "Seam", name: "Split-night hold", cond: "Step x3 or 1/3 against volume, in the last 3 sessions, no listed split", out: "Price triggers read pre-step bars; withheld ones named", dial: "`STEP_MIN`, `BETA_MAX`, `HOLD_SESSIONS`, `MIN_CLOSE`", node: "D_HOLD" },
     { stage: "Detector", name: "Theme broadcast", cond: "Live whole-card entry; member has a live core confirmation and no own conviction", out: "flip `theme_conviction`, 0.45", dial: "theme_conviction_default_horizon_days", node: "THEME" },
-    { stage: "Detector", name: "Laggard", cond: "A fired `technical_breakout` elsewhere; 30-bar return < median - 0.15; close >= 200-day average", out: "flip `laggard`, 15 days from the leader's bar", dial: "laggard_* dials", node: "LAG" },
+    { stage: "Detector", name: "Laggard", cond: "A fired `technical_breakout` elsewhere; last price on the session most members share; 30-bar return < median - 0.15; close >= 200-day average", out: "flip `laggard`, 15 days from the leader's bar", dial: "laggard_* dials", node: "LAG" },
     { stage: "Assembler", name: "Live filter", cond: "`next_scheduled_day(asof) <= fire date + alpha_liveness_days`", out: "Kept, else dropped", dial: "each family's window dial", node: "D_LIVE" },
     { stage: "Assembler", name: "Co-location", cond: "Live Key 1 and live Key 2 on the same security", out: "Arming pool; else one key only", dial: "arming_requires_confirmation, conviction_kinds, confirmation_kinds, revenue_accel_key, computed_conviction_requires_core_confirmation", node: "D_COLOC" },
     { stage: "Assembler", name: "Risk veto", cond: "No `dearm_grade`, score >= 0.7, on a pool member", out: "Member withheld; `missing[]` line", dial: "risk_block_severity", node: "D_VETO" },

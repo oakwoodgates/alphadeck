@@ -32,6 +32,7 @@ from skips.kinds import (
     GARDENER_UNFINISHED,
     INDEX_DATE_UNREADABLE,
     KINDS,
+    LAGGARD_OTHER_SESSION,
     LOSS,
     MEMBER_LOAD_NOT_STARTED,
     NIGHTLY_ISSUES,
@@ -126,6 +127,7 @@ def test_each_kind_is_classed_a_loss_or_a_correct_skip():
         PURITY_EXHIBIT_UNREAD: LOSS,
         FORM4_OTHER_ISSUER: CORRECT,
         SCHEDULE13_OUTBOUND: CORRECT,
+        LAGGARD_OTHER_SESSION: CORRECT,
     }
 
 

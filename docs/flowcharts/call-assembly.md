@@ -75,7 +75,7 @@ How one card's call is assembled from signals, end to end, on every read and eve
 | Voting roster | Row in Context, ETFs or Bench; meta index card | Removed; empty basket | `VOTING` |
 | Split-night hold | Step x3 or 1/3 against volume, in the last 3 sessions, no listed split | Price triggers read pre-step bars; withheld ones named | `D_HOLD` |
 | Theme broadcast | Live whole-card entry; member has a live core confirmation and no own conviction | flip `theme_conviction`, 0.45 | `THEME` |
-| Laggard | A fired `technical_breakout` elsewhere; 30-bar return < median - 0.15; close >= 200-day average | flip `laggard`, 15 days from the leader's bar | `LAG` |
+| Laggard | A fired `technical_breakout` elsewhere; last price on the session most members share; 30-bar return < median - 0.15; close >= 200-day average | flip `laggard`, 15 days from the leader's bar | `LAG` |
 | Live filter | `next_scheduled_day(asof) <= fire date + alpha_liveness_days` | Kept, else dropped | `D_LIVE` |
 | Co-location | Live Key 1 and live Key 2 on the same security | Arming pool; else one key only | `D_COLOC` |
 | Risk veto | No `dearm_grade`, score >= 0.7, on a pool member | Member withheld; `missing[]` line | `D_VETO` |

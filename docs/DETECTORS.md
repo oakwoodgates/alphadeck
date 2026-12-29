@@ -215,7 +215,8 @@ of its trusted SEC acceptance, else its filing date.
 - Amendments never anchor a fire (a 13D/A reads the same for an increase and an exit); they ride the
   provenance. The fired filer's own amendment reporting under 5% ends the fire (`activist_exit_terminates`).
 - **Misattribution screen** (`_is_misattributed`): a filer equal to the subject, or a stated percent under 5,
-  never anchors. A missing value is kept.
+  never anchors. A missing value is kept. A filing a later read found to be about another company is not read at
+  all ([FILINGS](FILINGS.md), "The true subject").
 - **Holder screen** (`activist_affiliate_screen`): a filing never anchors when any filer row reports at least
   `activist_control_pct`, or a filer is an officer or director of the member on a Form 4 dated no earlier
   than `activist_insider_lookback_days` before the 13D (`activist_insider_role_keywords`; a 10% owner alone
@@ -248,7 +249,12 @@ Tests: `tests/signals/test_theme_conviction.py`, `tests/pipeline/test_theme_arm.
 
 **Fires** while a member has a live `technical_breakout` (the leader; `volume_breakout` or `breakout_52w`): each
 other voting member whose return over `laggard_return_days` trails the basket median by more than `laggard_lag_pts` and whose close is at or above its
-`laggard_trend_sma_window`-day average gets a flip confirmation. A leader is never its own laggard. **Window**:
+`laggard_trend_sma_window`-day average gets a flip confirmation. A leader is never its own laggard. **One session**:
+only returns that end on the same session are compared, the one most voting members' last bars are on, the newer
+on a tie (`align`). A member whose last bar is on another day, a held one's included, is left out of the median and
+is never the laggard; its breakout still counts as a leader's. The nightly lists it on Admin, Skipped filings
+(`pipeline/laggard_sessions.py`). Known limit: a member missing a bar inside the return window starts its return on
+an earlier day than the others. **Window**:
 `laggard_alpha_liveness_days` from the latest leader's breakout bar. Read over `laggard_lookback_days`; a
 price-path trigger. It confirms only; arming still needs the member's own conviction. Tests:
 `tests/signals/test_laggard.py`.

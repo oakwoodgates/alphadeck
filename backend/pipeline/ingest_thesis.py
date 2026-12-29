@@ -190,10 +190,12 @@ class NameResult:
     # the 13D/G activist-stake leg: new ownership schedules stored on the tape; a
     # reversion = a stored filing whose filer identity RESOLVED (or surface changed); an
     # identity_skipped = a filing whose filer read failed THIS run, kept with NULL filer (never a
-    # dropped row, #9). All loud only when nonzero
+    # dropped row, #9); an outbound_skipped = a 13D the company filed about another one. All loud
+    # only when nonzero
     sched13_appended: int = 0
     sched13_reversioned: int = 0
     sched13_identity_skipped: int = 0
+    sched13_outbound_skipped: int = 0
     # THE TAPE EDGE (G5a): the latest stored EOD bar date for this security AFTER this pass, or None when
     # it has no bars at all. A FACT, never a judgment — whether that edge is too old is decided by
     # `pipeline.daily` against the run's `asof` (`pipeline/tape_health.py`), because a tape that silently
@@ -540,17 +542,19 @@ def _schedule13_leg(
     tenant_id: UUID,
     skips: SkipReporter,
     filed_since: date | None = None,
-) -> tuple[int, int, int]:
+) -> tuple[int, int, int, int]:
     """Ingest the security's 13D/G tape from its own (subject-indexed) submissions JSON. Returns
-    ``(appended, reversioned, identity_skipped)``. Needs the issuer CIK. ``filed_since`` reads only
-    schedules filed on/after it (a name still onboarding). The outbound and identity-failed filings
+    ``(appended, reversioned, identity_skipped, outbound_skipped)``. Needs the issuer CIK.
+    ``filed_since`` reads only schedules filed on/after it (a name still onboarding). The outbound and identity-failed filings
     are reported to ``skips``."""
     appended = 0
     reversioned = 0
     identity_skipped = 0
+    outbound_skipped = 0
     # every CIK of the lineage, the current one first (``_filers``); each filer is the subject its
     # own schedules are indexed under, so a predecessor's inbound stakes are read as its own
-    for filer in _filers(conn, sec):
+    filers = _filers(conn, sec)
+    for filer in filers:
         filings = filed_on_or_after(
             schedule13_filings(fetch_submissions(client, filer)), filed_since
         )
@@ -563,11 +567,13 @@ def _schedule13_leg(
             tenant_id=tenant_id,
             skips=skips,
             cache_dir=getattr(client, "cache_dir", None),
+            own_ciks=filers,
         )
         appended += res.appended
         reversioned += res.reversioned
         identity_skipped += res.identity_skipped
-    return appended, reversioned, identity_skipped
+        outbound_skipped += res.subject_skipped
+    return appended, reversioned, identity_skipped, outbound_skipped
 
 
 @timed("filing_index")
@@ -1053,10 +1059,10 @@ def _ingest_one(
         conn.rollback()
         errs.append(f"form8k: {e}")
         leg_errs.append(("form8k", str(e)))
-    s13_appended, s13_reversioned, s13_skipped = 0, 0, 0
+    s13_appended, s13_reversioned, s13_skipped, s13_outbound = 0, 0, 0, 0
     try:
         s13_skips = SkipTally()
-        s13_appended, s13_reversioned, s13_skipped = _schedule13_leg(
+        s13_appended, s13_reversioned, s13_skipped, s13_outbound = _schedule13_leg(
             conn,
             client,
             sec,
@@ -1232,6 +1238,7 @@ def _ingest_one(
         sched13_appended=s13_appended,
         sched13_reversioned=s13_reversioned,
         sched13_identity_skipped=s13_skipped,
+        sched13_outbound_skipped=s13_outbound,
         tape_edge=tape_edge,
         fund_shares_edge=fund_shares_edge,
         fund_shares_tracked=fund_shares_tracked,
@@ -1318,6 +1325,11 @@ def _report(results: list[NameResult]) -> int:
         s13 += (
             f", {r.sched13_identity_skipped} 13D/G identity unresolved"
             if r.sched13_identity_skipped
+            else ""
+        )
+        s13 += (
+            f", {r.sched13_outbound_skipped} 13D about another company skipped"
+            if r.sched13_outbound_skipped
             else ""
         )
         # A company another writer held past the bounded wait: its legs did not run HERE (loud — this

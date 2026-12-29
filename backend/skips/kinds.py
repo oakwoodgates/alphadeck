@@ -45,6 +45,7 @@ SHARE_ROW_UNREAD = "share_row_unread"
 DISCOVERY_NO_ENTRY = "discovery_no_entry"
 FORM4_OTHER_ISSUER = "form4_other_issuer"
 SCHEDULE13_OUTBOUND = "schedule13_outbound"
+LAGGARD_OTHER_SESSION = "laggard_other_session"
 FLAG_FUNDAMENTALS_UNREAD = "flag_fundamentals_unread"
 FLAG_PREDECESSOR_UNREAD = "flag_predecessor_unread"
 FLAG_FEED_STOP_UNREAD = "flag_feed_stop_unread"
@@ -381,6 +382,15 @@ KINDS: dict[str, SkipKind] = {
             "13D filings about another company",
             "The company filed it about a stake it holds in another company; the filing belongs to that "
             "company. Correct, nothing to do.",
+            CORRECT,
+            RUN_REPORT,
+        ),
+        _kind(
+            LAGGARD_OTHER_SESSION,
+            "Companies left out of a card's laggard check",
+            "The company's last price is for a different session than most of its card's, so its return was not "
+            "compared with theirs and it could not be named a laggard that night. The row says both dates. "
+            "Correct, nothing to do here: a price that is missing is on the missing closes list.",
             CORRECT,
             RUN_REPORT,
         ),
