@@ -130,3 +130,14 @@ Use when asked to run the backend tests, to say whether tests pass, or before cl
 Use when agents give different answers about how something works, or when a doc, flowchart or docstring must be checked against the code: one reader sees only the docs, one only the code, then compare and fix the sources.
 
 `.claude/skills/two-reader-check/SKILL.md`
+
+# Roles
+
+A role file says who does a job: what the agent may touch, what it is handed and what it returns. A skill names the
+role it briefs. A harness with no agent files gives the role's file to the agent as its instructions.
+
+## builder
+
+Use when dispatching one scoped build in a named worktree: implement the orchestrator's spec, test it under the foreground and no-overlap rules, commit without pushing and report verbatim results. The orchestrator reviews the diff.
+
+`.claude/agents/builder.md`
