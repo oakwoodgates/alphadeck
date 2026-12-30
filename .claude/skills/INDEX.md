@@ -141,3 +141,33 @@ role it briefs. A harness with no agent files gives the role's file to the agent
 Use when dispatching one scoped build in a named worktree: implement the orchestrator's spec, test it under the foreground and no-overlap rules, commit without pushing and report verbatim results. The orchestrator reviews the diff.
 
 `.claude/agents/builder.md`
+
+## checker
+
+Use when a second agent must confirm another agent's findings.
+
+`.claude/agents/checker.md`
+
+## janitor
+
+Use when finished work leaves worktrees, branches or test databases to clear.
+
+`.claude/agents/janitor.md`
+
+## reader
+
+Use when a question is answered from named sources only.
+
+`.claude/agents/reader.md`
+
+## researcher
+
+Use when a skill briefs read-only research on filings or prod rows.
+
+`.claude/agents/researcher.md`
+
+## reviewer
+
+Use when a diff is reviewed against the project's rules.
+
+`.claude/agents/reviewer.md`

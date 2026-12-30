@@ -66,6 +66,7 @@ budget and fails over the hard one.
 | Catalog (DETECTORS, [DASHBOARDS](DASHBOARDS.md)) | 4,500 / 5,000 | Table-led; each entry 300 words or fewer |
 | Dashboard doc | 400 / 500 | below |
 | Skill | 300 to 700 / 900 | below |
+| Agent file | 700 / 900 | below |
 | Skill or agent description | 40 / 60 | Starts "Use when <trigger>." |
 | Archive record | 600 / 800 | below |
 | GLOSSARY | 1,200 / 1,500 | One or two lines per term plus the owner link |
@@ -102,6 +103,11 @@ status banner, sign-off line or timings. The Board's doc is `docs/BOARD.md`.
 **Skill:** front matter `name` equals the folder. Body headings: `Guardrails`, `Steps`, `Checks`,
 `Stop and ask when`, `Model` (one link to the owning doc).
 
+**Agent file:** one role, in `.claude/agents/`; front matter `name` equals the file name. A skill says how to do
+one job; a role says who does it: what the agent may touch, what it is handed and what it returns. Body headings:
+`Guardrails`, `Steps`, `Report`, `Stop and ask when`, `Model`. A skill names its role with a link, so the link
+check fails on a missing role.
+
 **Archive record:** `What ran` (what, when, by whom), `Artifacts` (where they are), `Decisions`,
 `Follow-ups` (links to ROADMAP), `Full runbook` (a git ref such as `git show <commit>:docs/<NAME>.md`).
 
@@ -129,7 +135,8 @@ Standard library only: no database, no network. It reads the files git would tra
 cited heading or DASHBOARDS rule number matches; report only where noted below), `banned`,
 `budgets`, `parity` (dashboard `entry.ts` files and their docs), `frontmatter` and `archive`.
 
-`python scripts/skills_index.py --write` regenerates `.claude/skills/INDEX.md`; CI runs its `--check`.
+`python scripts/skills_index.py --write` regenerates `.claude/skills/INDEX.md`, the list of skills and roles; CI
+runs its `--check`.
 `python scripts/flowcharts.py --write` regenerates each `docs/flowcharts/<slug>.md` from the data block of its
 `.html`; CI runs its `--check`, which also fails when a chart names a backend module or symbol that does not exist
 (known misses: `scripts/flowchart_symbol_baseline.json`) and when a chart's shown stamp state no longer matches

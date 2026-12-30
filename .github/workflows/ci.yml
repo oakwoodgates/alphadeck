@@ -93,7 +93,7 @@ jobs:
       # Blocking (docs/DOCS_STANDARD.md): any fail-severity finding fails the job. There is no baseline.
       - name: Docs checker
         run: python scripts/check_docs.py
-      # The skills index (.claude/skills/INDEX.md) is generated from each skill's front matter.
+      # The skills index (.claude/skills/INDEX.md) is generated from each skill's and role's front matter.
       - name: Skills index
         run: python scripts/skills_index.py --check
       # Each flowchart's .md is generated from the data block of its .html; the check also looks up every module
