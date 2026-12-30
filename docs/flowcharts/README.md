@@ -69,7 +69,7 @@ python scripts/flowcharts.py --check    # what CI runs: a stale .md, stamp state
 
 The page reads `meta`, `overview`, `stats`, `stages`, `nodes`, `edges`, `scenarios`, `dataRows`,
 `decisionRows` and `codeRows`. The `.md` is an overview: it leaves out each node's details and code list, the
-Data extracted table and the edges, and cuts each step to its first sentence (at most 18 words); those stay in
+Data extracted table and the edges, and gives each step its first sentence, whole; those stay in
 the page. The `doc` key holds the text only the `.md` shows, and the page ignores it: `title`, `lead`
 (paragraphs), `dataColumn` (the third header of the page's Data extracted table), `access` and `settings`
 (tables as `head` and `rows`), `limits` and `related` (Markdown bullet lines), `intro` (replaces the line naming

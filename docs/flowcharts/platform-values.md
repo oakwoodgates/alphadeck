@@ -26,69 +26,69 @@ How a company's share count or its cash and burn comes to be shown. Late in the 
 ## Path
 
 - **1. The Nightly Extraction Step** (pipeline/daily.py::_platform_extraction_leg · pipeline/nightly_extraction.py::run_nightly_extraction · platform_values/extraction.py)
-  - `IN_PASS` Late in the Nightly Pass: The pass runs the step after every thesis's call of record is written and committed, the artifact is ...
+  - `IN_PASS` Late in the Nightly Pass: The pass runs the step after every thesis's call of record is written and committed, the artifact is finished and the passenger legs are done, so nothing it writes can move a call.
   - `D_RUN` Live Pass, Switch On, Time Left?: A `--no-live` pass records `skipped: no-live`. `ALPHADECK_PLATFORM_EXTRACTION_MAX_NAMES=0` is the kill switch (status `off`).
   - `OFF` Skipped, Off or No Time Left: The block still lands on the artifact with its Admin line, so the step is never silent.
-  - `OTHER` Onboarding, Backfill, Extract Now: The onboarding job's step takes only never-extracted companies; the operator's `pipeline.extract_values` backfill takes every due company (and the ...
+  - `OTHER` Onboarding, Backfill, Extract Now: The onboarding job's step takes only never-extracted companies; the operator's `pipeline.extract_values` backfill takes every due company (and the rescans); the steward's Extract now runs one company.
   - `WORKLIST` Who Is Due, in What Order: Every company on a live card in any workspace, ETFs left out.
-  - `NOTDUE` Up to Date, Held or Waiting: Up to date (the last attempt read today's filings), held (a new filing inside the hold), waiting (failed ...
-  - `ATTEMPT` platform_extraction_attempt: Exactly one row per company per attempt: the run kind, the inputs key read, the machine writer's reason ...
-  - `EXTRACT_ONE` extract_one: Rolls back any open transaction, fetches over the company's CIK lineage on the recurring SEC client, and only ...
-  - `FETCH` The Deterministic Extractor: Reads the submissions index, companyfacts and the periodic filing (the annual path for a 20-F or 40-F filer) ...
+  - `NOTDUE` Up to Date, Held or Waiting: Up to date (the last attempt read today's filings), held (a new filing inside the hold), waiting (failed `retry_max` times on the same filings), or never extracted before a backfill.
+  - `ATTEMPT` platform_extraction_attempt: Exactly one row per company per attempt: the run kind, the inputs key read, the machine writer's reason per value type, a one-line error built from the exception's class (never its text), and the SEC requests made.
+  - `EXTRACT_ONE` extract_one: Rolls back any open transaction, fetches over the company's CIK lineage on the recurring SEC client, and only then hands the result to the machine writer, which takes the company write lock.
+  - `FETCH` The Deterministic Extractor: Reads the submissions index, companyfacts and the periodic filing (the annual path for a 20-F or 40-F filer) and returns an `ExtractionResult`: per value type a fact with its tier (AUTO or FLAG), flags, passages and filing, or an empty reason.
 - **2. What the Machine Settles by Itself** (platform_values/machine.py::record_extraction · plan · settle · domain/platform_values.py::machine_action)
-  - `CAND` extraction_candidate: A flagged reading with its raw values, flags, filing, acceptance, date and passages, or a "nothing" with the ...
+  - `CAND` extraction_candidate: A flagged reading with its raw values, flags, filing, acceptance, date and passages, or a "nothing" with the extractor's reason.
   - `PLAN` Plan: AUTO, Flag or Nothing: The extractor's own fact for the type:
   - `ANNUAL` An Annual Cover Count Applied as AUTO: A 20-F or 40-F cover count always comes as FLAG.
   - `SETTLE` Is the Count's Share Basis Settled?: A basis naming a split's legal date is stored as the split's listed first session.
   - `D_ACTION` After Today? On File? Older? Pinned?: Dated after today: skip.
   - `SKIP` after_today · already_on_file · older_than_on_file: The value shown stands.
-  - `APPLY` Write a Fact Stamped auto: The extractor's values, source, filing URL, date and note, `ratified_by='auto'`, in the data tenant: one value for every ...
+  - `APPLY` Write a Fact Stamped auto: The extractor's values, source, filing URL, date and note, `ratified_by='auto'`, in the data tenant: one value for every workspace.
   - `FACTS` fact_shares_outstanding · fact_cash_burn: The values themselves.
 - **3. The State and the Steward's Queue** (platform_values/state.py::read_states · domain/platform_values.py::derive_state · admin_platform_values.py::list_queue)
   - `STATE` What Is Shown, and Its State: The newest `valid_from` wins, then the newest write, never a row dated after today.
-  - `AGED` A Share Count Shown Too Long: A count shown more than `shares_max_age_days` old stays shown and joins the queue until a newer count arrives ...
-  - `QUEUE` The Steward's Queue: One row per company with a waiting candidate, an open user flag, an open audit finding on the ...
+  - `AGED` A Share Count Shown Too Long: A count shown more than `shares_max_age_days` old stays shown and joins the queue until a newer count arrives, the steward enters one, or a stale-company decision takes it out.
+  - `QUEUE` The Steward's Queue: One row per company with a waiting candidate, an open user flag, an open audit finding on the value shown, or a count past the age limit, with the card count across workspaces (a number only).
 - **4. The Steward's Clicks and What Each Writes** (platform_values/steward.py · app/routers/admin_platform_values.py · app/routers/admin_stale_companies.py)
-  - `D_CLICK` Which Click?: Each action takes the company write lock, re-reads and checks under it, appends (never updates) and commits in ...
+  - `D_CLICK` Which Click?: Each action takes the company write lock, re-reads and checks under it, appends (never updates) and commits in one transaction. `ratified_by` and `decided_by` are the signed-in steward's email, never a request body's.
   - `DISMISS` Close a Candidate, No Value: A `dismiss` decision closes the candidate; no fact changes.
   - `APPROVE` The Candidate's Own Value: Writes the candidate's own values, filing, acceptance and note as the value.
   - `FIX` The Steward's Own Value: The steward's values, `source='ratified'`, citing a filing URL and dated by the steward.
-  - `PIN` Hold Every Future Value: A pinned value is never replaced by the machine: an AUTO reading of a newer filing becomes a ...
-  - `UNDO` Revoke a Decision: Every read skips the fact version an undone approve or correct wrote and falls back to the version ...
-  - `CORR_RULE` Would the New Value Be Shown?: Its date must be on or after the value shown from any other filing and not after today ...
+  - `PIN` Hold Every Future Value: A pinned value is never replaced by the machine: an AUTO reading of a newer filing becomes a `pinned` candidate for the steward, once per filing.
+  - `UNDO` Revoke a Decision: Every read skips the fact version an undone approve or correct wrote and falls back to the version before; an undone approve or dismiss reopens its candidate.
+  - `CORR_RULE` Would the New Value Be Shown?: Its date must be on or after the value shown from any other filing and not after today; a Fix of the shown filing itself replaces it.
   - `PINSTORE` steward_pin: The newest event per company and type decides; the machine and the state read it.
-  - `STALE` Reason, Keep, Withhold, Successor: For a count past the age limit (or none current): a reason only, or a decision with a ...
-  - `WRITE` A Fact Stamped with the Steward's Email: The fact goes into the data tenant with `ratified_by` the steward's email, so the state reads `verified`, then ...
+  - `STALE` Reason, Keep, Withhold, Successor: For a count past the age limit (or none current): a reason only, or a decision with a permanent reason and a note. `withhold` hides the count from users and withholds the market cap on live views.
+  - `WRITE` A Fact Stamped with the Steward's Email: The fact goes into the data tenant with `ratified_by` the steward's email, so the state reads `verified`, then an `approve` or `correct` decision names it and the candidate it closes.
   - `REFUSED` Refused with What Blocks It: The steward sees the date and filing that would still be shown.
-  - `STALESTORE` stale_company_decision: Why a count is old and what the steward decided, with the proposed evidence (a deregistration or delisting ...
+  - `STALESTORE` stale_company_decision: Why a count is old and what the steward decided, with the proposed evidence (a deregistration or delisting filing) when it matches.
   - `DECISIONS` platform_value_decision: Each decision with its candidate, its fact, the steward's reason and email.
 - **5. A User's Value Flag and Its Life** (app/routers/value_flags.py · platform_values/flags.py · notify/flags.py)
   - `USER` Flag a Value as Wrong or Missing: A user flags a company's share count or cash and burn in any state, with an optional note.
-  - `D_FLAG` Own Card, No Open Flag, Allowance Left?: The company must be on one of the user's own cards (404 otherwise, before any flag read); one ...
+  - `D_FLAG` Own Card, No Open Flag, Allowance Left?: The company must be on one of the user's own cards (404 otherwise, before any flag read); one open flag per user and value (409); the day's flag allowance must have a unit (429).
   - `FLAG_REFUSED` Refused, Nothing Spent: A refusal rolls back the allowance unit with the row.
   - `WITHDRAW` Withdraw: Closes the user's own open flag as `withdrawn`; the allowance unit is not given back.
   - `FLAGSTORE` value_flag: Users' flags and the share audit's findings.
   - `REOPEN` Reopen: A new open row copying the closed one, stamped `reopened_by`.
   - `CLOSE` Close as Kept or Close as Fixed?: Kept: the value stands, with a note.
-  - `SLACK` A Message to the Steward: Names the company, the value and what was current (a share count's figure, never a figure for cash ...
+  - `SLACK` A Message to the Steward: Names the company, the value and what was current (a share count's figure, never a figure for cash or a value awaiting the steward), the note and a link to the company page.
 - **6. Massive.com Evidence and the Share Audit** (pipeline/vendor_share_evidence.py · pipeline/vendor_share_check.py · pipeline/share_audit.py · platform_values/audit.py)
   - `VENDOR_NIGHT` Massive.com Reads for the Queue: For the share-count queue's companies with no fresh reading, at most `vendor_share_evidence_max_names` reads, never-read first.
   - `VENDOR_READ` vendor_share_reading: One reading per company and day, committed per company.
   - `VENDOR_WEEK` The Weekly Vendor Sweep: Saturday by default:
-  - `FSEARCH` Search the Filings for the Vendor's Number: For a queue company whose latest reading differs, one search for that exact number in the company's own ...
-  - `COMPARE` Compare with the Count Shown and the Candidate: The stored count is put in the vendor's units by the market cap's own ADS and basis rules ...
-  - `EVIDENCE_UI` Vendor Evidence on the Queue and Company Page: Each queue row and company page shows the latest reading beside the count shown and the waiting candidate ...
-  - `AUDIT` The Share Audit: Re-reads every share count shown against its own filing and companyfacts from the EDGAR cache alone, on a ...
+  - `FSEARCH` Search the Filings for the Vendor's Number: For a queue company whose latest reading differs, one search for that exact number in the company's own filings, stored as `vendor_share_filing_search`.
+  - `COMPARE` Compare with the Count Shown and the Candidate: The stored count is put in the vendor's units by the market cap's own ADS and basis rules and nothing else.
+  - `EVIDENCE_UI` Vendor Evidence on the Queue and Company Page: Each queue row and company page shows the latest reading beside the count shown and the waiting candidate, with any filing hits; a list ranks every count shown that differs.
+  - `AUDIT` The Share Audit: Re-reads every share count shown against its own filing and companyfacts from the EDGAR cache alone, on a read-only connection; steward-set counts are also re-read by today's extractor.
   - `ARTIFACT` data/share_audit/latest.json: When it ran, the code sha, the counts and three lists.
   - `RAISE_FIND` Raise as Findings: One `origin='audit'` row per must-see value under the clicking steward, from the stored run.
 - **7. Where the Result Is Shown, and the Withheld Market Cap** (platform_values/user_view.py · platform_values/market_cap.py · workbench/scoring.py · dashboards/)
-  - `USERREAD` The User's Read: Each value's state in words, who set it as a kind (never an email), the applied value with ...
+  - `USERREAD` The User's Read: Each value's state in words, who set it as a kind (never an email), the applied value with its filing, a pending line when a newer filing waits, and the user's own flag.
   - `CAP` Market Cap: Stated or Withheld?: Latest close times the picked count, divided by the ADS ratio and put on the close's split scale.
-  - `CAPWITHHELD` A Blank Cap with Its Reason: Flagged (a data flag reaches the price readings; on Admin, the price hold or a split awaiting review) ...
-  - `SCREENS` Shared Values, Cockpit, Ticker Lookup: Build Studio's candidate rail with its read-only Shared values block (with the Flag control), the Cockpit's name panel ...
-  - `CAPSHOWN` Dashboards, Peer Table, Scored Read, Queue: The dashboards (Peer Table, Hot Board, Insider Tracker, Theme Leaderboard, Market Map) compute their cap with tier through ...
-  - `DATAFLAGS` The Market-Cap Flag: The data flags read the same picked count (a withheld one reads as none) and raise a flag ...
-  - `NOTCALL` No Detector or Call Reads These Tables: The detector protocol offers no share-count or cash accessor, and no module of `calls/`, the detectors or `pipeline/call_for_thesis.py` ...
+  - `CAPWITHHELD` A Blank Cap with Its Reason: Flagged (a data flag reaches the price readings; on Admin, the price hold or a split awaiting review), withheld (the steward withheld the count), an ADS ratio not read, a share basis not settled, no price (no close at all on a dashboard, the scored read and Build Studio, which take a close of any age; no close within 14 days on Admin's `live_caps`), no count, or a non-positive count or close.
+  - `SCREENS` Shared Values, Cockpit, Ticker Lookup: Build Studio's candidate rail with its read-only Shared values block (with the Flag control), the Cockpit's name panel, the dashboards' company drawer and Ticker Lookup all read the user view.
+  - `CAPSHOWN` Dashboards, Peer Table, Scored Read, Queue: The dashboards (Peer Table, Hot Board, Insider Tracker, Theme Leaderboard, Market Map) compute their cap with tier through `cap_cell`, the same `cap_of` rule, from the latest close and the Workbench count; the Market Map alone falls back to a recent 10-Q cover count (`pick_shares`) when there is no Workbench count.
+  - `DATAFLAGS` The Market-Cap Flag: The data flags read the same picked count (a withheld one reads as none) and raise a flag when the count and the price tape disagree on a split; the live cap's price hold uses these same rules.
+  - `NOTCALL` No Detector or Call Reads These Tables: The detector protocol offers no share-count or cash accessor, and no module of `calls/`, the detectors or `pipeline/call_for_thesis.py` imports a platform-value, market-cap, vendor or flag module.
 
 ## Decisions and guards
 

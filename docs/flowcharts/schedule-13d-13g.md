@@ -27,50 +27,50 @@ Beneficial ownership schedules filed with the SEC when a holder crosses 5% owner
 ## Path
 
 - **1. Triggers & Enumeration** (pipeline/ingest_thesis.py::_schedule13_leg)
-  - `T1` Ingest Entry Points: Invokes `_schedule13_leg` per resolved basket member, writing into the shared `DATA_TENANT_ID` so a company held in multiple workspaces ...
+  - `T1` Ingest Entry Points: Invokes `_schedule13_leg` per resolved basket member, writing into the shared `DATA_TENANT_ID` so a company held in multiple workspaces is ingested once.
   - `E4` Still Onboarding Tonight?: Decided per company before its lock is taken.
-  - `DEFER` Not Walked Tonight: A cold name past the pass's onboarding cap is listed on the result with its onboarding status and ...
-  - `E1` Resolve CIK Lineage: Enumerates every CIK belonging to the security's lineage, current CIK first, so re-registrations and reorganizations do not hide ...
+  - `DEFER` Not Walked Tonight: A cold name past the pass's onboarding cap is listed on the result with its onboarding status and skipped; its 13D/G filings load when the onboarding job or a later pass walks it.
+  - `E1` Resolve CIK Lineage: Enumerates every CIK belonging to the security's lineage, current CIK first, so re-registrations and reorganizations do not hide historical stakes.
   - `E2` Submissions JSON: Reads the company's own EDGAR submissions index.
-  - `E3` Match 8 Form Strings: Filters `filings.recent` against `SCHEDULE13_FORMS` across both EDGAR naming eras so the Dec 2024 structured-XML rename never silently drops ...
-  - `E5` Filter filed >= filed_since: Always runs: with no window (`filed_since = None`) every schedule passes; for a windowed onboarding name only those filed on ...
+  - `E3` Match 8 Form Strings: Filters `filings.recent` against `SCHEDULE13_FORMS` across both EDGAR naming eras so the Dec 2024 structured-XML rename never silently drops filings.
+  - `E5` Filter filed >= filed_since: Always runs: with no window (`filed_since = None`) every schedule passes; for a windowed onboarding name only those filed on or after `filed_since` pass.
 - **2. Identity & Subject Resolution** (ingest/edgar/schedule13.py::fetch_identity)
   - `P0` Load Latest Stored per Accession: Queries `DISTINCT ON (accession) ... ORDER BY accession, recorded_at DESC, id DESC` from `fact_activist_stake` for `(tenant_id, security_id)` to build the compare surface.
   - `D1` Prior Has Filer Identity?: Avoids re-fetching any document whose activist identity is already stored on the tape.
   - `P_REUSE` Reuse Stored Identity: Carries forward `filer_cik`, `filer_name`, and `pct_owned` from the latest stored version without touching disk cache or SEC.
-  - `D2` Document Era & Form Family?: Applies Alpha Deck's bounded identity depth strategy so SEC traffic is only spent where structured covers exist or ...
-  - `F_XML` Fetch & Parse primary_doc.xml: Strips the `xsl.../` display folder (`form4_doc_url`) to fetch the raw XML cover inline into the immutable `forms/` cache ...
-  - `F_SGML` Fetch & Parse SGML {acc}.txt: Fetches `{accession}.txt` inline into the immutable `forms/` cache and parses machine-generated SEC SGML header key-value lines deterministically (no ...
+  - `D2` Document Era & Form Family?: Applies Alpha Deck's bounded identity depth strategy so SEC traffic is only spent where structured covers exist or where 13D intent can fire.
+  - `F_XML` Fetch & Parse primary_doc.xml: Strips the `xsl.../` display folder (`form4_doc_url`) to fetch the raw XML cover inline into the immutable `forms/` cache via the shared Postgres SEC budget (`sec_request_budget`).
+  - `F_SGML` Fetch & Parse SGML {acc}.txt: Fetches `{accession}.txt` inline into the immutable `forms/` cache and parses machine-generated SEC SGML header key-value lines deterministically (no NLP).
   - `P_13G` No Document Fetch by Design: Non-XML passive 13G filings return `identity = None` without any SEC request.
-  - `D_ERR` Fetch or Parse Exception?: Catches any HTTP, cache, or XML/SGML parse error inside `fetch_identity` so one bad document never aborts the security's ...
+  - `D_ERR` Fetch or Parse Exception?: Catches any HTTP, cache, or XML/SGML parse error inside `fetch_identity` so one bad document never aborts the security's leg or silently drops the filing.
   - `P_ERR` Keep Row with NULL Identity: Keeps the filing with NULL filer fields instead of dropping it, increments `identity_skipped`, and records a `SCHEDULE13_IDENTITY` skip.
 - **3. Ingest Screens, Public Clock & Storage** (DATA tenant · fact_activist_stake)
   - `D_OUT` Outbound 13D Stake?: EDGAR indexes a 13D in both the filer's and the subject's feeds.
-  - `DROP_OUT` Skip Outbound Stake: Keeps the filing off this security's tape because the feed owner is the FILER of a stake in ...
-  - `D_CHG` Matches Latest Stored Surface?: Compares the candidate row's 5-field fact surface against the latest stored version for this accession. `accepted` is deliberately ...
+  - `DROP_OUT` Skip Outbound Stake: Keeps the filing off this security's tape because the feed owner is the FILER of a stake in someone else, not the subject company.
+  - `D_CHG` Matches Latest Stored Surface?: Compares the candidate row's 5-field fact surface against the latest stored version for this accession. `accepted` is deliberately excluded from the compare surface (re-dating runs only via `repair_filing_dates`).
   - `SKIP_IDEM` Skip Duplicate Append: The tape already records this exact filing surface; nothing is written.
   - `CLK` Resolve Acceptance & valid_from: Dates the filing by when EDGAR made it public (rule `2026-11-filings-dated-by-acceptance`), never the in-document crossing date.
-  - `DB` Append to fact_activist_stake: Inserts an immutable versioned row into `fact_activist_stake` with `source_ref` pointing to the EDGAR filing-index URL, then commits the ...
+  - `DB` Append to fact_activist_stake: Inserts an immutable versioned row into `fact_activist_stake` with `source_ref` pointing to the EDGAR filing-index URL, then commits the leg's own transaction.
   - `REPAIR` Repair & Backfill Tools: Operator-run maintenance CLIs.
 - **4. Read-Time Detection & Screening** (signals/activist_stake.py::detect / score)
   - `D_SW` activist_stake_enabled?: Top-level config switch checked FIRST in `detect()`.
   - `NOOP1` No Fire (None): Returns `None` before querying `pit.activist_stake_facts`, `pit.security_cik`, or `pit.insider_txns`.
-  - `PIT` Point-in-Time Tape Read: Reads the latest bitemporal version per accession with `valid_from <= asof` through `SignalPointInTimeData` (plus `pit.security_cik` for the self-filed screen, and ...
-  - `SPLIT` Partition 13D vs. 13G Family: The SEC form type is the fire boundary (invariant #3): 13D indicates >5% with intent to influence; 13G is ...
-  - `F4_IN` Subject Form 4 Tape: Read ONLY when `activist_affiliate_screen` is ON: fetches the subject's own point-in-time Form 4 rows to identify officers and ...
-  - `HS` Outside Activist or Control / Insider?: Evaluates 13D originals (grouped by accession) on two tests only: a stake at or above `activist_control_pct` (a parent ...
-  - `SCREENED` Label as Control Holder / Insider: Screened originals cannot anchor a fire, but are never hidden: if another activist anchors an episode on or ...
+  - `PIT` Point-in-Time Tape Read: Reads the latest bitemporal version per accession with `valid_from <= asof` through `SignalPointInTimeData` (plus `pit.security_cik` for the self-filed screen, and `pit.insider_txns` only if `activist_affiliate_screen` is on).
+  - `SPLIT` Partition 13D vs. 13G Family: The SEC form type is the fire boundary (invariant #3): 13D indicates >5% with intent to influence; 13G is passive ownership and never anchors a fire.
+  - `F4_IN` Subject Form 4 Tape: Read ONLY when `activist_affiliate_screen` is ON: fetches the subject's own point-in-time Form 4 rows to identify officers and directors filing 13Ds on their own company.
+  - `HS` Outside Activist or Control / Insider?: Evaluates 13D originals (grouped by accession) on two tests only: a stake at or above `activist_control_pct` (a parent or controlling holder), or a filer who is an officer or director on the subject's own Form 4s (a CEO, say).
+  - `SCREENED` Label as Control Holder / Insider: Screened originals cannot anchor a fire, but are never hidden: if another activist anchors an episode on or before this filing, it rides that episode's provenance and `_screened_note` label.
   - `CAND` Filter to Live Clean 13D Originals: Filters `d_family` down to original 13D filings eligible to anchor a Key-1 conviction signal (`live_originals`).
-  - `EXIT` Has Holder Exited (< 5%)?: When `CallConfig.activist_exit_terminates` is ON (the default config), checks each eligible original for a subsequent sell-down below 5% by ...
+  - `EXIT` Has Holder Exited (< 5%)?: When `CallConfig.activist_exit_terminates` is ON (the default config), checks each eligible original for a subsequent sell-down below 5% by the SAME resolved filer.
   - `DROP_EX` Exclude Exited Original: Drops the exited 13D from `live_originals` before picking the anchor.
-  - `D_ANY` Any Live Original Survives?: If at least one eligible, non-exited 13D original remains, selects the anchor and emits a signal; otherwise returns ...
+  - `D_ANY` Any Live Original Survives?: If at least one eligible, non-exited 13D original remains, selects the anchor and emits a signal; otherwise returns `None`.
   - `NOOP2` No Fire (None): No `ACTIVIST_STAKE` signal is emitted for this security on `asof`.
-  - `ANCHOR` Pick Anchor & Enrich Provenance: Selects the newest surviving original by `(valid_from, accession)` (deterministic tie-break for live/replay parity), collects every 13D-family filing from the ...
+  - `ANCHOR` Pick Anchor & Enrich Provenance: Selects the newest surviving original by `(valid_from, accession)` (deterministic tie-break for live/replay parity), collects every 13D-family filing from the anchor on (amendments and other originals) into provenance, and applies two display enrichments.
 - **5. Signal Event & Consumers** (calls/assembler.py · UI overlays · replay export)
   - `SIG` Emit SignalEvent: Emits a deterministic Key-1 conviction `SignalEvent` anchored on `anchor.valid_from` with full EDGAR provenance.
   - `ASM` Call Assembler (Key 1): Because `Kind.ACTIVIST_STAKE` is in `conviction_kinds` and `own_conviction_kinds`, it plugs directly into the two-key call gate with zero special-casing.
   - `CALL_OUT` CallCard, Editions, Notify & Replay: Drives live and historical CallCards across the Board, Cockpit, nightly Editions, Scoreboard, armed notifications, and backtest Replay.
-  - `DIRECT` Filings Dashboards · Episode Drawers · Replay Mirror Export: Display and export consumers read `fact_activist_stake` directly without fire-policy filtering so users and replay mirrors see every 13D ...
+  - `DIRECT` Filings Dashboards · Episode Drawers · Replay Mirror Export: Display and export consumers read `fact_activist_stake` directly without fire-policy filtering so users and replay mirrors see every 13D, 13G, amendment, and screened filing.
 
 ## Decisions and guards
 

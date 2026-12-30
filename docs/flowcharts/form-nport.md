@@ -21,14 +21,14 @@ Quarterly portfolio holdings filed by registered investment companies per fund s
 ## Path
 
 - **1. Triggers & Fund Series Resolution** (build_studio.py · securities/fund_tickers.py)
-  - `T_BS` Build Studio Discovery Net 3: Durable Postgres-backed discovery job (`draft_job_repo`, 202) passes every resolved member in the thesis's `ETFs` link (`ETFS_LABEL`) to `discovery_v2._run_etf_net` ...
+  - `T_BS` Build Studio Discovery Net 3: Durable Postgres-backed discovery job (`draft_job_repo`, 202) passes every resolved member in the thesis's `ETFs` link (`ETFS_LABEL`) to `discovery_v2._run_etf_net`, whatever `scope_segment` the run names.
   - `T_REF` Weekly Fund-File Refresh: Saturday cron (`master_refresh_loop`, plus boot catch-up `--if-stale-days 7`; prod only) calls `fund_tickers.refresh()` fail-open after applying `company_tickers_exchange.json`.
   - `MF_CACHE` SEC company_tickers_mf.json: Raw SEC mutual-fund and ETF roster (`{cik, seriesId, classId, symbol}` rows).
-  - `D_MF` Exact Symbol in MF Table?: Maps ticker to `FundIdentity(trust_cik, series_id, class_id)` on the fly by exact case-insensitive symbol match, skipping any row missing `cik`, `seriesId` ...
-  - `SKIP_MF` Unresolved Fund (Skip): Non-1940-Act vehicles (such as 1933 Act spot commodity/crypto grantor trusts) and brand-new unrefreshed funds have no row in ...
+  - `D_MF` Exact Symbol in MF Table?: Maps ticker to `FundIdentity(trust_cik, series_id, class_id)` on the fly by exact case-insensitive symbol match, skipping any row missing `cik`, `seriesId`, or `symbol`.
+  - `SKIP_MF` Unresolved Fund (Skip): Non-1940-Act vehicles (such as 1933 Act spot commodity/crypto grantor trusts) and brand-new unrefreshed funds have no row in `company_tickers_mf.json`.
 - **2. Series Feed & Filing Discovery** (ingest/edgar/nport.py::browse_nport_url / listed_nports / latest_nport_holdings)
   - `B_URL` Fetch Series Atom Feed: Calls `browse-edgar?action=getcompany&CIK={seriesId}&type=NPORT-P&dateb=&owner=include&count=40&output=atom` through `EdgarClient`.
-  - `B_PARSE` Parse Entries & Extract Trust CIK: Walks `{*}entry/{*}content` defensively, keeping entries with `filing-type` starting with `NPORT-P` (matching both `NPORT-P` and `NPORT-P/A`) and valid ISO ...
+  - `B_PARSE` Parse Entries & Extract Trust CIK: Walks `{*}entry/{*}content` defensively, keeping entries with `filing-type` starting with `NPORT-P` (matching both `NPORT-P` and `NPORT-P/A`) and valid ISO `filing-date`.
   - `B_ASOF` Filter filed <= asof & Pick Latest: Applies point-in-time knowability (`filed <= asof`) and picks the winning filing deterministically so same-day amendments beat their originals.
   - `D_REF` Knowable N-PORT Found?: Checks whether at least one valid, knowable `NPORT-P` or `NPORT-P/A` entry survived filtering within the 40-entry Atom window.
   - `SKIP_REF` No Filing / Feed Fault: Stops cleanly when no N-PORT is on file or when SEC `browse-edgar` returns an error.
@@ -45,10 +45,10 @@ Quarterly portfolio holdings filed by registered investment companies per fund s
   - `M_LOOKUP` Exact security_master Lookup: Resolves collected effective tickers (`h.ticker` + OpenFIGI-mapped tickers) against `security_master` under `DATA_TENANT_ID` using exact uppercase ticker equality.
   - `P_PART` Three-Way Holdings Partition: Pure function partitioning every holding into exactly one bucket using `effective_ticker(h, cusip_tickers)` and structurally asserting `len(held) + len(available) + len(unresolved) == len(holdings)` (invariant #9).
 - **5. Output, Staging & Consumers** (thesis_candidate · Build Studio & MCP · isolation boundaries)
-  - `OUT_BS` Build Studio Inbox (thesis_candidate): Merges matched ETF holdings into discovery accumulators and stages unmatched positions as visible unresolved candidates, upserted into workspace-scoped ...
-  - `OUT_MCP` Build Studio UI & MCP Research: Surfaces ETF discovery provenance across Build Studio Inbox rows, the candidate inspector rail, and read-only MCP candidate research ...
-  - `NO_CALL` Non-Consumers of Form N-PORT: No N-PORT number (weight, value, AUM) is read by the call path, the ETFs cross-card dashboard or the ...
-  - `CALL_GATE` Holding Becomes a Voting Member: A holding reaches the call only when a person adds the company to the card outside the silent ...
+  - `OUT_BS` Build Studio Inbox (thesis_candidate): Merges matched ETF holdings into discovery accumulators and stages unmatched positions as visible unresolved candidates, upserted into workspace-scoped `thesis_candidate`.
+  - `OUT_MCP` Build Studio UI & MCP Research: Surfaces ETF discovery provenance across Build Studio Inbox rows, the candidate inspector rail, and read-only MCP candidate research views.
+  - `NO_CALL` Non-Consumers of Form N-PORT: No N-PORT number (weight, value, AUM) is read by the call path, the ETFs cross-card dashboard or the fund launch radar.
+  - `CALL_GATE` Holding Becomes a Voting Member: A holding reaches the call only when a person adds the company to the card outside the silent links.
 
 ## Decisions and guards
 
