@@ -67,7 +67,7 @@ Use when asked to create, start, stop, refresh or destroy a fork: an isolated ex
 
 ## invariant-review
 
-Use when reviewing a diff against Alpha Deck's own rules (invariants 1 to 14, the Workbench interaction principles, the cost rule), or before merging changes to signals, calls, discovery, tenancy, the Workbench or `backend/llm`. Findings are proposals.
+Use when reviewing a diff against Alpha Deck's own rules (invariants 1 to 14, the Workbench interaction principles, the cost rule, the writing standard), or before merging changes to signals, calls, discovery, tenancy, the Workbench or `backend/llm`. Findings are proposals.
 
 `.claude/skills/invariant-review/SKILL.md`
 

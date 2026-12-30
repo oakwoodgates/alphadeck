@@ -64,8 +64,9 @@ not the measure (rule 8). A passage passes when the answer to all three question
    linked where it first appears, and a bracket holds one aside.
 3. **Its own.** Does it say only what the code, a test or a constant does not already say?
 
-A passage that fails one is rewritten or deleted. The checkers catch what a pattern can decide; a reviewer reads
-the rest.
+A passage that fails one is rewritten or deleted. The checkers catch what a pattern can decide; a
+[reviewer](../.claude/agents/reviewer.md) reads the rest, on the prose a diff adds or changes (the
+`invariant-review` skill, "Checks").
 
 ### How it goes wrong
 

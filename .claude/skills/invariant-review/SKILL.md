@@ -2,8 +2,8 @@
 name: invariant-review
 description: >-
   Use when reviewing a diff against Alpha Deck's own rules (invariants 1 to 14, the Workbench interaction
-  principles, the cost rule), or before merging changes to signals, calls, discovery, tenancy, the Workbench or
-  `backend/llm`. Findings are proposals.
+  principles, the cost rule, the writing standard), or before merging changes to signals, calls, discovery,
+  tenancy, the Workbench or `backend/llm`. Findings are proposals.
 ---
 
 # Invariant review
@@ -25,7 +25,8 @@ it on its own diff before committing.
 ## Steps
 
 1. Read the diff and the invariants its areas own, then walk the checks below.
-2. Report per invariant, then the mechanical gates, then the live-seam check when it applies.
+2. Report per invariant, then the mechanical gates, then the writing findings, then the live-seam check when it
+   applies.
 
 ## Checks
 
@@ -72,6 +73,13 @@ Mechanical gates:
 - Temporal facts append a new version, never `UPDATE` in place.
 - Idempotency tests count the table, not the read.
 
+Writing (any diff that adds or changes prose):
+
+- Each passage the diff adds or changes in a doc, a skill, a docstring, a comment, test text, a prompt or screen
+  text passes the three questions of [DOCS_STANDARD], "Writing". Quote a passage that fails, name the failure
+  (Voice, History, Packed, Wall or Copy) and say what the reader loses. The rewrite is the author's.
+- Text the diff does not touch is out of scope, however it reads.
+
 ## The live-seam check
 
 When the diff touches `backend/llm/` or a seam's prompt or schema: fake-client tests prove wiring only. Confirm
@@ -93,3 +101,4 @@ discovery seams, the tail sweep and filing grounding (a plain user's token for t
 [INVARIANTS].
 
 [INVARIANTS]: ../../../docs/INVARIANTS.md
+[DOCS_STANDARD]: ../../../docs/DOCS_STANDARD.md#writing

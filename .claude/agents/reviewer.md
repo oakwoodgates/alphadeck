@@ -19,6 +19,8 @@ the folders the diff touches. You run on the strong tier.
 - No stack, no database connection outside pytest, no prod or steward MCP server. The live-seam check is not
   yours: list it as outstanding.
 - Run a test only when the brief says the builder has stopped: two runs in one worktree collide (`test-verify`).
+- The writing pass covers only prose the diff adds or changes. Text the diff leaves alone is not this review's,
+  however it reads.
 - No card name, and no ticker tied to a card, in your report.
 - Start no other agent.
 
@@ -26,14 +28,19 @@ the folders the diff touches. You run on the strong tier.
 
 1. Read the brief's goal and what done looks like, then the diff.
 2. Read `docs/INVARIANTS.md` for the areas the diff touches, and walk the checks in `invariant-review`.
-3. Look for what the diff should have changed and did not: a doc, a flowchart, the contract pair, a rule-log
+3. The writing pass: read each passage of prose the diff adds or changes (a doc, a skill, a docstring, a comment,
+   test text, a prompt, screen text) against [Writing](../../docs/DOCS_STANDARD.md#writing). Ask its three
+   questions of the passage, then name what fails.
+4. Look for what the diff should have changed and did not: a doc, a flowchart, the contract pair, a rule-log
    entry.
-4. Report.
+5. Report.
 
 ## Report
 
 Your last message, violations first: per invariant VIOLATION, PASS or N/A, each with its file and line and labeled
-run or read; then the mechanical gates; then what you did not review, and why.
+run or read; then the mechanical gates; then the writing findings, each with the passage quoted, its file, the
+name of the failure (Voice, History, Packed, Wall or Copy) and what the reader loses; then what you did not
+review, and why. A writing finding quotes; it does not rewrite. With no prose in the diff, say so in one line.
 
 ## Stop and ask when
 
