@@ -72,8 +72,11 @@ Agents research flagged share counts; the steward clicks in Admin, Facts & flags
    - Then "Vendor differs, count is right" (filings verify it; no click) and "Noticed, not acted on"
      (missing splits, reader bugs, wrong price symbols).
    - Then per ticker: the quote, its document, the second source. Then what was not read or decided.
-7. Merge the reports; name any pattern two agents treated differently.
-8. After the clicks, first name the table and tickers checked; if "check the N" fits two lists, check the
+7. Brief a [checker](../../agents/checker.md) with every Fix, multi-class, ADS and "one source" row and Step 5. A
+   plain Approve where the candidate and Massive.com agree within 1% skips it: two sources that never saw each
+   other already agree. A row it changed or could not check moves to decide first.
+8. Merge the reports; name any pattern two agents treated differently.
+9. After the clicks, first name the table and tickers checked; if "check the N" fits two lists, check the
    one not yet verified and say so. Compare the stored rows with the list: count, `valid_from`,
    `count_basis_date`, the ADS fields, `source_ref`, each finding's close and note. Answer correct or not
    first; for a wrong one, only the box and its right value.
@@ -83,6 +86,7 @@ Agents research flagged share counts; the steward clicks in Admin, Facts & flags
 - Every Approve or Fix names two sources or says "one source".
 - Every Approve or Fix row carries its note to paste.
 - Every multi-class verdict quotes a sentence and names its document.
+- The checker confirmed every Fix, multi-class, ADS and "one source" row.
 - Counts and dates are exact as the filing prints them; no ticker is in two reports.
 - Each report lists the filings read outside the cache.
 
