@@ -15,9 +15,10 @@ their own work: a diff the session wrote itself gets no second reader.
 
 - Do not edit `backend/` or `frontend/` source yourself. One exception: a one-line fix for a finding from your
   own review, which you name in the report. Anything else that seems too small to dispatch: ask.
-- Every dispatch names its `model`. A builder with none inherits the session's model. `opus` for call logic,
-  read paths and invariant-sensitive code; `sonnet` for mechanical builds, research, dry runs, docs and UI
-  walks. A top-tier builder needs a one-line reason, said to the operator.
+- Every dispatch names its `model` unless its role file sets one; a builder with none inherits the session's.
+  Strong (`opus`): call logic, read paths, invariant-sensitive code. Standard (`sonnet`): mechanical builds,
+  research, dry runs, docs, UI walks. Light (`haiku`): only to fetch, list or convert; never to read, check,
+  review or decide a deletion. Top, the session's model, needs a one-line reason, said to the operator.
 - At most three builders at once, and never two on the same files.
 - Builders commit and never push. You push a branch after you reviewed it.
 - No card name, and no ticker tied to a card, in a brief's outputs: commit messages, PR text, tracked docs.
@@ -62,7 +63,7 @@ their own work: a diff the session wrote itself gets no second reader.
 
 ## Checks
 
-- Each dispatch carried a `model`, a base sha and a worktree of its own.
+- Each builder dispatch carried a `model`, a base sha and a worktree of its own.
 - `python scripts/agent_tree.py` shows no agent below level 2 and no builder with sub-agents its brief did
   not allow. A builder's own token count leaves out its sub-agents: read the tree's totals.
 - Every claim you pass to the operator came from a command you ran or a diff you read, not from a builder's

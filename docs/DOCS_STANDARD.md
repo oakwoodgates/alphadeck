@@ -106,7 +106,8 @@ status banner, sign-off line or timings. The Board's doc is `docs/BOARD.md`.
 **Agent file:** one role, in `.claude/agents/`; front matter `name` equals the file name. A skill says how to do
 one job; a role says who does it: what the agent may touch, what it is handed and what it returns. Body headings:
 `Guardrails`, `Steps`, `Report`, `Stop and ask when`, `Model`. A skill names its role with a link, so the link
-check fails on a missing role.
+check fails on a missing role. The body names the role's tier, and front matter `model` is this harness's model
+for that tier; the `oversee-build` skill says what each tier is for.
 
 **Archive record:** `What ran` (what, when, by whom), `Artifacts` (where they are), `Decisions`,
 `Follow-ups` (links to ROADMAP), `Full runbook` (a git ref such as `git show <commit>:docs/<NAME>.md`).

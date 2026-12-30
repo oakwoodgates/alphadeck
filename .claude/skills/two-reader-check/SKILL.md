@@ -16,7 +16,7 @@ they differ, a source is wrong, and that source is what gets fixed.
   with no edit, test, database or CLI.
 - The code decides. A docstring or comment is a claim, not proof.
 - Each reader gets the question and its sources, never the other reader's answer or your own guess.
-- Name each reader's `model` on dispatch. A reader needs judgment: do not pick the cheapest tier for it.
+- A reader needs judgment: it runs on the strong tier, which its role file sets.
 - No card name, and no ticker tied to a card, in a report or a fix.
 
 ## Steps
