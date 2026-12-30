@@ -319,6 +319,10 @@ def test_get_call_default_fits_and_copies_the_decision_fields():
     assert reply["counter_case"]["total_chars"] == 5_000
     assert reply["counter_case"]["truncated"] is True and len(reply["counter_case"]["text"]) == 600
     assert reply["watch_members"] == ["TK27"]
+    assert reply["risk_withheld_members"] == [
+        {"ticker": "TK25", "effects": ["de_armed"]},
+        {"ticker": "TK26", "effects": ["blocked", "de_armed"]},
+    ]
     assert len(reply["triggers_fired"]) == 8 and reply["next_cursor"] is None
     for t in reply["triggers_fired"]:
         assert t["sources"] and all("detail" not in s for s in t["sources"])
@@ -367,8 +371,26 @@ def test_get_call_brief_is_the_decision_alone_within_its_budget():
             call, asof=fx.ASOF, thesis=THESIS, detail="brief", cursor=reply["next_cursor"]
         )
         assert len(shown) + len(rest["triggers_fired"]) == 8
-    for absent in ("armed_members", "watch_members", "expression", "catalyst_surface"):
+    assert reply["risk_withheld_total"] == 2
+    for absent in (
+        "armed_members",
+        "watch_members",
+        "risk_withheld_members",
+        "expression",
+        "catalyst_surface",
+    ):
         assert absent not in reply
+
+
+def test_get_call_members_section_gives_a_withheld_members_reasons_and_no_verdict():
+    call = fx.call_payload()
+    reply = call_view.view_call(call, asof=fx.ASOF, thesis=THESIS, section="members")
+    assert [m["group"] for m in reply["members"]] == ["armed"] * 7 + ["watch"] + [
+        "risk_withheld"
+    ] * 2
+    last = reply["members"][-1]
+    assert last["reasons"] == call["risk_withheld_members"][-1]["reasons"]
+    assert "verdict" not in last
 
 
 @pytest.mark.parametrize(
@@ -376,7 +398,7 @@ def test_get_call_brief_is_the_decision_alone_within_its_budget():
     [
         ("triggers", "triggers_fired", 8),
         ("risk_signals", "risk_signals", 25),
-        ("members", "members", 8),
+        ("members", "members", 10),
     ],
 )
 def test_get_call_sections_walk_to_the_end_within_budget(section, key, total):

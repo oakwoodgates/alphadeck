@@ -13,14 +13,14 @@
 window.FLOWCHART_DATA = {
   verified: {
     date: "2026-12-29",
-    fingerprint: "ac646b51891373f3",
+    fingerprint: "ffe8b052e0811a31",
     files: {
-      "backend/calls/assembler.py": "13c37d59e279",
+      "backend/calls/assembler.py": "b8a3ce370d1e",
       "backend/calls/confidence.py": "6e01537aeed2",
       "backend/calls/counter_case.py": "9ed7c5d2e304",
       "backend/calls/grading.py": "17a3577a5abb",
       "backend/db/public_clock.py": "22085a0e1daf",
-      "backend/domain/call.py": "d7f937ce1cae",
+      "backend/domain/call.py": "7b82a2a3bbed",
       "backend/domain/config.py": "4ea5c50669fd",
       "backend/domain/split_hold.py": "677390b9b409",
       "backend/domain/thesis.py": "dcff19db5da9",
@@ -321,8 +321,8 @@ window.FLOWCHART_DATA = {
     },
     {
       id: "WITHHELD", stage: "S5", kind: "skip", x: 84, y: 1630, w: 400, h: 80,
-      kicker: "WITHHELD ON RISK", title: "Keys In, Entry Withheld", sub: "missing: \"Risk must clear before arming: ...\"",
-      summary: "The member is left out of `armed_members` and out of the watch tier. If no other member is actionable the card is Warming with the expression \"Entry withheld on risk/timing\" and one `missing[]` line per blocking risk.",
+      kicker: "WITHHELD ON RISK", title: "Keys In, Entry Withheld", sub: "listed in risk_withheld_members, with the reason",
+      summary: "The member is left out of `armed_members` and out of the watch tier, and is listed in `risk_withheld_members` with its reason. If no other member is actionable the card is Warming with the expression \"Entry withheld on risk/timing\" and one `missing[]` line per blocking risk, naming the company. A card another member arms gets no risk line.",
       details: [
         "The withheld member's triggers and the risk still show in `triggers_fired` and `risk_signals`."
       ],
@@ -381,7 +381,7 @@ window.FLOWCHART_DATA = {
       kicker: "NOT ACTIONABLE", title: "Warming or Incubating Card", sub: "verdict not_yet / flip_only / watching · confidence None",
       summary: "Warming: `not_yet`, or `flip_only` for a short-window flip conviction. Incubating: `watching`. No setup strength is computed for a card that is not Armed.",
       details: [
-        "`missing[]` names what is absent (the conviction key, the volume-confirmed breakout) and every blocking risk."
+        "`missing[]` names what is absent (the conviction key, the volume-confirmed breakout) and, when no member can arm, each blocking risk with its company."
       ],
       invariants: ["#7 Inverse loudness"],
       code: ["backend/calls/assembler.py::_expression", "backend/calls/counter_case.py::deterministic_counter_case"]
@@ -389,7 +389,7 @@ window.FLOWCHART_DATA = {
     {
       id: "CARD_ARMED", stage: "S6", kind: "event", x: 560, y: 2290, w: 380, h: 90,
       kicker: "ARMED CARD", title: "Armed: Headline plus Menu", sub: "armed_security_id · armed_members · watch_members",
-      summary: "The card carries the headline member's grades, verdict, clocks and setup strength, the ranked armed menu, the watch tier, the counter-case (a momentum-only caveat first when Key 2 is flip) and every live trigger with its provenance.",
+      summary: "The card carries the headline member's grades, verdict, clocks and setup strength, the ranked armed menu, the watch tier, the members a risk withholds, the counter-case (a momentum-only caveat first when Key 2 is flip) and every live trigger with its provenance.",
       details: [],
       invariants: ["#6 Explainability", "#7 Inverse loudness"],
       code: ["backend/domain/call.py::CallCard", "backend/domain/call.py::MemberCall", "backend/calls/counter_case.py::deterministic_counter_case"]
@@ -514,7 +514,7 @@ window.FLOWCHART_DATA = {
       name: "Breakout fires but the risk veto holds",
       tone: "drop",
       dot: "red",
-      summary: "Both keys are live on one member, but an 8-K item 4.02 (non-reliance, 0.80) filed within 365 days sits on it. 0.80 >= 0.7, so the member is withheld: no verdict, absent from the armed menu and the watch tier, a \"Risk must clear before arming\" line in `missing[]`. With no other actionable member the card is Warming with the withheld expression; no push. A convert overhang from `dilution_clock` would do the same, but on prod that table holds no real data.",
+      summary: "Both keys are live on one member, but an 8-K item 4.02 (non-reliance, 0.80) filed within 365 days sits on it. 0.80 >= 0.7, so the member is withheld: no verdict, absent from the armed menu and the watch tier, listed in `risk_withheld_members` as `blocked`, a \"Risk must clear before arming\" line with its ticker in `missing[]`. With no other actionable member the card is Warming with the withheld expression; no push. A convert overhang from `dilution_clock` would do the same, but on prod that table holds no real data.",
       steps: ["IN_BARS","D_HOLD","VB_SCAN","VB_GRADE","VB_CORE","K1","D_LIVE","D_COLOC","RISK_GB","D_VETO","WITHHELD","D_STATE","CARD_WARM","RECORD"],
       edges: ["e_BARS_HOLD","e_HOLD_NO","e_SCAN_YES","e_GRADE_CORE","e_CORE_LIVE","e_K1_LIVE","e_LIVE_YES","e_COLOC_YES","e_RISK_VETO","e_VETO_YES","e_WITHHELD_STATE","e_STATE_WARM","e_WARM_RECORD"]
     },
@@ -586,7 +586,7 @@ window.FLOWCHART_DATA = {
     { stage: "Detector", name: "Laggard", cond: "A fired `technical_breakout` on another member; last price on the session most members share; 30-bar return < median - 0.15; close >= 200-day SMA", out: "flip `laggard`, 15 days from the leader's breakout", dial: "laggard_return_days, laggard_lag_pts, laggard_trend_sma_window, laggard_alpha_liveness_days", node: "LAG" },
     { stage: "Assembler", name: "Live filter", cond: "`next_scheduled_day(asof) <= fire date + alpha_liveness_days`", out: "Kept in `live_entry`, else dropped", dial: "each family's alpha-liveness dial", node: "D_LIVE" },
     { stage: "Assembler", name: "Co-location", cond: "Live conviction and live confirmation on the same security", out: "Member in the arming pool; else one key only", dial: "arming_requires_confirmation, conviction_kinds, confirmation_kinds, revenue_accel_key", node: "D_COLOC" },
-    { stage: "Assembler", name: "Risk veto", cond: "Grade-blind risk on the member with score >= 0.7", out: "Member withheld; `missing[]` line", dial: "risk_block_severity", node: "D_VETO" },
+    { stage: "Assembler", name: "Risk veto", cond: "Grade-blind risk on the member with score >= 0.7", out: "Member withheld and listed in `risk_withheld_members`; a `missing[]` line when no member can arm", dial: "risk_block_severity", node: "D_VETO" },
     { stage: "Assembler", name: "De-arm", cond: "Breakdown score >= 0.7, `dearm_grade` == member entry grade, fired after the arm date", out: "Member de-armed; de-arm expression", dial: "breakdown_severity, breakdown_dearm_enabled, breakdown_dearm_scope", node: "D_DEARM" },
     { stage: "Assembler", name: "Verdict", cond: "Entry grade and whether any conviction window >= 90 days", out: "`flip_only`, `starter_entry` or `core_entry`", dial: "conviction_hold_threshold_days", node: "MEMBER_ARM" },
     { stage: "Assembler", name: "Setup strength caps", cond: "One trigger kind; entry grade flip", out: "Capped at 0.80; capped at 0.55; minus 0.10 x each risk kind's top score", dial: "single_detector_cap, starter_confidence_cap, risk_penalty_per_signal", node: "MEMBER_ARM" },
@@ -673,7 +673,7 @@ window.FLOWCHART_DATA = {
       "A breakout stays Key 2 for its whole window even after price falls back under its base; only a flip entry is de-armed for that (`breakdown_flip`). A core entry rides through it until the 200-day break.",
       "On a volume-backed breakout the volume leg of the score is always full (`vol_ratio / 1.5` capped at 1, and volume-backed means `vol_ratio >= 1.5`), so volume above the gate adds nothing to the score.",
       "The laggard treats any `technical_breakout`, the 52-week one included, as the leader, and anchors on the freshest leader date across the basket; once that breakout is older than 15 days no laggard is named.",
-      "A member with both keys that a risk withholds or a breakdown de-arms is in neither `armed_members` nor `watch_members`; it is visible only through `triggers_fired`, `risk_signals` and `missing[]`.",
+      "A member with both keys that a risk withholds or a breakdown de-arms is in neither `armed_members` nor `watch_members`; it is listed in `risk_withheld_members` with its reasons, and its triggers and risks stay in `triggers_fired` and `risk_signals`.",
       "The dilution veto reads `fact_dilution`, which only the demo seed writes; no nightly leg parses converts, so on prod the veto that can fire is the 8-K item 4.02 or 1.03 one.",
       "A card leaving Armed (a lapse, a withhold, a de-arm of its last armed name) is never pushed; it reaches the user as a line in the quiet digest.",
       "Windows count calendar days, so the sessions an 8-day breakout's 10-day window gives depend on the fire weekday; the session-count dials that would change that are dormant.",

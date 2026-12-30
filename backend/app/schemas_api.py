@@ -10,7 +10,7 @@ from pydantic import BaseModel, ConfigDict, Field
 
 from backtest.manifest import BacktestManifest
 from backtest.pooled import PooledReport
-from domain.call import CallCard, KeyState, MemberCall, TriggerRef
+from domain.call import CallCard, KeyState, MemberCall, RiskWithheldReason, TriggerRef
 from domain.enums import (
     BusinessSupersector,
     BusinessType,
@@ -218,6 +218,16 @@ class MemberCallOut(BaseModel):
         )
 
 
+class RiskWithheldMemberOut(BaseModel):
+    """A member with both keys that a risk keeps from arming, with each risk that does: `blocked` (a severe
+    risk on the company) or `de_armed` (a breakdown after it armed; signal validity, never a sell).
+    """
+
+    security_id: UUID
+    ticker: str | None = None
+    reasons: list[RiskWithheldReason]
+
+
 class CallCardResponse(BaseModel):
     """The CallCard as served — the domain card plus resolved provenance URLs."""
 
@@ -243,6 +253,7 @@ class CallCardResponse(BaseModel):
     safe_sleeve: str | None = None
     armed_members: list[MemberCallOut] = []  # ranked; the headline is [0]
     watch_members: list[MemberCallOut] = []  # confirmation-only ("moving, no conviction yet")
+    risk_withheld_members: list[RiskWithheldMemberOut] = []  # both keys in, withheld by a risk
 
     @classmethod
     def from_card(
@@ -276,6 +287,14 @@ class CallCardResponse(BaseModel):
             safe_sleeve=card.safe_sleeve,
             armed_members=[MemberCallOut.from_member(m, ciks, tickers) for m in card.armed_members],
             watch_members=[MemberCallOut.from_member(m, ciks, tickers) for m in card.watch_members],
+            risk_withheld_members=[
+                RiskWithheldMemberOut(
+                    security_id=m.security_id,
+                    ticker=tickers.get(m.security_id),
+                    reasons=list(m.reasons),
+                )
+                for m in card.risk_withheld_members
+            ],
         )
 
 

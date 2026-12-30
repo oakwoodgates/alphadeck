@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 from datetime import date
+from typing import Literal
 from uuid import UUID
 
 from pydantic import Field
@@ -64,6 +65,25 @@ class MemberCall(DomainModel):
     triggers: list[TriggerRef] = Field(default_factory=list)  # this member's own fired evidence
 
 
+class RiskWithheldReason(DomainModel):
+    """One risk that keeps a member from arming. ``blocked``: a severe risk on the member, at any grade;
+    ``de_armed``: a breakdown after the arm, a signal-validity event and never a sell. ``label`` is the
+    risk's own words; its sources are on the card's ``risk_signals`` row with the same company, kind and
+    date."""
+
+    effect: Literal["blocked", "de_armed"]
+    label: str
+    kind: Kind
+    event_date: date
+
+
+class RiskWithheldMember(DomainModel):
+    """A member that could arm but for a risk, with every risk that withholds it."""
+
+    security_id: UUID
+    reasons: list[RiskWithheldReason] = Field(min_length=1)
+
+
 class CallCard(DomainModel):
     """The opinionated, auditable call — a pure function of (thesis, events, asof), recomputed on read.
 
@@ -101,3 +121,6 @@ class CallCard(DomainModel):
     # When Managing with an attributed position (§4), the HELD member's call (verdict=managing) leads the list.
     armed_members: list[MemberCall] = Field(default_factory=list)
     watch_members: list[MemberCall] = Field(default_factory=list)
+    # Members a risk withholds from arming, in the armed list's order; on neither list above. A held
+    # member leads `armed_members` instead. Empty on a card stored before the field existed.
+    risk_withheld_members: list[RiskWithheldMember] = Field(default_factory=list)

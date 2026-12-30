@@ -111,7 +111,7 @@ def _breakdown(ticker: str, dearm_grade: Grade, fired: date, label: str) -> Sign
 
 
 def _blocks(card) -> list[str]:
-    return sorted(m for m in card.missing if m.startswith("Risk must clear before arming: "))
+    return sorted(m for m in card.missing if m.startswith("Risk must clear before arming "))
 
 
 # --- FLIP: HIMS — insider conviction (system), recorded 2026-09-23 (cron) --------------------------------
@@ -134,7 +134,7 @@ def test_real_flip_dearm_reads_the_fast_breakdown_copy():
     assert card.state is State.WARMING and card.verdict is Verdict.NOT_YET
     assert card.conviction_grade is Grade.CORE and card.confirmation_grade is Grade.FLIP
     assert card.entry_grade is Grade.FLIP
-    assert _blocks(card) == [f"Risk must clear before arming: {_HIMS_FAST}"]
+    assert _blocks(card) == [f"Risk must clear before arming HIMS: {_HIMS_FAST}"]
     assert card.expression == FLIP_COPY
 
 
@@ -194,8 +194,13 @@ def test_real_mixed_dearm_reads_the_mixed_copy():
     assert card.state is State.WARMING and card.verdict is Verdict.NOT_YET
     assert card.armed_members == [] and card.entry_grade is Grade.CORE
     assert _blocks(card) == sorted(
-        f"Risk must clear before arming: {x}"
-        for x in (_UUUU_FAST, _URG_FAST, _EU_FAST, _WSTRF_CORE)
+        f"Risk must clear before arming {who}: {x}"
+        for who, x in (
+            ("UUUU", _UUUU_FAST),
+            ("URG", _URG_FAST),
+            ("EU", _EU_FAST),
+            ("WSTRF", _WSTRF_CORE),
+        )
     )
     assert card.expression == MIXED_COPY
 
@@ -233,7 +238,7 @@ def test_the_cards_own_entry_grade_cannot_pick_the_copy():
     card = assemble_call(_thesis("FCEL", "J", "SAIH"), events, date(2026, 9, 23), _CFG)
     assert card.state is State.WARMING and card.verdict is Verdict.NOT_YET  # as recorded
     assert card.entry_grade is Grade.CORE  # as recorded — the basket-wide grade
-    assert _blocks(card) == [f"Risk must clear before arming: {_FCEL_FAST}"]  # as recorded
+    assert _blocks(card) == [f"Risk must clear before arming FCEL: {_FCEL_FAST}"]
     assert (
         card.expression == FLIP_COPY
     )  # the breakdown that de-armed it decides, not the card grade

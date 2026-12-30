@@ -21,6 +21,8 @@ Each domain term: what it means, its owning module, and the doc with the rules. 
   `calls/assembler.py`; [CALL_LOGIC](CALL_LOGIC.md#4-verdict-mapping).
 - **Call card**: one thesis's call on one night: state, verdict, grades, triggers, `exit_by` and a deterministic
   counter-case no model writes. `domain/call.py`, `calls/counter_case.py`; [BOARD](BOARD.md#the-call-card).
+- **Risk-withheld member**: a company with both keys that a risk blocks or de-arms; the card lists it with the reason
+  (`CallCard.risk_withheld_members`), apart from the armed and watch lists. [CALL_LOGIC](CALL_LOGIC.md), section 2.
 - **Setup strength**: the product name of wire field `confidence`; a relative read, not a probability.
   `calls/confidence.py`; [CALL_LOGIC](CALL_LOGIC.md#7-setup-strength).
 - **`exit_by`, catalyst surface**: `exit_by` is the signal-validity horizon, never a sell date; `arm_until` is the

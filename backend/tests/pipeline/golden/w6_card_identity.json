@@ -27,6 +27,7 @@
    "Volume-confirmed breakout (the confirmation key)"
   ],
   "risk_signals": [],
+  "risk_withheld_members": [],
   "safe_sleeve": null,
   "state": "incubating",
   "thesis_id": "11150000-0000-0000-0000-000000000002",
@@ -62,6 +63,7 @@
    "Volume-confirmed breakout (the confirmation key)"
   ],
   "risk_signals": [],
+  "risk_withheld_members": [],
   "safe_sleeve": null,
   "state": "incubating",
   "thesis_id": "11150000-0000-0000-0000-000000000002",
@@ -97,6 +99,7 @@
    "Volume-confirmed breakout (the confirmation key)"
   ],
   "risk_signals": [],
+  "risk_withheld_members": [],
   "safe_sleeve": null,
   "state": "incubating",
   "thesis_id": "11150000-0000-0000-0000-000000000002",
@@ -132,6 +135,7 @@
    "Volume-confirmed breakout (the confirmation key)"
   ],
   "risk_signals": [],
+  "risk_withheld_members": [],
   "safe_sleeve": null,
   "state": "incubating",
   "thesis_id": "11150000-0000-0000-0000-000000000002",
@@ -167,6 +171,7 @@
    "Volume-confirmed breakout (the confirmation key)"
   ],
   "risk_signals": [],
+  "risk_withheld_members": [],
   "safe_sleeve": null,
   "state": "incubating",
   "thesis_id": "11150000-0000-0000-0000-000000000002",
@@ -202,6 +207,7 @@
    "Volume-confirmed breakout (the confirmation key)"
   ],
   "risk_signals": [],
+  "risk_withheld_members": [],
   "safe_sleeve": null,
   "state": "incubating",
   "thesis_id": "11150000-0000-0000-0000-000000000002",
@@ -237,6 +243,7 @@
    "Volume-confirmed breakout (the confirmation key)"
   ],
   "risk_signals": [],
+  "risk_withheld_members": [],
   "safe_sleeve": null,
   "state": "incubating",
   "thesis_id": "11150000-0000-0000-0000-000000000002",
@@ -272,6 +279,7 @@
    "Volume-confirmed breakout (the confirmation key)"
   ],
   "risk_signals": [],
+  "risk_withheld_members": [],
   "safe_sleeve": null,
   "state": "incubating",
   "thesis_id": "11150000-0000-0000-0000-000000000002",
@@ -307,6 +315,7 @@
    "Volume-confirmed breakout (the confirmation key)"
   ],
   "risk_signals": [],
+  "risk_withheld_members": [],
   "safe_sleeve": null,
   "state": "incubating",
   "thesis_id": "11150000-0000-0000-0000-000000000002",
@@ -342,6 +351,7 @@
    "Volume-confirmed breakout (the confirmation key)"
   ],
   "risk_signals": [],
+  "risk_withheld_members": [],
   "safe_sleeve": null,
   "state": "incubating",
   "thesis_id": "11150000-0000-0000-0000-000000000002",
@@ -377,6 +387,7 @@
    "Volume-confirmed breakout (the confirmation key)"
   ],
   "risk_signals": [],
+  "risk_withheld_members": [],
   "safe_sleeve": null,
   "state": "incubating",
   "thesis_id": "11150000-0000-0000-0000-000000000002",
@@ -412,6 +423,7 @@
    "Volume-confirmed breakout (the confirmation key)"
   ],
   "risk_signals": [],
+  "risk_withheld_members": [],
   "safe_sleeve": null,
   "state": "incubating",
   "thesis_id": "11150000-0000-0000-0000-000000000002",
@@ -467,6 +479,7 @@
     ]
    }
   ],
+  "risk_withheld_members": [],
   "safe_sleeve": null,
   "state": "warming",
   "thesis_id": "11150000-0000-0000-0000-000000000002",
@@ -650,6 +663,7 @@
     ]
    }
   ],
+  "risk_withheld_members": [],
   "safe_sleeve": null,
   "state": "armed",
   "thesis_id": "11150000-0000-0000-0000-000000000002",
@@ -749,6 +763,7 @@
     ]
    }
   ],
+  "risk_withheld_members": [],
   "safe_sleeve": null,
   "state": "warming",
   "thesis_id": "11150000-0000-0000-0000-000000000002",
@@ -932,6 +947,7 @@
     ]
    }
   ],
+  "risk_withheld_members": [],
   "safe_sleeve": null,
   "state": "armed",
   "thesis_id": "11150000-0000-0000-0000-000000000002",
@@ -1031,6 +1047,7 @@
     ]
    }
   ],
+  "risk_withheld_members": [],
   "safe_sleeve": null,
   "state": "warming",
   "thesis_id": "11150000-0000-0000-0000-000000000002",
@@ -1214,6 +1231,7 @@
     ]
    }
   ],
+  "risk_withheld_members": [],
   "safe_sleeve": null,
   "state": "armed",
   "thesis_id": "11150000-0000-0000-0000-000000000002",
@@ -1313,6 +1331,7 @@
     ]
    }
   ],
+  "risk_withheld_members": [],
   "safe_sleeve": null,
   "state": "warming",
   "thesis_id": "11150000-0000-0000-0000-000000000002",
@@ -1496,6 +1515,7 @@
     ]
    }
   ],
+  "risk_withheld_members": [],
   "safe_sleeve": null,
   "state": "armed",
   "thesis_id": "11150000-0000-0000-0000-000000000002",
@@ -1595,6 +1615,7 @@
     ]
    }
   ],
+  "risk_withheld_members": [],
   "safe_sleeve": null,
   "state": "warming",
   "thesis_id": "11150000-0000-0000-0000-000000000002",
@@ -1778,6 +1799,7 @@
     ]
    }
   ],
+  "risk_withheld_members": [],
   "safe_sleeve": null,
   "state": "armed",
   "thesis_id": "11150000-0000-0000-0000-000000000002",
@@ -1877,6 +1899,7 @@
     ]
    }
   ],
+  "risk_withheld_members": [],
   "safe_sleeve": null,
   "state": "warming",
   "thesis_id": "11150000-0000-0000-0000-000000000002",
@@ -2060,6 +2083,7 @@
     ]
    }
   ],
+  "risk_withheld_members": [],
   "safe_sleeve": null,
   "state": "armed",
   "thesis_id": "11150000-0000-0000-0000-000000000002",
@@ -2159,6 +2183,7 @@
     ]
    }
   ],
+  "risk_withheld_members": [],
   "safe_sleeve": null,
   "state": "warming",
   "thesis_id": "11150000-0000-0000-0000-000000000002",
@@ -2342,6 +2367,7 @@
     ]
    }
   ],
+  "risk_withheld_members": [],
   "safe_sleeve": null,
   "state": "armed",
   "thesis_id": "11150000-0000-0000-0000-000000000002",
@@ -2441,6 +2467,7 @@
     ]
    }
   ],
+  "risk_withheld_members": [],
   "safe_sleeve": null,
   "state": "warming",
   "thesis_id": "11150000-0000-0000-0000-000000000002",
@@ -2624,6 +2651,7 @@
     ]
    }
   ],
+  "risk_withheld_members": [],
   "safe_sleeve": null,
   "state": "armed",
   "thesis_id": "11150000-0000-0000-0000-000000000002",
@@ -2724,6 +2752,7 @@
     ]
    }
   ],
+  "risk_withheld_members": [],
   "safe_sleeve": null,
   "state": "incubating",
   "thesis_id": "11150000-0000-0000-0000-000000000002",
@@ -2780,6 +2809,7 @@
     ]
    }
   ],
+  "risk_withheld_members": [],
   "safe_sleeve": null,
   "state": "incubating",
   "thesis_id": "11150000-0000-0000-0000-000000000002",
@@ -2836,6 +2866,7 @@
     ]
    }
   ],
+  "risk_withheld_members": [],
   "safe_sleeve": null,
   "state": "incubating",
   "thesis_id": "11150000-0000-0000-0000-000000000002",
@@ -2892,6 +2923,7 @@
     ]
    }
   ],
+  "risk_withheld_members": [],
   "safe_sleeve": null,
   "state": "incubating",
   "thesis_id": "11150000-0000-0000-0000-000000000002",
@@ -2948,6 +2980,7 @@
     ]
    }
   ],
+  "risk_withheld_members": [],
   "safe_sleeve": null,
   "state": "incubating",
   "thesis_id": "11150000-0000-0000-0000-000000000002",
@@ -3004,6 +3037,7 @@
     ]
    }
   ],
+  "risk_withheld_members": [],
   "safe_sleeve": null,
   "state": "incubating",
   "thesis_id": "11150000-0000-0000-0000-000000000002",
@@ -3060,6 +3094,7 @@
     ]
    }
   ],
+  "risk_withheld_members": [],
   "safe_sleeve": null,
   "state": "incubating",
   "thesis_id": "11150000-0000-0000-0000-000000000002",
@@ -3116,6 +3151,7 @@
     ]
    }
   ],
+  "risk_withheld_members": [],
   "safe_sleeve": null,
   "state": "incubating",
   "thesis_id": "11150000-0000-0000-0000-000000000002",
@@ -3172,6 +3208,7 @@
     ]
    }
   ],
+  "risk_withheld_members": [],
   "safe_sleeve": null,
   "state": "incubating",
   "thesis_id": "11150000-0000-0000-0000-000000000002",
@@ -3228,6 +3265,7 @@
     ]
    }
   ],
+  "risk_withheld_members": [],
   "safe_sleeve": null,
   "state": "incubating",
   "thesis_id": "11150000-0000-0000-0000-000000000002",
@@ -3284,6 +3322,7 @@
     ]
    }
   ],
+  "risk_withheld_members": [],
   "safe_sleeve": null,
   "state": "incubating",
   "thesis_id": "11150000-0000-0000-0000-000000000002",
@@ -3340,6 +3379,7 @@
     ]
    }
   ],
+  "risk_withheld_members": [],
   "safe_sleeve": null,
   "state": "incubating",
   "thesis_id": "11150000-0000-0000-0000-000000000002",
@@ -3356,7 +3396,7 @@
   "confidence": null,
   "confirmation_grade": "flip",
   "conviction_grade": "core",
-  "counter_case": "Active risk signals: Fast breakdown: close 95.97 fell back below the 8-day breakout base 97.60 — the flip entry signal is no longer valid (a de-arm, not a sell); Fast breakdown: close 307.57 fell back below the 8-day breakout base 311.89 — the flip entry signal is no longer valid (a de-arm, not a sell). Kill criteria: A reactor incident or major regulatory setback re-freezes public sentiment; AI / datacenter power demand stalls, removing the secular tailwind. Still missing: Risk must clear before arming: Fast breakdown: close 307.57 fell back below the 8-day breakout base 311.89 — the flip entry signal is no longer valid (a de-arm, not a sell).",
+  "counter_case": "Active risk signals: Fast breakdown: close 95.97 fell back below the 8-day breakout base 97.60 — the flip entry signal is no longer valid (a de-arm, not a sell); Fast breakdown: close 307.57 fell back below the 8-day breakout base 311.89 — the flip entry signal is no longer valid (a de-arm, not a sell). Kill criteria: A reactor incident or major regulatory setback re-freezes public sentiment; AI / datacenter power demand stalls, removing the secular tailwind. Still missing: Risk must clear before arming LEU: Fast breakdown: close 307.57 fell back below the 8-day breakout base 311.89 — the flip entry signal is no longer valid (a de-arm, not a sell).",
   "entry_grade": "flip",
   "exit_by": "2026-06-30",
   "expression": "De-armed on a fast breakdown — the close fell back below the 8-day breakout base, so the flip entry signal is no longer valid (a signal-validity event, not a sell). It re-arms if price reclaims that base while the breakout is still live, or on a fresh breakout.",
@@ -3371,7 +3411,7 @@
    "turned": true
   },
   "missing": [
-   "Risk must clear before arming: Fast breakdown: close 307.57 fell back below the 8-day breakout base 311.89 — the flip entry signal is no longer valid (a de-arm, not a sell)"
+   "Risk must clear before arming LEU: Fast breakdown: close 307.57 fell back below the 8-day breakout base 311.89 — the flip entry signal is no longer valid (a de-arm, not a sell)"
   ],
   "risk_signals": [
    {
@@ -3411,6 +3451,19 @@
       "source": "price"
      }
     ]
+   }
+  ],
+  "risk_withheld_members": [
+   {
+    "reasons": [
+     {
+      "effect": "de_armed",
+      "event_date": "2026-01-14",
+      "kind": "breakdown",
+      "label": "Fast breakdown: close 307.57 fell back below the 8-day breakout base 311.89 — the flip entry signal is no longer valid (a de-arm, not a sell)"
+     }
+    ],
+    "security_id": "2c1ea400-0000-0000-0000-0000000000a4"
    }
   ],
   "safe_sleeve": null,
@@ -3652,7 +3705,7 @@
   "confidence": null,
   "confirmation_grade": "flip",
   "conviction_grade": "core",
-  "counter_case": "Active risk signals: Fast breakdown: close 95.97 fell back below the 8-day breakout base 97.60 — the flip entry signal is no longer valid (a de-arm, not a sell); Fast breakdown: close 307.57 fell back below the 8-day breakout base 311.89 — the flip entry signal is no longer valid (a de-arm, not a sell). Kill criteria: A reactor incident or major regulatory setback re-freezes public sentiment; AI / datacenter power demand stalls, removing the secular tailwind. Still missing: Risk must clear before arming: Fast breakdown: close 307.57 fell back below the 8-day breakout base 311.89 — the flip entry signal is no longer valid (a de-arm, not a sell).",
+  "counter_case": "Active risk signals: Fast breakdown: close 95.97 fell back below the 8-day breakout base 97.60 — the flip entry signal is no longer valid (a de-arm, not a sell); Fast breakdown: close 307.57 fell back below the 8-day breakout base 311.89 — the flip entry signal is no longer valid (a de-arm, not a sell). Kill criteria: A reactor incident or major regulatory setback re-freezes public sentiment; AI / datacenter power demand stalls, removing the secular tailwind. Still missing: Risk must clear before arming LEU: Fast breakdown: close 307.57 fell back below the 8-day breakout base 311.89 — the flip entry signal is no longer valid (a de-arm, not a sell).",
   "entry_grade": "flip",
   "exit_by": "2026-06-30",
   "expression": "De-armed on a fast breakdown — the close fell back below the 8-day breakout base, so the flip entry signal is no longer valid (a signal-validity event, not a sell). It re-arms if price reclaims that base while the breakout is still live, or on a fresh breakout.",
@@ -3667,7 +3720,7 @@
    "turned": true
   },
   "missing": [
-   "Risk must clear before arming: Fast breakdown: close 307.57 fell back below the 8-day breakout base 311.89 — the flip entry signal is no longer valid (a de-arm, not a sell)"
+   "Risk must clear before arming LEU: Fast breakdown: close 307.57 fell back below the 8-day breakout base 311.89 — the flip entry signal is no longer valid (a de-arm, not a sell)"
   ],
   "risk_signals": [
    {
@@ -3707,6 +3760,19 @@
       "source": "price"
      }
     ]
+   }
+  ],
+  "risk_withheld_members": [
+   {
+    "reasons": [
+     {
+      "effect": "de_armed",
+      "event_date": "2026-01-14",
+      "kind": "breakdown",
+      "label": "Fast breakdown: close 307.57 fell back below the 8-day breakout base 311.89 — the flip entry signal is no longer valid (a de-arm, not a sell)"
+     }
+    ],
+    "security_id": "2c1ea400-0000-0000-0000-0000000000a4"
    }
   ],
   "safe_sleeve": null,
@@ -3948,7 +4014,7 @@
   "confidence": null,
   "confirmation_grade": "flip",
   "conviction_grade": "core",
-  "counter_case": "Active risk signals: Fast breakdown: close 95.97 fell back below the 8-day breakout base 97.60 — the flip entry signal is no longer valid (a de-arm, not a sell); Fast breakdown: close 307.57 fell back below the 8-day breakout base 311.89 — the flip entry signal is no longer valid (a de-arm, not a sell). Kill criteria: A reactor incident or major regulatory setback re-freezes public sentiment; AI / datacenter power demand stalls, removing the secular tailwind. Still missing: Risk must clear before arming: Fast breakdown: close 307.57 fell back below the 8-day breakout base 311.89 — the flip entry signal is no longer valid (a de-arm, not a sell).",
+  "counter_case": "Active risk signals: Fast breakdown: close 95.97 fell back below the 8-day breakout base 97.60 — the flip entry signal is no longer valid (a de-arm, not a sell); Fast breakdown: close 307.57 fell back below the 8-day breakout base 311.89 — the flip entry signal is no longer valid (a de-arm, not a sell). Kill criteria: A reactor incident or major regulatory setback re-freezes public sentiment; AI / datacenter power demand stalls, removing the secular tailwind. Still missing: Risk must clear before arming LEU: Fast breakdown: close 307.57 fell back below the 8-day breakout base 311.89 — the flip entry signal is no longer valid (a de-arm, not a sell).",
   "entry_grade": "flip",
   "exit_by": "2026-06-30",
   "expression": "De-armed on a fast breakdown — the close fell back below the 8-day breakout base, so the flip entry signal is no longer valid (a signal-validity event, not a sell). It re-arms if price reclaims that base while the breakout is still live, or on a fresh breakout.",
@@ -3963,7 +4029,7 @@
    "turned": true
   },
   "missing": [
-   "Risk must clear before arming: Fast breakdown: close 307.57 fell back below the 8-day breakout base 311.89 — the flip entry signal is no longer valid (a de-arm, not a sell)"
+   "Risk must clear before arming LEU: Fast breakdown: close 307.57 fell back below the 8-day breakout base 311.89 — the flip entry signal is no longer valid (a de-arm, not a sell)"
   ],
   "risk_signals": [
    {
@@ -4003,6 +4069,19 @@
       "source": "price"
      }
     ]
+   }
+  ],
+  "risk_withheld_members": [
+   {
+    "reasons": [
+     {
+      "effect": "de_armed",
+      "event_date": "2026-01-14",
+      "kind": "breakdown",
+      "label": "Fast breakdown: close 307.57 fell back below the 8-day breakout base 311.89 — the flip entry signal is no longer valid (a de-arm, not a sell)"
+     }
+    ],
+    "security_id": "2c1ea400-0000-0000-0000-0000000000a4"
    }
   ],
   "safe_sleeve": null,
@@ -4244,7 +4323,7 @@
   "confidence": null,
   "confirmation_grade": "flip",
   "conviction_grade": "core",
-  "counter_case": "Active risk signals: Fast breakdown: close 95.97 fell back below the 8-day breakout base 97.60 — the flip entry signal is no longer valid (a de-arm, not a sell); Fast breakdown: close 307.57 fell back below the 8-day breakout base 311.89 — the flip entry signal is no longer valid (a de-arm, not a sell). Kill criteria: A reactor incident or major regulatory setback re-freezes public sentiment; AI / datacenter power demand stalls, removing the secular tailwind. Still missing: Risk must clear before arming: Fast breakdown: close 307.57 fell back below the 8-day breakout base 311.89 — the flip entry signal is no longer valid (a de-arm, not a sell).",
+  "counter_case": "Active risk signals: Fast breakdown: close 95.97 fell back below the 8-day breakout base 97.60 — the flip entry signal is no longer valid (a de-arm, not a sell); Fast breakdown: close 307.57 fell back below the 8-day breakout base 311.89 — the flip entry signal is no longer valid (a de-arm, not a sell). Kill criteria: A reactor incident or major regulatory setback re-freezes public sentiment; AI / datacenter power demand stalls, removing the secular tailwind. Still missing: Risk must clear before arming LEU: Fast breakdown: close 307.57 fell back below the 8-day breakout base 311.89 — the flip entry signal is no longer valid (a de-arm, not a sell).",
   "entry_grade": "flip",
   "exit_by": "2026-06-30",
   "expression": "De-armed on a fast breakdown — the close fell back below the 8-day breakout base, so the flip entry signal is no longer valid (a signal-validity event, not a sell). It re-arms if price reclaims that base while the breakout is still live, or on a fresh breakout.",
@@ -4259,7 +4338,7 @@
    "turned": true
   },
   "missing": [
-   "Risk must clear before arming: Fast breakdown: close 307.57 fell back below the 8-day breakout base 311.89 — the flip entry signal is no longer valid (a de-arm, not a sell)"
+   "Risk must clear before arming LEU: Fast breakdown: close 307.57 fell back below the 8-day breakout base 311.89 — the flip entry signal is no longer valid (a de-arm, not a sell)"
   ],
   "risk_signals": [
    {
@@ -4299,6 +4378,19 @@
       "source": "price"
      }
     ]
+   }
+  ],
+  "risk_withheld_members": [
+   {
+    "reasons": [
+     {
+      "effect": "de_armed",
+      "event_date": "2026-01-14",
+      "kind": "breakdown",
+      "label": "Fast breakdown: close 307.57 fell back below the 8-day breakout base 311.89 — the flip entry signal is no longer valid (a de-arm, not a sell)"
+     }
+    ],
+    "security_id": "2c1ea400-0000-0000-0000-0000000000a4"
    }
   ],
   "safe_sleeve": null,
@@ -4540,7 +4632,7 @@
   "confidence": null,
   "confirmation_grade": "flip",
   "conviction_grade": "core",
-  "counter_case": "Active risk signals: Fast breakdown: close 18.90 fell back below the 8-day breakout base 19.67 — the flip entry signal is no longer valid (a de-arm, not a sell); Fast breakdown: close 91.45 fell back below the 8-day breakout base 97.60 — the flip entry signal is no longer valid (a de-arm, not a sell); Fast breakdown: close 33.38 fell back below the 8-day breakout base 33.46 — the flip entry signal is no longer valid (a de-arm, not a sell); Fast breakdown: close 306.10 fell back below the 8-day breakout base 311.89 — the flip entry signal is no longer valid (a de-arm, not a sell). Kill criteria: A reactor incident or major regulatory setback re-freezes public sentiment; AI / datacenter power demand stalls, removing the secular tailwind. Still missing: Risk must clear before arming: Fast breakdown: close 306.10 fell back below the 8-day breakout base 311.89 — the flip entry signal is no longer valid (a de-arm, not a sell).",
+  "counter_case": "Active risk signals: Fast breakdown: close 18.90 fell back below the 8-day breakout base 19.67 — the flip entry signal is no longer valid (a de-arm, not a sell); Fast breakdown: close 91.45 fell back below the 8-day breakout base 97.60 — the flip entry signal is no longer valid (a de-arm, not a sell); Fast breakdown: close 33.38 fell back below the 8-day breakout base 33.46 — the flip entry signal is no longer valid (a de-arm, not a sell); Fast breakdown: close 306.10 fell back below the 8-day breakout base 311.89 — the flip entry signal is no longer valid (a de-arm, not a sell). Kill criteria: A reactor incident or major regulatory setback re-freezes public sentiment; AI / datacenter power demand stalls, removing the secular tailwind. Still missing: Risk must clear before arming LEU: Fast breakdown: close 306.10 fell back below the 8-day breakout base 311.89 — the flip entry signal is no longer valid (a de-arm, not a sell).",
   "entry_grade": "flip",
   "exit_by": "2026-06-30",
   "expression": "De-armed on a fast breakdown — the close fell back below the 8-day breakout base, so the flip entry signal is no longer valid (a signal-validity event, not a sell). It re-arms if price reclaims that base while the breakout is still live, or on a fresh breakout.",
@@ -4555,7 +4647,7 @@
    "turned": true
   },
   "missing": [
-   "Risk must clear before arming: Fast breakdown: close 306.10 fell back below the 8-day breakout base 311.89 — the flip entry signal is no longer valid (a de-arm, not a sell)"
+   "Risk must clear before arming LEU: Fast breakdown: close 306.10 fell back below the 8-day breakout base 311.89 — the flip entry signal is no longer valid (a de-arm, not a sell)"
   ],
   "risk_signals": [
    {
@@ -4633,6 +4725,19 @@
       "source": "price"
      }
     ]
+   }
+  ],
+  "risk_withheld_members": [
+   {
+    "reasons": [
+     {
+      "effect": "de_armed",
+      "event_date": "2026-01-15",
+      "kind": "breakdown",
+      "label": "Fast breakdown: close 306.10 fell back below the 8-day breakout base 311.89 — the flip entry signal is no longer valid (a de-arm, not a sell)"
+     }
+    ],
+    "security_id": "2c1ea400-0000-0000-0000-0000000000a4"
    }
   ],
   "safe_sleeve": null,
@@ -4874,7 +4979,7 @@
   "confidence": null,
   "confirmation_grade": "flip",
   "conviction_grade": "core",
-  "counter_case": "Active risk signals: Fast breakdown: close 18.90 fell back below the 8-day breakout base 19.67 — the flip entry signal is no longer valid (a de-arm, not a sell); Fast breakdown: close 91.45 fell back below the 8-day breakout base 97.60 — the flip entry signal is no longer valid (a de-arm, not a sell); Fast breakdown: close 33.38 fell back below the 8-day breakout base 33.46 — the flip entry signal is no longer valid (a de-arm, not a sell); Fast breakdown: close 306.10 fell back below the 8-day breakout base 311.89 — the flip entry signal is no longer valid (a de-arm, not a sell). Kill criteria: A reactor incident or major regulatory setback re-freezes public sentiment; AI / datacenter power demand stalls, removing the secular tailwind. Still missing: Risk must clear before arming: Fast breakdown: close 306.10 fell back below the 8-day breakout base 311.89 — the flip entry signal is no longer valid (a de-arm, not a sell).",
+  "counter_case": "Active risk signals: Fast breakdown: close 18.90 fell back below the 8-day breakout base 19.67 — the flip entry signal is no longer valid (a de-arm, not a sell); Fast breakdown: close 91.45 fell back below the 8-day breakout base 97.60 — the flip entry signal is no longer valid (a de-arm, not a sell); Fast breakdown: close 33.38 fell back below the 8-day breakout base 33.46 — the flip entry signal is no longer valid (a de-arm, not a sell); Fast breakdown: close 306.10 fell back below the 8-day breakout base 311.89 — the flip entry signal is no longer valid (a de-arm, not a sell). Kill criteria: A reactor incident or major regulatory setback re-freezes public sentiment; AI / datacenter power demand stalls, removing the secular tailwind. Still missing: Risk must clear before arming LEU: Fast breakdown: close 306.10 fell back below the 8-day breakout base 311.89 — the flip entry signal is no longer valid (a de-arm, not a sell).",
   "entry_grade": "flip",
   "exit_by": "2026-06-30",
   "expression": "De-armed on a fast breakdown — the close fell back below the 8-day breakout base, so the flip entry signal is no longer valid (a signal-validity event, not a sell). It re-arms if price reclaims that base while the breakout is still live, or on a fresh breakout.",
@@ -4889,7 +4994,7 @@
    "turned": true
   },
   "missing": [
-   "Risk must clear before arming: Fast breakdown: close 306.10 fell back below the 8-day breakout base 311.89 — the flip entry signal is no longer valid (a de-arm, not a sell)"
+   "Risk must clear before arming LEU: Fast breakdown: close 306.10 fell back below the 8-day breakout base 311.89 — the flip entry signal is no longer valid (a de-arm, not a sell)"
   ],
   "risk_signals": [
    {
@@ -4967,6 +5072,19 @@
       "source": "price"
      }
     ]
+   }
+  ],
+  "risk_withheld_members": [
+   {
+    "reasons": [
+     {
+      "effect": "de_armed",
+      "event_date": "2026-01-15",
+      "kind": "breakdown",
+      "label": "Fast breakdown: close 306.10 fell back below the 8-day breakout base 311.89 — the flip entry signal is no longer valid (a de-arm, not a sell)"
+     }
+    ],
+    "security_id": "2c1ea400-0000-0000-0000-0000000000a4"
    }
   ],
   "safe_sleeve": null,
@@ -5208,7 +5326,7 @@
   "confidence": null,
   "confirmation_grade": "flip",
   "conviction_grade": "core",
-  "counter_case": "Active risk signals: Fast breakdown: close 18.90 fell back below the 8-day breakout base 19.67 — the flip entry signal is no longer valid (a de-arm, not a sell); Fast breakdown: close 91.45 fell back below the 8-day breakout base 97.60 — the flip entry signal is no longer valid (a de-arm, not a sell); Fast breakdown: close 33.38 fell back below the 8-day breakout base 33.46 — the flip entry signal is no longer valid (a de-arm, not a sell); Fast breakdown: close 306.10 fell back below the 8-day breakout base 311.89 — the flip entry signal is no longer valid (a de-arm, not a sell). Kill criteria: A reactor incident or major regulatory setback re-freezes public sentiment; AI / datacenter power demand stalls, removing the secular tailwind. Still missing: Risk must clear before arming: Fast breakdown: close 306.10 fell back below the 8-day breakout base 311.89 — the flip entry signal is no longer valid (a de-arm, not a sell).",
+  "counter_case": "Active risk signals: Fast breakdown: close 18.90 fell back below the 8-day breakout base 19.67 — the flip entry signal is no longer valid (a de-arm, not a sell); Fast breakdown: close 91.45 fell back below the 8-day breakout base 97.60 — the flip entry signal is no longer valid (a de-arm, not a sell); Fast breakdown: close 33.38 fell back below the 8-day breakout base 33.46 — the flip entry signal is no longer valid (a de-arm, not a sell); Fast breakdown: close 306.10 fell back below the 8-day breakout base 311.89 — the flip entry signal is no longer valid (a de-arm, not a sell). Kill criteria: A reactor incident or major regulatory setback re-freezes public sentiment; AI / datacenter power demand stalls, removing the secular tailwind. Still missing: Risk must clear before arming LEU: Fast breakdown: close 306.10 fell back below the 8-day breakout base 311.89 — the flip entry signal is no longer valid (a de-arm, not a sell).",
   "entry_grade": "flip",
   "exit_by": "2026-06-30",
   "expression": "De-armed on a fast breakdown — the close fell back below the 8-day breakout base, so the flip entry signal is no longer valid (a signal-validity event, not a sell). It re-arms if price reclaims that base while the breakout is still live, or on a fresh breakout.",
@@ -5223,7 +5341,7 @@
    "turned": true
   },
   "missing": [
-   "Risk must clear before arming: Fast breakdown: close 306.10 fell back below the 8-day breakout base 311.89 — the flip entry signal is no longer valid (a de-arm, not a sell)"
+   "Risk must clear before arming LEU: Fast breakdown: close 306.10 fell back below the 8-day breakout base 311.89 — the flip entry signal is no longer valid (a de-arm, not a sell)"
   ],
   "risk_signals": [
    {
@@ -5301,6 +5419,19 @@
       "source": "price"
      }
     ]
+   }
+  ],
+  "risk_withheld_members": [
+   {
+    "reasons": [
+     {
+      "effect": "de_armed",
+      "event_date": "2026-01-15",
+      "kind": "breakdown",
+      "label": "Fast breakdown: close 306.10 fell back below the 8-day breakout base 311.89 — the flip entry signal is no longer valid (a de-arm, not a sell)"
+     }
+    ],
+    "security_id": "2c1ea400-0000-0000-0000-0000000000a4"
    }
   ],
   "safe_sleeve": null,
@@ -5542,7 +5673,7 @@
   "confidence": null,
   "confirmation_grade": "flip",
   "conviction_grade": "core",
-  "counter_case": "Active risk signals: Fast breakdown: close 18.90 fell back below the 8-day breakout base 19.67 — the flip entry signal is no longer valid (a de-arm, not a sell); Fast breakdown: close 91.45 fell back below the 8-day breakout base 97.60 — the flip entry signal is no longer valid (a de-arm, not a sell); Fast breakdown: close 33.38 fell back below the 8-day breakout base 33.46 — the flip entry signal is no longer valid (a de-arm, not a sell); Fast breakdown: close 306.10 fell back below the 8-day breakout base 311.89 — the flip entry signal is no longer valid (a de-arm, not a sell). Kill criteria: A reactor incident or major regulatory setback re-freezes public sentiment; AI / datacenter power demand stalls, removing the secular tailwind. Still missing: Risk must clear before arming: Fast breakdown: close 306.10 fell back below the 8-day breakout base 311.89 — the flip entry signal is no longer valid (a de-arm, not a sell).",
+  "counter_case": "Active risk signals: Fast breakdown: close 18.90 fell back below the 8-day breakout base 19.67 — the flip entry signal is no longer valid (a de-arm, not a sell); Fast breakdown: close 91.45 fell back below the 8-day breakout base 97.60 — the flip entry signal is no longer valid (a de-arm, not a sell); Fast breakdown: close 33.38 fell back below the 8-day breakout base 33.46 — the flip entry signal is no longer valid (a de-arm, not a sell); Fast breakdown: close 306.10 fell back below the 8-day breakout base 311.89 — the flip entry signal is no longer valid (a de-arm, not a sell). Kill criteria: A reactor incident or major regulatory setback re-freezes public sentiment; AI / datacenter power demand stalls, removing the secular tailwind. Still missing: Risk must clear before arming LEU: Fast breakdown: close 306.10 fell back below the 8-day breakout base 311.89 — the flip entry signal is no longer valid (a de-arm, not a sell).",
   "entry_grade": "flip",
   "exit_by": "2026-06-30",
   "expression": "De-armed on a fast breakdown — the close fell back below the 8-day breakout base, so the flip entry signal is no longer valid (a signal-validity event, not a sell). It re-arms if price reclaims that base while the breakout is still live, or on a fresh breakout.",
@@ -5557,7 +5688,7 @@
    "turned": true
   },
   "missing": [
-   "Risk must clear before arming: Fast breakdown: close 306.10 fell back below the 8-day breakout base 311.89 — the flip entry signal is no longer valid (a de-arm, not a sell)"
+   "Risk must clear before arming LEU: Fast breakdown: close 306.10 fell back below the 8-day breakout base 311.89 — the flip entry signal is no longer valid (a de-arm, not a sell)"
   ],
   "risk_signals": [
    {
@@ -5635,6 +5766,19 @@
       "source": "price"
      }
     ]
+   }
+  ],
+  "risk_withheld_members": [
+   {
+    "reasons": [
+     {
+      "effect": "de_armed",
+      "event_date": "2026-01-15",
+      "kind": "breakdown",
+      "label": "Fast breakdown: close 306.10 fell back below the 8-day breakout base 311.89 — the flip entry signal is no longer valid (a de-arm, not a sell)"
+     }
+    ],
+    "security_id": "2c1ea400-0000-0000-0000-0000000000a4"
    }
   ],
   "safe_sleeve": null,
@@ -5946,6 +6090,7 @@
   },
   "missing": [],
   "risk_signals": [],
+  "risk_withheld_members": [],
   "safe_sleeve": null,
   "state": "armed",
   "thesis_id": "2c1ea400-0000-0000-0000-000000000001",
@@ -6133,6 +6278,7 @@
   },
   "missing": [],
   "risk_signals": [],
+  "risk_withheld_members": [],
   "safe_sleeve": null,
   "state": "armed",
   "thesis_id": "2c1ea400-0000-0000-0000-000000000001",
@@ -6320,6 +6466,7 @@
   },
   "missing": [],
   "risk_signals": [],
+  "risk_withheld_members": [],
   "safe_sleeve": null,
   "state": "armed",
   "thesis_id": "2c1ea400-0000-0000-0000-000000000001",
@@ -6507,6 +6654,7 @@
   },
   "missing": [],
   "risk_signals": [],
+  "risk_withheld_members": [],
   "safe_sleeve": null,
   "state": "armed",
   "thesis_id": "2c1ea400-0000-0000-0000-000000000001",
@@ -6800,6 +6948,7 @@
   },
   "missing": [],
   "risk_signals": [],
+  "risk_withheld_members": [],
   "safe_sleeve": null,
   "state": "armed",
   "thesis_id": "2c1ea400-0000-0000-0000-000000000001",
@@ -7169,6 +7318,7 @@
   },
   "missing": [],
   "risk_signals": [],
+  "risk_withheld_members": [],
   "safe_sleeve": null,
   "state": "armed",
   "thesis_id": "2c1ea400-0000-0000-0000-000000000001",
@@ -7538,6 +7688,7 @@
   },
   "missing": [],
   "risk_signals": [],
+  "risk_withheld_members": [],
   "safe_sleeve": null,
   "state": "armed",
   "thesis_id": "2c1ea400-0000-0000-0000-000000000001",
@@ -7907,6 +8058,7 @@
   },
   "missing": [],
   "risk_signals": [],
+  "risk_withheld_members": [],
   "safe_sleeve": null,
   "state": "armed",
   "thesis_id": "2c1ea400-0000-0000-0000-000000000001",
@@ -8100,7 +8252,7 @@
   "confidence": null,
   "confirmation_grade": "core",
   "conviction_grade": "core",
-  "counter_case": "Active risk signals: Fast breakdown: close 10.50 fell back below the 8-day breakout base 12.89 — the flip entry signal is no longer valid (a de-arm, not a sell); Fast breakdown: close 58.09 fell back below the 8-day breakout base 68.70 — the flip entry signal is no longer valid (a de-arm, not a sell); Fast breakdown: close 23.56 fell back below the 8-day breakout base 29.70 — the flip entry signal is no longer valid (a de-arm, not a sell); Fast breakdown: close 161.78 fell back below the 8-day breakout base 189.00 — the flip entry signal is no longer valid (a de-arm, not a sell). Kill criteria: A reactor incident or major regulatory setback re-freezes public sentiment; AI / datacenter power demand stalls, removing the secular tailwind. Still missing: Risk must clear before arming: Fast breakdown: close 10.50 fell back below the 8-day breakout base 12.89 — the flip entry signal is no longer valid (a de-arm, not a sell); Risk must clear before arming: Fast breakdown: close 58.09 fell back below the 8-day breakout base 68.70 — the flip entry signal is no longer valid (a de-arm, not a sell); Risk must clear before arming: Fast breakdown: close 161.78 fell back below the 8-day breakout base 189.00 — the flip entry signal is no longer valid (a de-arm, not a sell).",
+  "counter_case": "Active risk signals: Fast breakdown: close 10.50 fell back below the 8-day breakout base 12.89 — the flip entry signal is no longer valid (a de-arm, not a sell); Fast breakdown: close 58.09 fell back below the 8-day breakout base 68.70 — the flip entry signal is no longer valid (a de-arm, not a sell); Fast breakdown: close 23.56 fell back below the 8-day breakout base 29.70 — the flip entry signal is no longer valid (a de-arm, not a sell); Fast breakdown: close 161.78 fell back below the 8-day breakout base 189.00 — the flip entry signal is no longer valid (a de-arm, not a sell). Kill criteria: A reactor incident or major regulatory setback re-freezes public sentiment; AI / datacenter power demand stalls, removing the secular tailwind. Still missing: Risk must clear before arming SMR: Fast breakdown: close 10.50 fell back below the 8-day breakout base 12.89 — the flip entry signal is no longer valid (a de-arm, not a sell); Risk must clear before arming OKLO: Fast breakdown: close 58.09 fell back below the 8-day breakout base 68.70 — the flip entry signal is no longer valid (a de-arm, not a sell); Risk must clear before arming LEU: Fast breakdown: close 161.78 fell back below the 8-day breakout base 189.00 — the flip entry signal is no longer valid (a de-arm, not a sell).",
   "entry_grade": "core",
   "exit_by": "2029-07-01",
   "expression": "De-armed on a fast breakdown — the close fell back below the 8-day breakout base, so the flip entry signal is no longer valid (a signal-validity event, not a sell). It re-arms if price reclaims that base while the breakout is still live, or on a fresh breakout.",
@@ -8115,9 +8267,9 @@
    "turned": true
   },
   "missing": [
-   "Risk must clear before arming: Fast breakdown: close 10.50 fell back below the 8-day breakout base 12.89 — the flip entry signal is no longer valid (a de-arm, not a sell)",
-   "Risk must clear before arming: Fast breakdown: close 58.09 fell back below the 8-day breakout base 68.70 — the flip entry signal is no longer valid (a de-arm, not a sell)",
-   "Risk must clear before arming: Fast breakdown: close 161.78 fell back below the 8-day breakout base 189.00 — the flip entry signal is no longer valid (a de-arm, not a sell)"
+   "Risk must clear before arming SMR: Fast breakdown: close 10.50 fell back below the 8-day breakout base 12.89 — the flip entry signal is no longer valid (a de-arm, not a sell)",
+   "Risk must clear before arming OKLO: Fast breakdown: close 58.09 fell back below the 8-day breakout base 68.70 — the flip entry signal is no longer valid (a de-arm, not a sell)",
+   "Risk must clear before arming LEU: Fast breakdown: close 161.78 fell back below the 8-day breakout base 189.00 — the flip entry signal is no longer valid (a de-arm, not a sell)"
   ],
   "risk_signals": [
    {
@@ -8195,6 +8347,41 @@
       "source": "price"
      }
     ]
+   }
+  ],
+  "risk_withheld_members": [
+   {
+    "reasons": [
+     {
+      "effect": "de_armed",
+      "event_date": "2026-06-05",
+      "kind": "breakdown",
+      "label": "Fast breakdown: close 58.09 fell back below the 8-day breakout base 68.70 — the flip entry signal is no longer valid (a de-arm, not a sell)"
+     }
+    ],
+    "security_id": "2c1ea400-0000-0000-0000-0000000000a2"
+   },
+   {
+    "reasons": [
+     {
+      "effect": "de_armed",
+      "event_date": "2026-06-05",
+      "kind": "breakdown",
+      "label": "Fast breakdown: close 10.50 fell back below the 8-day breakout base 12.89 — the flip entry signal is no longer valid (a de-arm, not a sell)"
+     }
+    ],
+    "security_id": "2c1ea400-0000-0000-0000-0000000000a1"
+   },
+   {
+    "reasons": [
+     {
+      "effect": "de_armed",
+      "event_date": "2026-06-05",
+      "kind": "breakdown",
+      "label": "Fast breakdown: close 161.78 fell back below the 8-day breakout base 189.00 — the flip entry signal is no longer valid (a de-arm, not a sell)"
+     }
+    ],
+    "security_id": "2c1ea400-0000-0000-0000-0000000000a4"
    }
   ],
   "safe_sleeve": null,
@@ -8390,7 +8577,7 @@
   "confidence": null,
   "confirmation_grade": "core",
   "conviction_grade": "core",
-  "counter_case": "Active risk signals: Fast breakdown: close 10.50 fell back below the 8-day breakout base 12.89 — the flip entry signal is no longer valid (a de-arm, not a sell); Fast breakdown: close 58.09 fell back below the 8-day breakout base 68.70 — the flip entry signal is no longer valid (a de-arm, not a sell); Fast breakdown: close 23.56 fell back below the 8-day breakout base 29.70 — the flip entry signal is no longer valid (a de-arm, not a sell); Fast breakdown: close 161.78 fell back below the 8-day breakout base 189.00 — the flip entry signal is no longer valid (a de-arm, not a sell). Kill criteria: A reactor incident or major regulatory setback re-freezes public sentiment; AI / datacenter power demand stalls, removing the secular tailwind. Still missing: Risk must clear before arming: Fast breakdown: close 10.50 fell back below the 8-day breakout base 12.89 — the flip entry signal is no longer valid (a de-arm, not a sell); Risk must clear before arming: Fast breakdown: close 58.09 fell back below the 8-day breakout base 68.70 — the flip entry signal is no longer valid (a de-arm, not a sell); Risk must clear before arming: Fast breakdown: close 161.78 fell back below the 8-day breakout base 189.00 — the flip entry signal is no longer valid (a de-arm, not a sell).",
+  "counter_case": "Active risk signals: Fast breakdown: close 10.50 fell back below the 8-day breakout base 12.89 — the flip entry signal is no longer valid (a de-arm, not a sell); Fast breakdown: close 58.09 fell back below the 8-day breakout base 68.70 — the flip entry signal is no longer valid (a de-arm, not a sell); Fast breakdown: close 23.56 fell back below the 8-day breakout base 29.70 — the flip entry signal is no longer valid (a de-arm, not a sell); Fast breakdown: close 161.78 fell back below the 8-day breakout base 189.00 — the flip entry signal is no longer valid (a de-arm, not a sell). Kill criteria: A reactor incident or major regulatory setback re-freezes public sentiment; AI / datacenter power demand stalls, removing the secular tailwind. Still missing: Risk must clear before arming SMR: Fast breakdown: close 10.50 fell back below the 8-day breakout base 12.89 — the flip entry signal is no longer valid (a de-arm, not a sell); Risk must clear before arming OKLO: Fast breakdown: close 58.09 fell back below the 8-day breakout base 68.70 — the flip entry signal is no longer valid (a de-arm, not a sell); Risk must clear before arming LEU: Fast breakdown: close 161.78 fell back below the 8-day breakout base 189.00 — the flip entry signal is no longer valid (a de-arm, not a sell).",
   "entry_grade": "core",
   "exit_by": "2029-07-01",
   "expression": "De-armed on a fast breakdown — the close fell back below the 8-day breakout base, so the flip entry signal is no longer valid (a signal-validity event, not a sell). It re-arms if price reclaims that base while the breakout is still live, or on a fresh breakout.",
@@ -8405,9 +8592,9 @@
    "turned": true
   },
   "missing": [
-   "Risk must clear before arming: Fast breakdown: close 10.50 fell back below the 8-day breakout base 12.89 — the flip entry signal is no longer valid (a de-arm, not a sell)",
-   "Risk must clear before arming: Fast breakdown: close 58.09 fell back below the 8-day breakout base 68.70 — the flip entry signal is no longer valid (a de-arm, not a sell)",
-   "Risk must clear before arming: Fast breakdown: close 161.78 fell back below the 8-day breakout base 189.00 — the flip entry signal is no longer valid (a de-arm, not a sell)"
+   "Risk must clear before arming SMR: Fast breakdown: close 10.50 fell back below the 8-day breakout base 12.89 — the flip entry signal is no longer valid (a de-arm, not a sell)",
+   "Risk must clear before arming OKLO: Fast breakdown: close 58.09 fell back below the 8-day breakout base 68.70 — the flip entry signal is no longer valid (a de-arm, not a sell)",
+   "Risk must clear before arming LEU: Fast breakdown: close 161.78 fell back below the 8-day breakout base 189.00 — the flip entry signal is no longer valid (a de-arm, not a sell)"
   ],
   "risk_signals": [
    {
@@ -8485,6 +8672,41 @@
       "source": "price"
      }
     ]
+   }
+  ],
+  "risk_withheld_members": [
+   {
+    "reasons": [
+     {
+      "effect": "de_armed",
+      "event_date": "2026-06-05",
+      "kind": "breakdown",
+      "label": "Fast breakdown: close 58.09 fell back below the 8-day breakout base 68.70 — the flip entry signal is no longer valid (a de-arm, not a sell)"
+     }
+    ],
+    "security_id": "2c1ea400-0000-0000-0000-0000000000a2"
+   },
+   {
+    "reasons": [
+     {
+      "effect": "de_armed",
+      "event_date": "2026-06-05",
+      "kind": "breakdown",
+      "label": "Fast breakdown: close 10.50 fell back below the 8-day breakout base 12.89 — the flip entry signal is no longer valid (a de-arm, not a sell)"
+     }
+    ],
+    "security_id": "2c1ea400-0000-0000-0000-0000000000a1"
+   },
+   {
+    "reasons": [
+     {
+      "effect": "de_armed",
+      "event_date": "2026-06-05",
+      "kind": "breakdown",
+      "label": "Fast breakdown: close 161.78 fell back below the 8-day breakout base 189.00 — the flip entry signal is no longer valid (a de-arm, not a sell)"
+     }
+    ],
+    "security_id": "2c1ea400-0000-0000-0000-0000000000a4"
    }
   ],
   "safe_sleeve": null,
@@ -8680,7 +8902,7 @@
   "confidence": null,
   "confirmation_grade": "core",
   "conviction_grade": "core",
-  "counter_case": "Active risk signals: Fast breakdown: close 10.50 fell back below the 8-day breakout base 12.89 — the flip entry signal is no longer valid (a de-arm, not a sell); Fast breakdown: close 58.09 fell back below the 8-day breakout base 68.70 — the flip entry signal is no longer valid (a de-arm, not a sell); Fast breakdown: close 23.56 fell back below the 8-day breakout base 29.70 — the flip entry signal is no longer valid (a de-arm, not a sell); Fast breakdown: close 161.78 fell back below the 8-day breakout base 189.00 — the flip entry signal is no longer valid (a de-arm, not a sell). Kill criteria: A reactor incident or major regulatory setback re-freezes public sentiment; AI / datacenter power demand stalls, removing the secular tailwind. Still missing: Risk must clear before arming: Fast breakdown: close 10.50 fell back below the 8-day breakout base 12.89 — the flip entry signal is no longer valid (a de-arm, not a sell); Risk must clear before arming: Fast breakdown: close 58.09 fell back below the 8-day breakout base 68.70 — the flip entry signal is no longer valid (a de-arm, not a sell); Risk must clear before arming: Fast breakdown: close 161.78 fell back below the 8-day breakout base 189.00 — the flip entry signal is no longer valid (a de-arm, not a sell).",
+  "counter_case": "Active risk signals: Fast breakdown: close 10.50 fell back below the 8-day breakout base 12.89 — the flip entry signal is no longer valid (a de-arm, not a sell); Fast breakdown: close 58.09 fell back below the 8-day breakout base 68.70 — the flip entry signal is no longer valid (a de-arm, not a sell); Fast breakdown: close 23.56 fell back below the 8-day breakout base 29.70 — the flip entry signal is no longer valid (a de-arm, not a sell); Fast breakdown: close 161.78 fell back below the 8-day breakout base 189.00 — the flip entry signal is no longer valid (a de-arm, not a sell). Kill criteria: A reactor incident or major regulatory setback re-freezes public sentiment; AI / datacenter power demand stalls, removing the secular tailwind. Still missing: Risk must clear before arming SMR: Fast breakdown: close 10.50 fell back below the 8-day breakout base 12.89 — the flip entry signal is no longer valid (a de-arm, not a sell); Risk must clear before arming OKLO: Fast breakdown: close 58.09 fell back below the 8-day breakout base 68.70 — the flip entry signal is no longer valid (a de-arm, not a sell); Risk must clear before arming LEU: Fast breakdown: close 161.78 fell back below the 8-day breakout base 189.00 — the flip entry signal is no longer valid (a de-arm, not a sell).",
   "entry_grade": "core",
   "exit_by": "2029-07-01",
   "expression": "De-armed on a fast breakdown — the close fell back below the 8-day breakout base, so the flip entry signal is no longer valid (a signal-validity event, not a sell). It re-arms if price reclaims that base while the breakout is still live, or on a fresh breakout.",
@@ -8695,9 +8917,9 @@
    "turned": true
   },
   "missing": [
-   "Risk must clear before arming: Fast breakdown: close 10.50 fell back below the 8-day breakout base 12.89 — the flip entry signal is no longer valid (a de-arm, not a sell)",
-   "Risk must clear before arming: Fast breakdown: close 58.09 fell back below the 8-day breakout base 68.70 — the flip entry signal is no longer valid (a de-arm, not a sell)",
-   "Risk must clear before arming: Fast breakdown: close 161.78 fell back below the 8-day breakout base 189.00 — the flip entry signal is no longer valid (a de-arm, not a sell)"
+   "Risk must clear before arming SMR: Fast breakdown: close 10.50 fell back below the 8-day breakout base 12.89 — the flip entry signal is no longer valid (a de-arm, not a sell)",
+   "Risk must clear before arming OKLO: Fast breakdown: close 58.09 fell back below the 8-day breakout base 68.70 — the flip entry signal is no longer valid (a de-arm, not a sell)",
+   "Risk must clear before arming LEU: Fast breakdown: close 161.78 fell back below the 8-day breakout base 189.00 — the flip entry signal is no longer valid (a de-arm, not a sell)"
   ],
   "risk_signals": [
    {
@@ -8775,6 +8997,41 @@
       "source": "price"
      }
     ]
+   }
+  ],
+  "risk_withheld_members": [
+   {
+    "reasons": [
+     {
+      "effect": "de_armed",
+      "event_date": "2026-06-05",
+      "kind": "breakdown",
+      "label": "Fast breakdown: close 58.09 fell back below the 8-day breakout base 68.70 — the flip entry signal is no longer valid (a de-arm, not a sell)"
+     }
+    ],
+    "security_id": "2c1ea400-0000-0000-0000-0000000000a2"
+   },
+   {
+    "reasons": [
+     {
+      "effect": "de_armed",
+      "event_date": "2026-06-05",
+      "kind": "breakdown",
+      "label": "Fast breakdown: close 10.50 fell back below the 8-day breakout base 12.89 — the flip entry signal is no longer valid (a de-arm, not a sell)"
+     }
+    ],
+    "security_id": "2c1ea400-0000-0000-0000-0000000000a1"
+   },
+   {
+    "reasons": [
+     {
+      "effect": "de_armed",
+      "event_date": "2026-06-05",
+      "kind": "breakdown",
+      "label": "Fast breakdown: close 161.78 fell back below the 8-day breakout base 189.00 — the flip entry signal is no longer valid (a de-arm, not a sell)"
+     }
+    ],
+    "security_id": "2c1ea400-0000-0000-0000-0000000000a4"
    }
   ],
   "safe_sleeve": null,
@@ -8970,7 +9227,7 @@
   "confidence": null,
   "confirmation_grade": "core",
   "conviction_grade": "core",
-  "counter_case": "Active risk signals: Fast breakdown: close 10.50 fell back below the 8-day breakout base 12.89 — the flip entry signal is no longer valid (a de-arm, not a sell); Fast breakdown: close 58.09 fell back below the 8-day breakout base 68.70 — the flip entry signal is no longer valid (a de-arm, not a sell); Fast breakdown: close 23.56 fell back below the 8-day breakout base 29.70 — the flip entry signal is no longer valid (a de-arm, not a sell); Fast breakdown: close 161.78 fell back below the 8-day breakout base 189.00 — the flip entry signal is no longer valid (a de-arm, not a sell). Kill criteria: A reactor incident or major regulatory setback re-freezes public sentiment; AI / datacenter power demand stalls, removing the secular tailwind. Still missing: Risk must clear before arming: Fast breakdown: close 10.50 fell back below the 8-day breakout base 12.89 — the flip entry signal is no longer valid (a de-arm, not a sell); Risk must clear before arming: Fast breakdown: close 58.09 fell back below the 8-day breakout base 68.70 — the flip entry signal is no longer valid (a de-arm, not a sell); Risk must clear before arming: Fast breakdown: close 161.78 fell back below the 8-day breakout base 189.00 — the flip entry signal is no longer valid (a de-arm, not a sell).",
+  "counter_case": "Active risk signals: Fast breakdown: close 10.50 fell back below the 8-day breakout base 12.89 — the flip entry signal is no longer valid (a de-arm, not a sell); Fast breakdown: close 58.09 fell back below the 8-day breakout base 68.70 — the flip entry signal is no longer valid (a de-arm, not a sell); Fast breakdown: close 23.56 fell back below the 8-day breakout base 29.70 — the flip entry signal is no longer valid (a de-arm, not a sell); Fast breakdown: close 161.78 fell back below the 8-day breakout base 189.00 — the flip entry signal is no longer valid (a de-arm, not a sell). Kill criteria: A reactor incident or major regulatory setback re-freezes public sentiment; AI / datacenter power demand stalls, removing the secular tailwind. Still missing: Risk must clear before arming SMR: Fast breakdown: close 10.50 fell back below the 8-day breakout base 12.89 — the flip entry signal is no longer valid (a de-arm, not a sell); Risk must clear before arming OKLO: Fast breakdown: close 58.09 fell back below the 8-day breakout base 68.70 — the flip entry signal is no longer valid (a de-arm, not a sell); Risk must clear before arming LEU: Fast breakdown: close 161.78 fell back below the 8-day breakout base 189.00 — the flip entry signal is no longer valid (a de-arm, not a sell).",
   "entry_grade": "core",
   "exit_by": "2029-07-01",
   "expression": "De-armed on a fast breakdown — the close fell back below the 8-day breakout base, so the flip entry signal is no longer valid (a signal-validity event, not a sell). It re-arms if price reclaims that base while the breakout is still live, or on a fresh breakout.",
@@ -8985,9 +9242,9 @@
    "turned": true
   },
   "missing": [
-   "Risk must clear before arming: Fast breakdown: close 10.50 fell back below the 8-day breakout base 12.89 — the flip entry signal is no longer valid (a de-arm, not a sell)",
-   "Risk must clear before arming: Fast breakdown: close 58.09 fell back below the 8-day breakout base 68.70 — the flip entry signal is no longer valid (a de-arm, not a sell)",
-   "Risk must clear before arming: Fast breakdown: close 161.78 fell back below the 8-day breakout base 189.00 — the flip entry signal is no longer valid (a de-arm, not a sell)"
+   "Risk must clear before arming SMR: Fast breakdown: close 10.50 fell back below the 8-day breakout base 12.89 — the flip entry signal is no longer valid (a de-arm, not a sell)",
+   "Risk must clear before arming OKLO: Fast breakdown: close 58.09 fell back below the 8-day breakout base 68.70 — the flip entry signal is no longer valid (a de-arm, not a sell)",
+   "Risk must clear before arming LEU: Fast breakdown: close 161.78 fell back below the 8-day breakout base 189.00 — the flip entry signal is no longer valid (a de-arm, not a sell)"
   ],
   "risk_signals": [
    {
@@ -9065,6 +9322,41 @@
       "source": "price"
      }
     ]
+   }
+  ],
+  "risk_withheld_members": [
+   {
+    "reasons": [
+     {
+      "effect": "de_armed",
+      "event_date": "2026-06-05",
+      "kind": "breakdown",
+      "label": "Fast breakdown: close 58.09 fell back below the 8-day breakout base 68.70 — the flip entry signal is no longer valid (a de-arm, not a sell)"
+     }
+    ],
+    "security_id": "2c1ea400-0000-0000-0000-0000000000a2"
+   },
+   {
+    "reasons": [
+     {
+      "effect": "de_armed",
+      "event_date": "2026-06-05",
+      "kind": "breakdown",
+      "label": "Fast breakdown: close 10.50 fell back below the 8-day breakout base 12.89 — the flip entry signal is no longer valid (a de-arm, not a sell)"
+     }
+    ],
+    "security_id": "2c1ea400-0000-0000-0000-0000000000a1"
+   },
+   {
+    "reasons": [
+     {
+      "effect": "de_armed",
+      "event_date": "2026-06-05",
+      "kind": "breakdown",
+      "label": "Fast breakdown: close 161.78 fell back below the 8-day breakout base 189.00 — the flip entry signal is no longer valid (a de-arm, not a sell)"
+     }
+    ],
+    "security_id": "2c1ea400-0000-0000-0000-0000000000a4"
    }
   ],
   "safe_sleeve": null,
@@ -9260,7 +9552,7 @@
   "confidence": null,
   "confirmation_grade": "core",
   "conviction_grade": "core",
-  "counter_case": "Active risk signals: Fast breakdown: close 10.50 fell back below the 8-day breakout base 12.89 — the flip entry signal is no longer valid (a de-arm, not a sell); Fast breakdown: close 58.09 fell back below the 8-day breakout base 68.70 — the flip entry signal is no longer valid (a de-arm, not a sell); Fast breakdown: close 23.56 fell back below the 8-day breakout base 29.70 — the flip entry signal is no longer valid (a de-arm, not a sell); Fast breakdown: close 161.78 fell back below the 8-day breakout base 189.00 — the flip entry signal is no longer valid (a de-arm, not a sell). Kill criteria: A reactor incident or major regulatory setback re-freezes public sentiment; AI / datacenter power demand stalls, removing the secular tailwind. Still missing: Risk must clear before arming: Fast breakdown: close 10.50 fell back below the 8-day breakout base 12.89 — the flip entry signal is no longer valid (a de-arm, not a sell); Risk must clear before arming: Fast breakdown: close 58.09 fell back below the 8-day breakout base 68.70 — the flip entry signal is no longer valid (a de-arm, not a sell); Risk must clear before arming: Fast breakdown: close 161.78 fell back below the 8-day breakout base 189.00 — the flip entry signal is no longer valid (a de-arm, not a sell).",
+  "counter_case": "Active risk signals: Fast breakdown: close 10.50 fell back below the 8-day breakout base 12.89 — the flip entry signal is no longer valid (a de-arm, not a sell); Fast breakdown: close 58.09 fell back below the 8-day breakout base 68.70 — the flip entry signal is no longer valid (a de-arm, not a sell); Fast breakdown: close 23.56 fell back below the 8-day breakout base 29.70 — the flip entry signal is no longer valid (a de-arm, not a sell); Fast breakdown: close 161.78 fell back below the 8-day breakout base 189.00 — the flip entry signal is no longer valid (a de-arm, not a sell). Kill criteria: A reactor incident or major regulatory setback re-freezes public sentiment; AI / datacenter power demand stalls, removing the secular tailwind. Still missing: Risk must clear before arming SMR: Fast breakdown: close 10.50 fell back below the 8-day breakout base 12.89 — the flip entry signal is no longer valid (a de-arm, not a sell); Risk must clear before arming OKLO: Fast breakdown: close 58.09 fell back below the 8-day breakout base 68.70 — the flip entry signal is no longer valid (a de-arm, not a sell); Risk must clear before arming LEU: Fast breakdown: close 161.78 fell back below the 8-day breakout base 189.00 — the flip entry signal is no longer valid (a de-arm, not a sell).",
   "entry_grade": "core",
   "exit_by": "2029-07-01",
   "expression": "De-armed on a fast breakdown — the close fell back below the 8-day breakout base, so the flip entry signal is no longer valid (a signal-validity event, not a sell). It re-arms if price reclaims that base while the breakout is still live, or on a fresh breakout.",
@@ -9275,9 +9567,9 @@
    "turned": true
   },
   "missing": [
-   "Risk must clear before arming: Fast breakdown: close 10.50 fell back below the 8-day breakout base 12.89 — the flip entry signal is no longer valid (a de-arm, not a sell)",
-   "Risk must clear before arming: Fast breakdown: close 58.09 fell back below the 8-day breakout base 68.70 — the flip entry signal is no longer valid (a de-arm, not a sell)",
-   "Risk must clear before arming: Fast breakdown: close 161.78 fell back below the 8-day breakout base 189.00 — the flip entry signal is no longer valid (a de-arm, not a sell)"
+   "Risk must clear before arming SMR: Fast breakdown: close 10.50 fell back below the 8-day breakout base 12.89 — the flip entry signal is no longer valid (a de-arm, not a sell)",
+   "Risk must clear before arming OKLO: Fast breakdown: close 58.09 fell back below the 8-day breakout base 68.70 — the flip entry signal is no longer valid (a de-arm, not a sell)",
+   "Risk must clear before arming LEU: Fast breakdown: close 161.78 fell back below the 8-day breakout base 189.00 — the flip entry signal is no longer valid (a de-arm, not a sell)"
   ],
   "risk_signals": [
    {
@@ -9355,6 +9647,41 @@
       "source": "price"
      }
     ]
+   }
+  ],
+  "risk_withheld_members": [
+   {
+    "reasons": [
+     {
+      "effect": "de_armed",
+      "event_date": "2026-06-05",
+      "kind": "breakdown",
+      "label": "Fast breakdown: close 58.09 fell back below the 8-day breakout base 68.70 — the flip entry signal is no longer valid (a de-arm, not a sell)"
+     }
+    ],
+    "security_id": "2c1ea400-0000-0000-0000-0000000000a2"
+   },
+   {
+    "reasons": [
+     {
+      "effect": "de_armed",
+      "event_date": "2026-06-05",
+      "kind": "breakdown",
+      "label": "Fast breakdown: close 10.50 fell back below the 8-day breakout base 12.89 — the flip entry signal is no longer valid (a de-arm, not a sell)"
+     }
+    ],
+    "security_id": "2c1ea400-0000-0000-0000-0000000000a1"
+   },
+   {
+    "reasons": [
+     {
+      "effect": "de_armed",
+      "event_date": "2026-06-05",
+      "kind": "breakdown",
+      "label": "Fast breakdown: close 161.78 fell back below the 8-day breakout base 189.00 — the flip entry signal is no longer valid (a de-arm, not a sell)"
+     }
+    ],
+    "security_id": "2c1ea400-0000-0000-0000-0000000000a4"
    }
   ],
   "safe_sleeve": null,
@@ -9550,7 +9877,7 @@
   "confidence": null,
   "confirmation_grade": "core",
   "conviction_grade": "core",
-  "counter_case": "Active risk signals: Fast breakdown: close 10.50 fell back below the 8-day breakout base 12.89 — the flip entry signal is no longer valid (a de-arm, not a sell); Fast breakdown: close 58.09 fell back below the 8-day breakout base 68.70 — the flip entry signal is no longer valid (a de-arm, not a sell); Fast breakdown: close 23.56 fell back below the 8-day breakout base 29.70 — the flip entry signal is no longer valid (a de-arm, not a sell); Fast breakdown: close 161.78 fell back below the 8-day breakout base 189.00 — the flip entry signal is no longer valid (a de-arm, not a sell). Kill criteria: A reactor incident or major regulatory setback re-freezes public sentiment; AI / datacenter power demand stalls, removing the secular tailwind. Still missing: Risk must clear before arming: Fast breakdown: close 10.50 fell back below the 8-day breakout base 12.89 — the flip entry signal is no longer valid (a de-arm, not a sell); Risk must clear before arming: Fast breakdown: close 58.09 fell back below the 8-day breakout base 68.70 — the flip entry signal is no longer valid (a de-arm, not a sell); Risk must clear before arming: Fast breakdown: close 161.78 fell back below the 8-day breakout base 189.00 — the flip entry signal is no longer valid (a de-arm, not a sell).",
+  "counter_case": "Active risk signals: Fast breakdown: close 10.50 fell back below the 8-day breakout base 12.89 — the flip entry signal is no longer valid (a de-arm, not a sell); Fast breakdown: close 58.09 fell back below the 8-day breakout base 68.70 — the flip entry signal is no longer valid (a de-arm, not a sell); Fast breakdown: close 23.56 fell back below the 8-day breakout base 29.70 — the flip entry signal is no longer valid (a de-arm, not a sell); Fast breakdown: close 161.78 fell back below the 8-day breakout base 189.00 — the flip entry signal is no longer valid (a de-arm, not a sell). Kill criteria: A reactor incident or major regulatory setback re-freezes public sentiment; AI / datacenter power demand stalls, removing the secular tailwind. Still missing: Risk must clear before arming SMR: Fast breakdown: close 10.50 fell back below the 8-day breakout base 12.89 — the flip entry signal is no longer valid (a de-arm, not a sell); Risk must clear before arming OKLO: Fast breakdown: close 58.09 fell back below the 8-day breakout base 68.70 — the flip entry signal is no longer valid (a de-arm, not a sell); Risk must clear before arming LEU: Fast breakdown: close 161.78 fell back below the 8-day breakout base 189.00 — the flip entry signal is no longer valid (a de-arm, not a sell).",
   "entry_grade": "core",
   "exit_by": "2029-07-01",
   "expression": "De-armed on a fast breakdown — the close fell back below the 8-day breakout base, so the flip entry signal is no longer valid (a signal-validity event, not a sell). It re-arms if price reclaims that base while the breakout is still live, or on a fresh breakout.",
@@ -9565,9 +9892,9 @@
    "turned": true
   },
   "missing": [
-   "Risk must clear before arming: Fast breakdown: close 10.50 fell back below the 8-day breakout base 12.89 — the flip entry signal is no longer valid (a de-arm, not a sell)",
-   "Risk must clear before arming: Fast breakdown: close 58.09 fell back below the 8-day breakout base 68.70 — the flip entry signal is no longer valid (a de-arm, not a sell)",
-   "Risk must clear before arming: Fast breakdown: close 161.78 fell back below the 8-day breakout base 189.00 — the flip entry signal is no longer valid (a de-arm, not a sell)"
+   "Risk must clear before arming SMR: Fast breakdown: close 10.50 fell back below the 8-day breakout base 12.89 — the flip entry signal is no longer valid (a de-arm, not a sell)",
+   "Risk must clear before arming OKLO: Fast breakdown: close 58.09 fell back below the 8-day breakout base 68.70 — the flip entry signal is no longer valid (a de-arm, not a sell)",
+   "Risk must clear before arming LEU: Fast breakdown: close 161.78 fell back below the 8-day breakout base 189.00 — the flip entry signal is no longer valid (a de-arm, not a sell)"
   ],
   "risk_signals": [
    {
@@ -9645,6 +9972,41 @@
       "source": "price"
      }
     ]
+   }
+  ],
+  "risk_withheld_members": [
+   {
+    "reasons": [
+     {
+      "effect": "de_armed",
+      "event_date": "2026-06-05",
+      "kind": "breakdown",
+      "label": "Fast breakdown: close 58.09 fell back below the 8-day breakout base 68.70 — the flip entry signal is no longer valid (a de-arm, not a sell)"
+     }
+    ],
+    "security_id": "2c1ea400-0000-0000-0000-0000000000a2"
+   },
+   {
+    "reasons": [
+     {
+      "effect": "de_armed",
+      "event_date": "2026-06-05",
+      "kind": "breakdown",
+      "label": "Fast breakdown: close 10.50 fell back below the 8-day breakout base 12.89 — the flip entry signal is no longer valid (a de-arm, not a sell)"
+     }
+    ],
+    "security_id": "2c1ea400-0000-0000-0000-0000000000a1"
+   },
+   {
+    "reasons": [
+     {
+      "effect": "de_armed",
+      "event_date": "2026-06-05",
+      "kind": "breakdown",
+      "label": "Fast breakdown: close 161.78 fell back below the 8-day breakout base 189.00 — the flip entry signal is no longer valid (a de-arm, not a sell)"
+     }
+    ],
+    "security_id": "2c1ea400-0000-0000-0000-0000000000a4"
    }
   ],
   "safe_sleeve": null,
@@ -9840,7 +10202,7 @@
   "confidence": null,
   "confirmation_grade": "core",
   "conviction_grade": "core",
-  "counter_case": "Active risk signals: Fast breakdown: close 10.50 fell back below the 8-day breakout base 12.89 — the flip entry signal is no longer valid (a de-arm, not a sell); Fast breakdown: close 58.09 fell back below the 8-day breakout base 68.70 — the flip entry signal is no longer valid (a de-arm, not a sell); Fast breakdown: close 23.56 fell back below the 8-day breakout base 29.70 — the flip entry signal is no longer valid (a de-arm, not a sell); Fast breakdown: close 161.78 fell back below the 8-day breakout base 189.00 — the flip entry signal is no longer valid (a de-arm, not a sell). Kill criteria: A reactor incident or major regulatory setback re-freezes public sentiment; AI / datacenter power demand stalls, removing the secular tailwind. Still missing: Risk must clear before arming: Fast breakdown: close 10.50 fell back below the 8-day breakout base 12.89 — the flip entry signal is no longer valid (a de-arm, not a sell); Risk must clear before arming: Fast breakdown: close 58.09 fell back below the 8-day breakout base 68.70 — the flip entry signal is no longer valid (a de-arm, not a sell); Risk must clear before arming: Fast breakdown: close 161.78 fell back below the 8-day breakout base 189.00 — the flip entry signal is no longer valid (a de-arm, not a sell).",
+  "counter_case": "Active risk signals: Fast breakdown: close 10.50 fell back below the 8-day breakout base 12.89 — the flip entry signal is no longer valid (a de-arm, not a sell); Fast breakdown: close 58.09 fell back below the 8-day breakout base 68.70 — the flip entry signal is no longer valid (a de-arm, not a sell); Fast breakdown: close 23.56 fell back below the 8-day breakout base 29.70 — the flip entry signal is no longer valid (a de-arm, not a sell); Fast breakdown: close 161.78 fell back below the 8-day breakout base 189.00 — the flip entry signal is no longer valid (a de-arm, not a sell). Kill criteria: A reactor incident or major regulatory setback re-freezes public sentiment; AI / datacenter power demand stalls, removing the secular tailwind. Still missing: Risk must clear before arming SMR: Fast breakdown: close 10.50 fell back below the 8-day breakout base 12.89 — the flip entry signal is no longer valid (a de-arm, not a sell); Risk must clear before arming OKLO: Fast breakdown: close 58.09 fell back below the 8-day breakout base 68.70 — the flip entry signal is no longer valid (a de-arm, not a sell); Risk must clear before arming LEU: Fast breakdown: close 161.78 fell back below the 8-day breakout base 189.00 — the flip entry signal is no longer valid (a de-arm, not a sell).",
   "entry_grade": "core",
   "exit_by": "2029-07-01",
   "expression": "De-armed on a fast breakdown — the close fell back below the 8-day breakout base, so the flip entry signal is no longer valid (a signal-validity event, not a sell). It re-arms if price reclaims that base while the breakout is still live, or on a fresh breakout.",
@@ -9855,9 +10217,9 @@
    "turned": true
   },
   "missing": [
-   "Risk must clear before arming: Fast breakdown: close 10.50 fell back below the 8-day breakout base 12.89 — the flip entry signal is no longer valid (a de-arm, not a sell)",
-   "Risk must clear before arming: Fast breakdown: close 58.09 fell back below the 8-day breakout base 68.70 — the flip entry signal is no longer valid (a de-arm, not a sell)",
-   "Risk must clear before arming: Fast breakdown: close 161.78 fell back below the 8-day breakout base 189.00 — the flip entry signal is no longer valid (a de-arm, not a sell)"
+   "Risk must clear before arming SMR: Fast breakdown: close 10.50 fell back below the 8-day breakout base 12.89 — the flip entry signal is no longer valid (a de-arm, not a sell)",
+   "Risk must clear before arming OKLO: Fast breakdown: close 58.09 fell back below the 8-day breakout base 68.70 — the flip entry signal is no longer valid (a de-arm, not a sell)",
+   "Risk must clear before arming LEU: Fast breakdown: close 161.78 fell back below the 8-day breakout base 189.00 — the flip entry signal is no longer valid (a de-arm, not a sell)"
   ],
   "risk_signals": [
    {
@@ -9935,6 +10297,41 @@
       "source": "price"
      }
     ]
+   }
+  ],
+  "risk_withheld_members": [
+   {
+    "reasons": [
+     {
+      "effect": "de_armed",
+      "event_date": "2026-06-05",
+      "kind": "breakdown",
+      "label": "Fast breakdown: close 58.09 fell back below the 8-day breakout base 68.70 — the flip entry signal is no longer valid (a de-arm, not a sell)"
+     }
+    ],
+    "security_id": "2c1ea400-0000-0000-0000-0000000000a2"
+   },
+   {
+    "reasons": [
+     {
+      "effect": "de_armed",
+      "event_date": "2026-06-05",
+      "kind": "breakdown",
+      "label": "Fast breakdown: close 10.50 fell back below the 8-day breakout base 12.89 — the flip entry signal is no longer valid (a de-arm, not a sell)"
+     }
+    ],
+    "security_id": "2c1ea400-0000-0000-0000-0000000000a1"
+   },
+   {
+    "reasons": [
+     {
+      "effect": "de_armed",
+      "event_date": "2026-06-05",
+      "kind": "breakdown",
+      "label": "Fast breakdown: close 161.78 fell back below the 8-day breakout base 189.00 — the flip entry signal is no longer valid (a de-arm, not a sell)"
+     }
+    ],
+    "security_id": "2c1ea400-0000-0000-0000-0000000000a4"
    }
   ],
   "safe_sleeve": null,
@@ -10130,7 +10527,7 @@
   "confidence": null,
   "confirmation_grade": "core",
   "conviction_grade": "core",
-  "counter_case": "Active risk signals: Fast breakdown: close 10.50 fell back below the 8-day breakout base 12.89 — the flip entry signal is no longer valid (a de-arm, not a sell); Fast breakdown: close 58.09 fell back below the 8-day breakout base 68.70 — the flip entry signal is no longer valid (a de-arm, not a sell); Fast breakdown: close 23.56 fell back below the 8-day breakout base 29.70 — the flip entry signal is no longer valid (a de-arm, not a sell); Fast breakdown: close 161.78 fell back below the 8-day breakout base 189.00 — the flip entry signal is no longer valid (a de-arm, not a sell). Kill criteria: A reactor incident or major regulatory setback re-freezes public sentiment; AI / datacenter power demand stalls, removing the secular tailwind. Still missing: Risk must clear before arming: Fast breakdown: close 10.50 fell back below the 8-day breakout base 12.89 — the flip entry signal is no longer valid (a de-arm, not a sell); Risk must clear before arming: Fast breakdown: close 58.09 fell back below the 8-day breakout base 68.70 — the flip entry signal is no longer valid (a de-arm, not a sell); Risk must clear before arming: Fast breakdown: close 161.78 fell back below the 8-day breakout base 189.00 — the flip entry signal is no longer valid (a de-arm, not a sell).",
+  "counter_case": "Active risk signals: Fast breakdown: close 10.50 fell back below the 8-day breakout base 12.89 — the flip entry signal is no longer valid (a de-arm, not a sell); Fast breakdown: close 58.09 fell back below the 8-day breakout base 68.70 — the flip entry signal is no longer valid (a de-arm, not a sell); Fast breakdown: close 23.56 fell back below the 8-day breakout base 29.70 — the flip entry signal is no longer valid (a de-arm, not a sell); Fast breakdown: close 161.78 fell back below the 8-day breakout base 189.00 — the flip entry signal is no longer valid (a de-arm, not a sell). Kill criteria: A reactor incident or major regulatory setback re-freezes public sentiment; AI / datacenter power demand stalls, removing the secular tailwind. Still missing: Risk must clear before arming SMR: Fast breakdown: close 10.50 fell back below the 8-day breakout base 12.89 — the flip entry signal is no longer valid (a de-arm, not a sell); Risk must clear before arming OKLO: Fast breakdown: close 58.09 fell back below the 8-day breakout base 68.70 — the flip entry signal is no longer valid (a de-arm, not a sell); Risk must clear before arming LEU: Fast breakdown: close 161.78 fell back below the 8-day breakout base 189.00 — the flip entry signal is no longer valid (a de-arm, not a sell).",
   "entry_grade": "core",
   "exit_by": "2029-07-01",
   "expression": "De-armed on a fast breakdown — the close fell back below the 8-day breakout base, so the flip entry signal is no longer valid (a signal-validity event, not a sell). It re-arms if price reclaims that base while the breakout is still live, or on a fresh breakout.",
@@ -10145,9 +10542,9 @@
    "turned": true
   },
   "missing": [
-   "Risk must clear before arming: Fast breakdown: close 10.50 fell back below the 8-day breakout base 12.89 — the flip entry signal is no longer valid (a de-arm, not a sell)",
-   "Risk must clear before arming: Fast breakdown: close 58.09 fell back below the 8-day breakout base 68.70 — the flip entry signal is no longer valid (a de-arm, not a sell)",
-   "Risk must clear before arming: Fast breakdown: close 161.78 fell back below the 8-day breakout base 189.00 — the flip entry signal is no longer valid (a de-arm, not a sell)"
+   "Risk must clear before arming SMR: Fast breakdown: close 10.50 fell back below the 8-day breakout base 12.89 — the flip entry signal is no longer valid (a de-arm, not a sell)",
+   "Risk must clear before arming OKLO: Fast breakdown: close 58.09 fell back below the 8-day breakout base 68.70 — the flip entry signal is no longer valid (a de-arm, not a sell)",
+   "Risk must clear before arming LEU: Fast breakdown: close 161.78 fell back below the 8-day breakout base 189.00 — the flip entry signal is no longer valid (a de-arm, not a sell)"
   ],
   "risk_signals": [
    {
@@ -10225,6 +10622,41 @@
       "source": "price"
      }
     ]
+   }
+  ],
+  "risk_withheld_members": [
+   {
+    "reasons": [
+     {
+      "effect": "de_armed",
+      "event_date": "2026-06-05",
+      "kind": "breakdown",
+      "label": "Fast breakdown: close 58.09 fell back below the 8-day breakout base 68.70 — the flip entry signal is no longer valid (a de-arm, not a sell)"
+     }
+    ],
+    "security_id": "2c1ea400-0000-0000-0000-0000000000a2"
+   },
+   {
+    "reasons": [
+     {
+      "effect": "de_armed",
+      "event_date": "2026-06-05",
+      "kind": "breakdown",
+      "label": "Fast breakdown: close 10.50 fell back below the 8-day breakout base 12.89 — the flip entry signal is no longer valid (a de-arm, not a sell)"
+     }
+    ],
+    "security_id": "2c1ea400-0000-0000-0000-0000000000a1"
+   },
+   {
+    "reasons": [
+     {
+      "effect": "de_armed",
+      "event_date": "2026-06-05",
+      "kind": "breakdown",
+      "label": "Fast breakdown: close 161.78 fell back below the 8-day breakout base 189.00 — the flip entry signal is no longer valid (a de-arm, not a sell)"
+     }
+    ],
+    "security_id": "2c1ea400-0000-0000-0000-0000000000a4"
    }
   ],
   "safe_sleeve": null,
@@ -10420,7 +10852,7 @@
   "confidence": null,
   "confirmation_grade": "core",
   "conviction_grade": "core",
-  "counter_case": "Active risk signals: Fast breakdown: close 10.50 fell back below the 8-day breakout base 12.89 — the flip entry signal is no longer valid (a de-arm, not a sell); Fast breakdown: close 58.09 fell back below the 8-day breakout base 68.70 — the flip entry signal is no longer valid (a de-arm, not a sell); Fast breakdown: close 23.56 fell back below the 8-day breakout base 29.70 — the flip entry signal is no longer valid (a de-arm, not a sell); Fast breakdown: close 161.78 fell back below the 8-day breakout base 189.00 — the flip entry signal is no longer valid (a de-arm, not a sell). Kill criteria: A reactor incident or major regulatory setback re-freezes public sentiment; AI / datacenter power demand stalls, removing the secular tailwind. Still missing: Risk must clear before arming: Fast breakdown: close 10.50 fell back below the 8-day breakout base 12.89 — the flip entry signal is no longer valid (a de-arm, not a sell); Risk must clear before arming: Fast breakdown: close 58.09 fell back below the 8-day breakout base 68.70 — the flip entry signal is no longer valid (a de-arm, not a sell); Risk must clear before arming: Fast breakdown: close 161.78 fell back below the 8-day breakout base 189.00 — the flip entry signal is no longer valid (a de-arm, not a sell).",
+  "counter_case": "Active risk signals: Fast breakdown: close 10.50 fell back below the 8-day breakout base 12.89 — the flip entry signal is no longer valid (a de-arm, not a sell); Fast breakdown: close 58.09 fell back below the 8-day breakout base 68.70 — the flip entry signal is no longer valid (a de-arm, not a sell); Fast breakdown: close 23.56 fell back below the 8-day breakout base 29.70 — the flip entry signal is no longer valid (a de-arm, not a sell); Fast breakdown: close 161.78 fell back below the 8-day breakout base 189.00 — the flip entry signal is no longer valid (a de-arm, not a sell). Kill criteria: A reactor incident or major regulatory setback re-freezes public sentiment; AI / datacenter power demand stalls, removing the secular tailwind. Still missing: Risk must clear before arming SMR: Fast breakdown: close 10.50 fell back below the 8-day breakout base 12.89 — the flip entry signal is no longer valid (a de-arm, not a sell); Risk must clear before arming OKLO: Fast breakdown: close 58.09 fell back below the 8-day breakout base 68.70 — the flip entry signal is no longer valid (a de-arm, not a sell); Risk must clear before arming LEU: Fast breakdown: close 161.78 fell back below the 8-day breakout base 189.00 — the flip entry signal is no longer valid (a de-arm, not a sell).",
   "entry_grade": "core",
   "exit_by": "2029-07-01",
   "expression": "De-armed on a fast breakdown — the close fell back below the 8-day breakout base, so the flip entry signal is no longer valid (a signal-validity event, not a sell). It re-arms if price reclaims that base while the breakout is still live, or on a fresh breakout.",
@@ -10435,9 +10867,9 @@
    "turned": true
   },
   "missing": [
-   "Risk must clear before arming: Fast breakdown: close 10.50 fell back below the 8-day breakout base 12.89 — the flip entry signal is no longer valid (a de-arm, not a sell)",
-   "Risk must clear before arming: Fast breakdown: close 58.09 fell back below the 8-day breakout base 68.70 — the flip entry signal is no longer valid (a de-arm, not a sell)",
-   "Risk must clear before arming: Fast breakdown: close 161.78 fell back below the 8-day breakout base 189.00 — the flip entry signal is no longer valid (a de-arm, not a sell)"
+   "Risk must clear before arming SMR: Fast breakdown: close 10.50 fell back below the 8-day breakout base 12.89 — the flip entry signal is no longer valid (a de-arm, not a sell)",
+   "Risk must clear before arming OKLO: Fast breakdown: close 58.09 fell back below the 8-day breakout base 68.70 — the flip entry signal is no longer valid (a de-arm, not a sell)",
+   "Risk must clear before arming LEU: Fast breakdown: close 161.78 fell back below the 8-day breakout base 189.00 — the flip entry signal is no longer valid (a de-arm, not a sell)"
   ],
   "risk_signals": [
    {
@@ -10515,6 +10947,41 @@
       "source": "price"
      }
     ]
+   }
+  ],
+  "risk_withheld_members": [
+   {
+    "reasons": [
+     {
+      "effect": "de_armed",
+      "event_date": "2026-06-05",
+      "kind": "breakdown",
+      "label": "Fast breakdown: close 58.09 fell back below the 8-day breakout base 68.70 — the flip entry signal is no longer valid (a de-arm, not a sell)"
+     }
+    ],
+    "security_id": "2c1ea400-0000-0000-0000-0000000000a2"
+   },
+   {
+    "reasons": [
+     {
+      "effect": "de_armed",
+      "event_date": "2026-06-05",
+      "kind": "breakdown",
+      "label": "Fast breakdown: close 10.50 fell back below the 8-day breakout base 12.89 — the flip entry signal is no longer valid (a de-arm, not a sell)"
+     }
+    ],
+    "security_id": "2c1ea400-0000-0000-0000-0000000000a1"
+   },
+   {
+    "reasons": [
+     {
+      "effect": "de_armed",
+      "event_date": "2026-06-05",
+      "kind": "breakdown",
+      "label": "Fast breakdown: close 161.78 fell back below the 8-day breakout base 189.00 — the flip entry signal is no longer valid (a de-arm, not a sell)"
+     }
+    ],
+    "security_id": "2c1ea400-0000-0000-0000-0000000000a4"
    }
   ],
   "safe_sleeve": null,
@@ -10710,7 +11177,7 @@
   "confidence": null,
   "confirmation_grade": "core",
   "conviction_grade": "core",
-  "counter_case": "Active risk signals: Fast breakdown: close 10.50 fell back below the 8-day breakout base 12.89 — the flip entry signal is no longer valid (a de-arm, not a sell); Fast breakdown: close 58.09 fell back below the 8-day breakout base 68.70 — the flip entry signal is no longer valid (a de-arm, not a sell); Fast breakdown: close 23.56 fell back below the 8-day breakout base 29.70 — the flip entry signal is no longer valid (a de-arm, not a sell); Fast breakdown: close 161.78 fell back below the 8-day breakout base 189.00 — the flip entry signal is no longer valid (a de-arm, not a sell). Kill criteria: A reactor incident or major regulatory setback re-freezes public sentiment; AI / datacenter power demand stalls, removing the secular tailwind. Still missing: Risk must clear before arming: Fast breakdown: close 10.50 fell back below the 8-day breakout base 12.89 — the flip entry signal is no longer valid (a de-arm, not a sell); Risk must clear before arming: Fast breakdown: close 58.09 fell back below the 8-day breakout base 68.70 — the flip entry signal is no longer valid (a de-arm, not a sell); Risk must clear before arming: Fast breakdown: close 161.78 fell back below the 8-day breakout base 189.00 — the flip entry signal is no longer valid (a de-arm, not a sell).",
+  "counter_case": "Active risk signals: Fast breakdown: close 10.50 fell back below the 8-day breakout base 12.89 — the flip entry signal is no longer valid (a de-arm, not a sell); Fast breakdown: close 58.09 fell back below the 8-day breakout base 68.70 — the flip entry signal is no longer valid (a de-arm, not a sell); Fast breakdown: close 23.56 fell back below the 8-day breakout base 29.70 — the flip entry signal is no longer valid (a de-arm, not a sell); Fast breakdown: close 161.78 fell back below the 8-day breakout base 189.00 — the flip entry signal is no longer valid (a de-arm, not a sell). Kill criteria: A reactor incident or major regulatory setback re-freezes public sentiment; AI / datacenter power demand stalls, removing the secular tailwind. Still missing: Risk must clear before arming SMR: Fast breakdown: close 10.50 fell back below the 8-day breakout base 12.89 — the flip entry signal is no longer valid (a de-arm, not a sell); Risk must clear before arming OKLO: Fast breakdown: close 58.09 fell back below the 8-day breakout base 68.70 — the flip entry signal is no longer valid (a de-arm, not a sell); Risk must clear before arming LEU: Fast breakdown: close 161.78 fell back below the 8-day breakout base 189.00 — the flip entry signal is no longer valid (a de-arm, not a sell).",
   "entry_grade": "core",
   "exit_by": "2029-07-01",
   "expression": "De-armed on a fast breakdown — the close fell back below the 8-day breakout base, so the flip entry signal is no longer valid (a signal-validity event, not a sell). It re-arms if price reclaims that base while the breakout is still live, or on a fresh breakout.",
@@ -10725,9 +11192,9 @@
    "turned": true
   },
   "missing": [
-   "Risk must clear before arming: Fast breakdown: close 10.50 fell back below the 8-day breakout base 12.89 — the flip entry signal is no longer valid (a de-arm, not a sell)",
-   "Risk must clear before arming: Fast breakdown: close 58.09 fell back below the 8-day breakout base 68.70 — the flip entry signal is no longer valid (a de-arm, not a sell)",
-   "Risk must clear before arming: Fast breakdown: close 161.78 fell back below the 8-day breakout base 189.00 — the flip entry signal is no longer valid (a de-arm, not a sell)"
+   "Risk must clear before arming SMR: Fast breakdown: close 10.50 fell back below the 8-day breakout base 12.89 — the flip entry signal is no longer valid (a de-arm, not a sell)",
+   "Risk must clear before arming OKLO: Fast breakdown: close 58.09 fell back below the 8-day breakout base 68.70 — the flip entry signal is no longer valid (a de-arm, not a sell)",
+   "Risk must clear before arming LEU: Fast breakdown: close 161.78 fell back below the 8-day breakout base 189.00 — the flip entry signal is no longer valid (a de-arm, not a sell)"
   ],
   "risk_signals": [
    {
@@ -10805,6 +11272,41 @@
       "source": "price"
      }
     ]
+   }
+  ],
+  "risk_withheld_members": [
+   {
+    "reasons": [
+     {
+      "effect": "de_armed",
+      "event_date": "2026-06-05",
+      "kind": "breakdown",
+      "label": "Fast breakdown: close 58.09 fell back below the 8-day breakout base 68.70 — the flip entry signal is no longer valid (a de-arm, not a sell)"
+     }
+    ],
+    "security_id": "2c1ea400-0000-0000-0000-0000000000a2"
+   },
+   {
+    "reasons": [
+     {
+      "effect": "de_armed",
+      "event_date": "2026-06-05",
+      "kind": "breakdown",
+      "label": "Fast breakdown: close 10.50 fell back below the 8-day breakout base 12.89 — the flip entry signal is no longer valid (a de-arm, not a sell)"
+     }
+    ],
+    "security_id": "2c1ea400-0000-0000-0000-0000000000a1"
+   },
+   {
+    "reasons": [
+     {
+      "effect": "de_armed",
+      "event_date": "2026-06-05",
+      "kind": "breakdown",
+      "label": "Fast breakdown: close 161.78 fell back below the 8-day breakout base 189.00 — the flip entry signal is no longer valid (a de-arm, not a sell)"
+     }
+    ],
+    "security_id": "2c1ea400-0000-0000-0000-0000000000a4"
    }
   ],
   "safe_sleeve": null,
@@ -11000,7 +11502,7 @@
   "confidence": null,
   "confirmation_grade": "core",
   "conviction_grade": "core",
-  "counter_case": "Active risk signals: Fast breakdown: close 10.50 fell back below the 8-day breakout base 12.89 — the flip entry signal is no longer valid (a de-arm, not a sell); Fast breakdown: close 58.09 fell back below the 8-day breakout base 68.70 — the flip entry signal is no longer valid (a de-arm, not a sell); Fast breakdown: close 23.56 fell back below the 8-day breakout base 29.70 — the flip entry signal is no longer valid (a de-arm, not a sell); Fast breakdown: close 161.78 fell back below the 8-day breakout base 189.00 — the flip entry signal is no longer valid (a de-arm, not a sell). Kill criteria: A reactor incident or major regulatory setback re-freezes public sentiment; AI / datacenter power demand stalls, removing the secular tailwind. Still missing: Risk must clear before arming: Fast breakdown: close 10.50 fell back below the 8-day breakout base 12.89 — the flip entry signal is no longer valid (a de-arm, not a sell); Risk must clear before arming: Fast breakdown: close 58.09 fell back below the 8-day breakout base 68.70 — the flip entry signal is no longer valid (a de-arm, not a sell); Risk must clear before arming: Fast breakdown: close 161.78 fell back below the 8-day breakout base 189.00 — the flip entry signal is no longer valid (a de-arm, not a sell).",
+  "counter_case": "Active risk signals: Fast breakdown: close 10.50 fell back below the 8-day breakout base 12.89 — the flip entry signal is no longer valid (a de-arm, not a sell); Fast breakdown: close 58.09 fell back below the 8-day breakout base 68.70 — the flip entry signal is no longer valid (a de-arm, not a sell); Fast breakdown: close 23.56 fell back below the 8-day breakout base 29.70 — the flip entry signal is no longer valid (a de-arm, not a sell); Fast breakdown: close 161.78 fell back below the 8-day breakout base 189.00 — the flip entry signal is no longer valid (a de-arm, not a sell). Kill criteria: A reactor incident or major regulatory setback re-freezes public sentiment; AI / datacenter power demand stalls, removing the secular tailwind. Still missing: Risk must clear before arming SMR: Fast breakdown: close 10.50 fell back below the 8-day breakout base 12.89 — the flip entry signal is no longer valid (a de-arm, not a sell); Risk must clear before arming OKLO: Fast breakdown: close 58.09 fell back below the 8-day breakout base 68.70 — the flip entry signal is no longer valid (a de-arm, not a sell); Risk must clear before arming LEU: Fast breakdown: close 161.78 fell back below the 8-day breakout base 189.00 — the flip entry signal is no longer valid (a de-arm, not a sell).",
   "entry_grade": "core",
   "exit_by": "2029-07-01",
   "expression": "De-armed on a fast breakdown — the close fell back below the 8-day breakout base, so the flip entry signal is no longer valid (a signal-validity event, not a sell). It re-arms if price reclaims that base while the breakout is still live, or on a fresh breakout.",
@@ -11015,9 +11517,9 @@
    "turned": true
   },
   "missing": [
-   "Risk must clear before arming: Fast breakdown: close 10.50 fell back below the 8-day breakout base 12.89 — the flip entry signal is no longer valid (a de-arm, not a sell)",
-   "Risk must clear before arming: Fast breakdown: close 58.09 fell back below the 8-day breakout base 68.70 — the flip entry signal is no longer valid (a de-arm, not a sell)",
-   "Risk must clear before arming: Fast breakdown: close 161.78 fell back below the 8-day breakout base 189.00 — the flip entry signal is no longer valid (a de-arm, not a sell)"
+   "Risk must clear before arming SMR: Fast breakdown: close 10.50 fell back below the 8-day breakout base 12.89 — the flip entry signal is no longer valid (a de-arm, not a sell)",
+   "Risk must clear before arming OKLO: Fast breakdown: close 58.09 fell back below the 8-day breakout base 68.70 — the flip entry signal is no longer valid (a de-arm, not a sell)",
+   "Risk must clear before arming LEU: Fast breakdown: close 161.78 fell back below the 8-day breakout base 189.00 — the flip entry signal is no longer valid (a de-arm, not a sell)"
   ],
   "risk_signals": [
    {
@@ -11095,6 +11597,41 @@
       "source": "price"
      }
     ]
+   }
+  ],
+  "risk_withheld_members": [
+   {
+    "reasons": [
+     {
+      "effect": "de_armed",
+      "event_date": "2026-06-05",
+      "kind": "breakdown",
+      "label": "Fast breakdown: close 58.09 fell back below the 8-day breakout base 68.70 — the flip entry signal is no longer valid (a de-arm, not a sell)"
+     }
+    ],
+    "security_id": "2c1ea400-0000-0000-0000-0000000000a2"
+   },
+   {
+    "reasons": [
+     {
+      "effect": "de_armed",
+      "event_date": "2026-06-05",
+      "kind": "breakdown",
+      "label": "Fast breakdown: close 10.50 fell back below the 8-day breakout base 12.89 — the flip entry signal is no longer valid (a de-arm, not a sell)"
+     }
+    ],
+    "security_id": "2c1ea400-0000-0000-0000-0000000000a1"
+   },
+   {
+    "reasons": [
+     {
+      "effect": "de_armed",
+      "event_date": "2026-06-05",
+      "kind": "breakdown",
+      "label": "Fast breakdown: close 161.78 fell back below the 8-day breakout base 189.00 — the flip entry signal is no longer valid (a de-arm, not a sell)"
+     }
+    ],
+    "security_id": "2c1ea400-0000-0000-0000-0000000000a4"
    }
   ],
   "safe_sleeve": null,
@@ -11290,7 +11827,7 @@
   "confidence": null,
   "confirmation_grade": "core",
   "conviction_grade": "core",
-  "counter_case": "Active risk signals: Fast breakdown: close 10.50 fell back below the 8-day breakout base 12.89 — the flip entry signal is no longer valid (a de-arm, not a sell); Fast breakdown: close 58.09 fell back below the 8-day breakout base 68.70 — the flip entry signal is no longer valid (a de-arm, not a sell); Fast breakdown: close 23.56 fell back below the 8-day breakout base 29.70 — the flip entry signal is no longer valid (a de-arm, not a sell); Fast breakdown: close 161.78 fell back below the 8-day breakout base 189.00 — the flip entry signal is no longer valid (a de-arm, not a sell). Kill criteria: A reactor incident or major regulatory setback re-freezes public sentiment; AI / datacenter power demand stalls, removing the secular tailwind. Still missing: Risk must clear before arming: Fast breakdown: close 10.50 fell back below the 8-day breakout base 12.89 — the flip entry signal is no longer valid (a de-arm, not a sell); Risk must clear before arming: Fast breakdown: close 58.09 fell back below the 8-day breakout base 68.70 — the flip entry signal is no longer valid (a de-arm, not a sell); Risk must clear before arming: Fast breakdown: close 161.78 fell back below the 8-day breakout base 189.00 — the flip entry signal is no longer valid (a de-arm, not a sell).",
+  "counter_case": "Active risk signals: Fast breakdown: close 10.50 fell back below the 8-day breakout base 12.89 — the flip entry signal is no longer valid (a de-arm, not a sell); Fast breakdown: close 58.09 fell back below the 8-day breakout base 68.70 — the flip entry signal is no longer valid (a de-arm, not a sell); Fast breakdown: close 23.56 fell back below the 8-day breakout base 29.70 — the flip entry signal is no longer valid (a de-arm, not a sell); Fast breakdown: close 161.78 fell back below the 8-day breakout base 189.00 — the flip entry signal is no longer valid (a de-arm, not a sell). Kill criteria: A reactor incident or major regulatory setback re-freezes public sentiment; AI / datacenter power demand stalls, removing the secular tailwind. Still missing: Risk must clear before arming SMR: Fast breakdown: close 10.50 fell back below the 8-day breakout base 12.89 — the flip entry signal is no longer valid (a de-arm, not a sell); Risk must clear before arming OKLO: Fast breakdown: close 58.09 fell back below the 8-day breakout base 68.70 — the flip entry signal is no longer valid (a de-arm, not a sell); Risk must clear before arming LEU: Fast breakdown: close 161.78 fell back below the 8-day breakout base 189.00 — the flip entry signal is no longer valid (a de-arm, not a sell).",
   "entry_grade": "core",
   "exit_by": "2029-07-01",
   "expression": "De-armed on a fast breakdown — the close fell back below the 8-day breakout base, so the flip entry signal is no longer valid (a signal-validity event, not a sell). It re-arms if price reclaims that base while the breakout is still live, or on a fresh breakout.",
@@ -11305,9 +11842,9 @@
    "turned": true
   },
   "missing": [
-   "Risk must clear before arming: Fast breakdown: close 10.50 fell back below the 8-day breakout base 12.89 — the flip entry signal is no longer valid (a de-arm, not a sell)",
-   "Risk must clear before arming: Fast breakdown: close 58.09 fell back below the 8-day breakout base 68.70 — the flip entry signal is no longer valid (a de-arm, not a sell)",
-   "Risk must clear before arming: Fast breakdown: close 161.78 fell back below the 8-day breakout base 189.00 — the flip entry signal is no longer valid (a de-arm, not a sell)"
+   "Risk must clear before arming SMR: Fast breakdown: close 10.50 fell back below the 8-day breakout base 12.89 — the flip entry signal is no longer valid (a de-arm, not a sell)",
+   "Risk must clear before arming OKLO: Fast breakdown: close 58.09 fell back below the 8-day breakout base 68.70 — the flip entry signal is no longer valid (a de-arm, not a sell)",
+   "Risk must clear before arming LEU: Fast breakdown: close 161.78 fell back below the 8-day breakout base 189.00 — the flip entry signal is no longer valid (a de-arm, not a sell)"
   ],
   "risk_signals": [
    {
@@ -11385,6 +11922,41 @@
       "source": "price"
      }
     ]
+   }
+  ],
+  "risk_withheld_members": [
+   {
+    "reasons": [
+     {
+      "effect": "de_armed",
+      "event_date": "2026-06-05",
+      "kind": "breakdown",
+      "label": "Fast breakdown: close 58.09 fell back below the 8-day breakout base 68.70 — the flip entry signal is no longer valid (a de-arm, not a sell)"
+     }
+    ],
+    "security_id": "2c1ea400-0000-0000-0000-0000000000a2"
+   },
+   {
+    "reasons": [
+     {
+      "effect": "de_armed",
+      "event_date": "2026-06-05",
+      "kind": "breakdown",
+      "label": "Fast breakdown: close 10.50 fell back below the 8-day breakout base 12.89 — the flip entry signal is no longer valid (a de-arm, not a sell)"
+     }
+    ],
+    "security_id": "2c1ea400-0000-0000-0000-0000000000a1"
+   },
+   {
+    "reasons": [
+     {
+      "effect": "de_armed",
+      "event_date": "2026-06-05",
+      "kind": "breakdown",
+      "label": "Fast breakdown: close 161.78 fell back below the 8-day breakout base 189.00 — the flip entry signal is no longer valid (a de-arm, not a sell)"
+     }
+    ],
+    "security_id": "2c1ea400-0000-0000-0000-0000000000a4"
    }
   ],
   "safe_sleeve": null,
@@ -11598,6 +12170,7 @@
    "Volume-confirmed breakout (the confirmation key)"
   ],
   "risk_signals": [],
+  "risk_withheld_members": [],
   "safe_sleeve": null,
   "state": "warming",
   "thesis_id": "2c1ea400-0000-0000-0000-000000000001",
@@ -11648,6 +12221,7 @@
    "Volume-confirmed breakout (the confirmation key)"
   ],
   "risk_signals": [],
+  "risk_withheld_members": [],
   "safe_sleeve": null,
   "state": "warming",
   "thesis_id": "2c1ea400-0000-0000-0000-000000000001",
@@ -11698,6 +12272,7 @@
    "Volume-confirmed breakout (the confirmation key)"
   ],
   "risk_signals": [],
+  "risk_withheld_members": [],
   "safe_sleeve": null,
   "state": "warming",
   "thesis_id": "2c1ea400-0000-0000-0000-000000000001",
@@ -11748,6 +12323,7 @@
    "Volume-confirmed breakout (the confirmation key)"
   ],
   "risk_signals": [],
+  "risk_withheld_members": [],
   "safe_sleeve": null,
   "state": "warming",
   "thesis_id": "2c1ea400-0000-0000-0000-000000000001",
@@ -11798,6 +12374,7 @@
    "Volume-confirmed breakout (the confirmation key)"
   ],
   "risk_signals": [],
+  "risk_withheld_members": [],
   "safe_sleeve": null,
   "state": "warming",
   "thesis_id": "2c1ea400-0000-0000-0000-000000000001",
@@ -11848,6 +12425,7 @@
    "Volume-confirmed breakout (the confirmation key)"
   ],
   "risk_signals": [],
+  "risk_withheld_members": [],
   "safe_sleeve": null,
   "state": "warming",
   "thesis_id": "2c1ea400-0000-0000-0000-000000000001",
@@ -11898,6 +12476,7 @@
    "Volume-confirmed breakout (the confirmation key)"
   ],
   "risk_signals": [],
+  "risk_withheld_members": [],
   "safe_sleeve": null,
   "state": "warming",
   "thesis_id": "2c1ea400-0000-0000-0000-000000000001",
@@ -11948,6 +12527,7 @@
    "Volume-confirmed breakout (the confirmation key)"
   ],
   "risk_signals": [],
+  "risk_withheld_members": [],
   "safe_sleeve": null,
   "state": "warming",
   "thesis_id": "2c1ea400-0000-0000-0000-000000000001",
@@ -11998,6 +12578,7 @@
    "Volume-confirmed breakout (the confirmation key)"
   ],
   "risk_signals": [],
+  "risk_withheld_members": [],
   "safe_sleeve": null,
   "state": "warming",
   "thesis_id": "2c1ea400-0000-0000-0000-000000000001",
@@ -12048,6 +12629,7 @@
    "Volume-confirmed breakout (the confirmation key)"
   ],
   "risk_signals": [],
+  "risk_withheld_members": [],
   "safe_sleeve": null,
   "state": "warming",
   "thesis_id": "2c1ea400-0000-0000-0000-000000000001",
@@ -12098,6 +12680,7 @@
    "Volume-confirmed breakout (the confirmation key)"
   ],
   "risk_signals": [],
+  "risk_withheld_members": [],
   "safe_sleeve": null,
   "state": "warming",
   "thesis_id": "2c1ea400-0000-0000-0000-000000000001",
@@ -12148,6 +12731,7 @@
    "Volume-confirmed breakout (the confirmation key)"
   ],
   "risk_signals": [],
+  "risk_withheld_members": [],
   "safe_sleeve": null,
   "state": "warming",
   "thesis_id": "2c1ea400-0000-0000-0000-000000000001",
@@ -12219,6 +12803,7 @@
     ]
    }
   ],
+  "risk_withheld_members": [],
   "safe_sleeve": null,
   "state": "incubating",
   "thesis_id": "c0ffee00-0000-0000-0000-000000000002",
@@ -12274,6 +12859,7 @@
     ]
    }
   ],
+  "risk_withheld_members": [],
   "safe_sleeve": null,
   "state": "incubating",
   "thesis_id": "c0ffee00-0000-0000-0000-000000000002",
@@ -12329,6 +12915,7 @@
     ]
    }
   ],
+  "risk_withheld_members": [],
   "safe_sleeve": null,
   "state": "incubating",
   "thesis_id": "c0ffee00-0000-0000-0000-000000000002",
@@ -12384,6 +12971,7 @@
     ]
    }
   ],
+  "risk_withheld_members": [],
   "safe_sleeve": null,
   "state": "incubating",
   "thesis_id": "c0ffee00-0000-0000-0000-000000000002",
@@ -12439,6 +13027,7 @@
     ]
    }
   ],
+  "risk_withheld_members": [],
   "safe_sleeve": null,
   "state": "incubating",
   "thesis_id": "c0ffee00-0000-0000-0000-000000000002",
@@ -12494,6 +13083,7 @@
     ]
    }
   ],
+  "risk_withheld_members": [],
   "safe_sleeve": null,
   "state": "incubating",
   "thesis_id": "c0ffee00-0000-0000-0000-000000000002",
@@ -12549,6 +13139,7 @@
     ]
    }
   ],
+  "risk_withheld_members": [],
   "safe_sleeve": null,
   "state": "incubating",
   "thesis_id": "c0ffee00-0000-0000-0000-000000000002",
@@ -12604,6 +13195,7 @@
     ]
    }
   ],
+  "risk_withheld_members": [],
   "safe_sleeve": null,
   "state": "incubating",
   "thesis_id": "c0ffee00-0000-0000-0000-000000000002",
@@ -12659,6 +13251,7 @@
     ]
    }
   ],
+  "risk_withheld_members": [],
   "safe_sleeve": null,
   "state": "incubating",
   "thesis_id": "c0ffee00-0000-0000-0000-000000000002",
@@ -12714,6 +13307,7 @@
     ]
    }
   ],
+  "risk_withheld_members": [],
   "safe_sleeve": null,
   "state": "incubating",
   "thesis_id": "c0ffee00-0000-0000-0000-000000000002",
@@ -12769,6 +13363,7 @@
     ]
    }
   ],
+  "risk_withheld_members": [],
   "safe_sleeve": null,
   "state": "incubating",
   "thesis_id": "c0ffee00-0000-0000-0000-000000000002",
@@ -12824,6 +13419,7 @@
     ]
    }
   ],
+  "risk_withheld_members": [],
   "safe_sleeve": null,
   "state": "incubating",
   "thesis_id": "c0ffee00-0000-0000-0000-000000000002",
@@ -12859,6 +13455,7 @@
    "Volume-confirmed breakout (the confirmation key)"
   ],
   "risk_signals": [],
+  "risk_withheld_members": [],
   "safe_sleeve": null,
   "state": "incubating",
   "thesis_id": "c0ffee00-0000-0000-0000-000000000002",
@@ -12894,6 +13491,7 @@
    "Volume-confirmed breakout (the confirmation key)"
   ],
   "risk_signals": [],
+  "risk_withheld_members": [],
   "safe_sleeve": null,
   "state": "incubating",
   "thesis_id": "c0ffee00-0000-0000-0000-000000000002",
@@ -12929,6 +13527,7 @@
    "Volume-confirmed breakout (the confirmation key)"
   ],
   "risk_signals": [],
+  "risk_withheld_members": [],
   "safe_sleeve": null,
   "state": "incubating",
   "thesis_id": "c0ffee00-0000-0000-0000-000000000002",
@@ -12964,6 +13563,7 @@
    "Volume-confirmed breakout (the confirmation key)"
   ],
   "risk_signals": [],
+  "risk_withheld_members": [],
   "safe_sleeve": null,
   "state": "incubating",
   "thesis_id": "c0ffee00-0000-0000-0000-000000000002",
@@ -12999,6 +13599,7 @@
    "Volume-confirmed breakout (the confirmation key)"
   ],
   "risk_signals": [],
+  "risk_withheld_members": [],
   "safe_sleeve": null,
   "state": "incubating",
   "thesis_id": "c0ffee00-0000-0000-0000-000000000002",
@@ -13034,6 +13635,7 @@
    "Volume-confirmed breakout (the confirmation key)"
   ],
   "risk_signals": [],
+  "risk_withheld_members": [],
   "safe_sleeve": null,
   "state": "incubating",
   "thesis_id": "c0ffee00-0000-0000-0000-000000000002",
@@ -13069,6 +13671,7 @@
    "Volume-confirmed breakout (the confirmation key)"
   ],
   "risk_signals": [],
+  "risk_withheld_members": [],
   "safe_sleeve": null,
   "state": "incubating",
   "thesis_id": "c0ffee00-0000-0000-0000-000000000002",
@@ -13104,6 +13707,7 @@
    "Volume-confirmed breakout (the confirmation key)"
   ],
   "risk_signals": [],
+  "risk_withheld_members": [],
   "safe_sleeve": null,
   "state": "incubating",
   "thesis_id": "c0ffee00-0000-0000-0000-000000000002",
@@ -13139,6 +13743,7 @@
    "Volume-confirmed breakout (the confirmation key)"
   ],
   "risk_signals": [],
+  "risk_withheld_members": [],
   "safe_sleeve": null,
   "state": "incubating",
   "thesis_id": "c0ffee00-0000-0000-0000-000000000002",
@@ -13174,6 +13779,7 @@
    "Volume-confirmed breakout (the confirmation key)"
   ],
   "risk_signals": [],
+  "risk_withheld_members": [],
   "safe_sleeve": null,
   "state": "incubating",
   "thesis_id": "c0ffee00-0000-0000-0000-000000000002",
@@ -13209,6 +13815,7 @@
    "Volume-confirmed breakout (the confirmation key)"
   ],
   "risk_signals": [],
+  "risk_withheld_members": [],
   "safe_sleeve": null,
   "state": "incubating",
   "thesis_id": "c0ffee00-0000-0000-0000-000000000002",
@@ -13244,6 +13851,7 @@
    "Volume-confirmed breakout (the confirmation key)"
   ],
   "risk_signals": [],
+  "risk_withheld_members": [],
   "safe_sleeve": null,
   "state": "incubating",
   "thesis_id": "c0ffee00-0000-0000-0000-000000000002",
@@ -13279,6 +13887,7 @@
    "Volume-confirmed breakout (the confirmation key)"
   ],
   "risk_signals": [],
+  "risk_withheld_members": [],
   "safe_sleeve": null,
   "state": "incubating",
   "thesis_id": "c0ffee00-0000-0000-0000-000000000002",
@@ -13314,6 +13923,7 @@
    "Volume-confirmed breakout (the confirmation key)"
   ],
   "risk_signals": [],
+  "risk_withheld_members": [],
   "safe_sleeve": null,
   "state": "incubating",
   "thesis_id": "c0ffee00-0000-0000-0000-000000000002",
@@ -13349,6 +13959,7 @@
    "Volume-confirmed breakout (the confirmation key)"
   ],
   "risk_signals": [],
+  "risk_withheld_members": [],
   "safe_sleeve": null,
   "state": "incubating",
   "thesis_id": "c0ffee00-0000-0000-0000-000000000002",
@@ -13384,6 +13995,7 @@
    "Volume-confirmed breakout (the confirmation key)"
   ],
   "risk_signals": [],
+  "risk_withheld_members": [],
   "safe_sleeve": null,
   "state": "incubating",
   "thesis_id": "c0ffee00-0000-0000-0000-000000000002",
@@ -13419,6 +14031,7 @@
    "Volume-confirmed breakout (the confirmation key)"
   ],
   "risk_signals": [],
+  "risk_withheld_members": [],
   "safe_sleeve": null,
   "state": "incubating",
   "thesis_id": "c0ffee00-0000-0000-0000-000000000002",
@@ -13454,6 +14067,7 @@
    "Volume-confirmed breakout (the confirmation key)"
   ],
   "risk_signals": [],
+  "risk_withheld_members": [],
   "safe_sleeve": null,
   "state": "incubating",
   "thesis_id": "c0ffee00-0000-0000-0000-000000000002",
@@ -13489,6 +14103,7 @@
    "Volume-confirmed breakout (the confirmation key)"
   ],
   "risk_signals": [],
+  "risk_withheld_members": [],
   "safe_sleeve": null,
   "state": "incubating",
   "thesis_id": "c0ffee00-0000-0000-0000-000000000002",
@@ -13524,6 +14139,7 @@
    "Volume-confirmed breakout (the confirmation key)"
   ],
   "risk_signals": [],
+  "risk_withheld_members": [],
   "safe_sleeve": null,
   "state": "incubating",
   "thesis_id": "c0ffee00-0000-0000-0000-000000000002",
@@ -13559,6 +14175,7 @@
    "Volume-confirmed breakout (the confirmation key)"
   ],
   "risk_signals": [],
+  "risk_withheld_members": [],
   "safe_sleeve": null,
   "state": "incubating",
   "thesis_id": "c0ffee00-0000-0000-0000-000000000002",
@@ -13594,6 +14211,7 @@
    "Volume-confirmed breakout (the confirmation key)"
   ],
   "risk_signals": [],
+  "risk_withheld_members": [],
   "safe_sleeve": null,
   "state": "incubating",
   "thesis_id": "c0ffee00-0000-0000-0000-000000000002",
@@ -13629,6 +14247,7 @@
    "Volume-confirmed breakout (the confirmation key)"
   ],
   "risk_signals": [],
+  "risk_withheld_members": [],
   "safe_sleeve": null,
   "state": "incubating",
   "thesis_id": "c0ffee00-0000-0000-0000-000000000002",
@@ -13664,6 +14283,7 @@
    "Volume-confirmed breakout (the confirmation key)"
   ],
   "risk_signals": [],
+  "risk_withheld_members": [],
   "safe_sleeve": null,
   "state": "incubating",
   "thesis_id": "c0ffee00-0000-0000-0000-000000000002",
@@ -13699,6 +14319,7 @@
    "Volume-confirmed breakout (the confirmation key)"
   ],
   "risk_signals": [],
+  "risk_withheld_members": [],
   "safe_sleeve": null,
   "state": "incubating",
   "thesis_id": "c0ffee00-0000-0000-0000-000000000002",
@@ -13734,6 +14355,7 @@
    "Volume-confirmed breakout (the confirmation key)"
   ],
   "risk_signals": [],
+  "risk_withheld_members": [],
   "safe_sleeve": null,
   "state": "incubating",
   "thesis_id": "c0ffee00-0000-0000-0000-000000000002",
@@ -13769,6 +14391,7 @@
    "Volume-confirmed breakout (the confirmation key)"
   ],
   "risk_signals": [],
+  "risk_withheld_members": [],
   "safe_sleeve": null,
   "state": "incubating",
   "thesis_id": "c0ffee00-0000-0000-0000-000000000002",
@@ -13804,6 +14427,7 @@
    "Volume-confirmed breakout (the confirmation key)"
   ],
   "risk_signals": [],
+  "risk_withheld_members": [],
   "safe_sleeve": null,
   "state": "incubating",
   "thesis_id": "c0ffee00-0000-0000-0000-000000000002",

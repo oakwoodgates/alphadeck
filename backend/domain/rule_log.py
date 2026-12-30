@@ -399,6 +399,17 @@ RULE_LOG: tuple[RuleEntry, ...] = (
             "Bars already stored are left as they are."
         ),
     ),
+    RuleEntry(
+        id="2026-12-risk-withheld-members",
+        date=date(2026, 12, 29),
+        label="a card names the companies a risk keeps from arming",
+        description=(
+            "A company with both keys that a risk blocked or de-armed is now listed on the card with its reason; "
+            "it used to be on no list. The missing lines name such a risk only when no company on the card can "
+            "arm, and then say which company it is on. No state, verdict, grade, date, armed company or watch "
+            "list changes."
+        ),
+    ),
 )
 
 

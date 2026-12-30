@@ -74,6 +74,7 @@ interface Props {
  *  has a live conviction the member lists don't carry; a Quiet one truly has nothing at this as-of). */
 const STATE_LINE: Partial<Record<BucketKey, string>> = {
   warming: "Conviction fired — awaiting market confirmation.",
+  risk_withheld: "Both keys in — a risk keeps it from arming.",
   watch: "Moving, no conviction yet — confirmation only.",
   quiet: "No live signals at this as-of.",
   // the two silent links — the operator's own placement; the name is on the card but not in the call

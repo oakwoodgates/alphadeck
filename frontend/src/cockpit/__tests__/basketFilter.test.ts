@@ -43,7 +43,7 @@ describe("basketFilter — pure view filter helpers", () => {
   });
 
   it("classifies actionable vs quiet/silent buckets", () => {
-    for (const b of ["managing", "armed", "lapsing", "theme_armed", "warming", "watch"] as const) {
+    for (const b of ["managing", "armed", "lapsing", "theme_armed", "warming", "risk_withheld", "watch"] as const) {
       expect(isActionableBucket(b)).toBe(true);
     }
     for (const b of ["quiet", "context", "etfs", "bench"] as const) {
