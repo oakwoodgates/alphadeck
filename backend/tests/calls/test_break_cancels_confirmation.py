@@ -178,13 +178,31 @@ def _card(events, cfg: CallConfig = _CFG, position: Position | None = None) -> C
     return assemble_call(make_thesis(position=position), events, ASOF, cfg)
 
 
-def test_a_newer_core_confirmation_leaves_the_call_as_it_was():
-    events = [_buy(40), _year_high(30), _aged(breakout_event(CORE), 2)]
-    card = _card([*events, _break(20, CORE)])
-    clear = _card(events)
+def test_a_newer_core_confirmation_arms_core_on_its_own_window_and_triggers():
+    """The grade does not change, but the member still reads nothing off the cancelled breakout: its
+    window would otherwise promise nights on which the member is withheld."""
+    old, new, buy = _year_high(20), _aged(breakout_event(CORE), 2), _buy(30)
+    card = _card([buy, old, new, _break(10, CORE)])
     assert card.verdict is Verdict.CORE_ENTRY and _armed(card) == [CORE]
-    assert (card.arm_until, card.exit_by) == (clear.arm_until, clear.exit_by)
-    assert card.armed_members[0].triggers == clear.armed_members[0].triggers
+    member = card.armed_members[0]
+    assert card.arm_until == member.arm_until == ASOF + timedelta(days=8)  # not the old one's 25
+    assert [t.event_date for t in member.triggers] == [buy.asof, new.asof]
+    assert card.confidence == member.confidence
+    assert member.exit_by == _card([buy, new]).exit_by
+    # the full evidence stays on the card
+    assert {t.event_date for t in card.triggers_fired} == {buy.asof, old.asof, new.asof}
+    # and once the newer breakout's window is over, the member is withheld
+    later = assemble_call(
+        make_thesis(), [buy, old, new, _break(10, CORE)], ASOF + timedelta(days=8), _CFG
+    )
+    assert later.armed_members == [] and _withheld(later) == ["Structural break"]
+
+
+def test_a_blocked_member_is_also_read_off_what_stands():
+    events = [_buy(30), _year_high(20), _aged(breakout_event(CORE), 2), _break(10, CORE)]
+    card = _card([*events, dilution_event()])
+    assert card.armed_members == [] and card.arm_until == ASOF + timedelta(days=8)
+    assert [r.effect for m in card.risk_withheld_members for r in m.reasons] == ["blocked"]
 
 
 def test_a_newer_momentum_confirmation_arms_at_its_own_grade():
@@ -258,13 +276,14 @@ def test_a_computed_conviction_left_with_a_momentum_confirmation_is_withheld_not
 
 def test_a_break_moves_only_the_member_whose_confirmation_it_cancels():
     """Over many made-up baskets, against the same basket with no breakdown at all: a member no break
-    cancels keeps its row, and a member a break does cancel is withheld or armed lower, never dropped.
+    cancels keeps its row, and one a break does cancel is read off what stands or withheld, never dropped.
     """
     rng = random.Random(7)
     ids = [uuid.UUID(int=0xA000 + i) for i in range(3)]
     thesis = make_thesis(
         basket=[BasketMember(ticker=f"QZ{i}", role="", security_id=s) for i, s in enumerate(ids)]
     )
+    reads = {"arm_until", "entry_window_closing", "confirmation_grade", "triggers"}
     seen = {"same": 0, "lower": 0, "withheld": 0}
     for _ in range(1500):
         entries, breaks = [], []
@@ -298,8 +317,12 @@ def test_a_break_moves_only_the_member_whose_confirmation_it_cancels():
                 assert len(cancelled) == len(confirmed) or was.entry_grade is CORE
                 seen["withheld"] += 1
             elif armed[sid].entry_grade is was.entry_grade:
-                # setup strength still takes every risk on the name, cancelled or not
-                assert armed[sid].model_copy(update={"confidence": was.confidence}) == was
+                # what a cancelled confirmation may move; setup strength also takes every risk on the name
+                moved = {"confidence"} | (reads if cancelled else set())
+                now = armed[sid].model_dump(exclude=moved)
+                assert now == was.model_dump(exclude=moved)
+                gone = {(e.asof, e.label) for e in cancelled}
+                assert not gone & {(t.event_date, t.label) for t in armed[sid].triggers}
                 assert len(cancelled) < len(confirmed)
                 seen["same"] += 1
             else:

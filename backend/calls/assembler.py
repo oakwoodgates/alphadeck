@@ -121,17 +121,16 @@ def assemble_call(
     # computed screen without a core confirmation must not arm under either arming mode.
     arming_pool = {s for s in pool if _key1_requirement_met(s, live_entry, cfg)}
     # Grade-aware de-arm (``_standing_triggers``): a member with nothing left to arm on is withheld by
-    # the breaks that cancelled it. One that still arms, at a lower grade, is read off what stands
-    # (``call_entry``); ``live_entry`` stays the full evidence, for the state and ``triggers_fired``.
+    # the breaks that cancelled it. One with something left is read off what stands (``call_entry``):
+    # its grades, clocks, setup strength and triggers. ``live_entry`` stays the full evidence, for the
+    # state and ``triggers_fired``.
     dearmed_by: dict[UUID, list[SignalEvent]] = {}
     call_entry = live_entry
     for sec in arming_pool:
         standing, breaks = _standing_triggers(sec, live_entry, dearm_risks, cfg)
         if not standing:
             dearmed_by[sec] = breaks
-        elif sec not in blocked_secs and (
-            _entry_grade(sec, standing, cfg) is not _entry_grade(sec, live_entry, cfg)
-        ):
+        elif breaks:
             call_entry = [e for e in call_entry if e.security_id != sec or e in standing]
     withheld_secs = blocked_secs | dearmed_by.keys()
     ranked_actionable = rank_members(arming_pool - withheld_secs, call_entry, asof, cfg)

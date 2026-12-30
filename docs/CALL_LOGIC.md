@@ -113,14 +113,15 @@ whose score clears `risk_block_severity` and whose `dearm_grade` equals the memb
 live confirmation dated before it, whatever date the conviction carries (`_standing_triggers`; rule
 `2026-12-break-cancels-its-confirmation`). With none left the member does not arm, or de-arms, and the card
 lists it as risk-withheld. With a newer one left the entry grade is read again from what stands, a break of that
-grade is tested the same way, and the member arms at that grade: a core conviction on a 52-week breakout the
-200-day break cancelled, then a momentum-only breakout, is a starter. The cancelled breakout stays in
-`triggers_fired`. So a filing's date never outruns a break, and a breakout made after the 200-day cross, or on
-the break's own bar, stands. A fast breakdown never shakes a core entry: a core filing that raises the entry
-grade to core arms a volume-backed breakout that is back under its 8-day base. A core break is dated at its
-cross bar, a fast break at the latest bar. `breakdown_dearm_enabled` says whether; the dormant
-`breakdown_dearm_scope` says which. The de-arm expression is one of three recorded strings picked by the grades that de-armed
-(`_DEARM_FLIP`, `_DEARM_CORE`, `_DEARM_MIXED`); it quotes two dials that
+grade is tested the same way, and the member's grades, `arm_until`, setup strength and triggers come from what
+stands: a core conviction on a 52-week breakout the 200-day break cancelled, then a momentum-only breakout, is a
+starter. The cancelled breakout stays in the card's `triggers_fired`. So a filing's date never outruns a break,
+and a breakout made after the 200-day cross, or on the break's own bar, stands. A fast breakdown never
+shakes a core entry: a core filing that raises the entry grade to core arms a volume-backed breakout that is
+back under its 8-day base. A core break is dated at its cross bar, a fast break at the latest bar.
+`breakdown_dearm_enabled` says whether; the dormant
+`breakdown_dearm_scope` says which. The de-arm expression is one of three recorded strings picked by the grades
+that de-armed (`_DEARM_FLIP`, `_DEARM_CORE`, `_DEARM_MIXED`); it quotes two dials that
 `tests/calls/test_expression_boundary.py` pins. Its re-arm routes are not the only ones: a flip member also
 re-arms when the broken breakout ages out while another confirmation stays live.
 
