@@ -49,7 +49,7 @@ How one card's call is assembled from signals, end to end, on every read and eve
   - `D_COLOC` Conviction and Confirmation Co-Located?: A member enters the arming pool only when a live Key 1 and a live Key 2 sit ...
   - `WATCH` Warming Input; Watch Tier if Key 2 Only: A member with a confirmation and no conviction joins the watch tier, sorted core first: its grades and ...
   - `D_VETO` A Severe Risk on This Member?: A grade-blind risk scoring 0.7 or more on a pool member withholds that member, at any grade.
-  - `WITHHELD` Keys In, Entry Withheld: The member is in neither tier; its triggers and the risk still show in `triggers_fired` and `risk_signals`.
+  - `WITHHELD` Keys In, Entry Withheld: The member is in neither tier.
   - `D_DEARM` A Breakdown Matching the Entry Grade?: A breakdown de-arms a pool member only when it clears `risk_block_severity`, its `dearm_grade` equals the member's entry grade ...
   - `DEARMED` Signal No Longer Valid: The member leaves the arming pool.
   - `RANK` Rank the Menu, Pick the Headline: The actionable members sorted best first by the tuple (fresh, entry grade, own conviction, runway, conviction score, id) ...
@@ -61,7 +61,7 @@ How one card's call is assembled from signals, end to end, on every read and eve
   - `CLOCKS` exit_by and arm_until: `exit_by` (the hold clock, a signal-validity horizon, never a sell date) is the latest window end over the ...
   - `VERDICT` Readiness from Grade and Horizon: Holdable: some live conviction in scope has a window of at least `conviction_hold_threshold_days` (90).
   - `CONF` confidence: Computed only when the card is Armed, over the headline member's live entry triggers and risks; `None` otherwise.
-  - `MISSING_CC` missing[] and the Counter-Case: `missing[]`: the absent key ("Conviction trigger", "Volume-confirmed breakout"), a "Risk must clear before arming" line per withholding or ...
+  - `MISSING_CC` missing[] and the Counter-Case: `missing[]`: the absent key ("Conviction trigger", "Volume-confirmed breakout"), a "Risk must clear before arming &lt;TICKER>" line per withholding ...
   - `EXPR` The Expression and Key Details: One recorded sentence picked by state, conviction grade, holdability, momentum-only, withheld and de-armed: why the setup is fast ...
 - **6. The Returned CallCard and the Advisory Gate** (domain/call.py::CallCard · app/routers/theses.py::post_decision · scoreboard/decisions.py)
   - `CALLCARD` The CallCard: The card: state, verdict, the three grades, `armed_security_id` (only when Armed), expression, `exit_by`, `arm_until`, `catalyst_surface`, `confidence`, the two ...
@@ -78,7 +78,7 @@ How one card's call is assembled from signals, end to end, on every read and eve
 | Laggard | A fired `technical_breakout` elsewhere; last price on the session most members share; 30-bar return < median - 0.15; close >= 200-day average | flip `laggard`, 15 days from the leader's bar | `LAG` |
 | Live filter | `next_scheduled_day(asof) <= fire date + alpha_liveness_days` | Kept, else dropped | `D_LIVE` |
 | Co-location | Live Key 1 and live Key 2 on the same security | Arming pool; else one key only | `D_COLOC` |
-| Risk veto | No `dearm_grade`, score >= 0.7, on a pool member | Member withheld; `missing[]` line | `D_VETO` |
+| Risk veto | No `dearm_grade`, score >= 0.7, on a pool member | Member withheld and listed in `risk_withheld_members`; a `missing[]` line when no member can arm | `D_VETO` |
 | De-arm | Score >= 0.7, `dearm_grade` == entry grade, fired after the arm date | Member de-armed; de-arm expression | `D_DEARM` |
 | Ranking | (fresh, entry grade, own, runway, conviction score, id) | Ordered menu; headline first | `RANK` |
 | State | Open position; a member actionable; >= 1 live entry trigger | Managing, Armed, Warming, else Incubating | `D_STATE` |
@@ -151,7 +151,7 @@ How one card's call is assembled from signals, end to end, on every read and eve
 
 - The card-level grades, `exit_by` and `arm_until` are scoped to the top-ranked actionable member even when the card is Managing, while `armed_security_id` is set only when Armed; with no member actionable they span the whole basket.
 - The counter-case and `risk_signals` list every active risk on the card, while setup strength counts only the headline member's.
-- A member withheld or de-armed is in neither `armed_members` nor `watch_members`; it shows only through `triggers_fired`, `risk_signals` and `missing[]`.
+- A member withheld or de-armed is in neither `armed_members` nor `watch_members`; it is listed in `risk_withheld_members` with its reasons. A held member leads `armed_members` and is not repeated there, and a card recorded before the field existed reads an empty list.
 - `dilution_clock` and `share_creep` share kind `dilution_risk`, so a card carrying both takes one setup-strength haircut for them.
 - The dilution veto reads `fact_dilution`, which only the demo seed writes; on real data the risks that can withhold are the 8-K items 4.02 and 1.03.
 - `missing[]` names the absent second key "Volume-confirmed breakout" even though a laggard or a momentum-only breakout also turns it.

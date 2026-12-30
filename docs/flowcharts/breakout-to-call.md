@@ -49,7 +49,7 @@ How a volume breakout on one basket member becomes (or does not become) an Armed
   - `D_COLOC` Conviction and Confirmation Co-Located?: A member can arm only when a live Key 1 and a live Key 2 sit on the ...
   - `WATCH` Warming Input; Watch Tier if Key 2 Only: A member with a breakout and no conviction joins the watch tier: its grades and clocks, no verdict ...
   - `D_VETO` A Severe Risk on This Member?: A grade-blind risk at or above `risk_block_severity` on the member withholds it, at any grade.
-  - `WITHHELD` Keys In, Entry Withheld: The member is left out of `armed_members` and out of the watch tier.
+  - `WITHHELD` Keys In, Entry Withheld: The member is left out of `armed_members` and out of the watch tier, and is listed in `risk_withheld_members` ...
   - `D_DEARM` A Breakdown Matching the Entry Grade?: A breakdown de-arms a member only when its `dearm_grade` equals the member's entry grade (the weaker of its ...
   - `DEARMED` Signal No Longer Valid: The member leaves the armed menu.
   - `MEMBER_ARM` Member Call: Grades, Verdict, Clocks: Conviction grade and confirmation grade are each the highest live trigger of that key; the entry grade is ...
@@ -73,7 +73,7 @@ How a volume breakout on one basket member becomes (or does not become) an Armed
 | Laggard | A fired `technical_breakout` on another member; last price on the session most members share; 30-bar return < median - 0.15; close >= 200-day SMA | flip `laggard`, 15 days from the leader's breakout | `LAG` |
 | Live filter | `next_scheduled_day(asof) <= fire date + alpha_liveness_days` | Kept in `live_entry`, else dropped | `D_LIVE` |
 | Co-location | Live conviction and live confirmation on the same security | Member in the arming pool; else one key only | `D_COLOC` |
-| Risk veto | Grade-blind risk on the member with score >= 0.7 | Member withheld; `missing[]` line | `D_VETO` |
+| Risk veto | Grade-blind risk on the member with score >= 0.7 | Member withheld and listed in `risk_withheld_members`; a `missing[]` line when no member can arm | `D_VETO` |
 | De-arm | Breakdown score >= 0.7, `dearm_grade` == member entry grade, fired after the arm date | Member de-armed; de-arm expression | `D_DEARM` |
 | Verdict | Entry grade and whether any conviction window >= 90 days | `flip_only`, `starter_entry` or `core_entry` | `MEMBER_ARM` |
 | Setup strength caps | One trigger kind; entry grade flip | Capped at 0.80; capped at 0.55; minus 0.10 x each risk kind's top score | `MEMBER_ARM` |
@@ -167,7 +167,7 @@ How a volume breakout on one basket member becomes (or does not become) an Armed
 - A breakout stays Key 2 for its whole window even after price falls back under its base; only a flip entry is de-armed for that (`breakdown_flip`). A core entry rides through it until the 200-day break.
 - On a volume-backed breakout the volume leg of the score is always full (`vol_ratio / 1.5` capped at 1, and volume-backed means `vol_ratio >= 1.5`), so volume above the gate adds nothing to the score.
 - The laggard treats any `technical_breakout`, the 52-week one included, as the leader, and anchors on the freshest leader date across the basket; once that breakout is older than 15 days no laggard is named.
-- A member with both keys that a risk withholds or a breakdown de-arms is in neither `armed_members` nor `watch_members`; it is visible only through `triggers_fired`, `risk_signals` and `missing[]`.
+- A member with both keys that a risk withholds or a breakdown de-arms is in neither `armed_members` nor `watch_members`; it is listed in `risk_withheld_members` with its reasons, and its triggers and risks stay in `triggers_fired` and `risk_signals`.
 - The dilution veto reads `fact_dilution`, which only the demo seed writes; no nightly leg parses converts, so on prod the veto that can fire is the 8-K item 4.02 or 1.03 one.
 - A card leaving Armed (a lapse, a withhold, a de-arm of its last armed name) is never pushed; it reaches the user as a line in the quiet digest.
 - Windows count calendar days, so the sessions an 8-day breakout's 10-day window gives depend on the fire weekday; the session-count dials that would change that are dormant.
