@@ -1,8 +1,8 @@
 ---
 name: share-count-research
 description: >-
-  Use when researching the steward's share-count queue: brief research agents to read filings and
-  the Massive.com evidence and return a click list (Approve, Fix, Close as kept, leave flagged).
+  Use when researching the steward's share-count queue: `researcher` agents read filings and the
+  Massive.com evidence and return a click list (Approve, Fix, Close as kept, leave flagged).
   Read-only; every click is the steward's.
 ---
 
@@ -33,7 +33,8 @@ Agents research flagged share counts; the steward clicks in Admin, Facts & flags
    Drop today's decisions (`platform_value_decision`).
 2. Group: candidate agrees with Massive.com; count differs and the vendor number is in a filing; shown
    count queued for an audit finding only; the rest. US filers on live cards first.
-3. Brief 15 to 25 tickers per agent, groups in parallel, each with these Guardrails and Steps 4 to 6.
+3. Brief a [researcher](../../agents/researcher.md) per 15 to 25 tickers, groups in parallel, each with these
+   Guardrails and Steps 4 to 6.
 4. Filings: prod's cache first, `ls` and `cat` only:
    `MSYS_NO_PATHCONV=1 docker exec alphadeck-backend-1 cat /data/edgar_cache/forms/<accession>/<document>`
    through a local tag-stripper. sec.gov only for a document the cache lacks; list those, and mark their

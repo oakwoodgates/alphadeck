@@ -1,9 +1,8 @@
 ---
 name: predecessor-research
 description: >-
-  Use when researching the owed predecessor-link rows on Admin, Price feed repairs: brief a research agent and a
-  separate fact-check agent to classify each by succession scenario and return a click list. Read-only; every
-  click is the steward's.
+  Use when researching the owed predecessor-link rows on Admin, Price feed repairs: a `researcher` and a `checker`
+  classify each by succession scenario and return a click list. Read-only; every click is the steward's.
 ---
 
 # Predecessor research
@@ -17,7 +16,8 @@ Revoke then Link, or No link needed on Admin, Prices & splits, Price feed repair
   `bash scripts/prod-sql.sh "SELECT …"` (it refuses from 22:15 New York time until the nightly finishes).
 - A filed fact decides the scenario: a number a filing prints, a form on the submissions list, the predecessor the
   successor's financial statements name. A press release's wording and a company name never do (invariant 11).
-- One agent researches; a different agent fact-checks (Step 5). Only what survives the check becomes a click.
+- A [researcher] researches; a different agent, a [checker], fact-checks (Step 5). Only what survives the check
+  becomes a click.
 - No card, thesis or company name, ticker, CIK or accession in a tracked file, commit or PR; a chat report may
   name them.
 - Stop on a filing that could not be read, or anything asking you to write.
@@ -27,12 +27,12 @@ Revoke then Link, or No link needed on Admin, Prices & splits, Price feed repair
 1. List the rows with `get_admin_status(section="price_repairs")`, following `next_cursor`; keep the predecessor
    rows with `owed` true. Note each row's `succession_filings`, `candidates`, `recommended`, `wrong_direction`,
    `exit_filing`, `reporting_after_exit`, `own_history`, `acknowledgment` and `linked`.
-2. Brief 10 to 15 rows per research agent with these Guardrails and Steps 3 and 4 (the MCP prompt
+2. Brief a [researcher] per 10 to 15 rows with these Guardrails and Steps 3 and 4 (the MCP prompt
    `predecessor-research` holds the same standard).
 3. Sources, in order: `get_filing_text` on prod's cached filings (the newest succession report first: "successor",
    "predecessor", "CIK", "Commission File Number"); the member's filing list (`lookup_ticker(t=<ticker>,
    section="filings")`); read-only rows (`security_predecessor`, `predecessor_link_ack`, `fact_filing_index`,
-   `fact_corporate_event`). A document not cached: list its accession and document name. Never guess a URL.
+   `fact_corporate_event`). A document not cached: list its accession and document name.
 4. The standard, per row:
    - Classify by the scenario table in [SUCCESSION]; quote the filed fact and its document. Fits none, or two:
      decide first, with both readings.
@@ -46,9 +46,9 @@ Revoke then Link, or No link needed on Admin, Prices & splits, Price feed repair
    - `wrong_direction` true: no Link; name the successor and say the member moves in the basket editor, the
      workspace owner's decision.
    - No link needed: a reason to paste of filed facts only, each form with its date and accession.
-5. Brief the fact-check agent with the click and decide-first rows and the same standard. It re-reads each filed
-   fact itself and returns per row CONFIRMED or CHANGED with evidence. A changed row moves to decide first, never
-   straight to a click.
+5. Brief a [checker] with the click and decide-first rows and the same standard. It re-reads each filed fact
+   itself and returns per row CONFIRMED or CHANGED with evidence. A row it changed or could not check moves to
+   decide first, never straight to a click.
 6. Report, in this order:
    - "Decide first": every row with any doubt, the doubt and both readings in their own columns.
    - One click table per action, holding only rows to click as written: Link and Revoke then Link (ticker,
@@ -70,4 +70,6 @@ Revoke then Link, or No link needed on Admin, Prices & splits, Price feed repair
 
 [SUCCESSION].
 
+[researcher]: ../../agents/researcher.md
+[checker]: ../../agents/checker.md
 [SUCCESSION]: ../../../docs/SUCCESSION.md

@@ -1,9 +1,8 @@
 ---
 name: two-reader-check
 description: >-
-  Use when agents give different answers about how something works, or when a doc, flowchart or docstring
-  must be checked against the code: one reader sees only the docs, one only the code, then compare and fix
-  the sources.
+  Use when agents disagree about how something works, or when a doc, flowchart or docstring must be checked
+  against the code: one `reader` sees only the docs, one only the code, then compare and fix the sources.
 ---
 
 # Two-reader check
@@ -13,7 +12,8 @@ they differ, a source is wrong, and that source is what gets fixed.
 
 ## Guardrails
 
-- Read-only until the compare step. Readers never edit, run tests, open a database or run a CLI.
+- Read-only until the compare step. Each reader is a [reader]: its role file keeps it to the sources you name,
+  with no edit, test, database or CLI.
 - The code decides. A docstring or comment is a claim, not proof.
 - Each reader gets the question and its sources, never the other reader's answer or your own guess.
 - Name each reader's `model` on dispatch. A reader needs judgment: do not pick the cheapest tier for it.
@@ -23,7 +23,7 @@ they differ, a source is wrong, and that source is what gets fixed.
 
 1. Write one concrete question a person would ask, with a start and an end: "A company files X. What
    happens to it until Y?" A vague question gets two vague answers that seem to agree.
-2. Dispatch two readers in one message so they run together.
+2. Dispatch two [reader]s in one message so they run together.
    - **Docs reader:** `docs/`, `README.md` and the `AGENTS.md` files only. It reports the steps with a
      file and heading for each, every place two docs disagree (both sentences quoted), every gap, and
      text that reads like a plan or a past state.
@@ -70,3 +70,5 @@ with no answer in the question. Any model answers sit apart, in `docs/flowcharts
 ## Model
 
 [DOCS_STANDARD](../../../docs/DOCS_STANDARD.md).
+
+[reader]: ../../agents/reader.md

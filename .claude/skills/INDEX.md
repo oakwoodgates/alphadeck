@@ -25,7 +25,7 @@ Use when asked to back up or snapshot the database, check snapshots, or restore 
 
 ## cash-burn-research
 
-Use when researching the steward's cash-and-burn queue: brief a research agent and a separate fact-check agent to read filings and return a click list (Approve, Fix, leave flagged) for small companies. Read-only; every click is the steward's.
+Use when researching the steward's cash-and-burn queue: a `researcher` and a `checker` read filings and return a click list (Approve, Fix, leave flagged) for small companies. Read-only; every click is the steward's.
 
 `.claude/skills/cash-burn-research/SKILL.md`
 
@@ -85,7 +85,7 @@ Use when the operator asks the main session to build, implement, fix or refactor
 
 ## predecessor-research
 
-Use when researching the owed predecessor-link rows on Admin, Price feed repairs: brief a research agent and a separate fact-check agent to classify each by succession scenario and return a click list. Read-only; every click is the steward's.
+Use when researching the owed predecessor-link rows on Admin, Price feed repairs: a `researcher` and a `checker` classify each by succession scenario and return a click list. Read-only; every click is the steward's.
 
 `.claude/skills/predecessor-research/SKILL.md`
 
@@ -109,7 +109,7 @@ Use when seeding a thesis card on the dev stack from a spec: create it with its 
 
 ## share-count-research
 
-Use when researching the steward's share-count queue: brief research agents to read filings and the Massive.com evidence and return a click list (Approve, Fix, Close as kept, leave flagged). Read-only; every click is the steward's.
+Use when researching the steward's share-count queue: `researcher` agents read filings and the Massive.com evidence and return a click list (Approve, Fix, Close as kept, leave flagged). Read-only; every click is the steward's.
 
 `.claude/skills/share-count-research/SKILL.md`
 
@@ -127,7 +127,7 @@ Use when asked to run the backend tests, to say whether tests pass, or before cl
 
 ## two-reader-check
 
-Use when agents give different answers about how something works, or when a doc, flowchart or docstring must be checked against the code: one reader sees only the docs, one only the code, then compare and fix the sources.
+Use when agents disagree about how something works, or when a doc, flowchart or docstring must be checked against the code: one `reader` sees only the docs, one only the code, then compare and fix the sources.
 
 `.claude/skills/two-reader-check/SKILL.md`
 
