@@ -79,7 +79,7 @@ Use when asked to merge or land a PR or a set of PRs into main and prove main ha
 
 ## oversee-build
 
-Use when the operator asks the main session to build, implement, fix or refactor product code: plan it, brief a `builder`, review its plan and diff, verify on dev and bring the operator in once. Not for a dispatched builder.
+Use when the operator asks the main session to build, implement, fix or refactor product code: plan it, brief a `builder` and a `reviewer`, verify on dev and bring the operator in once. Not for a dispatched builder.
 
 `.claude/skills/oversee-build/SKILL.md`
 
@@ -138,7 +138,7 @@ role it briefs. A harness with no agent files gives the role's file to the agent
 
 ## builder
 
-Use when dispatching one scoped build in a named worktree: implement the orchestrator's spec, test it under the foreground and no-overlap rules, commit without pushing and report verbatim results. The orchestrator reviews the diff.
+Use when dispatching one scoped build in a named worktree: implement the orchestrator's spec, test it under the foreground and no-overlap rules, commit without pushing and report verbatim results.
 
 `.claude/agents/builder.md`
 
