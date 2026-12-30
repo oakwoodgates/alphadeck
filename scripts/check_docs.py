@@ -22,15 +22,14 @@ Checks and severities:
   DASHBOARDS rule number is 1-9.
 - ``banned`` (fail or warn per pattern, see ``BANNED_PATTERNS``): the archive is exempt from content
   rules but not from the hygiene rules (scratch paths, line numbers, machine-local paths).
-- ``budgets`` (warn over the soft budget; over the hard one, fail for rule files and skills and warn for
-  reference docs): words per doc type, the skill
+- ``budgets`` (warn, over the soft budget and over the hard one): words per doc type, the skill
   description, and the always-loaded total (root ``AGENTS.md`` plus every skill and agent description).
 - ``parity`` (fail): every ``AGENTS.md`` has a ``CLAUDE.md`` stub beside it holding only the import;
   every ``frontend/src/dashboards/<slug>/entry.ts`` has its doc
   (``docs/dashboards/<slug>.md``, or ``docs/BOARD.md`` for ``board``), every dashboard doc has an
   ``entry.ts``, and every dashboard doc carries the six template headings.
-- ``frontmatter`` (fail): a skill's ``name`` is its folder, an agent's is its file name, and a
-  description is at most 60 words.
+- ``frontmatter`` (fail; warn for a description over 60 words): a skill's ``name`` is its folder, an
+  agent's is its file name, and each has a description.
 - ``archive`` (fail): no doc outside ``docs/archive/`` links into it.
 
 No baseline ships with the repo: every finding counts, and any fail finding exits 1.
@@ -75,6 +74,7 @@ MAX_SCAN_BYTES = 8_000_000
 
 # --- doc types and budgets -----------------------------------------------------------------------------
 
+# A word budget only warns: the aim is no essays, not a word count.
 BUDGETS = {  # type: (soft, hard) in words
     "README": (1300, 1600),
     "root AGENTS.md": (2500, 3000),
@@ -89,9 +89,6 @@ BUDGETS = {  # type: (soft, hard) in words
     "roadmap": (1500, 2000),
     "standard": (1500, 1800),
 }
-# What every session loads, or a whole job loads, keeps a failing cap. A reference doc's budget only warns:
-# the aim there is no essays, not a word count.
-HARD_BUDGET_KINDS = frozenset({"root AGENTS.md", "nested AGENTS.md", "skill", "agent", "always-loaded"})
 CATALOGS = frozenset({"docs/DETECTORS.md", "docs/DASHBOARDS.md"})
 DESCRIPTION_BUDGET = (40, 60)
 ALWAYS_LOADED_BUDGET = (3200, 3300)
@@ -982,13 +979,13 @@ def _counted_text(rel: str, lines: list[MdLine]) -> str:
 def _budget_finding(rel: str, kind: str, words: int, budget: tuple[int, int]) -> Finding | None:
     soft, hard = budget
     if words > hard:
-        level, limit, severity = "hard", hard, "fail" if kind in HARD_BUDGET_KINDS else "warn"
+        level, limit = "hard", hard
     elif words > soft:
-        level, limit, severity = "soft", soft, "warn"
+        level, limit = "soft", soft
     else:
         return None
     message = f"{kind}: {words} words; budget {soft} soft / {hard} hard"
-    return Finding(rel, 1, "budgets", severity, f"{kind}: over {level} budget {limit}", message)
+    return Finding(rel, 1, "budgets", "warn", f"{kind}: over {level} budget {limit}", message)
 
 
 def check_budget(rel: str, lines: list[MdLine]) -> list[Finding]:
@@ -1026,7 +1023,7 @@ def check_front_matter(rel: str, text: str) -> tuple[list[Finding], str | None]:
     if words > hard:
         key = f"description over {hard} words"
         findings.append(
-            Finding(rel, 1, "frontmatter", "fail", key, f"description is {words} words")
+            Finding(rel, 1, "frontmatter", "warn", key, f"description is {words} words")
         )
     elif words > soft:
         key = f"description: over soft budget {soft}"

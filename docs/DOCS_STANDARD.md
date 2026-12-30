@@ -16,7 +16,7 @@ or edit a doc, a skill, an agent file or an `AGENTS.md`; it binds people and age
 | 5 | Plain words; see the banned patterns. | |
 | 6 | Tables for enumerations; prose for reasoning. | |
 | 7 | Status in one place. Open work lives in [ROADMAP](ROADMAP.md) only; a dashboard's status in its `entry.ts`; a switch's default in `domain/config.py` or `domain/settings.py` (a doc says "see the setting"). | |
-| 8 | Size budgets per doc type (below) are guidance: the checker warns. They fail only for what a session loads whole: the `AGENTS.md` files, skills and agent files. The aim is a reference with no essays, not a word count. | Long docs go unread; every session pays for the rule files. |
+| 8 | Size budgets per doc type (below) are guidance: the checker warns and never fails on a word count. The aim is a reference with no essays, not a word count. | Long docs go unread; every session pays for the rule files. |
 | 9 | Say who can do it: a plain user, the steward, the machine (cron or a background job) or anyone signed in, for every route, control and CLI. Name the enforcing dependency (`require_super_admin`) and the test that pins it. | The most common drift. |
 | 10 | A measured number stays only if it sets a dial or a threshold. Case studies, timings and row counts go to the PR description or the rule log. | |
 | 11 | Cite headings or symbols, never line numbers. A heading that code cites is a contract: keep it verbatim or repoint every citer in the same PR. | Line numbers move. |
@@ -55,7 +55,7 @@ skip code spans.
 ## Doc types and budgets
 
 A word is a whitespace-separated token with a letter or a digit in it. The checker warns over the soft
-budget and fails over the hard one.
+budget and over the hard one.
 
 | Doc type | Soft / hard | Template |
 |---|---|---|

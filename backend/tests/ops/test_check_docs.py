@@ -366,21 +366,21 @@ def _dash_tree(cd, tmp_path: Path, words: int) -> list:
     return _run(cd, tmp_path, {})
 
 
-def test_reference_doc_budget_only_warns(cd, tmp_path):
+def test_reference_doc_budget_warns(cd, tmp_path):
     soft = _found(_dash_tree(cd, tmp_path / "soft", 420), "budgets")
     assert [(f.severity, f.key) for f in soft] == [("warn", "dashboard: over soft budget 400")]
     hard = _found(_dash_tree(cd, tmp_path / "hard", 520), "budgets")
     assert [(f.severity, f.key) for f in hard] == [("warn", "dashboard: over hard budget 500")]
 
 
-def test_skill_over_hard_budget_fails(cd, tmp_path):
+def test_skill_over_hard_budget_warns(cd, tmp_path):
     skill = "---\nname: s\ndescription: >-\n  Use when x.\n---\n\n# S\n\n" + _words(950) + "\n"
     _tree(tmp_path, {"AGENTS.md": "x\n", ".claude/skills/s/SKILL.md": skill})
     keys = [
         (f.severity, f.key)
         for f in _found(cd.run_checks(tmp_path), "budgets", ".claude/skills/s/SKILL.md")
     ]
-    assert ("fail", "skill: over hard budget 900") in keys
+    assert ("warn", "skill: over hard budget 900") in keys
 
 
 def _always_loaded(cd, root: Path, claude_words: int, desc_words: int) -> list[tuple[str, str]]:
@@ -396,7 +396,7 @@ def test_always_loaded_total_counts_root_claude_md_and_descriptions(cd, tmp_path
         ("warn", "always-loaded: over soft budget 3200")
     ]
     assert _always_loaded(cd, tmp_path / "hard", 3270, 50) == [
-        ("fail", "always-loaded: over hard budget 3300")
+        ("warn", "always-loaded: over hard budget 3300")
     ]
 
 
@@ -461,7 +461,11 @@ def test_skill_front_matter(cd, tmp_path):
         (".claude/skills/long/SKILL.md", "description over 60 words"),
         (".claude/skills/wrong/SKILL.md", "name 'other' is not the folder 'wrong'"),
     ]
-    assert {f.severity for f in findings} == {"fail"}
+    assert {f.key: f.severity for f in findings} == {
+        "missing front matter": "fail",
+        "description over 60 words": "warn",
+        "name 'other' is not the folder 'wrong'": "fail",
+    }
 
 
 def test_front_matter_parser_reads_folded_and_quoted_values(cd):
