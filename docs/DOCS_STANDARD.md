@@ -60,8 +60,9 @@ docstring, a comment, test text, a prompt, screen text, a commit message or a pu
 not the measure (rule 8). A passage passes when the answer to all three questions is yes:
 
 1. **Use.** Does each sentence tell the reader something they act on or rely on?
-2. **First read.** Can the reader follow it at first read? Each sentence has its verb, a term is defined or
-   linked where it first appears, and a bracket holds one aside.
+2. **First read.** Can the reader follow it at first read, with nothing to guess or rebuild? A clipped sentence is
+   fine when its meaning is whole. A term is in [GLOSSARY](GLOSSARY.md), or defined or linked where it first
+   appears. A bracket holds one aside.
 3. **Its own.** Does it say only what the code, a test or a constant does not already say?
 
 A passage that fails one is rewritten or deleted. The checkers catch what a pattern can decide; a
@@ -72,19 +73,31 @@ A passage that fails one is rewritten or deleted. The checkers catch what a patt
 
 | Name | What it looks like | Write this |
 |---|---|---|
+| Padding | A sentence the reader neither acts on nor relies on, a point said twice, a line that only announces or sums up | Nothing: delete it. |
 | Voice | A common word in capitals for stress, a title in capitals, a slogan or wordplay as the closing line, a word that praises or blames the code (`honest`, `lie`) | The fact, once, in plain case. If it matters, say why. |
 | History | A plan or slice label, a date, the name of a past fix, "used to", "now" | What is true today. Git holds the history; the case behind a constant goes to the rule log or the pull-request description (rule 10). |
 | Packed | Dropped verbs and articles, an arrow or `=` in place of a verb, a bracket inside a bracket, a term only its author knows | The sentence written out. Two short sentences in place of one folded one. |
-| Wall | One docstring or paragraph that covers every field of a reply or every branch of a function | Each fact beside the thing it describes: a field's meaning on the field. |
+| Wall | One docstring or paragraph that covers every field of a reply or every branch of a function | Each fact beside the thing it describes: a field's meaning on the field, or in a doc one table row for each. |
 | Copy | A constant, a default, a UI string or the steps of the body, repeated in prose | The name of the constant or function (rule 3). |
 
-Two limits on Voice:
+Where a name stops:
 
-- A contrast that states a rule stays (`display only, never a call input`). One written for its sound goes.
-- `quiet`, `loud` and `honest` are product terms for what a screen or a notification does (invariant 7, WB#3).
-  Anywhere else they are Voice.
+- Voice: a contrast that states a rule stays (`display only, never a call input`). One written for its sound goes.
+- Voice: a status or a value the code spells in capitals is a name, not stress. Bold follows the rule for
+  capitals: a label that opens an item is fine, a stressed word is not.
+- Voice: `quiet`, `loud` and `honest` are product terms for what a screen or a notification does (invariant 7,
+  WB#3), in a comment on that code as much as in a doc. Anywhere else they are Voice.
+- History: a commit message and a pull-request description describe a change, so what the code did before
+  belongs in them.
 
 The examples are quotations chosen for how they read, not a record of the code.
+
+**Padding.** The first sentence is the reason the header does not sort. The second adds nothing to it.
+
+```text
+Status is a set of badges, not a value — ranking OPEN against CENSORED would invent an ordering the record
+does not have. Plain header, deliberately.
+```
 
 **Voice.** The second sentence is a fact the reader needs. The title, the capitals and "the reason the surface
 exists" are delivery.

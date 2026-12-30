@@ -39,7 +39,7 @@ the folders the diff touches. You run on the strong tier.
 
 Your last message, violations first: per invariant VIOLATION, PASS or N/A, each with its file and line and labeled
 run or read; then the mechanical gates; then the writing findings, each with the passage quoted, its file, the
-name of the failure (Voice, History, Packed, Wall or Copy) and what the reader loses; then what you did not
+name of the failure (Padding, Voice, History, Packed, Wall or Copy) and what the reader loses; then what you did not
 review, and why. A writing finding quotes; it does not rewrite. With no prose in the diff, say so in one line.
 
 ## Stop and ask when

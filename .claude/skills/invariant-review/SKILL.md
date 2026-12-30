@@ -77,7 +77,7 @@ Writing (any diff that adds or changes prose):
 
 - Each passage the diff adds or changes in a doc, a skill, a docstring, a comment, test text, a prompt or screen
   text passes the three questions of [DOCS_STANDARD], "Writing". Quote a passage that fails, name the failure
-  (Voice, History, Packed, Wall or Copy) and say what the reader loses. The rewrite is the author's.
+  (Padding, Voice, History, Packed, Wall or Copy) and say what the reader loses. The rewrite is the author's.
 - Text the diff does not touch is out of scope, however it reads.
 
 ## The live-seam check
