@@ -275,7 +275,7 @@ Review checks the one rule the test cannot: draw what makes the page different, 
 
 ## The dashboard doc template
 
-Each `docs/dashboards/<slug>.md`, 400 words or fewer (500 at most). The docs checker fails a dashboard without a
+Each `docs/dashboards/<slug>.md` follows the template below. The docs checker fails a dashboard without a
 doc, a doc without a dashboard, and a doc missing one of the six headings.
 
 ```markdown

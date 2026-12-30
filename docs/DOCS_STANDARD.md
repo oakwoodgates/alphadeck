@@ -1,7 +1,7 @@
 # Docs standard
 
 How to write and edit the Markdown in this repo: the rules, the banned patterns, the doc types with their
-budgets and templates, how to rename or delete a doc, and how to run the checker. Read it before you write
+templates, how to rename or delete a doc, and how to run the checker. Read it before you write
 or edit a doc, a skill, an agent file or an `AGENTS.md`; it binds people and agents alike.
 [`scripts/check_docs.py`](../scripts/check_docs.py) enforces what it can; the reviewer checks the rest.
 
@@ -16,7 +16,7 @@ or edit a doc, a skill, an agent file or an `AGENTS.md`; it binds people and age
 | 5 | Plain words; see the banned patterns. | |
 | 6 | Tables for enumerations; prose for reasoning. | |
 | 7 | Status in one place. Open work lives in [ROADMAP](ROADMAP.md) only; a dashboard's status in its `entry.ts`; a switch's default in `domain/config.py` or `domain/settings.py` (a doc says "see the setting"). | |
-| 8 | Size budgets per doc type (below) are guidance: the checker warns and never fails on a word count. The aim is a reference with no essays, not a word count. | Long docs go unread; every session pays for the rule files. |
+| 8 | No word budgets. A doc, a skill or an agent file is as long as its facts need: technical, written for the reader who uses it (an agent, for a skill or an agent file), with no filler. | A word count cannot tell a needed rule from filler. |
 | 9 | Say who can do it: a plain user, the steward, the machine (cron or a background job) or anyone signed in, for every route, control and CLI. Name the enforcing dependency (`require_super_admin`) and the test that pins it. | The most common drift. |
 | 10 | A measured number stays only if it sets a dial or a threshold. Case studies, timings and row counts go to the PR description or the rule log. | |
 | 11 | Cite headings or symbols, never line numbers. A heading that code cites is a contract: keep it verbatim or repoint every citer in the same PR. | Line numbers move. |
@@ -52,26 +52,22 @@ or edit a doc, a skill, an agent file or an `AGENTS.md`; it binds people and age
 A banned phrase inside a code span is a quotation, not a use: the phrase, PR-reference and codename checks
 skip code spans.
 
-## Doc types and budgets
+## Doc types
 
-A word is a whitespace-separated token with a letter or a digit in it. The checker warns over the soft
-budget and over the hard one.
-
-| Doc type | Soft / hard | Template |
-|---|---|---|
-| `README.md` | 1,300 / 1,600 | What Alpha Deck is; core concepts; architecture; repo map; run and test; the docs table; one line of trust state |
-| Root `AGENTS.md` | 2,500 / 3,000 | Safety rules; invariants one line each; interaction principles; how to work; conventions lint misses; naming guards; commands; where to look |
-| `backend/AGENTS.md`, `frontend/AGENTS.md` | 1,000 / 1,200 | Rules for work under that folder |
-| Subsystem reference | 1,500 to 3,500 / 4,000 | below |
-| Catalog (DETECTORS, [DASHBOARDS](DASHBOARDS.md)) | 4,500 / 5,000 | Table-led; each entry 300 words or fewer |
-| Dashboard doc | 400 / 500 | below |
-| Skill | 300 to 700 / 900 | below |
-| Agent file | 700 / 900 | below |
-| Skill or agent description | 40 / 60 | Starts "Use when <trigger>." |
-| Archive record | 600 / 800 | below |
-| GLOSSARY | 1,200 / 1,500 | One or two lines per term plus the owner link |
-| [ROADMAP](ROADMAP.md) | 1,500 / 2,000 | One line per item plus the owner link |
-| Always loaded: root `AGENTS.md` plus every description | 3,200 / 3,300 | Every session pays for these words |
+| Doc type | Template |
+|---|---|
+| `README.md` | What Alpha Deck is; core concepts; architecture; repo map; run and test; the docs table; one line of trust state |
+| Root `AGENTS.md` | Safety rules; invariants one line each; interaction principles; how to work; conventions lint misses; naming guards; commands; where to look |
+| `backend/AGENTS.md`, `frontend/AGENTS.md` | Rules for work under that folder |
+| Subsystem reference | below |
+| Catalog (DETECTORS, [DASHBOARDS](DASHBOARDS.md)) | Table-led |
+| Dashboard doc | below |
+| Skill | below |
+| Agent file | below |
+| Skill or agent description | Starts "Use when <trigger>." |
+| Archive record | below |
+| GLOSSARY | One or two lines per term plus the owner link |
+| [ROADMAP](ROADMAP.md) | One line per item plus the owner link |
 
 **Subsystem reference:**
 
@@ -134,7 +130,7 @@ python scripts/check_docs.py    # prints every finding; exit 1 on a fail finding
 Standard library only: no database, no network. It reads the files git would track; CI runs it in the
 `docs` job. Checks: `links`, `pointers` (every `docs/` path named in code or doc text exists, and a
 cited heading or DASHBOARDS rule number matches; report only where noted below), `banned`,
-`budgets`, `parity` (dashboard `entry.ts` files and their docs), `frontmatter` and `archive`.
+`parity` (dashboard `entry.ts` files and their docs), `frontmatter` and `archive`.
 
 `python scripts/skills_index.py --write` regenerates `.claude/skills/INDEX.md`, the list of skills and roles; CI
 runs its `--check`.

@@ -63,9 +63,9 @@ def _words(n: int) -> str:
     return " ".join(["word"] * n)
 
 
-def _dash_doc(title: str, extra: str = "") -> str:
+def _dash_doc(title: str) -> str:
     body = "".join(f"## {h}\n\nText.\n\n" for h in DASH_HEADINGS)
-    return f"# {title}\n\n{extra}\n\n{body}"
+    return f"# {title}\n\n{body}"
 
 
 # --- slugs and anchors ---------------------------------------------------------------------------------
@@ -352,54 +352,6 @@ def test_recipe_blocks_are_excluded(cd, tmp_path):
     assert _ids(_banned(cd, tmp_path, text, path)) == ["pr-ref"]
 
 
-# --- budgets -------------------------------------------------------------------------------------------
-
-
-def _dash_tree(cd, tmp_path: Path, words: int) -> list:
-    _tree(
-        tmp_path,
-        {
-            "frontend/src/dashboards/x/entry.ts": "export {}\n",
-            "docs/dashboards/x.md": _dash_doc("X", _words(words)),
-        },
-    )
-    return _run(cd, tmp_path, {})
-
-
-def test_reference_doc_budget_warns(cd, tmp_path):
-    soft = _found(_dash_tree(cd, tmp_path / "soft", 420), "budgets")
-    assert [(f.severity, f.key) for f in soft] == [("warn", "dashboard: over soft budget 400")]
-    hard = _found(_dash_tree(cd, tmp_path / "hard", 520), "budgets")
-    assert [(f.severity, f.key) for f in hard] == [("warn", "dashboard: over hard budget 500")]
-
-
-def test_skill_over_hard_budget_warns(cd, tmp_path):
-    skill = "---\nname: s\ndescription: >-\n  Use when x.\n---\n\n# S\n\n" + _words(950) + "\n"
-    _tree(tmp_path, {"AGENTS.md": "x\n", ".claude/skills/s/SKILL.md": skill})
-    keys = [
-        (f.severity, f.key)
-        for f in _found(cd.run_checks(tmp_path), "budgets", ".claude/skills/s/SKILL.md")
-    ]
-    assert ("warn", "skill: over hard budget 900") in keys
-
-
-def _always_loaded(cd, root: Path, claude_words: int, desc_words: int) -> list[tuple[str, str]]:
-    skill = "---\nname: s\ndescription: >-\n  " + _words(desc_words) + "\n---\n\n# S\n"
-    _tree(root, {"AGENTS.md": _words(claude_words), ".claude/skills/s/SKILL.md": skill})
-    findings = _found(cd.run_checks(root), "budgets", "AGENTS.md")
-    return [(f.severity, f.key) for f in findings if f.key.startswith("always-loaded")]
-
-
-def test_always_loaded_total_counts_root_claude_md_and_descriptions(cd, tmp_path):
-    assert _always_loaded(cd, tmp_path / "under", 2400, 40) == []
-    assert _always_loaded(cd, tmp_path / "soft", 3170, 40) == [
-        ("warn", "always-loaded: over soft budget 3200")
-    ]
-    assert _always_loaded(cd, tmp_path / "hard", 3270, 50) == [
-        ("warn", "always-loaded: over hard budget 3300")
-    ]
-
-
 # --- dashboard parity ----------------------------------------------------------------------------------
 
 
@@ -444,13 +396,6 @@ def test_skill_front_matter(cd, tmp_path):
     files = {
         ".claude/skills/good/SKILL.md": "---\nname: good\ndescription: >-\n  Use when testing.\n---\n# G\n",
         ".claude/skills/wrong/SKILL.md": "---\nname: other\ndescription: Use when testing.\n---\n# W\n",
-        ".claude/skills/long/SKILL.md": (
-            "---\nname: long\ndescription: >-\n  "
-            + _words(30)
-            + "\n  "
-            + _words(31)
-            + "\n---\n# L\n"
-        ),
         ".claude/skills/bare/SKILL.md": "# No front matter\n",
         ".claude/agents/builder.md": "---\nname: builder\ndescription: Builds.\n---\n# B\n",
     }
@@ -458,12 +403,10 @@ def test_skill_front_matter(cd, tmp_path):
     got = sorted((f.file, f.key) for f in findings)
     assert got == [
         (".claude/skills/bare/SKILL.md", "missing front matter"),
-        (".claude/skills/long/SKILL.md", "description over 60 words"),
         (".claude/skills/wrong/SKILL.md", "name 'other' is not the folder 'wrong'"),
     ]
     assert {f.key: f.severity for f in findings} == {
         "missing front matter": "fail",
-        "description over 60 words": "warn",
         "name 'other' is not the folder 'wrong'": "fail",
     }
 
@@ -577,7 +520,7 @@ def test_all_prints_baselined_findings_and_summary_counts_per_check(cd, tmp_path
     assert "docs/A.md:3: fail [banned]" in out
     summary = [line for line in out.splitlines() if line.startswith("check_docs:")]
     assert len(summary) == 1
-    for check in ("links", "pointers", "banned", "budgets", "parity", "frontmatter", "archive"):
+    for check in ("links", "pointers", "banned", "parity", "frontmatter", "archive"):
         assert check in summary[0]
     assert "links 1" in summary[0] and "banned 1" in summary[0]
 
