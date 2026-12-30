@@ -30,7 +30,7 @@ or edit a doc, a skill, an agent file or an `AGENTS.md`; it binds people and age
 | 18 | Plans are not reference; a plan lives in the PR description. No `Choices to confirm` sections. | |
 | 19 | One "Known limits" list per doc, current residuals only. | |
 | 20 | Re-check every kept claim against the code. A call-logic disagreement between doc and code is listed for the operator in the PR, never silently fixed either way. | The call logic is the product. |
-| 21 | Prose in code follows this standard ([Writing](#writing)). Docstrings and comments under `backend/` are short and current (`backend/AGENTS.md`, "Docstrings and comments are short and current"); `scripts/check_docstrings.py` holds each file to a baseline that only shrinks. | An agent that answers from a stale docstring disagrees with one that reads the code. |
+| 21 | Prose in code follows this standard ([Writing](#writing)). Docstrings and comments are current (`backend/AGENTS.md`, "Docstrings and comments are current"); `scripts/check_docstrings.py` holds each file in `backend/` and `frontend/` to a baseline that only shrinks. | An agent that answers from a stale docstring disagrees with one that reads the code. |
 | 22 | When two sources disagree (two docs, a doc and a docstring, a flowchart and the code), the code decides and every wrong source is fixed in the same PR. Check a doc or flowchart with the `two-reader-check` skill. | A source left wrong is read again tomorrow. |
 | 23 | Agent memory is not documentation. A fact about the code goes in its owning doc or a short docstring, a procedure in a skill, an owed item in [ROADMAP](ROADMAP.md). Memory holds who the operator is and standing preferences, a few lines each, with no account of the incident behind them. | Memory loads into every session and nothing checks it against the code. |
 
@@ -135,7 +135,7 @@ least-tried first, inside `BUDGET_S` (900) and the pass's own time limit.
 |---|---|---|---|
 | Reference doc | Someone about to change or run the subsystem | The model, the contracts and the reasons the code cannot show (the templates below) | Procedures, history, copied constants |
 | Skill, role file | An agent doing the job | Steps, checks and stop conditions it can follow in order. Many rules close together is fine; each still passes the second question | A reason the agent does not need in order to act |
-| Docstring | Someone calling or changing the function | What it is for and the contract the code cannot show (`backend/AGENTS.md`, "Docstrings and comments are short and current") | A retelling of the body |
+| Docstring | Someone calling or changing the function | What it is for and the contract the code cannot show (`backend/AGENTS.md`, "Docstrings and comments are current") | A retelling of the body |
 | Comment | Someone reading the lines under it | Why, where the code cannot show it | What the lines do |
 | Test docstring or comment | Someone reading a failure | The scenario and the result expected | The case that led to the test |
 | Product prompt, agent recipe | A model | The task, its limits and the shape of the answer, as plain statements | Capitals for stress, a warning said twice |
@@ -249,8 +249,24 @@ runs its `--check`.
 `.html`; CI runs its `--check`, which also fails when a chart names a backend module or symbol that does not exist
 (known misses: `scripts/flowchart_symbol_baseline.json`) and when a chart's shown stamp state no longer matches
 the code it cites (`docs/flowcharts/README.md`, "The verified stamp"). Edit a chart's data, never its `.md`.
-`python scripts/check_docstrings.py` checks docstrings and comments under `backend/` (rule 21); CI runs it in the
-same job. `--list <path>` prints a path's findings and `--same-code <ref>` proves a cleanup changed no code.
+`python scripts/check_docstrings.py` checks prose in code for history (rule 21); CI runs it in the same job.
+
+| Where | What it reads | Plan labels, PR references | Dates, `MEASURED` |
+|---|---|---|---|
+| `backend/`, tests aside | Docstrings and comments | yes | yes |
+| `backend/tests/` | Docstrings and comments | yes | no: test text is full of fixture dates |
+| `frontend/`, tests aside | TypeScript, JavaScript and CSS comments | yes | yes |
+| Frontend tests | Comments | yes | no |
+| `backend/llm/prompts/`, `backend/agent_tools/prompts/` | The whole text | yes | yes |
+
+- It counts every match and fails a file that has more than `scripts/docstring_baseline.json` allows.
+- Text in backticks is a name and is skipped: that is the way through for a share class or a fixture name that
+  looks like a label. `Q1` to `Q4`, `H1`, `H2` and `V2` are never labels.
+- It does not read applied migrations, `types.gen.ts`, test titles or other strings.
+- Known limit: on-screen text in a TSX file that begins with `//` can be read as a comment.
+- `--list <path>` prints a path's findings with their lines. `--same-code <ref>` proves a cleanup changed no
+  Python code.
+
 
 There is no baseline: every `fail` finding blocks the `docs` job; a `warn` only prints. Fix a
 finding in the PR that causes it, even a link to a doc a later PR adds.
