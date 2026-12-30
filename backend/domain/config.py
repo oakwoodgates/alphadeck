@@ -444,9 +444,9 @@ class CallConfig(DomainModel):
     # gauge.
     breakdown_severity: float = 0.8
     # Default on: the structural de-arm. A close back below the base a name broke out from de-arms
-    # it; the assembler veto post-dates the arm, so a name never de-arms concurrent with its own
-    # arm. False disables; replay.run's --breakdown-dearm / ALPHADECK_BREAKDOWN_DEARM still force it
-    # on for the backtest.
+    # it: in the assembler a break cancels the confirmations dated before it, so a breakout is
+    # never cancelled by a break dated its own bar. False disables; replay.run's --breakdown-dearm /
+    # ALPHADECK_BREAKDOWN_DEARM still force it on for the backtest.
     breakdown_dearm_enabled: bool = True
     # Dormant backtest dial; the default is the current behavior. Which de-arm runs while the master
     # switch above is on: ``all`` or ``core_only`` (the 200d core de-arm runs, the 8-day flip de-arm

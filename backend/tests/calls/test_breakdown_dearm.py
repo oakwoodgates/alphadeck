@@ -65,10 +65,9 @@ def test_core_hold_dearms_on_a_core_breakdown():
     assert any(r.kind is Kind.BREAKDOWN for r in dearmed.risk_signals)  # honest risk evidence
 
 
-def test_a_breakdown_concurrent_with_or_before_the_arm_does_not_dearm():
-    """The POST-DATE rule (the fix): a breakdown NOT strictly after the arm — concurrent with the arming
-    bar, or older — de-arms nothing. A structural exit is a give-back AFTER an entry, never a break already
-    true when it armed (the UNH Aug-2025 bounce-inside-a-downtrend case that arms while below its 200d).
+def test_a_breakdown_concurrent_with_or_before_the_breakout_does_not_dearm():
+    """A breakdown not strictly after the confirmation (dated the breakout's own bar, or older) cancels
+    nothing. It is a give-back of the breakout, never a break already true when it was made (the UNH Aug-2025 bounce-inside-a-downtrend case that arms while below its 200d).
     """
     thesis = make_thesis()
     base = [insider_event(), breakout_event(grade=Grade.CORE)]  # both keys fire on ASOF

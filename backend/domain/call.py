@@ -66,10 +66,10 @@ class MemberCall(DomainModel):
 
 
 class RiskWithheldReason(DomainModel):
-    """One risk that keeps a member from arming. ``blocked``: a severe risk on the member, at any grade;
-    ``de_armed``: a breakdown after the arm, a signal-validity event and never a sell. ``label`` is the
-    risk's own words; its sources are on the card's ``risk_signals`` row with the same company, kind and
-    date."""
+    """One risk that keeps a member from arming. ``blocked``: a severe risk, at any grade; ``de_armed``: a
+    breakdown gave back the breakout it confirmed on, whether or not it had armed (signal validity, never
+    a sell). ``label`` is the risk's own words; its sources are on the matching ``risk_signals`` row.
+    """
 
     effect: Literal["blocked", "de_armed"]
     label: str

@@ -216,8 +216,8 @@ def breakdown_event(
     8-day breakout base). Carries NO ``grade`` (a risk is ungraded); the de-arm target rides
     ``dearm_grade``. score >= risk_block_severity so it clears the veto gate.
 
-    Fire-dated 5 days AFTER the factory ASOF by default — the break must POST-DATE the arm (a give-back
-    after the entry) to de-arm; pass ``asof`` to exercise the concurrent/older (no-de-arm) case.
+    Fire-dated 5 days AFTER the factory ASOF by default — a break cancels only the confirmations dated
+    before it; pass ``asof`` to exercise the concurrent/older (no-de-arm) case.
     """
     return SignalEvent(
         detector="breakdown_core" if dearm_grade is Grade.CORE else "breakdown_flip",

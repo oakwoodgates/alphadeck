@@ -410,6 +410,17 @@ RULE_LOG: tuple[RuleEntry, ...] = (
             "list changes."
         ),
     ),
+    RuleEntry(
+        id="2026-12-break-cancels-its-confirmation",
+        date=date(2026, 12, 29),
+        label="a later filing no longer re-arms a breakout the price gave back",
+        description=(
+            "A breakdown now cancels the confirmations dated before it, whatever date a later conviction "
+            "carries, so a company does not arm or stay armed on a breakout the price has given back; if a "
+            "newer confirmation remains, the company arms at that one's grade. The break used to be compared "
+            "with the latest of all the company's triggers, so a new filing could arm it on a failed breakout."
+        ),
+    ),
 )
 
 
