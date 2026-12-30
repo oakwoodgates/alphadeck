@@ -111,8 +111,10 @@ own freshness window.
 **The breakdown de-arm.** A breakdown is a risk that carries a `dearm_grade` (`signals/breakdown.py`). It
 de-arms a member only when its score clears `risk_block_severity`, its `dearm_grade` equals the member's entry
 grade, and it fired strictly after the member's arm date, the latest fire date among the member's live entry
-triggers (`_is_dearming`). So a fast breakdown never shakes a core entry, and a break already true when the
-member armed never counts. `breakdown_dearm_enabled` says whether; the dormant `breakdown_dearm_scope` says
+triggers (`_is_dearming`). So a fast breakdown never shakes a core entry. A core break is dated at its cross
+bar, so one already true when the member armed never counts; a fast break is dated at the latest bar, so one
+already true on the arm night does not count that night and de-arms the member on the next session it is still
+true. `breakdown_dearm_enabled` says whether; the dormant `breakdown_dearm_scope` says
 which. The de-arm expression is one of three recorded strings picked by the grades that de-armed
 (`_DEARM_FLIP`, `_DEARM_CORE`, `_DEARM_MIXED`); it quotes two dials that
 `tests/calls/test_expression_boundary.py` pins. Its re-arm routes are not the only ones: a flip member also

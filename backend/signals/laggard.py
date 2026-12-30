@@ -107,8 +107,8 @@ def detect(
     """Emit a flip ``Kind.LAGGARD`` confirmation for each lagging-but-uptrend basket member while a
     DIFFERENT member has a live breakout whose laggard window is still open. Pure over the point-in-time view + the assembled member
     stream."""
-    # Leaders = members with a live volume_breakout in the stream. A present, fired breakout event is
-    # already live: ``volume_breakout`` only reports a breakout still inside its alpha-liveness window,
+    # Leaders = members with a live breakout of either kind (8-day or 52-week) in the stream. A present,
+    # fired breakout event is already live: each detector only reports one inside its liveness window,
     # so presence == live (the same discipline ``theme_conviction.broadcast`` relies on). The freshest
     # leader breakout bar anchors the laggard's fire date (fire-date-anchored, so its clock never slides).
     breakouts = [e for e in member_events if e.fired and e.kind is Kind.TECHNICAL_BREAKOUT]

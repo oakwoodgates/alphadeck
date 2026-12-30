@@ -351,7 +351,7 @@ window.FLOWCHART_DATA = {
       kicker: "DECISION · GRADE-AWARE DE-ARM", title: "A Breakdown Matching the Entry Grade?", sub: "score >= 0.7 · dearm_grade == entry grade · after arm date",
       summary: "A breakdown de-arms a pool member only when it clears `risk_block_severity`, its `dearm_grade` equals the member's entry grade (the weaker of its two keys) and it fired strictly after the member's arm date, the latest fire date among its live entry triggers.",
       details: [
-        "So a flip breakdown never shakes a core entry, and a break already true when the member armed never counts.",
+        "So a flip breakdown never shakes a core entry. A core break is dated at its cross bar, so one already true when the member armed never counts. A fast break is dated at the latest bar: one already true on the arm night does not count that night, and de-arms the member on the next session it is still true.",
         "A de-arming breakdown lists the member in `risk_withheld_members` as `de_armed`; it adds a \"Risk must clear before arming\" line only when no member can arm.",
         "A breakdown whose `dearm_grade` does not match de-arms nothing but stays among the member's risks: a counter-case line, and the 0.10 x score setup-strength haircut."
       ],

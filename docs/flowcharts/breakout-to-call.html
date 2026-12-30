@@ -234,7 +234,7 @@ window.FLOWCHART_DATA = {
       summary: "After the per-member loop, the card's live whole-card catalyst entry is broadcast as a flip `theme_conviction` onto each voting member that has a live core confirmation and no live own conviction. A momentum-only breakout never qualifies.",
       details: [
         "Window: the entry's relevant-until date, else 365 days (`theme_conviction_default_horizon_days`); score 0.45.",
-        "Always flip, so a theme-armed member's entry grade is flip; its 365-day window is above the 90-day hold threshold, so the verdict is `starter_entry`, never `flip_only`.",
+        "Always flip, so a theme-armed member's entry grade is flip; its window is the entry's relevant-until date, else 365 days: at 90 days or more the verdict is `starter_entry`, under 90 it is `flip_only`.",
         "Theme-armed members rank below own-conviction members and carry `theme_armed` on the member call."
       ],
       invariants: ["#3 Deterministic triggers", "#4 Timing, not thesis"],
@@ -335,7 +335,7 @@ window.FLOWCHART_DATA = {
       summary: "A breakdown de-arms a member only when its `dearm_grade` equals the member's entry grade (the weaker of its two keys) and it fired strictly after the member's arm date, the latest fire date among its live entry triggers.",
       details: [
         "So a flip breakdown never shakes a core entry: a volume-backed breakout on a core conviction that falls back under its 8-day base stays armed until the 200-day break.",
-        "A break already true when the member armed never counts."
+        "A core break is dated at its cross bar, so one already true when the member armed never counts. A fast break is dated at the latest bar: one already true on the arm night does not count that night, and de-arms the member on the next session it is still true."
       ],
       invariants: ["#5 Advisory only", "#14 Behavior keys on the property"],
       code: ["backend/calls/assembler.py::_is_dearming", "backend/calls/assembler.py::_entry_grade", "backend/calls/assembler.py::_arm_date"]
