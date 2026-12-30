@@ -270,20 +270,16 @@ def scenario_path(data: dict, scenario: dict) -> str:
     return code(" -> ".join(steps))
 
 
-STEP_WORDS = 18  # a step's line in the companion; the page holds the rest
 STAGE_WHO = (("trigger", "Starts"), ("reads", "Reads"), ("writes", "Writes"))  # a map stage's optional keys
 SENTENCE_END_RE = re.compile(r"(?<=[.!?:])\s+(?=[A-Z`(])")
 
 
-def first_sentence(text: str, cap: int = STEP_WORDS) -> str:
-    """The first sentence of ``text``, cut at ``cap`` words; a stop or a space inside a code span does not count."""
+def first_sentence(text: str) -> str:
+    """The first sentence of ``text``, whole (a cut sentence misleads a reader who has only the companion); a
+    stop or a space inside a code span does not end it."""
     masked = CODE_SPAN_RE.sub(lambda m: "x" * len(m.group(0)), text)
     match = SENTENCE_END_RE.search(masked)
-    end = match.start() if match else len(text)
-    words = list(re.finditer(r"\S+", masked[:end]))
-    if len(words) > cap:
-        return text[: words[cap - 1].end()].rstrip(",;:") + " ..."
-    return text[:end]
+    return text[: match.start()] if match else text
 
 
 def stamp_lines(slug: str, state: dict) -> list[str]:

@@ -25,29 +25,29 @@ End-to-end processing of SEC EDGAR Full-Text Search (`https://efts.sec.gov/LATES
 
 - **1. Entry Points & Query Shapes** (term_probe.py · discovery_v2.py · term_mentions.py · vendor_share_filing_search.py)
   - `T_PROBE` Blueprint & Term Probe: Two interactive Build Studio routes probe candidate search terms against EFTS page 0 before launching full discovery.
-  - `T_DISC` Multi-Net Discovery: Interactive async discovery jobs enumerate US filers from a card's persisted SIGNAL and BROAD term set under concurrency ...
+  - `T_DISC` Multi-Net Discovery: Interactive async discovery jobs enumerate US filers from a card's persisted SIGNAL and BROAD term set under concurrency caps and daily user allowances.
   - `T_TM` Weekly & Backfill Term Mentions: Counts monthly SEC filings mentioning each live card's SIGNAL terms (BROAD never counted) across a rolling calendar window.
-  - `T_VS` Vendor Share Filing Search: When Massive.com's stored share count differs from the platform count or waiting candidate, prepares one exact-phrase EFTS query ...
+  - `T_VS` Vendor Share Filing Search: When Massive.com's stored share count differs from the platform count or waiting candidate, prepares one exact-phrase EFTS query inside that company's own CIK.
 - **2. SEC Client, Cache & Budget** (EdgarClient · sec_request_budget · polite_get · _check_efts_page (EftsErrorBody))
   - `CACHE_CHK` Disk Cache Freshness Check: All three EFTS prefixes fall in `EdgarClient`'s default mutable class (never `_IMMUTABLE_PREFIXES` `forms/` or `_FILING_GATED_PREFIXES` `companyfacts/`).
-  - `BUDGET` Global SEC Budget & Polite HTTP GET: Coordinates every process talking to SEC under one Postgres slot table so concurrent API discovery, cron jobs, and ...
-  - `VAL_BODY` Validate EFTS Search-Results Page: Rejects SEC 2xx-wrapped error replies (such as `ConnectionError: getaddrinfo EBUSY`) before counting completion or writing cache; poisoned cached copies on ...
+  - `BUDGET` Global SEC Budget & Polite HTTP GET: Coordinates every process talking to SEC under one Postgres slot table so concurrent API discovery, cron jobs, and CLIs stay under SEC's per-host fair-access limit.
+  - `VAL_BODY` Validate EFTS Search-Results Page: Rejects SEC 2xx-wrapped error replies (such as `ConnectionError: getaddrinfo EBUSY`) before counting completion or writing cache; poisoned cached copies on `allow_live=True` fall back to live refetch.
   - `FAIL_PATH` Loud Failure, Retry or Defer: A failed EFTS fetch or error body NEVER masquerades as zero hits across any of the four consumers.
 - **3. Mode Parsers & Pagination** (Page-0 probe · 2-phase per-tier discover() · monthly form/entity aggs · search_company_phrase())
-  - `P_PROBE` Page-0 Telemetry & Term Filter: Scores each candidate term's filing volume, operating-form share, cap risk, and sample master tickers from a single page-0 ...
+  - `P_PROBE` Page-0 Telemetry & Term Filter: Scores each candidate term's filing volume, operating-form share, cap risk, and sample master tickers from a single page-0 reply.
   - `P_DISC` Per-Tier Pagination & Pair Hit: Enumerates distinct filer CIKs across all card terms concurrently with deterministic input-order merging and per-tier hit caps.
-  - `P_TM` Monthly Counts & New-Filer Walk: Parses one EFTS monthly reply into four additive form groups plus distinct filer CIKs, then walks months ascending ...
-  - `P_VS` Single-Company Phrase Parse: Executes one page-0 EFTS query scoped to one 10-digit CIK and parses linkable filing hits without any date ...
+  - `P_TM` Monthly Counts & New-Filer Walk: Parses one EFTS monthly reply into four additive form groups plus distinct filer CIKs, then walks months ascending to derive `new_filers`.
+  - `P_VS` Single-Company Phrase Parse: Executes one page-0 EFTS query scoped to one 10-digit CIK and parses linkable filing hits without any date filter.
 - **4. Resolution & Persistence** (Exact CIK allowlist (#11, unbound CIKs dropped) · 1a..3c (+ ETF / tail-sweep unresolved) · thesis_candidate · fact_term_mentions · vendor_share_filing_search)
-  - `RES_DISC` CIK Master Bind & Stratification: Binds EFTS CIKs strictly against the `security_master` allowlist (never fuzzy guessing), merges sibling Build Studio nets, and stratifies ...
+  - `RES_DISC` CIK Master Bind & Stratification: Binds EFTS CIKs strictly against the `security_master` allowlist (never fuzzy guessing), merges sibling Build Studio nets, and stratifies every bound candidate without dropping one.
   - `DB_CAND` Thesis Candidate Inbox & Term Probe Stats: Build Studio stages every discovered candidate into `thesis_candidate` + durable `draft_job` and persists `thesis_term` probe stats.
   - `DB_TM` Append Monthly Term Mentions: Appends versioned monthly counts under each card's workspace using store-on-diff per term transaction.
   - `DB_VS` Append Vendor Filing Search: Appends one immutable evidence row per `(company, vendor, searched_count)` under `DATA_TENANT_ID`, committing after each company.
 - **5. Surfaces & Boundaries** (Build Studio · Narrative Adoption & Dashboards · Steward Admin / MCP · Strict Non-Consumers (#3, #4, #9, #10))
   - `UI_BS` Build Studio Surfaces: Presents pre-flight probe metrics, stratified Inbox candidates, and EFTS honesty telemetry so the user decides every roster promotion.
   - `UI_DASH` Narrative Adoption & Dashboards: Three read-only dashboards read `PointInTimeData.term_mentions` on the selected as-of date:
-  - `UI_STEW` Steward Admin & Agent Tools: Surfaces stored vendor filing search matches with direct SEC archive document links strictly to stewards on Admin screens ...
-  - `BOUNDARY` Never Feeds Calls, Replay, Editions, Platform Values, or Whole-Market Radars: Hard code and test boundaries isolate EFTS from every trading call, historical replay mirror, platform value writer, and ...
+  - `UI_STEW` Steward Admin & Agent Tools: Surfaces stored vendor filing search matches with direct SEC archive document links strictly to stewards on Admin screens and the steward MCP tool.
+  - `BOUNDARY` Never Feeds Calls, Replay, Editions, Platform Values, or Whole-Market Radars: Hard code and test boundaries isolate EFTS from every trading call, historical replay mirror, platform value writer, and whole-market radar.
 
 ## Decisions and guards
 

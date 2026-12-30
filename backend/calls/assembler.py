@@ -121,8 +121,9 @@ def assemble_call(
     # computed screen without a core confirmation must not arm under either arming mode.
     arming_pool = {s for s in pool if _key1_requirement_met(s, live_entry, cfg)}
     # Grade-aware de-arm: drop a member whose entry grade a severe breakdown targets and whose break
-    # fired strictly after the arm formed (a give-back, never a break already true at the arming
-    # bar). Neither breakdown crosses grades.
+    # fired strictly after the arm formed. A core break keeps its cross date, so one already true at the
+    # arm never counts; a fast break is dated at the latest bar, so it counts from the next session it
+    # is still true. Neither breakdown crosses grades.
     dearmed_secs = {
         r.security_id
         for r in dearm_risks

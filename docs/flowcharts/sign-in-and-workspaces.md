@@ -26,59 +26,59 @@ How a request is tied to a person and a workspace. A browser signs in with an em
 ## Path
 
 - **1. Signing In** (app/routers/auth.py::login · app/auth.py::begin_attempt · verify_password · create_session)
-  - `LOGIN` Email and Password: One of the two open API routes (with `GET /health`); the OAuth server's routes are outside the gate too ...
+  - `LOGIN` Email and Password: One of the two open API routes (with `GET /health`); the OAuth server's routes are outside the gate too and check the client themselves.
   - `D_THROTTLE` Address Paused or at Its Limit?: Failed sign-ins are counted per client address (an IPv6 caller by its /64), whatever email is typed.
-  - `THROTTLED` Too Many Sign-In Attempts: The pause that a failure starts is reported once to the steward's issue log by the account's id ...
+  - `THROTTLED` Too Many Sign-In Attempts: The pause that a failure starts is reported once to the steward's issue log by the account's id, or as an unknown address; never the typed text.
   - `D_PAIR` Right Pair, Account Enabled?: The email is matched case-insensitively.
   - `BADPAIR` "wrong email or password": The same answer whichever it was; the attempt is counted against the address.
   - `SESSION` user_session and the Cookie: A random 256-bit token; only its sha256 is stored, with an idle expiry (`ALPHADECK_SESSION_IDLE_DAYS`).
 - **2. The Gate on Every Request** (app/auth.py::require_user · _session_user · _token_user · _oauth_user · restricted_may · system_may)
-  - `REQ` A Request Reaches the API: Every router is mounted behind the gate on the router itself (the steward routers behind `require_super_admin`), so a ...
-  - `D_COOKIE` Live Session Cookie?: The cookie's hash must name a session that is not revoked or expired, of a user who is ...
-  - `SLIDE` The Idle Deadline Slides: A used session's `last_seen_at` and expiry move forward; the middleware re-issues the identical cookie with the fresh lifetime ...
+  - `REQ` A Request Reaches the API: Every router is mounted behind the gate on the router itself (the steward routers behind `require_super_admin`), so a request with no credential answers 401 before any parameter is read.
+  - `D_COOKIE` Live Session Cookie?: The cookie's hash must name a session that is not revoked or expired, of a user who is not disabled.
+  - `SLIDE` The Idle Deadline Slides: A used session's `last_seen_at` and expiry move forward; the middleware re-issues the identical cookie with the fresh lifetime on that response (never on a 401).
   - `UNAUTH` Sign In Required: No cookie and no bearer, or a bearer that matches nothing.
-  - `D_BEARER` Which Bearer Is It?: In order: a live personal `api_token` (by hash), a live OAuth access token (token, grant, user and client ...
-  - `SYSTEM` The System Principal: A `CurrentUser` like any caller (`SYSTEM_USER`, principal `system`): a fixed nil id with a plain user's role and ...
+  - `D_BEARER` Which Bearer Is It?: In order: a live personal `api_token` (by hash), a live OAuth access token (token, grant, user and client all active), then the operator's system token (constant-time compare).
+  - `SYSTEM` The System Principal: A `CurrentUser` like any caller (`SYSTEM_USER`, principal `system`): a fixed nil id with a plain user's role and no workspace of its own.
   - `CALLER` CurrentUser: A session or a full token holds its role's scopes (`read`, plus `steward` for a super admin).
-  - `D_RESTRICT` May This Bearer Do This?: Every OAuth token and every read-only personal token (all Settings tokens, the CLI's default) is restricted: never `/account/*` ...
+  - `D_RESTRICT` May This Bearer Do This?: Every OAuth token and every read-only personal token (all Settings tokens, the CLI's default) is restricted: never `/account/*` or `/auth/change-password`, and any method but GET, HEAD or OPTIONS needs a `write` scope, which no restricted bearer can hold, so it is refused.
   - `FORBID_R` Not for This Bearer: The bearer is known but the request is outside what it may do; nothing runs.
 - **3. OAuth for the MCP Connector** (app/oauth/server.py · provider.py · store.py · app/routers/oauth_consent.py · agent_tools/hosted.py)
-  - `AUTHZ` An App Starts a Sign-In: An AI client finds the server from the `/mcp` resource document and the RFC 8414 metadata, then sends ...
-  - `D_AUTHZ` Well-Formed and Within Limits?: Bounded field lengths; the resource must be this server's `/mcp` (a missing one is bound to it); new ...
+  - `AUTHZ` An App Starts a Sign-In: An AI client finds the server from the `/mcp` resource document and the RFC 8414 metadata, then sends the user's browser to `/authorize` with PKCE, a state and the resource.
+  - `D_AUTHZ` Well-Formed and Within Limits?: Bounded field lengths; the resource must be this server's `/mcp` (a missing one is bound to it); new sign-in requests per address per hour and in total per hour.
   - `AUTHZ_NO` invalid_request, invalid_target or Try Later: Nothing is stored.
   - `CONSENT` Allow or Deny: Only a signed-in browser can answer, so no bearer and no app approves its own request.
   - `DENY` access_denied: The decision is recorded on the consent row; no grant and no code.
-  - `GRANT` One Grant, One Single-Use Code: One live grant per user and app; a later consent replaces its scopes, and a narrower one revokes ...
+  - `GRANT` One Grant, One Single-Use Code: One live grant per user and app; a later consent replaces its scopes, and a narrower one revokes over-scoped access tokens.
   - `TOKEN` The Code for Tokens: The SDK checks the client and the PKCE verifier; the code is used under a row lock.
   - `ROTATE` Refresh Rotates; Replay Revokes: A refresh token works once and names its successor; one presented again revokes the whole grant.
-  - `MCP_EP` Bearer Checked by the API's Own Gate: `/mcp` is mounted outside the routers' gate; its verifier asks that gate in-process, so the endpoint accepts a ...
+  - `MCP_EP` Bearer Checked by the API's Own Gate: `/mcp` is mounted outside the routers' gate; its verifier asks that gate in-process, so the endpoint accepts a bearer only when the gate does, and an OAuth token only when it was issued for this `/mcp` (its stored resource).
 - **4. Roles: User and Steward** (app/auth.py::require_super_admin · require_steward_session · app/main.py)
   - `ROLE` user or super_admin (the steward): Set on the Users tab or with the operator's CLI, effective on the next request.
   - `D_STEWARD` Steward Route: Is the Caller One?: Asked only on a steward route; any other route goes on to the workspace.
   - `FORBID_S` "stewards only": The frontend only hides what a role cannot use; every refusal is the backend's.
   - `STEWARD_OK` Admin Readouts and Shared-Data Writes: Steward routes read and write the shared data tenant.
-  - `D_USERS` Users Tab: A Steward in a Browser?: The account list carries every user's email, so even a steward's full token is refused: only a steward's ...
-  - `FORBID_U` Accounts From a Browser Only: No agent or script manages accounts; another user's password, tokens and the OAuth clients stay with the operator's ...
+  - `D_USERS` Users Tab: A Steward in a Browser?: The account list carries every user's email, so even a steward's full token is refused: only a steward's browser session reads or changes accounts.
+  - `FORBID_U` Accounts From a Browser Only: No agent or script manages accounts; another user's password, tokens and the OAuth clients stay with the operator's CLI.
 - **5. The Workspace and the Two Tenant Scopes** (app/deps.py · domain/scopes.py · app/workspace_caps.py)
   - `WS` get_workspace: Any user's request reads and writes the caller's `workspace_id`; a workspace header from a user is ignored.
   - `OWN` Thesis in This Workspace?: The one ownership choke point for every `/{thesis_id}` route.
   - `NF` "thesis not found": Another workspace's card reads exactly like one that does not exist.
-  - `SCOPE` Every Read Names One Tenant: Every table with `tenant_id` is in `SCOPE_OF`; `tenants_for` returns the data tenant for a DATA table and the ...
-  - `DATA` Platform Data: The company master, every ingested fact, splits and ticker history, the platform values (share counts, cash and burn ...
-  - `WSROWS` One User's Rows: The cards, their baskets and lists, the call of record, decisions, editions, the card's counting catalysts, term mentions ...
-  - `ANY` WORKSPACE_ANY: The nightly's walk, the editions job, the repair and backfill CLIs and the replay harness read every workspace's ...
-  - `CAPS` Add Past a Workspace Cap?: Under a per-workspace lock, a request is refused only when a count would end above its cap and ...
+  - `SCOPE` Every Read Names One Tenant: Every table with `tenant_id` is in `SCOPE_OF`; `tenants_for` returns the data tenant for a DATA table and the workspace for a WORKSPACE table, never both.
+  - `DATA` Platform Data: The company master, every ingested fact, splits and ticker history, the platform values (share counts, cash and burn, company catalysts) and their workflow.
+  - `WSROWS` One User's Rows: The cards, their baskets and lists, the call of record, decisions, editions, the card's counting catalysts, term mentions and purity (a user's own judgment).
+  - `ANY` WORKSPACE_ANY: The nightly's walk, the editions job, the repair and backfill CLIs and the replay harness read every workspace's cards with this sentinel.
+  - `CAPS` Add Past a Workspace Cap?: Under a per-workspace lock, a request is refused only when a count would end above its cap and above where it was, so a workspace over a cap can still read, edit and remove.
   - `CAPS_NO` A Sentence Naming the Count and the Limit: The user reads what to archive or remove first.
 - **6. Allowances and the Output Rules** (app/allowance.py · app/errors.py · agent_tools/client.py)
-  - `FETCH` Spend One Allowance Unit: Extract (a GET route), a Build Studio discovery run (`chain_draft`) and a blueprint draft (`term_run`) carry the charge ...
-  - `D_EXEMPT` Steward or System Principal?: Uses the caller's role after a bearer's cap: a steward signed in through the browser or a full ...
+  - `FETCH` Spend One Allowance Unit: Extract (a GET route), a Build Studio discovery run (`chain_draft`) and a blueprint draft (`term_run`) carry the charge as a dependency; extract checks ownership first (`require_own_security`: the company is on one of the caller's cards).
+  - `D_EXEMPT` Steward or System Principal?: Uses the caller's role after a bearer's cap: a steward signed in through the browser or a full token is not counted; through a bearer without `steward` they are.
   - `FREE` Not Counted: Nothing is written to the counts.
-  - `COUNT` user_action_count: One upsert that adds the units only while the total stays within the day's limit, so racing requests ...
-  - `D_UNITS` Units Left Today?: The check is the upsert itself (`take`): the limit per user, action and market day comes from settings ...
+  - `COUNT` user_action_count: One upsert that adds the units only while the total stays within the day's limit, so racing requests cannot pass it.
+  - `D_UNITS` Units Left Today?: The check is the upsert itself (`take`): the limit per user, action and market day comes from settings; a limit of 0 takes nothing and passes; a request for more units than a non-zero limit is refused without a write.
   - `OVER` "Daily allowance reached": Nothing is fetched.
   - `ERRORS` A Fixed Sentence and a Reference: An unhandled failure answers a fixed sentence and an 8-character reference; the exception is logged under it.
-  - `OUTPUT` What Keeps a Reply to Its Owner: Card reads name the caller's workspace; another workspace's card is a 404; the call cache key carries the ...
-  - `MCPOUT` Each Reply Rides Its Caller's Bearer: The hosted server serves many callers, but each request carries its own verified bearer and principal, and every ...
+  - `OUTPUT` What Keeps a Reply to Its Owner: Card reads name the caller's workspace; another workspace's card is a 404; the call cache key carries the card's workspace and the dashboard cache key the caller's; a user's Slack delivery status shows only on their own Settings page.
+  - `MCPOUT` Each Reply Rides Its Caller's Bearer: The hosted server serves many callers, but each request carries its own verified bearer and principal, and every tool GETs the API in-process with that bearer, so a reply is that user's workspace only.
 
 ## Decisions and guards
 
