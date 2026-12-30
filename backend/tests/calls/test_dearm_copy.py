@@ -4,7 +4,7 @@ The old copy said "De-armed on a structural break … Re-arms only on a fresh co
 record (audit A1): all 30 recorded de-arm rows were FAST breakdowns (28 purely, 2 mixed with a structural
 break), and 46 of 219 flip de-arms re-armed on the same breakout — both clauses were false. The
 operator-approved copy (2026-10-18) is chosen by WHICH breakdowns de-armed the arm: the ``dearm_grade`` of
-every de-arming breakdown, which ``_is_dearming`` only lets through when it matches its member's entry
+every de-arming breakdown, which ``_standing_triggers`` only lets through when it matches its member's entry
 grade — so it is the set of entry grades the broken-down members carried. {FLIP} -> the fast-breakdown
 copy, {CORE} -> the structural-break copy, both -> the mixed copy.
 

@@ -108,18 +108,22 @@ arming TICKER: " and the risk's words. Weaker risks feed the
 counter-case and cut setup strength. The assembler never ages a risk: each detector stops emitting one past its
 own freshness window.
 
-**The breakdown de-arm.** A breakdown is a risk that carries a `dearm_grade` (`signals/breakdown.py`). It
-de-arms a member only when its score clears `risk_block_severity`, its `dearm_grade` equals the member's entry
-grade, and it fired strictly after the member's arm date, the latest fire date among the member's live entry
-triggers (`_is_dearming`). So a fast breakdown never shakes a core entry. A core break is dated at its cross
-bar, so one already true when the member armed never counts; a fast break is dated at the latest bar, so one
-already true on the arm night does not count that night and de-arms the member on the next session it is still
-true. `breakdown_dearm_enabled` says whether; the dormant `breakdown_dearm_scope` says
-which. The de-arm expression is one of three recorded strings picked by the grades that de-armed
-(`_DEARM_FLIP`, `_DEARM_CORE`, `_DEARM_MIXED`); it quotes two dials that
+**The breakdown de-arm.** A breakdown is a risk that carries a `dearm_grade` (`signals/breakdown.py`). One
+whose score clears `risk_block_severity` and whose `dearm_grade` equals the member's entry grade cancels every
+live confirmation dated before it, whatever date the conviction carries (`_standing_triggers`; rule
+`2026-12-break-cancels-its-confirmation`). With none left the member does not arm, or de-arms, and the card
+lists it as risk-withheld. With a newer one left the entry grade is read again from what stands, a break of that
+grade is tested the same way, and the member's grades, `arm_until`, setup strength and triggers come from what
+stands: a core conviction on a 52-week breakout the 200-day break cancelled, then a momentum-only breakout, is a
+starter. The cancelled breakout stays in the card's `triggers_fired`. So a filing's date never outruns a break,
+and a breakout made after the 200-day cross, or on the break's own bar, stands. A fast breakdown never
+shakes a core entry: a core filing that raises the entry grade to core arms a volume-backed breakout that is
+back under its 8-day base. A core break is dated at its cross bar, a fast break at the latest bar.
+`breakdown_dearm_enabled` says whether; the dormant
+`breakdown_dearm_scope` says which. The de-arm expression is one of three recorded strings picked by the grades
+that de-armed (`_DEARM_FLIP`, `_DEARM_CORE`, `_DEARM_MIXED`); it quotes two dials that
 `tests/calls/test_expression_boundary.py` pins. Its re-arm routes are not the only ones: a flip member also
-re-arms when the broken breakout ages out while another confirmation stays live, a core member when a fresh
-conviction post-dates the break.
+re-arms when the broken breakout ages out while another confirmation stays live.
 
 **The theme menu.** `rank_members` orders the actionable members best first by (fresh, entry grade, own
 conviction, runway, conviction score, id). Fresh means at least `headline_lapsing_soon_days` left on the

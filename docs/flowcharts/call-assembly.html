@@ -12,12 +12,12 @@
 <script>
 window.FLOWCHART_DATA = {
   verified: {
-    date: "2026-12-29",
-    fingerprint: "1e8b757b79dc5934",
+    date: "2026-12-30",
+    fingerprint: "25ea1f0733f01098",
     files: {
       "backend/app/decision_log.py": "856f7f403557",
       "backend/app/routers/theses.py": "e6aae07b6ed4",
-      "backend/calls/assembler.py": "b8a3ce370d1e",
+      "backend/calls/assembler.py": "0441e63c69da",
       "backend/calls/confidence.py": "6e01537aeed2",
       "backend/calls/counter_case.py": "9ed7c5d2e304",
       "backend/calls/grading.py": "17a3577a5abb",
@@ -82,13 +82,13 @@ window.FLOWCHART_DATA = {
     { label: "Registered detectors (13, in order)", value: "`insider_conviction`, `catalyst_conviction`, `volume_breakout`, `dilution_clock`, `revenue_acceleration`, `breakout_52w`, `breakdown_core`, `breakdown_flip`, `insider_sell`, `corporate_catalyst`, `corporate_risk`, `share_creep`, `activist_stake`" },
     { label: "Thesis-level readers", value: "`theme_conviction.broadcast` (Key 1 fallback, flip) and `laggard.detect` (Key 2, flip), after the per-member loop" },
     { label: "What withholds", value: "A risk with no `dearm_grade` scoring at or above `risk_block_severity` (0.7): `dilution_clock` from about 21.9% overhang, 8-K items 4.02 and 1.03. `insider_sell` (max 0.60) and `share_creep` (0.50) never can" },
-    { label: "What de-arms", value: "`breakdown_core` (de-arms a core entry) and `breakdown_flip` (a flip entry), only when fired after the member's arm date" }
+    { label: "What de-arms", value: "`breakdown_core` (a core entry) and `breakdown_flip` (a flip entry): each cancels the member's confirmations dated before it, and a member with none left is de-armed" }
   ],
   stages: [
     { id: "S1", shortLabel: "1. PIT View", label: "1. The Card and Its Point-in-Time View", sub: "pipeline/call_for_thesis.py::load_call_inputs · domain/thesis.py::voting_thesis · signals/thesis_catalyst.py · signals/split_hold.py", x: 56, y: 20, w: 1428, h: 320 },
     { id: "S2", shortLabel: "2. Detectors", label: "2. Every Registered Detector, per Voting Member", sub: "pipeline/core.py::assemble_from_pit · signals/registry.py · signals/__init__.py (registration order)", x: 56, y: 380, w: 1428, h: 500 },
     { id: "S3", shortLabel: "3. Card Readers", label: "3. Thesis-Level Readers After the Loop", sub: "signals/theme_conviction.py · signals/laggard.py · signals/split_hold.py::notes", x: 56, y: 920, w: 1428, h: 180 },
-    { id: "S4", shortLabel: "4. Keys & Risk", label: "4. Two Keys, Risk Veto and De-arm, per Member", sub: "calls/assembler.py::assemble_call · _live · _is_dearming · rank_members", x: 56, y: 1160, w: 1428, h: 830 },
+    { id: "S4", shortLabel: "4. Keys & Risk", label: "4. Two Keys, Risk Veto and De-arm, per Member", sub: "calls/assembler.py::assemble_call · _live · _standing_triggers · rank_members", x: 56, y: 1160, w: 1428, h: 830 },
     { id: "S5", shortLabel: "5. The Card", label: "5. State, Grades, Verdict, Clocks, Setup Strength, Counter-Case", sub: "calls/assembler.py::_state · _verdict · _clock · _expression · calls/grading.py · calls/confidence.py · calls/counter_case.py", x: 56, y: 2050, w: 1428, h: 600 },
     { id: "S6", shortLabel: "6. CallCard & Gate", label: "6. The Returned CallCard and the Advisory Gate", sub: "domain/call.py::CallCard · app/routers/theses.py::post_decision · scoreboard/decisions.py", x: 56, y: 2700, w: 1428, h: 330 }
   ],
@@ -348,15 +348,15 @@ window.FLOWCHART_DATA = {
     },
     {
       id: "D_DEARM", stage: "S4", kind: "decision", x: 560, y: 1740, w: 380, h: 80,
-      kicker: "DECISION · GRADE-AWARE DE-ARM", title: "A Breakdown Matching the Entry Grade?", sub: "score >= 0.7 · dearm_grade == entry grade · after arm date",
-      summary: "A breakdown de-arms a pool member only when it clears `risk_block_severity`, its `dearm_grade` equals the member's entry grade (the weaker of its two keys) and it fired strictly after the member's arm date, the latest fire date among its live entry triggers.",
+      kicker: "DECISION · GRADE-AWARE DE-ARM", title: "A Breakdown Matching the Entry Grade?", sub: "score >= 0.7 · dearm_grade == entry grade · dated after a confirmation",
+      summary: "A breakdown counts against a pool member only when it clears `risk_block_severity` and its `dearm_grade` equals the member's entry grade (the weaker of its two keys). It then cancels every confirmation of the member dated before it, whatever date a later conviction carries. With no confirmation left the member does not arm, or de-arms; with one left, the entry grade is read again from what stands and tested the same way.",
       details: [
-        "So a flip breakdown never shakes a core entry. A core break is dated at its cross bar, so one already true when the member armed never counts. A fast break is dated at the latest bar: one already true on the arm night does not count that night, and de-arms the member on the next session it is still true.",
+        "So a flip breakdown never shakes a core entry. A core break is dated at its cross bar: it cancels the breakouts made before the cross, and a breakout made after it stands. A fast break is dated at the latest bar: it cancels every earlier confirmation for as long as the close stays under the base, and the member re-arms when the close reclaims it. A later filing does not bring a cancelled confirmation back.",
         "A de-arming breakdown lists the member in `risk_withheld_members` as `de_armed`; it adds a \"Risk must clear before arming\" line only when no member can arm.",
         "A breakdown whose `dearm_grade` does not match de-arms nothing but stays among the member's risks: a counter-case line, and the 0.10 x score setup-strength haircut."
       ],
       invariants: ["#5 Advisory only", "#14 Behavior keys on the property"],
-      code: ["backend/calls/assembler.py::_is_dearming", "backend/calls/assembler.py::_entry_grade", "backend/calls/assembler.py::_arm_date"]
+      code: ["backend/calls/assembler.py::_standing_triggers", "backend/calls/assembler.py::_entry_grade"]
     },
     {
       id: "DEARMED", stage: "S4", kind: "skip", x: 1020, y: 1740, w: 440, h: 80,
@@ -406,7 +406,7 @@ window.FLOWCHART_DATA = {
       summary: "Each ranked actionable member gets its own `MemberCall`: its grades, verdict, setup strength (over its own triggers and risks), `exit_by`, `arm_until`, the two display flags and `theme_armed`. Watch members get grades and clocks only.",
       details: [
         "`lapsing`: fewer than 45 days left on `exit_by`. `entry_window_closing`: 2 or fewer sessions left to `arm_until`. Display only; nothing above reads them.",
-        "`_member_call` re-applies the veto and de-arm predicates, so the menu and the headline never disagree."
+        "`_member_call` is told whether a risk withholds the member, so the menu and the headline never disagree."
       ],
       invariants: ["#6 Explainability", "#7 Inverse loudness"],
       code: ["backend/calls/assembler.py::_member_call", "backend/calls/assembler.py::_entry_window_closing", "backend/domain/call.py::MemberCall"]
@@ -582,7 +582,7 @@ window.FLOWCHART_DATA = {
       name: "Both keys core on one name",
       tone: "good",
       dot: "green",
-      summary: "A core insider cluster went public 20 days ago (180-day window). Tonight the same member prints a volume-backed breakout: a core confirmation, 10-day window. Both keys are live on one name, no risk scores 0.7 or more, no breakdown post-dates the arm. The member ranks first: Armed, grades core / core / core, verdict `core_entry`, `exit_by` = cluster night + 180 days, `arm_until` = breakout + 10 days, setup strength a noisy-OR of the two kinds. The card gives the go-signal.",
+      summary: "A core insider cluster went public 20 days ago (180-day window). Tonight the same member prints a volume-backed breakout: a core confirmation, 10-day window. Both keys are live on one name, no risk scores 0.7 or more, no breakdown cancels the breakout. The member ranks first: Armed, grades core / core / core, verdict `core_entry`, `exit_by` = cluster night + 180 days, `arm_until` = breakout + 10 days, setup strength a noisy-OR of the two kinds. The card gives the go-signal.",
       steps: ["LOAD","VOTING","CATVIEW","D_HOLD","LOOP","K1","K2","THEME","LAG","PART","D_LIVE","D_COLOC","D_VETO","D_DEARM","RANK","D_STATE","MEMBERS","GRADES","CLOCKS","VERDICT","CONF","EXPR","CALLCARD","GATE"],
       edges: ["e_LOAD_VOTING","e_VOTING_CAT","e_CAT_HOLD","e_HOLD_NO","e_LOOP_K1","e_LOOP_K2","e_LOOP_THEME","e_THEME_LAG","e_LAG_PART","e_PART_LIVE","e_LIVE_YES","e_COLOC_YES","e_VETO_NO","e_DEARM_NO","e_RANK_STATE","e_STATE_MEMBERS","e_STATE_GRADES","e_GRADES_CLOCKS","e_GRADES_VERDICT","e_VERDICT_CONF","e_VERDICT_EXPR","e_CLOCKS_CARD","e_CONF_CARD","e_EXPR_CARD","e_MEMBERS_CARD","e_CARD_GATE"]
     },
@@ -618,7 +618,7 @@ window.FLOWCHART_DATA = {
       name: "A flip entry breaks down",
       tone: "drop",
       dot: "red",
-      summary: "A member armed on a flip insider buy and a momentum-only breakout (entry grade flip). Two sessions later its close falls back below the 8-day base: `breakdown_flip` fires (0.8, `dearm_grade` flip, after the arm date) and de-arms it. Alone on the card, the card is Warming with the fast-breakdown copy, a signal-validity event, not a sell. Had the entry been core, only `breakdown_core` could de-arm it.",
+      summary: "A member armed on a flip insider buy and a momentum-only breakout (entry grade flip). Two sessions later its close falls back below the 8-day base: `breakdown_flip` fires (0.8, `dearm_grade` flip, dated after the breakout), cancels the breakout and de-arms it. Alone on the card, the card is Warming with the fast-breakdown copy, a signal-validity event, not a sell. Had the entry been core, only `breakdown_core` could de-arm it.",
       steps: ["LOOP","K1","K2","BREAKDOWN","THEME","LAG","PART","D_LIVE","D_COLOC","D_VETO","D_DEARM","DEARMED","D_STATE","GRADES","VERDICT","EXPR","CALLCARD"],
       edges: ["e_LOOP_K1","e_LOOP_K2","e_LOOP_BREAKDOWN","e_LOOP_THEME","e_THEME_LAG","e_LAG_PART","e_PART_LIVE","e_PART_DEARM","e_LIVE_YES","e_COLOC_YES","e_VETO_NO","e_DEARM_YES","e_DEARMED_STATE","e_STATE_GRADES","e_GRADES_VERDICT","e_VERDICT_EXPR","e_EXPR_CARD"]
     },
@@ -681,7 +681,7 @@ window.FLOWCHART_DATA = {
     { stage: "Assembler", name: "Live filter", cond: "`next_scheduled_day(asof) <= fire date + alpha_liveness_days`", out: "Kept, else dropped", dial: "each family's window dial", node: "D_LIVE" },
     { stage: "Assembler", name: "Co-location", cond: "Live Key 1 and live Key 2 on the same security", out: "Arming pool; else one key only", dial: "arming_requires_confirmation, conviction_kinds, confirmation_kinds, revenue_accel_key, computed_conviction_requires_core_confirmation", node: "D_COLOC" },
     { stage: "Assembler", name: "Risk veto", cond: "No `dearm_grade`, score >= 0.7, on a pool member", out: "Member withheld and listed in `risk_withheld_members`; a `missing[]` line when no member can arm", dial: "risk_block_severity", node: "D_VETO" },
-    { stage: "Assembler", name: "De-arm", cond: "Score >= 0.7, `dearm_grade` == entry grade, fired after the arm date", out: "Member de-armed; de-arm expression", dial: "breakdown_severity, breakdown_dearm_enabled, breakdown_dearm_scope", node: "D_DEARM" },
+    { stage: "Assembler", name: "De-arm", cond: "Score >= 0.7, `dearm_grade` == entry grade, and no confirmation of the member dated on or after it", out: "Member de-armed; de-arm expression", dial: "breakdown_severity, breakdown_dearm_enabled, breakdown_dearm_scope", node: "D_DEARM" },
     { stage: "Assembler", name: "Ranking", cond: "(fresh, entry grade, own, runway, conviction score, id)", out: "Ordered menu; headline first", dial: "headline_lapsing_soon_days", node: "RANK" },
     { stage: "Card", name: "State", cond: "Open position; a member actionable; >= 1 live entry trigger", out: "Managing, Armed, Warming, else Incubating", dial: "warming_min_entry_triggers", node: "D_STATE" },
     { stage: "Card", name: "Verdict", cond: "State, conviction grade, entry grade, any conviction window >= 90 days", out: "`watching`, `not_yet`, `flip_only`, `starter_entry`, `core_entry`, `managing`", dial: "conviction_hold_threshold_days", node: "VERDICT" },
@@ -698,7 +698,7 @@ window.FLOWCHART_DATA = {
     { resp: "Key 2 detectors", mod: "backend/signals/volume_breakout.py, breakout_52w.py", sym: "score, detect", node: "K2" },
     { resp: "Risks and the dilution overhang", mod: "backend/signals/dilution_clock.py, corporate_risk.py, insider_sell.py, share_creep.py, breakdown.py", sym: "overhang_pct, score, core_score, flip_score", node: "RISKS" },
     { resp: "Thesis-level readers after the loop (not registered detectors)", mod: "backend/signals/theme_conviction.py, laggard.py", sym: "detect_fact, broadcast, strongest_live_fact, detect", node: "THEME" },
-    { resp: "Two keys, veto, de-arm, ranking, state, verdict, clocks, expression", mod: "backend/calls/assembler.py", sym: "assemble_call, _is_conviction, _is_confirmation, _is_dearming, rank_members, _member_call, _state, _verdict, _clock, _missing, _expression", node: "PART" },
+    { resp: "Two keys, veto, de-arm, ranking, state, verdict, clocks, expression", mod: "backend/calls/assembler.py", sym: "assemble_call, _is_conviction, _is_confirmation, _standing_triggers, rank_members, _member_call, _state, _verdict, _clock, _missing, _expression", node: "PART" },
     { resp: "Grades, setup strength, counter-case", mod: "backend/calls/grading.py, confidence.py, counter_case.py", sym: "call_grade, weaker_grade, confidence, deterministic_counter_case", node: "GRADES" },
     { resp: "Liveness and window ends", mod: "backend/signals/common.py", sym: "entry_signal_is_live, window_end", node: "D_LIVE" },
     { resp: "Card shape", mod: "backend/domain/call.py", sym: "CallCard, MemberCall, TriggerRef, KeyState", node: "CALLCARD" },
@@ -709,7 +709,7 @@ window.FLOWCHART_DATA = {
     title: "Call assembly flowchart",
     lead: [
       "How one card's call is assembled from signals, traced from the code: the point-in-time view, the 13 registered detectors run on every voting member, the theme broadcast and the laggard, the two keys, the risk veto and the de-arm, and how the card's state, grades, verdict, `exit_by`, setup strength and counter-case are decided, ending at the returned `CallCard` and the advisory gate. Read this companion beside the interactive chart, [call-assembly.html](./call-assembly.html); the owning docs are `docs/CALL_LOGIC.md` and `docs/DETECTORS.md`.",
-      "In one line: every entry trigger whose window is still live turns a key by its kind (`revenue_acceleration` alone by its detector name); a member arms only when both keys sit on it, no grade-blind risk scoring 0.7 or more sits on it and no breakdown matching its entry grade has fired since it armed; the card is Managing with an open position, Armed when some member is actionable, Warming with any live trigger, else Incubating; and only an Armed card gives the go-signal.",
+      "In one line: every entry trigger whose window is still live turns a key by its kind (`revenue_acceleration` alone by its detector name); a member arms only when both keys sit on it, no grade-blind risk scoring 0.7 or more sits on it and no breakdown matching its entry grade has cancelled its confirmations; the card is Managing with an open position, Armed when some member is actionable, Warming with any live trigger, else Incubating; and only an Armed card gives the go-signal.",
       "Upstream, [price-data.md](./price-data.md) covers the bars. The breakout detectors in detail are [breakout-to-call.md](./breakout-to-call.md). Recording the card and pushing a move are the `record-and-push` chart."
     ],
     dataColumn: "Card field or event",

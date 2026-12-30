@@ -43,7 +43,7 @@ def _last_downcross_date(
 ) -> date | None:
     """The date of the most recent price-vs-SMA cross if it was DOWNWARD, else None (never crossed,
     or the last cross was upward). None-SMA bars and exact touches are skipped. The date anchors the
-    de-arm to when the base broke, so the assembler can require the break to post-date the arm.
+    de-arm to when the base broke: the assembler cancels only the confirmations dated before it.
     """
     prev = 0
     last: tuple[date, int] | None = None  # (cross date, sign after the cross)

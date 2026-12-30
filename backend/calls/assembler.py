@@ -120,18 +120,20 @@ def assemble_call(
     # Applied to the pool rather than `armed_secs` so it also covers the conviction-alone branch: a
     # computed screen without a core confirmation must not arm under either arming mode.
     arming_pool = {s for s in pool if _key1_requirement_met(s, live_entry, cfg)}
-    # Grade-aware de-arm: drop a member whose entry grade a severe breakdown targets and whose break
-    # fired strictly after the arm formed. A core break keeps its cross date, so one already true at the
-    # arm never counts; a fast break is dated at the latest bar, so it counts from the next session it
-    # is still true. Neither breakdown crosses grades.
-    dearmed_secs = {
-        r.security_id
-        for r in dearm_risks
-        if r.security_id in arming_pool and _is_dearming(r, live_entry, cfg)
-    }
-    ranked_actionable = rank_members(
-        arming_pool - blocked_secs - dearmed_secs, live_entry, asof, cfg
-    )
+    # Grade-aware de-arm (``_standing_triggers``): a member with nothing left to arm on is withheld by
+    # the breaks that cancelled it. One with something left is read off what stands (``call_entry``):
+    # its grades, clocks, setup strength and triggers. ``live_entry`` stays the full evidence, for the
+    # state and ``triggers_fired``.
+    dearmed_by: dict[UUID, list[SignalEvent]] = {}
+    call_entry = live_entry
+    for sec in arming_pool:
+        standing, breaks = _standing_triggers(sec, live_entry, dearm_risks, cfg)
+        if not standing:
+            dearmed_by[sec] = breaks
+        elif breaks:
+            call_entry = [e for e in call_entry if e.security_id != sec or e in standing]
+    withheld_secs = blocked_secs | dearmed_by.keys()
+    ranked_actionable = rank_members(arming_pool - withheld_secs, call_entry, asof, cfg)
     # The security we grade for the thesis-level headline — and that the Board/Decision Queue show.
     armed_sec = ranked_actionable[0] if ranked_actionable else None
 
@@ -141,12 +143,12 @@ def assemble_call(
     scope = armed_sec
     conviction_events = [
         e
-        for e in live_entry
+        for e in call_entry
         if _is_conviction(e, cfg) and (scope is None or e.security_id == scope)
     ]
     confirmation_events = [
         e
-        for e in live_entry
+        for e in call_entry
         if _is_confirmation(e, cfg) and (scope is None or e.security_id == scope)
     ]
     conviction_grade = call_grade(conviction_events)
@@ -176,7 +178,7 @@ def assemble_call(
             (
                 r.dearm_grade is None and r.score >= cfg.risk_block_severity
             )  # grade-blind block (dilution)
-            or _is_dearming(r, live_entry, cfg)  # grade-aware, post-dating breakdown
+            or r in dearmed_by.get(r.security_id, ())  # a breakdown that de-armed it
         )
     ]
     can_arm = bool(ranked_actionable)
@@ -216,7 +218,7 @@ def assemble_call(
     # breakouts into a false "high". When armed it is scoped to the armed security's live triggers.
     confidence_value = (
         confidence(
-            [e for e in live_entry if e.security_id == armed_sec],
+            [e for e in call_entry if e.security_id == armed_sec],
             [r for r in active_risk if r.security_id == armed_sec],
             cfg,
             is_starter=is_starter,
@@ -260,14 +262,18 @@ def assemble_call(
     # The per-member menu: the actionable armed members, ranked by ``rank_members``, then the
     # confirmation-only "watch" tier. The headline above is armed_members[0].
     armed_members = [
-        _member_call(sec, live_entry, active_risk, asof, cfg) for sec in ranked_actionable
+        _member_call(sec, call_entry, active_risk, asof, cfg, withheld=False)
+        for sec in ranked_actionable
     ]
     watch_secs = sorted(
         conf_secs - conv_secs,
-        key=lambda s: (grade_rank(_confirmation_grade(s, live_entry, cfg)), s.int),
+        key=lambda s: (grade_rank(_confirmation_grade(s, call_entry, cfg)), s.int),
         reverse=True,
     )
-    watch_members = [_member_call(sec, live_entry, active_risk, asof, cfg) for sec in watch_secs]
+    watch_members = [
+        _member_call(sec, call_entry, active_risk, asof, cfg, withheld=sec in withheld_secs)
+        for sec in watch_secs
+    ]
     risk_withheld_members = [
         RiskWithheldMember(
             security_id=sec,
@@ -282,7 +288,7 @@ def assemble_call(
                 if r.security_id == sec
             ],
         )
-        for sec in rank_members({r.security_id for r in blocking_risks}, live_entry, asof, cfg)
+        for sec in rank_members({r.security_id for r in blocking_risks}, call_entry, asof, cfg)
     ]
 
     # Per-member Managing attribution (§4): when the open position names a security, that member's
@@ -292,7 +298,9 @@ def assemble_call(
     position = thesis.position
     if state is State.MANAGING and position is not None and position.security_id is not None:
         held = position.security_id
-        held_call = _member_call(held, live_entry, active_risk, asof, cfg).model_copy(
+        held_call = _member_call(
+            held, call_entry, active_risk, asof, cfg, withheld=held in withheld_secs
+        ).model_copy(
             # entry_window_closing too: the held name is past its entry, so an "entry window closing"
             # flag would be noise on a Managing row (invariant #7: that loudness belongs to Armed)
             update={"verdict": Verdict.MANAGING, "confidence": None, "entry_window_closing": False}
@@ -385,32 +393,38 @@ def _confirmation_grade(sec: UUID, live_entry: list[SignalEvent], cfg: CallConfi
 
 
 def _entry_grade(sec: UUID, live_entry: list[SignalEvent], cfg: CallConfig) -> Grade | None:
-    """The member's ENTRY grade: the weaker of its conviction and confirmation keys (§4). A
-    breakdown's ``dearm_grade`` must match it to de-arm the member."""
+    """The member's ENTRY grade: the weaker of its conviction and confirmation keys (§4)."""
     return weaker_grade(
         call_grade(_conviction_events(sec, live_entry, cfg)),
         call_grade(_confirmation_events(sec, live_entry, cfg)),
     )
 
 
-def _arm_date(sec: UUID, live_entry: list[SignalEvent]) -> date | None:
-    """The member's ARM date — the latest fire date among its live entry triggers (when the entry setup
-    last formed). A structural breakdown de-arms only when it fires strictly AFTER this. None when the
-    member has no live entry trigger."""
-    dates = [e.asof for e in live_entry if e.security_id == sec]
-    return max(dates) if dates else None
-
-
-def _is_dearming(r: SignalEvent, live_entry: list[SignalEvent], cfg: CallConfig) -> bool:
-    """Does this breakdown de-arm its member? It must be severe and carry a ``dearm_grade``, that
-    grade must match the member's entry grade, and it must fire strictly after the member's arm
-    date. Price logic lives in the detector (CALL_LOGIC §2)."""
-    if r.dearm_grade is None or r.score < cfg.risk_block_severity:
-        return False
-    if r.dearm_grade != _entry_grade(r.security_id, live_entry, cfg):
-        return False
-    arm_date = _arm_date(r.security_id, live_entry)
-    return arm_date is not None and r.asof > arm_date
+def _standing_triggers(
+    sec: UUID, live_entry: list[SignalEvent], breakdowns: list[SignalEvent], cfg: CallConfig
+) -> tuple[list[SignalEvent], list[SignalEvent]]:
+    """The de-arm rule (CALL_LOGIC §2): a severe breakdown targeting the member's entry grade cancels
+    every confirmation dated before it, and the grade is then read again from what stands. Returns the
+    member's live triggers still standing (empty: it cannot arm) and the breakdowns that cancelled.
+    """
+    standing = [e for e in live_entry if e.security_id == sec]
+    severe = [r for r in breakdowns if r.security_id == sec and r.score >= cfg.risk_block_severity]
+    # with no confirmation (``arming_requires_confirmation`` off) the arm rests on its latest trigger
+    basis = _confirmation_events(sec, standing, cfg) or [max(standing, key=lambda e: e.asof)]
+    breaks: list[SignalEvent] = []
+    while basis:
+        grade = _entry_grade(sec, standing, cfg)
+        hits = [r for r in severe if r.dearm_grade is grade and any(e.asof < r.asof for e in basis)]
+        if not hits:
+            break
+        breaks += hits
+        cutoff = max(r.asof for r in hits)
+        cancelled = [e for e in basis if e.asof < cutoff]
+        basis = [e for e in basis if e not in cancelled]
+        standing = [e for e in standing if e not in cancelled]
+    if not basis or not _key1_requirement_met(sec, standing, cfg):
+        return [], breaks
+    return standing, breaks
 
 
 def rank_members(
@@ -452,9 +466,12 @@ def _member_call(
     active_risk: list[SignalEvent],
     asof: date,
     cfg: CallConfig,
+    *,
+    withheld: bool,
 ) -> MemberCall:
-    """One basket member's own call. An armed member (co-located, not risk-blocked) gets a verdict
-    and confidence; a confirmation-only "watch" member gets its grades and clocks but no verdict."""
+    """One basket member's own call. An armed member (co-located, not ``withheld`` by a risk) gets a
+    verdict and confidence; a confirmation-only "watch" member gets its grades and clocks but no
+    verdict."""
     conv = _conviction_events(sec, live_entry, cfg)
     conf = _confirmation_events(sec, live_entry, cfg)
     conviction_grade = call_grade(conv)
@@ -464,19 +481,12 @@ def _member_call(
         e.kind in cfg.own_conviction_kinds for e in conv
     )
     member_risk = [r for r in active_risk if r.security_id == sec]
-    # Same predicate as the thesis-level veto: a grade-blind risk blocks on severity; a breakdown
-    # blocks only through ``_is_dearming``.
-    blocked = any(
-        (r.dearm_grade is None and r.score >= cfg.risk_block_severity)
-        or _is_dearming(r, live_entry, cfg)
-        for r in member_risk
-    )
     # Applied here as well as at the thesis level so the menu and the headline never disagree about
     # whether a name armed.
     armed = (
         bool(conv)
         and (bool(conf) or not cfg.arming_requires_confirmation)
-        and not blocked
+        and not withheld
         and _key1_requirement_met(sec, live_entry, cfg)
     )
 

@@ -1,10 +1,10 @@
 # Volume breakout to call flowchart
 
-> **Verified against code, 2026-12-29.** The 34 backend files this chart cites are unchanged since that check (docstrings, comments and whitespace aside).
+> **Verified against code, 2026-12-30.** The 34 backend files this chart cites are unchanged since that check (docstrings, comments and whitespace aside).
 
 How a volume breakout on one basket member becomes a call, traced from the code: the settled end-of-day bars a detector reads, the three detectors that supply the confirmation key, the convictions it needs on the same name, the risks that withhold or de-arm it, the member call and the card it rolls into, and the record and the push. Read this companion beside the interactive chart, [breakout-to-call.html](./breakout-to-call.html); the owning docs are `docs/CALL_LOGIC.md` and `docs/DETECTORS.md`.
 
-In one line: a breakout is Key 2. It arms a member only when a live Key 1 sits on the same security, no grade-blind risk scoring 0.7 or more sits on it, and no breakdown matching its entry grade has fired since it armed. The entry grade is the weaker of the two keys; the verdict follows it and the conviction's window; the card is Armed when any member is actionable; only a move into Armed, or an armed upgrade, pushes loudly.
+In one line: a breakout is Key 2. It arms a member only when a live Key 1 sits on the same security, no grade-blind risk scoring 0.7 or more sits on it, and no breakdown matching its entry grade has cancelled the breakout. The entry grade is the weaker of the two keys; the verdict follows it and the conviction's window; the card is Armed when any member is actionable; only a move into Armed, or an armed upgrade, pushes loudly.
 
 Upstream, [price-data.md](./price-data.md) covers how the bars are fetched, adjusted and stored; this chart starts where a detector reads them. The filing legs that feed Key 1 and the risks have their own charts: [form-4-and-4a.md](./form-4-and-4a.md), [schedule-13d-13g.md](./schedule-13d-13g.md), [form-8k.md](./form-8k.md) and [companyfacts-xbrl.md](./companyfacts-xbrl.md).
 
@@ -19,7 +19,7 @@ How a volume breakout on one basket member becomes (or does not become) an Armed
 - Pushes: a `TransitionEvent` on a state or verdict move, a newly armed name on an Armed card or an Armed first call (loud only for `armed` and `upgrade`), and one quiet pass-end digest of names newly armed that no loud push listed and of names no longer armed that no push named.
 - Key 2 producers: `volume_breakout` (core or flip, 10-day window), `breakout_52w` (core, 45-day window), `laggard` (flip, 15-day window from the leader's breakout)
 - Key 1 producers: `insider_conviction`, `catalyst_conviction` (platform catalysts and the card's own counting entries), `revenue_acceleration`, `activist_stake`, `corporate_catalyst` (off by default), the `theme_conviction` broadcast
-- What withholds or de-arms: A grade-blind risk scoring at or above `risk_block_severity` (0.7) withholds; a `breakdown_core` / `breakdown_flip` whose `dearm_grade` matches the member's entry grade and fires after its arm de-arms
+- What withholds or de-arms: A grade-blind risk scoring at or above `risk_block_severity` (0.7) withholds; a `breakdown_core` / `breakdown_flip` whose `dearm_grade` matches the member's entry grade cancels the confirmations dated before it, and a member with none left is de-armed
 - Loudness: Into Armed or an armed -> armed upgrade: loud push. Anything else: logged or a quiet push; a card leaving Armed is never pushed, only a digest line
 - Invariants: #1 No lookahead, #3 Deterministic triggers, #4 Timing, not thesis, #6 Explainability, #7 Inverse loudness, #8 Dilution computed once, #13 Pure assembler, #14 Behavior keys on the property
 
@@ -43,14 +43,14 @@ How a volume breakout on one basket member becomes (or does not become) an Armed
 - **4. Risks That Withhold or De-arm** (signals/dilution_clock.py · corporate_risk.py · insider_sell.py · share_creep.py · breakdown.py)
   - `BREAKDOWN` Breakdowns: Core and Flip: Two price-path risks that carry the grade of entry they de-arm.
   - `RISK_GB` Risks That Can Withhold at Any Grade: Every other risk signal is grade-blind.
-- **5. Two-Key Composition, per Member** (calls/assembler.py::assemble_call · _member_call · _is_dearming)
+- **5. Two-Key Composition, per Member** (calls/assembler.py::assemble_call · _member_call · _standing_triggers)
   - `D_LIVE` Entry Trigger Still Live?: The assembler keeps a fired entry trigger only while the first market session after tonight is on or before its window end, because the call is recorded after the close and nobody can act before that session.
   - `LAPSED` Window Over: Trigger Drops: A breakout older than its window no longer turns Key 2 and leaves `triggers_fired`.
   - `D_COLOC` Conviction and Confirmation Co-Located?: A member can arm only when a live Key 1 and a live Key 2 sit on the same security (`arming_requires_confirmation`, on).
   - `WATCH` Warming Input; Watch Tier if Key 2 Only: A member with a breakout and no conviction joins the watch tier: its grades and clocks, no verdict and no setup strength.
   - `D_VETO` A Severe Risk on This Member?: A grade-blind risk at or above `risk_block_severity` on the member withholds it, at any grade.
   - `WITHHELD` Keys In, Entry Withheld: The member is left out of `armed_members` and out of the watch tier, and is listed in `risk_withheld_members` with its reason.
-  - `D_DEARM` A Breakdown Matching the Entry Grade?: A breakdown de-arms a member only when its `dearm_grade` equals the member's entry grade (the weaker of its two keys) and it fired strictly after the member's arm date, the latest fire date among its live entry triggers.
+  - `D_DEARM` A Breakdown Matching the Entry Grade?: A breakdown counts against a member only when its `dearm_grade` equals the member's entry grade (the weaker of its two keys).
   - `DEARMED` Signal No Longer Valid: The member leaves the armed menu.
   - `MEMBER_ARM` Member Call: Grades, Verdict, Clocks: Conviction grade and confirmation grade are each the highest live trigger of that key; the entry grade is the weaker of the two.
 - **6. Card State, Record and Push** (calls/assembler.py::_state · repositories/calls_repo.py · pipeline/push_policy.py · notify/policy.py)
@@ -74,7 +74,7 @@ How a volume breakout on one basket member becomes (or does not become) an Armed
 | Live filter | `next_scheduled_day(asof) <= fire date + alpha_liveness_days` | Kept in `live_entry`, else dropped | `D_LIVE` |
 | Co-location | Live conviction and live confirmation on the same security | Member in the arming pool; else one key only | `D_COLOC` |
 | Risk veto | Grade-blind risk on the member with score >= 0.7 | Member withheld and listed in `risk_withheld_members`; a `missing[]` line when no member can arm | `D_VETO` |
-| De-arm | Breakdown score >= 0.7, `dearm_grade` == member entry grade, fired after the arm date | Member de-armed; de-arm expression | `D_DEARM` |
+| De-arm | Breakdown score >= 0.7, `dearm_grade` == member entry grade, and no confirmation of the member dated on or after it | Member de-armed; de-arm expression | `D_DEARM` |
 | Verdict | Entry grade and whether any conviction window >= 90 days | `flip_only`, `starter_entry` or `core_entry` | `MEMBER_ARM` |
 | Setup strength caps | One trigger kind; entry grade flip | Capped at 0.80; capped at 0.55; minus 0.10 x each risk kind's top score | `MEMBER_ARM` |
 | State order | Open position; any member actionable; >= 1 live entry trigger | Managing, Armed, Warming, else Incubating | `D_STATE` |
@@ -103,7 +103,7 @@ How a volume breakout on one basket member becomes (or does not become) an Armed
 | Key 1 producers and the theme broadcast | `backend/signals/insider_conviction.py, catalyst_conviction.py, revenue_acceleration.py, activist_stake.py, theme_conviction.py` | `score, detect, broadcast, detect_fact` | `K1` |
 | Risks: dilution, 8-K, insider sell, share creep, breakdowns | `backend/signals/dilution_clock.py, corporate_risk.py, insider_sell.py, share_creep.py, breakdown.py` | `overhang_pct, core_score, flip_score, detect` | `RISK_GB` |
 | Pipeline order: detectors, theme, laggard, assemble | `backend/pipeline/core.py, call_for_thesis.py` | `assemble_from_pit, call_for_thesis, load_call_inputs` | `IN_BARS` |
-| Two-key composition, veto, de-arm, verdict, clocks | `backend/calls/assembler.py, grading.py, confidence.py` | `assemble_call, _member_call, _is_dearming, rank_members, _state, _verdict, _expression, call_grade, weaker_grade, confidence` | `D_COLOC` |
+| Two-key composition, veto, de-arm, verdict, clocks | `backend/calls/assembler.py, grading.py, confidence.py` | `assemble_call, _member_call, _standing_triggers, rank_members, _state, _verdict, _expression, call_grade, weaker_grade, confidence` | `D_COLOC` |
 | Dials | `backend/domain/config.py` | `CallConfig, DEFAULT_CONFIG` | `VB_GRADE` |
 | Record and push | `backend/repositories/calls_repo.py, pipeline/push_policy.py, notify/policy.py` | `record_if_changed, transition_event, digest_entry, send_digest, classify, LOUD_KINDS` | `NOTIFY` |
 

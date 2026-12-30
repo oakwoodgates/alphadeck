@@ -220,7 +220,8 @@ class MemberCallOut(BaseModel):
 
 class RiskWithheldMemberOut(BaseModel):
     """A member with both keys that a risk keeps from arming, with each risk that does: `blocked` (a severe
-    risk on the company) or `de_armed` (a breakdown after it armed; signal validity, never a sell).
+    risk on the company) or `de_armed` (a breakdown gave back the breakout it confirmed on, whether or not it
+    had armed; signal validity, never a sell).
     """
 
     security_id: UUID

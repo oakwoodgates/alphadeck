@@ -56692,7 +56692,7 @@
           "reasons"
         ],
         "title": "RiskWithheldMemberOut",
-        "description": "A member with both keys that a risk keeps from arming, with each risk that does: `blocked` (a severe\nrisk on the company) or `de_armed` (a breakdown after it armed; signal validity, never a sell)."
+        "description": "A member with both keys that a risk keeps from arming, with each risk that does: `blocked` (a severe\nrisk on the company) or `de_armed` (a breakdown gave back the breakout it confirmed on, whether or not it\nhad armed; signal validity, never a sell)."
       },
       "RiskWithheldReason": {
         "properties": {
@@ -56726,7 +56726,7 @@
           "event_date"
         ],
         "title": "RiskWithheldReason",
-        "description": "One risk that keeps a member from arming. ``blocked``: a severe risk on the member, at any grade;\n``de_armed``: a breakdown after the arm, a signal-validity event and never a sell. ``label`` is the\nrisk's own words; its sources are on the card's ``risk_signals`` row with the same company, kind and\ndate."
+        "description": "One risk that keeps a member from arming. ``blocked``: a severe risk, at any grade; ``de_armed``: a\nbreakdown gave back the breakout it confirmed on, whether or not it had armed (signal validity, never\na sell). ``label`` is the risk's own words; its sources are on the matching ``risk_signals`` row."
       },
       "RotationFlaggedOut": {
         "properties": {

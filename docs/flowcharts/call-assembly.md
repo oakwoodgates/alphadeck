@@ -1,10 +1,10 @@
 # Call assembly flowchart
 
-> **Verified against code, 2026-12-29.** The 35 backend files this chart cites are unchanged since that check (docstrings, comments and whitespace aside).
+> **Verified against code, 2026-12-30.** The 35 backend files this chart cites are unchanged since that check (docstrings, comments and whitespace aside).
 
 How one card's call is assembled from signals, traced from the code: the point-in-time view, the 13 registered detectors run on every voting member, the theme broadcast and the laggard, the two keys, the risk veto and the de-arm, and how the card's state, grades, verdict, `exit_by`, setup strength and counter-case are decided, ending at the returned `CallCard` and the advisory gate. Read this companion beside the interactive chart, [call-assembly.html](./call-assembly.html); the owning docs are `docs/CALL_LOGIC.md` and `docs/DETECTORS.md`.
 
-In one line: every entry trigger whose window is still live turns a key by its kind (`revenue_acceleration` alone by its detector name); a member arms only when both keys sit on it, no grade-blind risk scoring 0.7 or more sits on it and no breakdown matching its entry grade has fired since it armed; the card is Managing with an open position, Armed when some member is actionable, Warming with any live trigger, else Incubating; and only an Armed card gives the go-signal.
+In one line: every entry trigger whose window is still live turns a key by its kind (`revenue_acceleration` alone by its detector name); a member arms only when both keys sit on it, no grade-blind risk scoring 0.7 or more sits on it and no breakdown matching its entry grade has cancelled its confirmations; the card is Managing with an open position, Armed when some member is actionable, Warming with any live trigger, else Incubating; and only an Armed card gives the go-signal.
 
 Upstream, [price-data.md](./price-data.md) covers the bars. The breakout detectors in detail are [breakout-to-call.md](./breakout-to-call.md). Recording the card and pushing a move are the `record-and-push` chart.
 
@@ -19,7 +19,7 @@ How one card's call is assembled from signals, end to end, on every read and eve
 - Registered detectors (13, in order): `insider_conviction`, `catalyst_conviction`, `volume_breakout`, `dilution_clock`, `revenue_acceleration`, `breakout_52w`, `breakdown_core`, `breakdown_flip`, `insider_sell`, `corporate_catalyst`, `corporate_risk`, `share_creep`, `activist_stake`
 - Thesis-level readers: `theme_conviction.broadcast` (Key 1 fallback, flip) and `laggard.detect` (Key 2, flip), after the per-member loop
 - What withholds: A risk with no `dearm_grade` scoring at or above `risk_block_severity` (0.7): `dilution_clock` from about 21.9% overhang, 8-K items 4.02 and 1.03. `insider_sell` (max 0.60) and `share_creep` (0.50) never can
-- What de-arms: `breakdown_core` (de-arms a core entry) and `breakdown_flip` (a flip entry), only when fired after the member's arm date
+- What de-arms: `breakdown_core` (a core entry) and `breakdown_flip` (a flip entry): each cancels the member's confirmations dated before it, and a member with none left is de-armed
 - Invariants: #1 No lookahead, #3 Deterministic triggers, #4 Timing, not thesis, #5 Advisory only, #6 Explainability, #8 Dilution computed once, #12 Two tenant scopes, #13 Pure assembler, #14 Behavior keys on the property
 
 ## Path
@@ -42,7 +42,7 @@ How one card's call is assembled from signals, end to end, on every read and eve
   - `THEME` The Card's Theme Conviction: The card's latest live counting entry that names no member is broadcast as a flip `theme_conviction` onto each voting member that has a live core confirmation and no own conviction (`own_conviction_kinds`).
   - `LAG` The Laggard Rotation: While any member carries a fired `technical_breakout` (either breakout), every other voting member whose 30-bar return trails the basket median by more than 15 points, closing at or above its 200-day average, gets a flip `laggard` confirmation dated at the freshest leader breakout, for 15 days.
   - `HOLDNOTE` Held Lines for missing[]: One line per held member naming the price triggers the hold withheld (or "Price triggers" when none was), then one line for co-members whose laggard was withheld because it reads a held member's price.
-- **4. Two Keys, Risk Veto and De-arm, per Member** (calls/assembler.py::assemble_call · _live · _is_dearming · rank_members)
+- **4. Two Keys, Risk Veto and De-arm, per Member** (calls/assembler.py::assemble_call · _live · _standing_triggers · rank_members)
   - `PART` Split the Stream by Role: The assembler takes `(thesis, events, asof, cfg, held)` and nothing else: no database, network or clock.
   - `D_LIVE` Entry Trigger Still Live?: An entry trigger counts only while the first market session after tonight is on or before its window end, because the call is recorded after the close.
   - `LAPSED` Window Over: the Trigger Drops: A lapsed trigger turns no key, counts toward no state and is not listed in `triggers_fired`.
@@ -50,7 +50,7 @@ How one card's call is assembled from signals, end to end, on every read and eve
   - `WATCH` Warming Input; Watch Tier if Key 2 Only: A member with a confirmation and no conviction joins the watch tier, sorted core first: its grades and clocks, no verdict, no setup strength.
   - `D_VETO` A Severe Risk on This Member?: A grade-blind risk scoring 0.7 or more on a pool member withholds that member, at any grade.
   - `WITHHELD` Keys In, Entry Withheld: The member is in neither tier.
-  - `D_DEARM` A Breakdown Matching the Entry Grade?: A breakdown de-arms a pool member only when it clears `risk_block_severity`, its `dearm_grade` equals the member's entry grade (the weaker of its two keys) and it fired strictly after the member's arm date, the latest fire date among its live entry triggers.
+  - `D_DEARM` A Breakdown Matching the Entry Grade?: A breakdown counts against a pool member only when it clears `risk_block_severity` and its `dearm_grade` equals the member's entry grade (the weaker of its two keys).
   - `DEARMED` Signal No Longer Valid: The member leaves the arming pool.
   - `RANK` Rank the Menu, Pick the Headline: The actionable members sorted best first by the tuple (fresh, entry grade, own conviction, runway, conviction score, id), never fused into one score.
 - **5. State, Grades, Verdict, Clocks, Setup Strength, Counter-Case** (calls/assembler.py::_state · _verdict · _clock · _expression · calls/grading.py · calls/confidence.py · calls/counter_case.py)
@@ -79,7 +79,7 @@ How one card's call is assembled from signals, end to end, on every read and eve
 | Live filter | `next_scheduled_day(asof) <= fire date + alpha_liveness_days` | Kept, else dropped | `D_LIVE` |
 | Co-location | Live Key 1 and live Key 2 on the same security | Arming pool; else one key only | `D_COLOC` |
 | Risk veto | No `dearm_grade`, score >= 0.7, on a pool member | Member withheld and listed in `risk_withheld_members`; a `missing[]` line when no member can arm | `D_VETO` |
-| De-arm | Score >= 0.7, `dearm_grade` == entry grade, fired after the arm date | Member de-armed; de-arm expression | `D_DEARM` |
+| De-arm | Score >= 0.7, `dearm_grade` == entry grade, and no confirmation of the member dated on or after it | Member de-armed; de-arm expression | `D_DEARM` |
 | Ranking | (fresh, entry grade, own, runway, conviction score, id) | Ordered menu; headline first | `RANK` |
 | State | Open position; a member actionable; >= 1 live entry trigger | Managing, Armed, Warming, else Incubating | `D_STATE` |
 | Verdict | State, conviction grade, entry grade, any conviction window >= 90 days | `watching`, `not_yet`, `flip_only`, `starter_entry`, `core_entry`, `managing` | `VERDICT` |
@@ -111,7 +111,7 @@ How one card's call is assembled from signals, end to end, on every read and eve
 | Key 2 detectors | `backend/signals/volume_breakout.py, breakout_52w.py` | `score, detect` | `K2` |
 | Risks and the dilution overhang | `backend/signals/dilution_clock.py, corporate_risk.py, insider_sell.py, share_creep.py, breakdown.py` | `overhang_pct, score, core_score, flip_score` | `RISKS` |
 | Thesis-level readers after the loop (not registered detectors) | `backend/signals/theme_conviction.py, laggard.py` | `detect_fact, broadcast, strongest_live_fact, detect` | `THEME` |
-| Two keys, veto, de-arm, ranking, state, verdict, clocks, expression | `backend/calls/assembler.py` | `assemble_call, _is_conviction, _is_confirmation, _is_dearming, rank_members, _member_call, _state, _verdict, _clock, _missing, _expression` | `PART` |
+| Two keys, veto, de-arm, ranking, state, verdict, clocks, expression | `backend/calls/assembler.py` | `assemble_call, _is_conviction, _is_confirmation, _standing_triggers, rank_members, _member_call, _state, _verdict, _clock, _missing, _expression` | `PART` |
 | Grades, setup strength, counter-case | `backend/calls/grading.py, confidence.py, counter_case.py` | `call_grade, weaker_grade, confidence, deterministic_counter_case` | `GRADES` |
 | Liveness and window ends | `backend/signals/common.py` | `entry_signal_is_live, window_end` | `D_LIVE` |
 | Card shape | `backend/domain/call.py` | `CallCard, MemberCall, TriggerRef, KeyState` | `CALLCARD` |
