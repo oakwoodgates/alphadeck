@@ -101,8 +101,8 @@ jobs:
       # shown stamp state (verified, or code changed since the check) is not true of the code it cites.
       - name: Flowcharts
         run: python scripts/flowcharts.py --check
-      # Docstrings, comments and prompts in backend/ and frontend/ stay free of plan labels, PR numbers and dates
-      # (docs/DOCS_STANDARD.md, "Run the checker"). A file may not exceed its count in
+      # Docstrings, comments and prompts in backend/ and frontend/ stay free of plan labels and PR numbers,
+      # and outside tests of dates (docs/DOCS_STANDARD.md, "Run the checker"). A file may not exceed its count in
       # scripts/docstring_baseline.json; a cleaned file drops out of the baseline.
       - name: Docstring checker
         run: python scripts/check_docstrings.py --check

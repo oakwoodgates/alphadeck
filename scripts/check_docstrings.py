@@ -9,12 +9,14 @@ Three modes:
 
 - default / ``--check``: count every match per file and fail when any file has more than the baseline allows
   (``scripts/docstring_baseline.json``). A file not in the baseline is allowed none.
-- ``--write-baseline``: record today's counts. Run it after cleaning files, never to admit new findings.
+- ``--write-baseline``: record today's counts, after cleaning a file or when a file moved or was split. It
+  refuses when any rule's total across the repo rises, so it admits a move and not a new finding. With no
+  baseline file it writes today's counts: delete the file first only when a rule itself gets wider.
 - ``--same-code <git-ref>``: prove a docstring cleanup changed no code, for Python only. Every ``.py`` file
   changed since the ref must parse to the same tree once docstrings are dropped (comments are never in the
   tree).
 
-Known limit: on-screen text in a TSX file that begins with ``//`` can be read as a comment.
+Known limit: a ``//`` anywhere in the on-screen text of a TSX file is read as the start of a comment.
 
 Rules: ``backend/AGENTS.md``, "Docstrings and comments are current", and ``docs/DOCS_STANDARD.md``, "Writing".
 """
@@ -41,32 +43,45 @@ GENERATED = {"frontend/src/api/types.gen.ts"}
 SCRIPT_SUFFIXES = {".ts", ".tsx", ".js", ".jsx", ".mjs", ".cjs"}
 PROMPT_DIRS = ("backend/llm/prompts/", "backend/agent_tools/prompts/")
 
-# A letter and a number (S1, W5e, R8-B, W6-4), or a named slice, band or phase. Q1 to Q4 and H1 to H2 are
-# fiscal periods, and V is left out because V2 is the release.
-PLAN_ID = re.compile(
-    r"\b(?!Q[1-4]\b|H[12]\b)[ABCDEFGHIKLMNOPQRSTWX]\d{1,2}[a-z]?(?:-(?:[A-Z]|\d{1,2}))?\b(?!-)"
-    r"|\bBand \d+\b|\bSlice (?:\d+|[A-Z])\b|\bPhase \d+[A-Z]?\b"
-)
+# Between the words of a name: a hyphen, spaces, or a line end inside a docstring or a block comment.
+_GAP = r"(?:-|[ \t]*\n[ \t*]*|[ \t]+)"
+# A letter and a number (S1, W5e). Every letter that plan labels here have used is in. V is out because V2 is
+# the release; J, U, Y and Z are out because no label uses them. Q1 to Q4, H1 and H2 are fiscal periods.
+_LABEL = r"(?!Q[1-4]\b|H[12]\b)[ABCDEFGHIKLMNOPQRSTWX]\d{1,2}[a-z]?\b"
+# What follows a hyphen belongs to the label (R8-B, W6-3b), unless it is a label of its own (S1-S4).
+_SUFFIX = rf"(?:-(?!{_LABEL})\w+)*"
+_SLICE_OR_BAND = rf"(?:Band{_GAP}\d+|Slice{_GAP}(?:\d+[a-z]?|[A-Z]))\b"
+_PHASE = rf"Phase{_GAP}\d+[A-Za-z]?\b"
+PLAN_ID = re.compile(rf"\b(?:{_LABEL}|{_SLICE_OR_BAND}|{_PHASE}){_SUFFIX}")
+
 RULES = {
     "plan-id": PLAN_ID,
-    "pr-ref": re.compile(r"\bPR ?#?\d+\b|(?<![\w/#&])#\d{2,5}\b"),
+    "pr-ref": re.compile(
+        rf"\bPRs?{_GAP}?#?\d+[a-z]?\b|\bPR-[A-Z]\b|\b(?i:pull{_GAP}requests?){_GAP}#?\d+\b"
+        r"|(?<![\w/#&])#\d{2,5}\b"
+    ),
     "date": re.compile(r"\b20\d\d-\d\d-\d\d\b"),
     "measured": re.compile(r"\bMEASURED\b"),
 }
 # Test text is full of fixture dates, so a date there is not history.
+TEST_RULES = {rule: RULES[rule] for rule in ("plan-id", "pr-ref")}
+# In a prompt "Phase 2" is a trial phase, and backticks would change what the model reads.
+PROMPT_RULES = RULES | {"plan-id": re.compile(rf"\b(?:{_LABEL}|{_SLICE_OR_BAND}){_SUFFIX}")}
 RULES_BY_SCOPE = {
-    "backend code": tuple(RULES),
-    "backend tests": ("plan-id", "pr-ref"),
-    "frontend code": tuple(RULES),
-    "frontend tests": ("plan-id", "pr-ref"),
-    "prompts": tuple(RULES),
+    "backend code": RULES,
+    "backend tests": TEST_RULES,
+    "frontend code": RULES,
+    "frontend tests": TEST_RULES,
+    "prompts": PROMPT_RULES,
 }
 
 # A span may wrap a line but not cross a blank one, so a stray backtick cannot hide the rest of a docstring.
 CODE_SPAN = re.compile(r"(?<!`)(`+)(?!`)(?:(?!\n[ \t*]*\n).)+?(?<!`)\1(?!`)", re.S)
 # "invariant #11" is a stable id (docs/INVARIANTS.md), not a pull request.
 INVARIANT_CITE = re.compile(
-    r"\binvariants?(?:\.md)?[\s*]+#\d{1,2}\b(?:\s*(?:,|/|and|or|to)\s*#\d{1,2}\b)*", re.I
+    r"\binvariants?(?:\.md)?[\s*(]+#\d{1,2}\b"
+    r"(?:[\s*]*(?:,[\s*]*(?:and|or)?|/|&|and|or|to)[\s*]*#\d{1,2}\b)*",
+    re.I,
 )
 
 DOC_NODES = (ast.Module, ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)
@@ -211,9 +226,10 @@ def findings(rel: str, scope: str, src: str) -> list[tuple[int, str, str]]:
     out = []
     for line, name, text in pieces:
         masked = INVARIANT_CITE.sub(_blank, CODE_SPAN.sub(_blank, text))
-        for rule in RULES_BY_SCOPE[scope]:
-            for match in RULES[rule].finditer(masked):
-                out.append((line + masked.count("\n", 0, match.start()), rule, f"{name}: {match.group()}"))
+        for rule, pattern in RULES_BY_SCOPE[scope].items():
+            for match in pattern.finditer(masked):
+                shown = re.sub(r"\s*\n[\s*]*", " ", match.group())
+                out.append((line + masked.count("\n", 0, match.start()), rule, f"{name}: {shown}"))
     return sorted(out)
 
 
@@ -258,11 +274,18 @@ def same_code(ref: str) -> int:
     return 1 if changed else 0
 
 
+def _totals(tallies: dict[str, dict[str, int]]) -> Counter[str]:
+    total: Counter[str] = Counter()
+    for tally in tallies.values():
+        total.update(tally)
+    return total
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     group = parser.add_mutually_exclusive_group()
     group.add_argument("--check", action="store_true", help="fail when a file exceeds its baseline (default)")
-    group.add_argument("--write-baseline", action="store_true", help="record current counts")
+    group.add_argument("--write-baseline", action="store_true", help="record current counts; refuses a rise")
     group.add_argument("--same-code", metavar="REF", help="prove no Python code changed since REF")
     parser.add_argument("--list", metavar="PATH", help="print every finding under this repo-relative path")
     parser.add_argument("--root", type=Path, default=ROOT, help="repo root to read (tests)")
@@ -279,17 +302,22 @@ def main(argv: list[str] | None = None) -> int:
         return 0
 
     now = {rel: dict(sorted(Counter(rule for _, rule, _ in items).items())) for rel, items in found.items()}
-    total: Counter[str] = Counter()
-    for tally in now.values():
-        total.update(tally)
+    total = _totals(now)
     summary = ", ".join(f"{rule} {n}" for rule, n in sorted(total.items())) or "none"
     baseline = args.root / BASELINE_NAME
+    base = json.loads(baseline.read_text(encoding="utf-8")) if baseline.exists() else {}
     if args.write_baseline:
+        before = _totals(base)
+        risen = [rule for rule in total if total[rule] > before[rule]] if baseline.exists() else []
+        if risen:
+            for rule in risen:
+                print(f"[{rule}] {total[rule]} findings in the repo, baseline holds {before[rule]}")
+            print("FAIL: baseline not written: it admits a moved file, not a new finding. --check names the files.")
+            return 1
         baseline.write_text(json.dumps(now, indent=1, sort_keys=True) + "\n", encoding="utf-8", newline="\n")
         print(f"OK: wrote {BASELINE_NAME} ({len(now)} files with findings: {summary})")
         return 0
 
-    base = json.loads(baseline.read_text(encoding="utf-8")) if baseline.exists() else {}
     worse = []
     for rel, tally in now.items():
         allowed = base.get(rel, {})
@@ -300,8 +328,14 @@ def main(argv: list[str] | None = None) -> int:
         print(line)
     print(f"check_docstrings: {len(now)} files with findings ({summary}); {len(worse)} over baseline")
     if worse:
-        print("FAIL: delete the label, PR number or date; if it is a real name, put it in backticks.")
-        print("      --list <path> prints each one with its line. The rule: docs/DOCS_STANDARD.md, Writing.")
+        print(
+            "FAIL: this prose carries history. --list <path> prints each finding with its line.\n"
+            "  1. delete the plan label, PR number, date or MEASURED;\n"
+            "  2. a real name that only looks like one goes in backticks;\n"
+            "  3. an invariant is cited as: invariant #11;\n"
+            "  4. a moved or split file with no new finding: run --write-baseline.\n"
+            "The rule: docs/DOCS_STANDARD.md, Writing."
+        )
         return 1
     print("OK: nothing over baseline")
     return 0

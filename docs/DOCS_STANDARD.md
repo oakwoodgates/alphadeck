@@ -251,24 +251,26 @@ runs its `--check`.
 the code it cites (`docs/flowcharts/README.md`, "The verified stamp"). Edit a chart's data, never its `.md`.
 `python scripts/check_docstrings.py` checks prose in code for history (rule 21); CI runs it in the same job.
 
-| Where | What it reads | Plan labels, PR references | Dates, `MEASURED` |
+| Where | What it reads | Plan labels, PR references | Full dates (`YYYY-MM-DD`), `MEASURED` |
 |---|---|---|---|
 | `backend/`, tests aside | Docstrings and comments | yes | yes |
 | `backend/tests/` | Docstrings and comments | yes | no: test text is full of fixture dates |
 | `frontend/`, tests aside | TypeScript, JavaScript and CSS comments | yes | yes |
 | Frontend tests | Comments | yes | no |
-| `backend/llm/prompts/`, `backend/agent_tools/prompts/` | The whole text | yes | yes |
+| `backend/llm/prompts/`, `backend/agent_tools/prompts/` | The whole text | yes, but `Phase 2` is a trial phase there | yes |
 
 - It counts every match and fails a file that has more than `scripts/docstring_baseline.json` allows.
+- `--write-baseline` records today's counts after a file is cleaned, moved or split. It refuses when any rule's
+  total across the repo rises, so it admits a move and not a new finding.
 - Text in backticks is a name and is skipped: that is the way through for a share class or a fixture name that
   looks like a label. `Q1` to `Q4`, `H1`, `H2` and `V2` are never labels.
 - It does not read applied migrations, `types.gen.ts`, test titles or other strings.
-- Known limit: on-screen text in a TSX file that begins with `//` can be read as a comment.
+- The date rule reads a full day only: a month and a year, or a month's name, passes.
+- Known limit: a `//` anywhere in the on-screen text of a TSX file is read as the start of a comment.
 - `--list <path>` prints a path's findings with their lines. `--same-code <ref>` proves a cleanup changed no
   Python code.
 
-
-There is no baseline: every `fail` finding blocks the `docs` job; a `warn` only prints. Fix a
+`check_docs.py` has no baseline: each of its `fail` findings blocks the `docs` job, and a `warn` only prints. Fix a
 finding in the PR that causes it, even a link to a doc a later PR adds.
 
 A pointer is reported, never failed, under `REPORT_ONLY_PREFIXES` in the script: applied migrations (never

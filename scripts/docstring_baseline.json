@@ -6,7 +6,7 @@
   "plan-id": 1
  },
  "backend/agent_tools/views/admin/status.py": {
-  "plan-id": 1
+  "plan-id": 5
  },
  "backend/agent_tools/views/research/triage.py": {
   "plan-id": 1
@@ -32,7 +32,7 @@
   "plan-id": 5
  },
  "backend/app/routers/admin_splits.py": {
-  "plan-id": 16
+  "plan-id": 17
  },
  "backend/app/routers/dashboards/daily_digest.py": {
   "plan-id": 1
@@ -68,14 +68,14 @@
   "plan-id": 5
  },
  "backend/app/routers/workbench.py": {
-  "plan-id": 11,
-  "pr-ref": 1
+  "plan-id": 12,
+  "pr-ref": 2
  },
  "backend/app/schemas_api.py": {
   "date": 10,
   "measured": 1,
-  "plan-id": 133,
-  "pr-ref": 5
+  "plan-id": 137,
+  "pr-ref": 6
  },
  "backend/backtest/manifest.py": {
   "date": 1,
@@ -83,6 +83,9 @@
  },
  "backend/calls/counter_case.py": {
   "plan-id": 1
+ },
+ "backend/corpus/embedder.py": {
+  "plan-id": 5
  },
  "backend/dashboards/peer_table.py": {
   "plan-id": 2
@@ -97,7 +100,7 @@
   "plan-id": 5
  },
  "backend/domain/config.py": {
-  "plan-id": 15
+  "plan-id": 17
  },
  "backend/domain/enums.py": {
   "plan-id": 4,
@@ -165,16 +168,23 @@
   "plan-id": 1
  },
  "backend/notify/__init__.py": {
-  "plan-id": 24
+  "plan-id": 24,
+  "pr-ref": 1
+ },
+ "backend/notify/page.py": {
+  "pr-ref": 1
  },
  "backend/pipeline/backfill_splits.py": {
   "plan-id": 1
  },
  "backend/pipeline/cron_run_log.py": {
-  "plan-id": 33
+  "plan-id": 36
  },
  "backend/pipeline/daily.py": {
-  "plan-id": 97
+  "plan-id": 106
+ },
+ "backend/pipeline/edgar_coverage.py": {
+  "plan-id": 1
  },
  "backend/pipeline/extract_values.py": {
   "plan-id": 1
@@ -186,7 +196,7 @@
   "plan-id": 3
  },
  "backend/pipeline/ingest_thesis.py": {
-  "plan-id": 9
+  "plan-id": 10
  },
  "backend/pipeline/onboarding.py": {
   "plan-id": 5
@@ -208,7 +218,7 @@
  },
  "backend/pipeline/seed.py": {
   "date": 1,
-  "plan-id": 3
+  "plan-id": 5
  },
  "backend/pipeline/self_audit.py": {
   "plan-id": 3
@@ -220,10 +230,10 @@
   "plan-id": 24
  },
  "backend/pipeline/v2_reset.py": {
-  "plan-id": 14
+  "plan-id": 15
  },
  "backend/pipeline/v2_verify.py": {
-  "plan-id": 12
+  "plan-id": 13
  },
  "backend/repositories/calls_repo.py": {
   "plan-id": 1
@@ -299,7 +309,7 @@
   "plan-id": 1
  },
  "backend/tests/agent_tools/test_admin_views.py": {
-  "plan-id": 25,
+  "plan-id": 26,
   "pr-ref": 2
  },
  "backend/tests/agent_tools/test_card_data_check.py": {
@@ -321,7 +331,7 @@
   "plan-id": 3
  },
  "backend/tests/agent_tools/test_research.py": {
-  "plan-id": 10
+  "plan-id": 11
  },
  "backend/tests/agent_tools/test_server.py": {
   "plan-id": 2
@@ -335,8 +345,11 @@
  "backend/tests/app/conftest.py": {
   "plan-id": 4
  },
+ "backend/tests/app/test_account.py": {
+  "pr-ref": 1
+ },
  "backend/tests/app/test_admin_api.py": {
-  "plan-id": 30,
+  "plan-id": 31,
   "pr-ref": 1
  },
  "backend/tests/app/test_admin_catchup_baseline.py": {
@@ -356,7 +369,7 @@
   "plan-id": 2
  },
  "backend/tests/app/test_admin_insider_holds_api.py": {
-  "plan-id": 3
+  "plan-id": 5
  },
  "backend/tests/app/test_admin_killed_runs.py": {
   "plan-id": 4
@@ -365,6 +378,9 @@
   "plan-id": 1
  },
  "backend/tests/app/test_admin_master_conflicts.py": {
+  "plan-id": 1
+ },
+ "backend/tests/app/test_admin_missing_closes_api.py": {
   "plan-id": 1
  },
  "backend/tests/app/test_admin_platform_extraction.py": {
@@ -405,14 +421,14 @@
   "plan-id": 5
  },
  "backend/tests/app/test_admin_split_list_api.py": {
-  "plan-id": 28
+  "plan-id": 29
  },
  "backend/tests/app/test_admin_successor_cik_api.py": {
   "plan-id": 1
  },
  "backend/tests/app/test_auth_gate.py": {
   "plan-id": 3,
-  "pr-ref": 3
+  "pr-ref": 4
  },
  "backend/tests/app/test_backtest_routes.py": {
   "plan-id": 2
@@ -525,11 +541,15 @@
  "backend/tests/app/test_scoreboard_price_window_api.py": {
   "plan-id": 18
  },
+ "backend/tests/app/test_shared_master_writes.py": {
+  "pr-ref": 3
+ },
  "backend/tests/app/test_stored_over_limit.py": {
   "pr-ref": 1
  },
  "backend/tests/app/test_theses_api.py": {
-  "plan-id": 2
+  "plan-id": 2,
+  "pr-ref": 1
  },
  "backend/tests/app/test_thesis_catalyst_counting.py": {
   "plan-id": 3
@@ -540,8 +560,12 @@
  "backend/tests/app/test_throttle.py": {
   "pr-ref": 1
  },
+ "backend/tests/app/test_url_fields_guard.py": {
+  "pr-ref": 1
+ },
  "backend/tests/app/test_user_fetches.py": {
-  "plan-id": 7
+  "plan-id": 7,
+  "pr-ref": 2
  },
  "backend/tests/app/test_v1_annotation_gone.py": {
   "plan-id": 4
@@ -553,7 +577,7 @@
   "plan-id": 3
  },
  "backend/tests/app/test_workbench_api.py": {
-  "plan-id": 5,
+  "plan-id": 6,
   "pr-ref": 3
  },
  "backend/tests/app/test_workspace_caps.py": {
@@ -561,6 +585,9 @@
  },
  "backend/tests/app/test_workspace_isolation.py": {
   "plan-id": 6,
+  "pr-ref": 1
+ },
+ "backend/tests/auth_fixtures.py": {
   "pr-ref": 1
  },
  "backend/tests/backtest/test_clock_wiring.py": {
@@ -712,6 +739,9 @@
  "backend/tests/dashboards/test_rotation_quadrant.py": {
   "plan-id": 1
  },
+ "backend/tests/dashboards/test_source_url_rule.py": {
+  "pr-ref": 1
+ },
  "backend/tests/dashboards/test_ticker_lookup.py": {
   "plan-id": 2
  },
@@ -736,6 +766,9 @@
  "backend/tests/db/test_0216_security_split_polygon_label.py": {
   "plan-id": 1
  },
+ "backend/tests/db/test_0217_price_bar_fill.py": {
+  "plan-id": 1
+ },
  "backend/tests/db/test_0218_split_filing_dismissal.py": {
   "plan-id": 1
  },
@@ -746,7 +779,8 @@
   "plan-id": 1
  },
  "backend/tests/db/test_as_of_many.py": {
-  "plan-id": 6
+  "plan-id": 6,
+  "pr-ref": 1
  },
  "backend/tests/db/test_bitemporal.py": {
   "pr-ref": 1
@@ -774,7 +808,7 @@
   "plan-id": 1
  },
  "backend/tests/db/test_migration_0042_reconstructed.py": {
-  "plan-id": 3
+  "plan-id": 4
  },
  "backend/tests/db/test_night_end_cap.py": {
   "plan-id": 2
@@ -808,7 +842,7 @@
   "plan-id": 5
  },
  "backend/tests/db/test_v2_schema.py": {
-  "plan-id": 7
+  "plan-id": 8
  },
  "backend/tests/db/test_value_flag_0210.py": {
   "plan-id": 1
@@ -844,7 +878,10 @@
   "plan-id": 1
  },
  "backend/tests/domain/test_insider_holds_suggest.py": {
-  "plan-id": 1
+  "plan-id": 3
+ },
+ "backend/tests/domain/test_links.py": {
+  "pr-ref": 1
  },
  "backend/tests/domain/test_market_time.py": {
   "plan-id": 10
@@ -854,7 +891,7 @@
   "pr-ref": 2
  },
  "backend/tests/domain/test_settings.py": {
-  "plan-id": 39,
+  "plan-id": 47,
   "pr-ref": 6
  },
  "backend/tests/domain/test_split_calloffs.py": {
@@ -864,7 +901,7 @@
   "plan-id": 4
  },
  "backend/tests/domain/test_splits.py": {
-  "plan-id": 16
+  "plan-id": 17
  },
  "backend/tests/domain/test_splits_adr.py": {
   "plan-id": 2
@@ -962,7 +999,7 @@
   "plan-id": 6
  },
  "backend/tests/ingest/test_annual_runway.py": {
-  "plan-id": 22,
+  "plan-id": 23,
   "pr-ref": 2
  },
  "backend/tests/ingest/test_annual_shares.py": {
@@ -985,7 +1022,7 @@
   "pr-ref": 1
  },
  "backend/tests/ingest/test_cash_composition.py": {
-  "plan-id": 8,
+  "plan-id": 10,
   "pr-ref": 1
  },
  "backend/tests/ingest/test_cash_label.py": {
@@ -1023,16 +1060,19 @@
   "pr-ref": 1
  },
  "backend/tests/ingest/test_extract_burn_flags.py": {
-  "plan-id": 9
+  "plan-id": 11
+ },
+ "backend/tests/ingest/test_extract_cash_guards.py": {
+  "plan-id": 1
  },
  "backend/tests/ingest/test_extract_coverage.py": {
   "plan-id": 2
  },
  "backend/tests/ingest/test_extract_inline_cash.py": {
-  "plan-id": 9
+  "plan-id": 11
  },
  "backend/tests/ingest/test_extract_inline_shares.py": {
-  "plan-id": 9
+  "plan-id": 11
  },
  "backend/tests/ingest/test_extract_newest_filing.py": {
   "plan-id": 5
@@ -1072,7 +1112,7 @@
   "pr-ref": 1
  },
  "backend/tests/ingest/test_gap_fill.py": {
-  "plan-id": 4
+  "plan-id": 5
  },
  "backend/tests/ingest/test_holiday_bars.py": {
   "plan-id": 3
@@ -1081,10 +1121,10 @@
   "plan-id": 1
  },
  "backend/tests/ingest/test_ingest_security_symbol.py": {
-  "plan-id": 8
+  "plan-id": 13
  },
  "backend/tests/ingest/test_ingest_split_list.py": {
-  "plan-id": 9
+  "plan-id": 10
  },
  "backend/tests/ingest/test_inline_xbrl.py": {
   "plan-id": 2
@@ -1095,6 +1135,9 @@
  "backend/tests/ingest/test_lineage_facts.py": {
   "plan-id": 1,
   "pr-ref": 1
+ },
+ "backend/tests/ingest/test_massive_bars.py": {
+  "plan-id": 2
  },
  "backend/tests/ingest/test_massive_reference.py": {
   "plan-id": 1
@@ -1156,7 +1199,7 @@
  },
  "backend/tests/ingest/test_split_filing.py": {
   "plan-id": 31,
-  "pr-ref": 15
+  "pr-ref": 27
  },
  "backend/tests/ingest/test_split_normalize.py": {
   "plan-id": 26
@@ -1180,11 +1223,17 @@
  "backend/tests/llm/test_chain_decomposition.py": {
   "plan-id": 3
  },
- "backend/tests/llm/test_prompts.py": {
+ "backend/tests/llm/test_keyword_gen.py": {
   "plan-id": 1
+ },
+ "backend/tests/llm/test_prompts.py": {
+  "plan-id": 2
  },
  "backend/tests/market_clock_probe.py": {
   "plan-id": 1
+ },
+ "backend/tests/notify/test_escape.py": {
+  "pr-ref": 1
  },
  "backend/tests/notify/test_flag_message.py": {
   "plan-id": 3
@@ -1194,6 +1243,9 @@
  },
  "backend/tests/notify/test_policy.py": {
   "plan-id": 2
+ },
+ "backend/tests/notify/test_slack_hostile.py": {
+  "pr-ref": 1
  },
  "backend/tests/notify/test_slack_notifier.py": {
   "plan-id": 12
@@ -1208,6 +1260,9 @@
   "plan-id": 2
  },
  "backend/tests/ops/test_nginx_body_limits.py": {
+  "pr-ref": 1
+ },
+ "backend/tests/ops/test_nginx_headers.py": {
   "pr-ref": 1
  },
  "backend/tests/ops/test_nginx_real_ip.py": {
@@ -1235,7 +1290,7 @@
   "plan-id": 1
  },
  "backend/tests/pipeline/test_backfill_splits.py": {
-  "plan-id": 18
+  "plan-id": 19
  },
  "backend/tests/pipeline/test_backup.py": {
   "plan-id": 11
@@ -1260,8 +1315,8 @@
   "plan-id": 50
  },
  "backend/tests/pipeline/test_daily.py": {
-  "plan-id": 91,
-  "pr-ref": 1
+  "plan-id": 96,
+  "pr-ref": 2
  },
  "backend/tests/pipeline/test_daily_cron_boot.py": {
   "plan-id": 1
@@ -1291,7 +1346,7 @@
   "plan-id": 1
  },
  "backend/tests/pipeline/test_detect_splits.py": {
-  "plan-id": 28
+  "plan-id": 31
  },
  "backend/tests/pipeline/test_enrich_identity.py": {
   "plan-id": 1,
@@ -1307,6 +1362,9 @@
  "backend/tests/pipeline/test_fetch_ahead.py": {
   "plan-id": 12,
   "pr-ref": 1
+ },
+ "backend/tests/pipeline/test_fill_price_gaps.py": {
+  "plan-id": 1
  },
  "backend/tests/pipeline/test_freeze_detector.py": {
   "plan-id": 10
@@ -1358,6 +1416,9 @@
  },
  "backend/tests/pipeline/test_pass_timings.py": {
   "plan-id": 3
+ },
+ "backend/tests/pipeline/test_pit_prefetch_equality.py": {
+  "pr-ref": 1
  },
  "backend/tests/pipeline/test_populate_master_cli.py": {
   "plan-id": 1
@@ -1415,7 +1476,7 @@
   "plan-id": 1
  },
  "backend/tests/pipeline/test_repair_split_basis.py": {
-  "plan-id": 6
+  "plan-id": 7
  },
  "backend/tests/pipeline/test_resolve_price_symbols.py": {
   "plan-id": 1
@@ -1470,7 +1531,8 @@
   "plan-id": 1
  },
  "backend/tests/pipeline/test_split_reader_replay.py": {
-  "plan-id": 4
+  "plan-id": 4,
+  "pr-ref": 1
  },
  "backend/tests/pipeline/test_split_repair.py": {
   "plan-id": 1
@@ -1482,10 +1544,10 @@
   "plan-id": 4
  },
  "backend/tests/pipeline/test_tape_crosscheck.py": {
-  "plan-id": 1
+  "plan-id": 2
  },
  "backend/tests/pipeline/test_tape_health.py": {
-  "plan-id": 13
+  "plan-id": 14
  },
  "backend/tests/pipeline/test_theme_arm.py": {
   "plan-id": 1
@@ -1525,7 +1587,8 @@
   "pr-ref": 1
  },
  "backend/tests/pit_fixtures.py": {
-  "plan-id": 5
+  "plan-id": 5,
+  "pr-ref": 1
  },
  "backend/tests/platform_values/test_audit_superseded.py": {
   "plan-id": 18
@@ -1535,7 +1598,7 @@
  },
  "backend/tests/platform_values/test_cash_currency_investments.py": {
   "plan-id": 2,
-  "pr-ref": 1
+  "pr-ref": 2
  },
  "backend/tests/platform_values/test_cash_pace_columns.py": {
   "plan-id": 1
@@ -1554,7 +1617,7 @@
   "plan-id": 3
  },
  "backend/tests/platform_values/test_machine.py": {
-  "plan-id": 11,
+  "plan-id": 12,
   "pr-ref": 2
  },
  "backend/tests/platform_values/test_share_publication.py": {
@@ -1722,8 +1785,11 @@
  "backend/tests/securities/test_coherence.py": {
   "plan-id": 1
  },
+ "backend/tests/securities/test_figi_cusip.py": {
+  "plan-id": 1
+ },
  "backend/tests/securities/test_master.py": {
-  "plan-id": 7,
+  "plan-id": 8,
   "pr-ref": 2
  },
  "backend/tests/securities/test_master_refresh.py": {
@@ -1778,7 +1844,8 @@
   "plan-id": 1
  },
  "backend/tests/signals/test_horizons.py": {
-  "plan-id": 3
+  "plan-id": 3,
+  "pr-ref": 1
  },
  "backend/tests/signals/test_insider_conviction.py": {
   "plan-id": 13,
@@ -2036,8 +2103,15 @@
  "frontend/src/api/__tests__/formLimits.test.tsx": {
   "pr-ref": 1
  },
+ "frontend/src/api/__tests__/hooks.cache.test.tsx": {
+  "pr-ref": 1
+ },
  "frontend/src/api/__tests__/hooks.displaySignals.test.tsx": {
-  "plan-id": 1
+  "plan-id": 1,
+  "pr-ref": 1
+ },
+ "frontend/src/api/__tests__/hooks.invalidation.test.tsx": {
+  "pr-ref": 1
  },
  "frontend/src/api/__tests__/hooks.priceSymbol.test.tsx": {
   "plan-id": 1
@@ -2054,16 +2128,25 @@
  "frontend/src/api/__tests__/hooks.splitUnplaced.test.tsx": {
   "plan-id": 1
  },
+ "frontend/src/api/__tests__/refusals.test.ts": {
+  "pr-ref": 1
+ },
  "frontend/src/api/errorText.ts": {
   "pr-ref": 1
  },
  "frontend/src/api/hooks.ts": {
   "date": 5,
   "measured": 4,
-  "plan-id": 57,
-  "pr-ref": 5
+  "plan-id": 58,
+  "pr-ref": 10
  },
  "frontend/src/api/limits.ts": {
+  "pr-ref": 1
+ },
+ "frontend/src/api/queryClient.ts": {
+  "pr-ref": 1
+ },
+ "frontend/src/api/refusals.ts": {
   "pr-ref": 1
  },
  "frontend/src/backtest/RunLedger.tsx": {
@@ -2116,6 +2199,9 @@
  },
  "frontend/src/cockpit/DisplaySignalsSection.tsx": {
   "plan-id": 4
+ },
+ "frontend/src/cockpit/FundLaunchesLine.tsx": {
+  "pr-ref": 1
  },
  "frontend/src/cockpit/NamePanel.tsx": {
   "plan-id": 8,
@@ -2228,7 +2314,8 @@
  },
  "frontend/src/components/ExternalLink.tsx": {
   "date": 1,
-  "plan-id": 2
+  "plan-id": 2,
+  "pr-ref": 1
  },
  "frontend/src/components/MemberMenu.tsx": {
   "plan-id": 3
@@ -2239,14 +2326,23 @@
  "frontend/src/components/__tests__/DecisionActions.test.tsx": {
   "plan-id": 1
  },
+ "frontend/src/components/__tests__/ExternalLink.test.tsx": {
+  "pr-ref": 1
+ },
  "frontend/src/components/__tests__/clockFlags.q14.test.tsx": {
   "plan-id": 1
  },
  "frontend/src/components/__tests__/currency.test.ts": {
   "plan-id": 1
  },
+ "frontend/src/components/__tests__/externalLinkGuard.test.ts": {
+  "pr-ref": 1
+ },
  "frontend/src/components/currency.ts": {
   "plan-id": 2
+ },
+ "frontend/src/components/external-link.css": {
+  "pr-ref": 1
  },
  "frontend/src/components/valueWords.ts": {
   "plan-id": 1
@@ -2334,8 +2430,8 @@
  "frontend/src/index.css": {
   "date": 1,
   "measured": 10,
-  "plan-id": 74,
-  "pr-ref": 2
+  "plan-id": 81,
+  "pr-ref": 5
  },
  "frontend/src/nav.ts": {
   "date": 1,
@@ -2358,7 +2454,7 @@
   "plan-id": 3
  },
  "frontend/src/scoreboard/EpisodeScorecard.tsx": {
-  "plan-id": 13
+  "plan-id": 14
  },
  "frontend/src/scoreboard/EventLedger.tsx": {
   "plan-id": 2
@@ -2415,7 +2511,8 @@
   "plan-id": 2
  },
  "frontend/src/scoreboard/ledger.ts": {
-  "plan-id": 12
+  "plan-id": 12,
+  "pr-ref": 1
  },
  "frontend/src/scoreboard/overlay.ts": {
   "date": 1,
@@ -2423,7 +2520,7 @@
  },
  "frontend/src/scoreboard/rows.ts": {
   "measured": 1,
-  "plan-id": 5
+  "plan-id": 6
  },
  "frontend/src/scoreboard/scorecard.ts": {
   "date": 2,
@@ -2434,6 +2531,9 @@
  },
  "frontend/src/settings/agents/AgentsTab.tsx": {
   "date": 2
+ },
+ "frontend/src/test/setup.ts": {
+  "plan-id": 1
  },
  "frontend/src/util/format.ts": {
   "date": 2,
@@ -2460,6 +2560,6 @@
   "pr-ref": 2
  },
  "frontend/vite.config.ts": {
-  "plan-id": 1
+  "plan-id": 2
  }
 }
