@@ -157,8 +157,8 @@ veto dial above it turns the de-arm off). **Core** (`core_score`): the close is 
 `breakdown_core_sma_window`-day average and got there by a downward cross, so a chronic downtrend never fires;
 dated at the cross bar; declines with fewer than `breakdown_core_min_bars` bars. **Flip** (`flip_score`): a live
 8-day breakout has been given back (the close is under the base it cleared); dated at the latest bar. A
-break cancels only the confirmations dated before it, never one made since. Whether they de-arm and which: `breakdown_dearm_enabled`, `breakdown_dearm_scope` ([CALL_LOGIC](CALL_LOGIC.md), section
-2). Price-path triggers. Tests: `tests/signals/test_breakdown.py`, `tests/calls/test_breakdown_dearm.py`,
+break cancels only the confirmations dated before it, never one made since. Whether they de-arm and which:
+`breakdown_dearm_enabled`, `breakdown_dearm_scope` ([CALL_LOGIC](CALL_LOGIC.md), section 2). Price-path triggers. Tests: `tests/signals/test_breakdown.py`, `tests/calls/test_breakdown_dearm.py`,
 `tests/calls/test_dearm_copy.py`.
 
 ### `insider_sell`
