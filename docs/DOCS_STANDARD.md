@@ -1,8 +1,9 @@
 # Docs standard
 
-How to write and edit the Markdown in this repo: the rules, the banned patterns, the doc types with their
-templates, how to rename or delete a doc, and how to run the checker. Read it before you write
-or edit a doc, a skill, an agent file or an `AGENTS.md`; it binds people and agents alike.
+How to write and edit the Markdown in this repo: the rules, the banned patterns, how prose should read, the doc
+types with their templates, how to rename or delete a doc, and how to run the checker. Read it before you write
+or edit a doc, a skill, an agent file or an `AGENTS.md`; it binds people and agents alike. Its
+[Writing](#writing) section also covers docstrings, comments, test text, prompts and screen text.
 [`scripts/check_docs.py`](../scripts/check_docs.py) enforces what it can; the reviewer checks the rest.
 
 ## Rules
@@ -13,7 +14,7 @@ or edit a doc, a skill, an agent file or an `AGENTS.md`; it binds people and age
 | 2 | One home per concern. Each fact has one owning doc; others link to it. | Copies drift. |
 | 3 | Point at code; do not transcribe it. Name the module, function or constant; never copy code tables, constants, defaults, wire shapes, UI strings or registry fields. Contract wording (recorded call-card text) is the exception: say so and name the constant. | A copy goes stale. |
 | 4 | Lead with the answer: what it is, who uses it, when to read the doc. | |
-| 5 | Plain words; see the banned patterns. | |
+| 5 | Plain words: see [Writing](#writing) and the banned patterns. | |
 | 6 | Tables for enumerations; prose for reasoning. | |
 | 7 | Status in one place. Open work lives in [ROADMAP](ROADMAP.md) only; a dashboard's status in its `entry.ts`; a switch's default in `domain/config.py` or `domain/settings.py` (a doc says "see the setting"). | |
 | 8 | No word budgets. A doc, a skill or an agent file is as long as its facts need: technical, written for the reader who uses it (an agent, for a skill or an agent file), with no filler. | A word count cannot tell a needed rule from filler. |
@@ -29,7 +30,7 @@ or edit a doc, a skill, an agent file or an `AGENTS.md`; it binds people and age
 | 18 | Plans are not reference; a plan lives in the PR description. No `Choices to confirm` sections. | |
 | 19 | One "Known limits" list per doc, current residuals only. | |
 | 20 | Re-check every kept claim against the code. A call-logic disagreement between doc and code is listed for the operator in the PR, never silently fixed either way. | The call logic is the product. |
-| 21 | Prose in code follows this standard. Docstrings and comments under `backend/` are short and current (`backend/AGENTS.md`, "Docstrings and comments are short and current"); `scripts/check_docstrings.py` holds each file to a baseline that only shrinks. | An agent that answers from a stale docstring disagrees with one that reads the code. |
+| 21 | Prose in code follows this standard ([Writing](#writing)). Docstrings and comments under `backend/` are short and current (`backend/AGENTS.md`, "Docstrings and comments are short and current"); `scripts/check_docstrings.py` holds each file to a baseline that only shrinks. | An agent that answers from a stale docstring disagrees with one that reads the code. |
 | 22 | When two sources disagree (two docs, a doc and a docstring, a flowchart and the code), the code decides and every wrong source is fixed in the same PR. Check a doc or flowchart with the `two-reader-check` skill. | A source left wrong is read again tomorrow. |
 | 23 | Agent memory is not documentation. A fact about the code goes in its owning doc or a short docstring, a procedure in a skill, an owed item in [ROADMAP](ROADMAP.md). Memory holds who the operator is and standing preferences, a few lines each, with no account of the incident behind them. | Memory loads into every session and nothing checks it against the code. |
 
@@ -51,6 +52,102 @@ or edit a doc, a skill, an agent file or an `AGENTS.md`; it binds people and age
 
 A banned phrase inside a code span is a quotation, not a use: the phrase, PR-reference and codename checks
 skip code spans.
+
+## Writing
+
+Every piece of prose in the repo has one reader doing one job, whether it is a doc, a skill, a role file, a
+docstring, a comment, test text, a prompt, screen text, a commit message or a pull-request description. Length is
+not the measure (rule 8). A passage passes when the answer to all three questions is yes:
+
+1. **Use.** Does each sentence tell the reader something they act on or rely on?
+2. **First read.** Can the reader follow it at first read? Each sentence has its verb, a term is defined or
+   linked where it first appears, and a bracket holds one aside.
+3. **Its own.** Does it say only what the code, a test or a constant does not already say?
+
+A passage that fails one is rewritten or deleted. The checkers catch what a pattern can decide; a reviewer reads
+the rest.
+
+### How it goes wrong
+
+| Name | What it looks like | Write this |
+|---|---|---|
+| Voice | A common word in capitals for stress, a title in capitals, a slogan or wordplay as the closing line, a word that praises or blames the code (`honest`, `lie`) | The fact, once, in plain case. If it matters, say why. |
+| History | A plan or slice label, a date, the name of a past fix, "used to", "now" | What is true today. Git holds the history; the case behind a constant goes to the rule log or the pull-request description (rule 10). |
+| Packed | Dropped verbs and articles, an arrow or `=` in place of a verb, a bracket inside a bracket, a term only its author knows | The sentence written out. Two short sentences in place of one folded one. |
+| Wall | One docstring or paragraph that covers every field of a reply or every branch of a function | Each fact beside the thing it describes: a field's meaning on the field. |
+| Copy | A constant, a default, a UI string or the steps of the body, repeated in prose | The name of the constant or function (rule 3). |
+
+Two limits on Voice:
+
+- A contrast that states a rule stays (`display only, never a call input`). One written for its sound goes.
+- `quiet`, `loud` and `honest` are product terms for what a screen or a notification does (invariant 7, WB#3).
+  Anywhere else they are Voice.
+
+The examples are quotations chosen for how they read, not a record of the code.
+
+**Voice.** The second sentence is a fact the reader needs. The title, the capitals and "the reason the surface
+exists" are delivery.
+
+```text
+THE POOLED PANEL — the page's first and primary reading, and the reason the surface exists.
+The unit is the ALGORITHM, never the thesis.
+```
+
+**History.** The reader learns how the field got here, not what it means today.
+
+```text
+HONEST authorship (Discovery cleanup S1): the tag reads who wrote the thesis-fit DESCRIPTION — a field is the
+operator's only if the operator changed it. `operator_set` is RETIRED for basket members (the 0035 reset
+re-based it; the old accept flipped authorship without changing the text
+```
+
+**Packed.** No word is wrong, and the sentence cannot be followed at first read.
+
+```text
+A live view reads the current roster; a past view the latest snapshot by `known_at`, today's standing in
+before the first (noted).
+```
+
+**Copy.** Three constants are repeated with their values, and each goes stale when the module changes.
+
+```text
+or still waiting `STUCK_AFTER_H` (24) hours after they were queued: at most `MAX_NAMES_PER_NIGHT` (5),
+least-tried first, inside `BUDGET_S` (900) and the pass's own time limit.
+```
+
+### By kind of text
+
+| Kind | Its reader | It holds | It leaves out |
+|---|---|---|---|
+| Reference doc | Someone about to change or run the subsystem | The model, the contracts and the reasons the code cannot show (the templates below) | Procedures, history, copied constants |
+| Skill, role file | An agent doing the job | Steps, checks and stop conditions it can follow in order. Many rules close together is fine; each still passes the second question | A reason the agent does not need in order to act |
+| Docstring | Someone calling or changing the function | What it is for and the contract the code cannot show (`backend/AGENTS.md`, "Docstrings and comments are short and current") | A retelling of the body |
+| Comment | Someone reading the lines under it | Why, where the code cannot show it | What the lines do |
+| Test docstring or comment | Someone reading a failure | The scenario and the result expected | The case that led to the test |
+| Product prompt, agent recipe | A model | The task, its limits and the shape of the answer, as plain statements | Capitals for stress, a warning said twice |
+| Screen text | A user or the steward, in the middle of a task | What this is and what to do next, one idea to a sentence | Internal names, anything that needs the code to read |
+| Commit message, pull-request description | The operator and the reviewer | What changed, why, and what was run | The route taken to get there |
+
+Passages that pass, one per kind:
+
+```text
+Docstring    Create an account with a generated password, shown in this reply only and stored only as a hash.
+             The user always gets a new workspace of their own with the default caps: this route never
+             attaches an account to an existing workspace. 409 when the email already has an account
+             (nothing is written). A steward's browser session only.
+
+Comment      the gap is rounded to this many decimals (of a percent) before the band test, so 2.0% reads as
+             2.0%, not 2.0000000000000018%
+
+Test         Verdict held, nothing newly armed, one name de-armed: no push; the digest's "No longer armed"
+             section names it with its reason. A second pass the same night adds nothing.
+
+Screen text  Every month reads "at least": only part of each month's filers were shown by EDGAR, so each
+             count is a floor.
+
+Skill        The script checks both locks and the sweep before the backup and again just before the recreate.
+             A refusal at the second check changed no container: run the same deploy again once it clears.
+```
 
 ## Doc types
 
