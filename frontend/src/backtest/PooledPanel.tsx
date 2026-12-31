@@ -6,6 +6,7 @@ import {
   hasBasketMedian,
   metricColumns,
   mixRows,
+  CONFIRMATION_GRADE_HINT,
   SLICE_COLUMNS,
   sortedSlices,
   statTone,
@@ -167,7 +168,7 @@ export function PooledPanel({ pooled }: { pooled: PooledReport }) {
           />
           <Mix
             title="Confirmation grade"
-            hint="volume-backed core vs momentum-only flip, at the arm"
+            hint={CONFIRMATION_GRADE_HINT}
             mix={d?.confirmation_grade_mix}
             total={d?.n_episodes ?? 0}
           />

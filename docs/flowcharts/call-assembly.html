@@ -12,14 +12,15 @@
 <script>
 window.FLOWCHART_DATA = {
   verified: {
-    date: "2026-12-30",
-    fingerprint: "25ea1f0733f01098",
+    date: "2026-12-31",
+    fingerprint: "1bce488f21b7df16",
     files: {
       "backend/app/decision_log.py": "856f7f403557",
       "backend/app/routers/theses.py": "e6aae07b6ed4",
-      "backend/calls/assembler.py": "0441e63c69da",
+      "backend/calls/assembler.py": "0dd535b35ec0",
       "backend/calls/confidence.py": "6e01537aeed2",
       "backend/calls/counter_case.py": "9ed7c5d2e304",
+      "backend/calls/flip_copy.py": "d9a230139cc3",
       "backend/calls/grading.py": "17a3577a5abb",
       "backend/domain/call.py": "7b82a2a3bbed",
       "backend/domain/config.py": "4ea5c50669fd",
@@ -34,7 +35,7 @@ window.FLOWCHART_DATA = {
       "backend/signals/breakdown.py": "770ed0b119de",
       "backend/signals/breakout_52w.py": "6e5560b7c8e9",
       "backend/signals/catalyst_conviction.py": "94fe34d39979",
-      "backend/signals/common.py": "3791dab9f4ab",
+      "backend/signals/common.py": "8b502cf9943c",
       "backend/signals/conviction_source.py": "31c4f055d439",
       "backend/signals/corporate_catalyst.py": "a9aca158e510",
       "backend/signals/corporate_risk.py": "ff523c66ec36",
@@ -42,14 +43,14 @@ window.FLOWCHART_DATA = {
       "backend/signals/horizons.py": "f088099ad0a3",
       "backend/signals/insider_conviction.py": "23c8d6f73636",
       "backend/signals/insider_sell.py": "650d295aa53c",
-      "backend/signals/laggard.py": "f89d24e68e5b",
+      "backend/signals/laggard.py": "ac1bf81409e7",
       "backend/signals/registry.py": "a088c40af99f",
       "backend/signals/revenue_acceleration.py": "f25300c5fd04",
       "backend/signals/share_creep.py": "ee823492d10f",
       "backend/signals/split_hold.py": "95f5e849306d",
       "backend/signals/theme_conviction.py": "bb7c16ee650d",
       "backend/signals/thesis_catalyst.py": "22b42ad4f643",
-      "backend/signals/volume_breakout.py": "432e3557ab6d",
+      "backend/signals/volume_breakout.py": "42d14c611960",
     }
   },
   meta: {
@@ -259,7 +260,8 @@ window.FLOWCHART_DATA = {
       summary: "While any member carries a fired `technical_breakout` (either breakout), every other voting member whose 30-bar return trails the basket median by more than 15 points, closing at or above its 200-day average, gets a flip `laggard` confirmation dated at the freshest leader breakout, for 15 days.",
       details: [
         "A leader is never its own laggard. On a held night it reads the held view; a laggard the hold withheld is named in `missing[]`. Only returns that end on one session are compared: the session most members' last prices are on (the newer on a tie); a member whose last price is for another day is left out of the median and cannot be named a laggard that night, and the nightly lists it on Admin's Skipped filings card.",
-        "The test is strict: `ret < median - 0.15`."
+        "The test is strict: `ret < median - 0.15`.",
+        "The confirmation carries the reason `no_breakout` (`flip_reason`). A member whose own breakout has left its window can be a laggard: only a breakout live tonight makes a member a leader."
       ],
       invariants: ["#3 Deterministic triggers", "#9 Recall is sacred"],
       code: ["backend/signals/laggard.py::detect", "backend/signals/laggard.py::align", "backend/signals/laggard.py::_score"]
@@ -456,7 +458,7 @@ window.FLOWCHART_DATA = {
     {
       id: "MISSING_CC", stage: "S5", kind: "process", x: 1020, y: 2390, w: 440, h: 84,
       kicker: "WHAT IS ABSENT, AND THE CASE AGAINST", title: "missing[] and the Counter-Case", sub: "_missing · deterministic_counter_case",
-      summary: "`missing[]`: the absent key (\"Conviction trigger\", \"Volume-confirmed breakout\"), a \"Risk must clear before arming <TICKER>\" line per withholding or de-arming risk when no member can arm (none on a card with an actionable member), then the held lines. The counter-case joins the momentum-only caveat (Armed with a flip confirmation), every active risk on the card, the kill criteria and `missing[]`.",
+      summary: "`missing[]`: the absent key (\"Conviction trigger\", \"Volume-confirmed breakout\"), a \"Risk must clear before arming <TICKER>\" line per withholding or de-arming risk when no member can arm (none on a card with an actionable member), then the held lines. The counter-case joins the caveat that says why a confirmation is flip (Armed with a flip confirmation), every active risk on the card, the kill criteria and `missing[]`.",
       details: [
         "The counter-case never alters state, verdict, grade or triggers, and no model writes it.",
         "Its risk list is the whole card's, not only the headline member's."
@@ -467,10 +469,13 @@ window.FLOWCHART_DATA = {
     {
       id: "EXPR", stage: "S5", kind: "process", x: 560, y: 2530, w: 380, h: 84,
       kicker: "ADVISORY CONTEXT", title: "The Expression and Key Details", sub: "_expression · confirmation detail",
-      summary: "One recorded sentence picked by state, conviction grade, holdability, momentum-only, withheld and de-armed: why the setup is fast or structural and what would firm it, never a size or an order. The confirmation key's detail says \"volume-backed\" only when the confirmation grade is core.",
-      details: [],
+      summary: "One recorded sentence picked by state, conviction grade, holdability, why the confirmation is flip, withheld and de-armed: why the setup is fast or structural and what would firm it, never a size or an order. The confirmation key's detail says why when the grade is flip (`flip_reason`): light volume, volume with a weak close, or no live breakout of its own.",
+      details: [
+        "The reason is wording only. It words the confirmation key's detail, the caveat that opens an Armed card's counter-case and, on an Armed card whose conviction is core, this sentence (`calls/flip_copy.py`). No state, verdict, grade, setup strength or clock reads it.",
+        "The wording reads the confirmations the card's grade reads: the top-ranked actionable member's when one is actionable, else every member's. With more than one flip reason among them the one nearest core speaks: a weak close, then light volume, then a laggard."
+      ],
       invariants: ["#5 Advisory only", "#4 Timing, not thesis"],
-      code: ["backend/calls/assembler.py::_expression", "backend/calls/assembler.py::_dearm_expression"]
+      code: ["backend/calls/assembler.py::_expression", "backend/calls/assembler.py::_dearm_expression", "backend/calls/flip_copy.py::flip_copy"]
     },
 
     // STAGE 6

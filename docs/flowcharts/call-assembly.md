@@ -1,6 +1,6 @@
 # Call assembly flowchart
 
-> **Verified against code, 2026-12-30.** The 35 backend files this chart cites are unchanged since that check (docstrings, comments and whitespace aside).
+> **Verified against code, 2026-12-31.** The 36 backend files this chart cites are unchanged since that check (docstrings, comments and whitespace aside).
 
 How one card's call is assembled from signals, traced from the code: the point-in-time view, the 13 registered detectors run on every voting member, the theme broadcast and the laggard, the two keys, the risk veto and the de-arm, and how the card's state, grades, verdict, `exit_by`, setup strength and counter-case are decided, ending at the returned `CallCard` and the advisory gate. Read this companion beside the interactive chart, [call-assembly.html](./call-assembly.html); the owning docs are `docs/CALL_LOGIC.md` and `docs/DETECTORS.md`.
 
@@ -62,7 +62,7 @@ How one card's call is assembled from signals, end to end, on every read and eve
   - `VERDICT` Readiness from Grade and Horizon: Holdable: some live conviction in scope has a window of at least `conviction_hold_threshold_days` (90).
   - `CONF` confidence: Computed only when the card is Armed, over the headline member's live entry triggers and risks; `None` otherwise.
   - `MISSING_CC` missing[] and the Counter-Case: `missing[]`: the absent key ("Conviction trigger", "Volume-confirmed breakout"), a "Risk must clear before arming &lt;TICKER>" line per withholding or de-arming risk when no member can arm (none on a card with an actionable member), then the held lines.
-  - `EXPR` The Expression and Key Details: One recorded sentence picked by state, conviction grade, holdability, momentum-only, withheld and de-armed: why the setup is fast or structural and what would firm it, never a size or an order.
+  - `EXPR` The Expression and Key Details: One recorded sentence picked by state, conviction grade, holdability, why the confirmation is flip, withheld and de-armed: why the setup is fast or structural and what would firm it, never a size or an order.
 - **6. The Returned CallCard and the Advisory Gate** (domain/call.py::CallCard · app/routers/theses.py::post_decision · scoreboard/decisions.py)
   - `CALLCARD` The CallCard: The card: state, verdict, the three grades, `armed_security_id` (only when Armed), expression, `exit_by`, `arm_until`, `catalyst_surface`, `confidence`, the two key states, every live entry trigger and every active risk with its provenance, `missing`, `counter_case`, `armed_members`, `watch_members` and `risk_withheld_members`.
   - `NEXT` Record and Push (Not Drawn Here): Appending the card to the `calls` log and pushing a state or verdict move are the `record-and-push` chart.

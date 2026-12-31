@@ -8,8 +8,8 @@ on the live view (record and public clock) and on an exported mirror (record and
 card, serialized exactly as the calls log stores it (``repositories.mappers.call_to_row``:
 ``model_dump(mode="json")``), with the committed ``golden/w6_card_identity.json``.
 
-The golden was generated from the pre-W6 tree and regenerated once since, for `risk_withheld_members` and the
-company named in a risk's `missing[]` line. A later PR must pass it WITHOUT regenerating it; regenerating
+The golden was generated from the pre-W6 tree and regenerated twice since: for `risk_withheld_members` and the
+company named in a risk's `missing[]` line, and for the words that say why a confirmation is flip grade. A later PR must pass it WITHOUT regenerating it; regenerating
 is only for a deliberate, operator-signed change of what a call computes (``W6_GOLDEN_REGENERATE=1``).
 """
 

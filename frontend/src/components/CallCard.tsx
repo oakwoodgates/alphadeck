@@ -303,7 +303,7 @@ function Key({
   detail?: string | null;
   weak?: boolean;
 }) {
-  // `weak` = turned but only momentum-only (flip confirmation): amber, not green, so the loudest
+  // `weak` = turned by a flip-grade confirmation: amber, not green, so the loudest
   // element on the card doesn't overstate a starter.
   return (
     <div className={`key ${turned ? "on" : ""} ${weak ? "weak" : ""}`}>

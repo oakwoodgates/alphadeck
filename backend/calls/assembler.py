@@ -6,6 +6,7 @@ from uuid import UUID
 
 from calls.confidence import confidence
 from calls.counter_case import deterministic_counter_case
+from calls.flip_copy import FlipCopy, flip_copy
 from calls.grading import call_grade, grade_rank, weaker_grade
 from domain.call import (
     CallCard,
@@ -196,11 +197,13 @@ def assemble_call(
     state = _state(thesis, live_entry, asof, can_arm, risk_blocked, cfg)
 
     # Graded confirmation (§3): a flip confirmation still arms, with capped confidence, a counter-case
-    # caveat and, on a core conviction, a cautious expression. The flag needs an Armed card whose headline
-    # member has a flip confirmation: a momentum-only breakout, a volume-backed one that closed weak or a
-    # laggard.
-    momentum_only = (
-        bool(confirmation_events) and confirmation_grade != Grade.CORE and state == State.ARMED
+    # caveat and, on a core conviction, a cautious expression. ``flip_text`` words the key's detail, that
+    # caveat and that expression by the reason the triggers carry; None unless a confirmation is in scope
+    # and none is core.
+    flip_text = (
+        flip_copy(confirmation_events)
+        if confirmation_events and confirmation_grade != Grade.CORE
+        else None
     )
     # A STARTER = any armed call whose entry grade is flip — i.e. EITHER key is weak (a flip
     # confirmation OR a flip conviction). Drives the confidence cap so an enter-small call never reads
@@ -238,27 +241,16 @@ def assemble_call(
     exit_by = _clock(conviction_events)
     arm_until = _clock(confirmation_events)
 
-    caveats = (
-        [
-            "Confirmation is momentum-only, not volume-backed — the market hasn't put real "
-            "participation behind this yet."
-        ]
-        if momentum_only
-        else []
-    )
+    caveats = [flip_text.caveat] if flip_text is not None and state == State.ARMED else []
 
-    # The Confirmation key's detail: awaiting when no member has a live confirmation, else by
-    # ``confirmation_grade``, where anything but core reads as momentum-only. It does not test the state,
-    # so a Warming or Managing card with a flip confirmation shows that detail without the caveat above.
-    confirmation_detail = (
-        "Awaiting market confirmation."
-        if not confirmation_on
-        else (
-            "The market is confirming (a volume-backed breakout)."
-            if confirmation_grade == Grade.CORE
-            else "Momentum-only — not yet volume-confirmed."
-        )
-    )
+    # The Confirmation key's detail. It does not test the state, so a Warming or Managing card with a flip
+    # confirmation shows its reason without the caveat above.
+    if flip_text is not None:
+        confirmation_detail = flip_text.detail
+    elif confirmation_events:
+        confirmation_detail = "The market is confirming (a volume-backed breakout)."
+    else:
+        confirmation_detail = "Awaiting market confirmation."
     if counter_case_fn is not None:
         counter_case = counter_case_fn(thesis, active_risk, missing, caveats)
     else:
@@ -329,7 +321,7 @@ def assemble_call(
             entry_grade,
             risk_blocked,
             dearmed,
-            momentum_only,
+            flip_text,
             conviction_on,
             confirmation_on,
             conviction_holdable,
@@ -655,7 +647,7 @@ def _expression(
     entry_grade: Grade | None,
     risk_blocked: bool,
     dearmed: bool,
-    momentum_only: bool,
+    flip_text: FlipCopy | None,
     conviction_on: bool,
     confirmation_on: bool,
     conviction_holdable: bool,
@@ -680,12 +672,8 @@ def _expression(
                 "confirming. An early read, not a settled one; the setup firms as the case "
                 "hardens (a binding deal, more catalysts)."
             )
-        if momentum_only:
-            return (
-                "Core (structural) thesis, but the breakout is momentum-only — volume hasn't "
-                "confirmed. It completes into a confirmed core setup only when a real volume "
-                "breakout lands."
-            )
+        if flip_text is not None:
+            return flip_text.expression
         return (
             "CORE setup — a structural, volume-confirmed trigger with a durable edge through "
             "the exit-by. The signal is strongest among the basket's leaders (see the per-name "

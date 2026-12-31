@@ -3,19 +3,19 @@
 window.FLOWCHART_STAMPS = {
   "breakout-to-call": {
     "state": "verified",
-    "date": "2026-12-30",
-    "count": 34,
+    "date": "2026-12-31",
+    "count": 35,
     "changed": []
   },
   "call-assembly": {
     "state": "verified",
-    "date": "2026-12-30",
-    "count": 35,
+    "date": "2026-12-31",
+    "count": 36,
     "changed": []
   },
   "companyfacts-xbrl": {
     "state": "verified",
-    "date": "2026-12-30",
+    "date": "2026-12-31",
     "count": 54,
     "changed": []
   },
@@ -33,7 +33,7 @@ window.FLOWCHART_STAMPS = {
   },
   "editions": {
     "state": "verified",
-    "date": "2026-12-30",
+    "date": "2026-12-31",
     "count": 20,
     "changed": []
   },
@@ -45,13 +45,13 @@ window.FLOWCHART_STAMPS = {
   },
   "form-4-and-4a": {
     "state": "verified",
-    "date": "2026-12-30",
+    "date": "2026-12-31",
     "count": 66,
     "changed": []
   },
   "form-8k": {
     "state": "verified",
-    "date": "2026-12-30",
+    "date": "2026-12-31",
     "count": 59,
     "changed": []
   },
@@ -99,7 +99,7 @@ window.FLOWCHART_STAMPS = {
   },
   "product-map": {
     "state": "verified",
-    "date": "2026-12-30",
+    "date": "2026-12-31",
     "count": 40,
     "changed": []
   },
@@ -111,7 +111,7 @@ window.FLOWCHART_STAMPS = {
   },
   "schedule-13d-13g": {
     "state": "verified",
-    "date": "2026-12-30",
+    "date": "2026-12-31",
     "count": 35,
     "changed": []
   },

@@ -4,7 +4,7 @@ import uuid
 from datetime import date, timedelta
 
 from domain.config import DEFAULT_CONFIG
-from domain.enums import CatalystType, Grade, Kind, Role
+from domain.enums import CatalystType, FlipReason, Grade, Kind, Role
 from domain.signal import Provenance, SignalEvent
 from domain.thesis import BasketMember, Catalyst, Evidence, KillCriterion, Thesis
 
@@ -100,13 +100,15 @@ def breakout_event(
     liveness: int = 10,
     security_id: uuid.UUID = SID,
 ) -> SignalEvent:
-    """Key 2 (Confirmation) — the deliberately-minimal volume-breakout detector."""
+    """Key 2 (Confirmation) — the deliberately-minimal volume-breakout detector. A flip one is the
+    light-volume breakout."""
     return SignalEvent(
         detector="volume_breakout",
         security_id=security_id,
         role=Role.ENTRY_TRIGGER,
         kind=Kind.TECHNICAL_BREAKOUT,
         grade=grade,
+        flip_reason=FlipReason.LIGHT_VOLUME if grade is Grade.FLIP else None,
         score=score,
         fired=fired,
         label="Breakout from a 9-week base on 2.4x average volume",

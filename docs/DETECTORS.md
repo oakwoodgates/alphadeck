@@ -114,7 +114,7 @@ high and up at least `breakout_min_return` over `breakout_return_days` sessions,
 on through a consolidation and re-anchors on a fresher breakout. **Reads** `fact_price_eod` for
 `breakout_lookback_days`. **Grade**: core when volume is at least `breakout_volume_mult` times the base average,
 else flip; a volume-backed breakout that closes weak (`breakout_close_strength_min`) grades down to flip under
-`breakout_weak_close_grade_down`. A weak close and a failed next-day hold also cut the score
+`breakout_weak_close_grade_down`. A flip breakout carries its cause in `flip_reason`, `light_volume` or `weak_close`. A weak close and a failed next-day hold also cut the score
 (`breakout_weak_close_penalty`, `breakout_failed_hold_penalty`). **Window**: `breakout_alpha_liveness_days`. A price-path trigger, held on a
 split night. Tests: `tests/signals/test_volume_breakout.py`.
 
@@ -250,7 +250,7 @@ Tests: `tests/signals/test_theme_conviction.py`, `tests/pipeline/test_theme_arm.
 
 **Fires** while a member has a live `technical_breakout` (the leader; `volume_breakout` or `breakout_52w`): each
 other voting member whose return over `laggard_return_days` trails the basket median by more than `laggard_lag_pts` and whose close is at or above its
-`laggard_trend_sma_window`-day average gets a flip confirmation. A leader is never its own laggard. **One session**:
+`laggard_trend_sma_window`-day average gets a flip confirmation (`flip_reason` `no_breakout`). A leader is never its own laggard. **One session**:
 only returns that end on the same session are compared, the one most voting members' last bars are on, the newer
 on a tie (`align`). A member whose last bar is on another day, a held one's included, is left out of the median and
 is never the laggard; its breakout still counts as a leader's. The nightly lists it on Admin, Skipped filings

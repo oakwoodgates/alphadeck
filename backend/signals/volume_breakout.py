@@ -6,7 +6,7 @@ from typing import Any
 from uuid import UUID
 
 from domain.config import DEFAULT_CONFIG, CallConfig
-from domain.enums import Grade, Kind, Role
+from domain.enums import FlipReason, Grade, Kind, Role
 from domain.signal import SignalEvent
 from signals.base import Detector, SignalPointInTimeData
 from signals.common import breakout_window, fired_signal, source_provenance
@@ -131,12 +131,16 @@ def score(
     follow_factor = _follow_factor(strength, held, cfg)
     weak_close = strength is not None and strength < cfg.breakout_close_strength_min
     core_grade = volume_backed and not (cfg.breakout_weak_close_grade_down and weak_close)
+    flip_reason = None
+    if not core_grade:
+        flip_reason = FlipReason.WEAK_CLOSE if volume_backed else FlipReason.LIGHT_VOLUME
     return fired_signal(
         detector=DETECTOR_NAME,
         security_id=security_id,
         role=Role.ENTRY_TRIGGER,
         kind=Kind.TECHNICAL_BREAKOUT,
         grade=Grade.CORE if core_grade else Grade.FLIP,
+        flip_reason=flip_reason,
         score=_score(last_close / base_high, ret, vol_ratio, volume_backed, follow_factor, cfg),
         label=(
             f"{quality} breakout: close {last_close:.2f} cleared the {cfg.breakout_base_window}-day "

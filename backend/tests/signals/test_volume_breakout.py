@@ -5,8 +5,10 @@ from datetime import date, timedelta
 from pathlib import Path
 from uuid import uuid4
 
+import pytest
+
 from domain.config import DEFAULT_CONFIG
-from domain.enums import Grade, Kind
+from domain.enums import FlipReason, Grade, Kind
 from ingest.prices.eod_loader import parse_yahoo_chart
 from signals import volume_breakout
 
@@ -164,3 +166,30 @@ def test_zero_close_bars_do_not_raise_zero_division():
     mixed = list(_BASE)
     mixed[-_C.breakout_return_days] = (0.0, 1000.0, 0.0, 0.0)
     assert volume_breakout.score(_seq(mixed + [_STRONG]), SID, _END, _C) is None
+
+
+# the breakout bars above without the volume (0.9x the base average)
+_STRONG_LIGHT = (110.0, 900.0, 112.0, 100.0)
+_WEAK_LIGHT = (110.0, 900.0, 140.0, 108.0)
+
+
+@pytest.mark.parametrize(
+    ("bar", "grade", "reason"),
+    [
+        (_STRONG, Grade.CORE, None),
+        (_WEAK, Grade.FLIP, FlipReason.WEAK_CLOSE),
+        (_STRONG_LIGHT, Grade.FLIP, FlipReason.LIGHT_VOLUME),
+        (_WEAK_LIGHT, Grade.FLIP, FlipReason.LIGHT_VOLUME),
+    ],
+)
+def test_a_flip_breakout_carries_its_reason_and_its_label_agrees(bar, grade, reason):
+    ev = _breakout(bar, None)
+    assert (ev.grade, ev.flip_reason) == (grade, reason)
+    light = reason is FlipReason.LIGHT_VOLUME
+    assert ev.label.startswith("Momentum-only" if light else "Volume-backed")
+
+
+def test_a_weak_close_that_keeps_core_carries_no_reason():
+    cfg = _C.model_copy(update={"breakout_weak_close_grade_down": False})
+    ev = volume_breakout.score(_seq(_BASE + [_WEAK]), SID, _END, cfg)
+    assert ev.grade is Grade.CORE and ev.flip_reason is None

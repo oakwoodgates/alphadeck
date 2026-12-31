@@ -7,7 +7,7 @@ from typing import Any
 from uuid import UUID
 
 from domain.config import CallConfig
-from domain.enums import CatalystType, Grade, Kind, Role
+from domain.enums import CatalystType, FlipReason, Grade, Kind, Role
 from domain.signal import Provenance, SignalEvent
 from domain.trading_days import next_scheduled_day, nth_scheduled_day_after
 
@@ -121,6 +121,7 @@ def fired_signal(
     provenance: Iterable[Provenance],
     grade: Grade | None = None,
     dearm_grade: Grade | None = None,
+    flip_reason: FlipReason | None = None,
     catalyst_type: CatalystType | None = None,
     alpha_liveness_days: int | None = None,
 ) -> SignalEvent:
@@ -137,6 +138,7 @@ def fired_signal(
         type=catalyst_type,
         grade=grade,
         dearm_grade=dearm_grade,
+        flip_reason=flip_reason,
         score=score,
         fired=True,
         label=label,

@@ -422,6 +422,17 @@ RULE_LOG: tuple[RuleEntry, ...] = (
             "could arm the company on the breakout it had cancelled."
         ),
     ),
+    RuleEntry(
+        id="2026-12-flip-confirmation-reason",
+        date=date(2026, 12, 31),
+        label="a card says why a confirmation is flip grade",
+        description=(
+            "A flip-grade confirmation is now worded by its cause: a breakout on light volume, a breakout on "
+            "volume that closed weak, or a laggard with no live breakout of its own. Every one used to read as "
+            "momentum-only with volume missing. No state, verdict, grade, date, setup strength or member list "
+            "changes."
+        ),
+    ),
 )
 
 
