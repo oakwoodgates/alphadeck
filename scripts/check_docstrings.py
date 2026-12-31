@@ -2,8 +2,8 @@
 
 It reads docstrings and comments in ``backend/`` and its tests, comments in ``frontend/`` (TypeScript,
 JavaScript and CSS), and the whole text of the two prompt folders. ``RULES_BY_SCOPE`` says which rules each
-scope gets. Text inside backticks is a name and is skipped. Applied migrations and the generated
-``types.gen.ts`` are not read.
+scope gets. Text inside backticks is a name and is skipped. Applied migrations, the generated
+``types.gen.ts`` and files git ignores are not read.
 
 Three modes:
 
@@ -103,6 +103,24 @@ def scope_of(rel: str) -> str | None:
     return None
 
 
+def git_ignored(root: Path, rels: list[str]) -> set[str]:
+    """The paths among ``rels`` that git ignores.
+
+    A tracked file is never one, whatever pattern it matches. Empty outside a git repository or without git,
+    so every file is then read.
+    """
+    try:
+        run = subprocess.run(
+            ["git", "check-ignore", "-z", "--stdin"],
+            cwd=root,
+            input="".join(f"{rel}\0" for rel in rels).encode("utf-8"),
+            capture_output=True,
+        )
+    except OSError:
+        return set()
+    return set(run.stdout.decode("utf-8").split("\0")) - {""}
+
+
 def covered_files(root: Path) -> list[tuple[str, str]]:
     """(repo-relative path, scope) for every file the checker reads."""
     found = []
@@ -114,7 +132,8 @@ def covered_files(root: Path) -> list[tuple[str, str]]:
                 scope = scope_of(rel)
                 if scope:
                     found.append((rel, scope))
-    return sorted(found)
+    ignored = git_ignored(root, [rel for rel, _ in found])
+    return sorted(item for item in found if item[0] not in ignored)
 
 
 def docstring_expr(node: ast.AST) -> ast.Expr | None:

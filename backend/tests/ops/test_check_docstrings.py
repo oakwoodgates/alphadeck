@@ -1,12 +1,13 @@
 """``scripts/check_docstrings.py``: what each scope flags, what it skips, and the baseline.
 
-Run in-process on source strings and throwaway trees. No subprocess, no database, no network.
+Run in-process on source strings and throwaway trees. No database, no network; the only subprocess is git, in a throwaway repository.
 """
 
 from __future__ import annotations
 
 import importlib.util
 import json
+import subprocess
 import sys
 from pathlib import Path
 
@@ -311,3 +312,20 @@ def test_list_names_the_line_and_the_match(cd, tmp_path, capsys):
     _write(tmp_path, "backend/a.py", "x = 1\n# W6-4\n")
     assert _run(cd, tmp_path, "--list", "backend/") == 0
     assert capsys.readouterr().out == "backend/a.py:2: [plan-id] comment: W6-4\n"
+
+
+def test_a_file_git_ignores_is_not_read(tmp_path, cd):
+    bad = "# rule from PR 12\n"
+    for rel in ("backend/build/copy.py", "backend/build/tracked.py", "backend/new.py"):
+        (tmp_path / rel).parent.mkdir(parents=True, exist_ok=True)
+        (tmp_path / rel).write_text(bad, encoding="utf-8")
+    (tmp_path / ".gitignore").write_text("build/\n", encoding="utf-8")
+    assert sorted(cd.scan(tmp_path)) == [
+        "backend/build/copy.py",
+        "backend/build/tracked.py",
+        "backend/new.py",
+    ]
+
+    for args in (["init", "-q"], ["add", "-f", "backend/build/tracked.py"]):
+        subprocess.run(["git", *args], cwd=tmp_path, check=True)
+    assert sorted(cd.scan(tmp_path)) == ["backend/build/tracked.py", "backend/new.py"]
