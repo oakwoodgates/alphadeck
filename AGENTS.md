@@ -132,6 +132,6 @@ Ports (app / API / Postgres): prod 8080 / 8000 / 5544 with the cron on; dev 8081
 
 True of one harness only; the rules above bind every agent.
 
-- **Antigravity** loads `.agents/skills/` and `.agents/agents/` natively.
+- **Antigravity** loads `.agents/skills/`, `.agents/agents/` and `.agents/hooks.json` (`scripts/agent_hooks.py`) natively.
 - **Claude Code** loads `backend/AGENTS.md` and `frontend/AGENTS.md` on demand, lists the mirrored skills in `.claude/skills/` and `.claude/agents/` automatically, and names the prod MCP server's tools `mcp__alphadeck-prod__*`.
 - **Any harness that does not load skills or roles:** read `.agents/INDEX.md` to find the skill or role for a task, then its file.

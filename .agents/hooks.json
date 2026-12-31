@@ -1,0 +1,25 @@
+{
+  "safety-gate": {
+    "PreToolUse": [
+      {
+        "matcher": "run_command",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "python ../scripts/agent_hooks.py pre-tool-use",
+            "timeout": 10
+          }
+        ]
+      }
+    ]
+  },
+  "agent-sync-guard": {
+    "Stop": [
+      {
+        "type": "command",
+        "command": "python ../scripts/agent_hooks.py stop",
+        "timeout": 15
+      }
+    ]
+  }
+}
