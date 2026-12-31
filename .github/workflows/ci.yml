@@ -4,6 +4,7 @@ on:
   pull_request:
   push:
     branches: [main]
+  workflow_dispatch:
 
 # Cancel superseded runs on the same ref (e.g. rapid pushes to a PR branch).
 concurrency:
@@ -11,8 +12,38 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  changes:
+    name: changes (path filter)
+    runs-on: ubuntu-latest
+    outputs:
+      backend: ${{ steps.filter.outputs.backend }}
+      frontend: ${{ steps.filter.outputs.frontend }}
+      ops: ${{ steps.filter.outputs.ops }}
+    steps:
+      - uses: actions/checkout@v5
+        if: github.event_name == 'pull_request'
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-python@v6
+        if: github.event_name == 'pull_request'
+        with:
+          python-version: "3.11"
+      - name: Classify changed paths
+        id: filter
+        run: |
+          if [ "${{ github.event_name }}" != "pull_request" ]; then
+            echo "backend=true" >> "$GITHUB_OUTPUT"
+            echo "frontend=true" >> "$GITHUB_OUTPUT"
+            echo "ops=false" >> "$GITHUB_OUTPUT"
+          else
+            python scripts/ci_changes.py --base "${{ github.event.pull_request.base.sha }}" --head HEAD >> "$GITHUB_OUTPUT"
+          fi
+          cat "$GITHUB_OUTPUT"
+
   backend:
     name: backend (ruff, black, pytest)
+    needs: changes
+    if: needs.changes.outputs.backend == 'true'
     runs-on: ubuntu-latest
     defaults:
       run:
@@ -60,8 +91,35 @@ jobs:
       - name: Pytest (parallel, -n 4)  # serial was ~19 min
         run: pytest -n 4
 
+  ops:
+    name: ops (scripts + tests/ops)
+    needs: changes
+    if: needs.changes.outputs.ops == 'true'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.11"
+      # Install only the dev lint/test tools pinned in backend/pyproject.toml (no Postgres, FastAPI or replay deps).
+      - name: Install ops test and lint tools
+        run: |
+          python -c "import tomllib, pathlib; deps = tomllib.loads(pathlib.Path('backend/pyproject.toml').read_text())['project']['optional-dependencies']['dev']; print('\n'.join(deps))" > /tmp/ops-dev.txt
+          pip install -r /tmp/ops-dev.txt
+      - name: Ruff (scripts + tests/ops)
+        run: ruff check --config backend/pyproject.toml scripts/ backend/tests/ops/
+      - name: Black (tests/ops)
+        run: black --config backend/pyproject.toml --check backend/tests/ops/
+      - name: Pytest (tests/ops, no Postgres)
+        working-directory: backend
+        env:
+          PYTHONPATH: .
+        run: pytest --noconftest -o addopts="" tests/ops
+
   frontend:
     name: frontend (typecheck + build)
+    needs: changes
+    if: needs.changes.outputs.frontend == 'true'
     runs-on: ubuntu-latest
     defaults:
       run:
