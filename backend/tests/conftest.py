@@ -1,6 +1,8 @@
 from __future__ import annotations
 
 import os
+import sys
+import tempfile
 import uuid
 from datetime import date
 
@@ -9,6 +11,16 @@ import pytest
 
 from db.migrate import apply_migrations
 from db.session import DEFAULT_TENANT_ID, connect
+
+
+def _keep_compiled_tests() -> None:
+    """Let pytest keep the test modules it compiled when the host forbids bytecode files
+    (``PYTHONDONTWRITEBYTECODE``, which an agent's shell may set): compiling all of them again is most of the
+    collection time, in every worker of every run. They go to the temporary directory, never the checkout.
+    """
+    if sys.dont_write_bytecode:
+        sys.dont_write_bytecode = False
+        sys.pycache_prefix = os.path.join(tempfile.gettempdir(), "alphadeck-test-pycache")
 
 
 def pytest_configure(config):
@@ -21,6 +33,7 @@ def pytest_configure(config):
     fixture AND the app-under-test read late) and creates the per-worktree DB if absent. A Postgres-down
     ``OperationalError`` is swallowed so the existing ``_migrated`` SKIP still fires (suite runs offline).
     """
+    _keep_compiled_tests()
     from db.testdb import ensure_test_db, test_db_url, with_connect_timeout
 
     # resolves + HARD GUARD (a bad name raises HERE, before os.environ), then bounds every test connect

@@ -10,9 +10,12 @@ test that needs one sets a fake itself (``monkeypatch.setenv``).
 from __future__ import annotations
 
 import os
+import sys
+from pathlib import Path
 
 from domain.settings import Settings
 from tests.host_env import host_only, strip_host_env
+from tests.source_tree import REPO
 
 
 def test_no_test_process_sees_a_vendor_key_or_a_model_setting():
@@ -49,3 +52,9 @@ def test_a_planted_host_environment_is_stripped_and_the_rest_kept():
     assert sorted(host_only(environ)) == sorted(planted)
     strip_host_env(environ)
     assert environ == kept
+
+
+def test_compiled_tests_are_kept_and_never_in_the_checkout_when_the_host_forbids_bytecode():
+    assert sys.dont_write_bytecode is False  # else every worker compiles every test module again
+    if "PYTHONDONTWRITEBYTECODE" in os.environ:
+        assert not Path(sys.pycache_prefix).is_relative_to(REPO)
