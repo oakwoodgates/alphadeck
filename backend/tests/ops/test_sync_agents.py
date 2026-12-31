@@ -286,3 +286,20 @@ def test_check_offers_both_ways_out_of_a_stale_file(sa, tmp_path, capsys):
     fail = capsys.readouterr().err.splitlines()[-1]
     assert "Move each STALE file into .agents/" in fail
     assert "--write --prune" in fail
+
+
+def test_write_names_each_file_it_creates_or_rewrites(sa, tmp_path, capsys):
+    root = _tree(tmp_path)
+    mirror = (sa.CLAUDE_SKILLS_DIR / "alpha" / "SKILL.md").as_posix()
+
+    assert sa.main(["--write", "--root", str(root)]) == 0
+    assert f"CREATED: {mirror}" in capsys.readouterr().out.splitlines()
+
+    assert sa.main(["--write", "--root", str(root)]) == 0
+    out = capsys.readouterr().out
+    assert "CREATED:" not in out and "UPDATED:" not in out
+
+    (root / mirror).write_text("edited by hand\n", encoding="utf-8")
+    assert sa.main(["--write", "--root", str(root)]) == 0
+    lines = capsys.readouterr().out.splitlines()
+    assert [line for line in lines if not line.startswith("OK:")] == [f"UPDATED: {mirror}"]

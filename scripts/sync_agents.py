@@ -12,7 +12,8 @@ and canonical roles live in ``.agents/roles/<name>.md`` with harness-neutral fro
   links rewritten to ``../../agents/``).
 
 ``python scripts/sync_agents.py --check``          exit 1 when any source is invalid or any generated file drifts
-``python scripts/sync_agents.py --write``          regenerate every adapter and index (warns on stale files)
+``python scripts/sync_agents.py --write``          regenerate every adapter and index, printing each file it
+                                                   creates or rewrites (warns on stale files)
 ``python scripts/sync_agents.py --write --prune``  regenerate and delete stale generated files, printing each path
 """
 
@@ -407,11 +408,13 @@ def main(argv: list[str] | None = None) -> int:
             target = root / rel
             if _matches(target, content):
                 continue
+            verb = "UPDATED" if target.is_file() else "CREATED"
             target.parent.mkdir(parents=True, exist_ok=True)
             if isinstance(content, bytes):
                 target.write_bytes(content)
             else:
                 target.write_text(content, encoding="utf-8", newline="\n")
+            print(f"{verb}: {rel.as_posix()}")
         if stale and not args.prune:
             for rel in stale:
                 print(
