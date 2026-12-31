@@ -219,6 +219,8 @@ def test_stale_generated_files_stay_until_explicit_prune(sa, tmp_path, capsys):
     assert sa.main(["--root", str(root), "--write"]) == 1
     err = capsys.readouterr().err
     assert "WARN: stale file left in place: .agents/agents/scout.md" in err
+    assert ".agents/skills/<name>/" in err
+    assert ".agents/roles/<name>.md" in err
     assert (root / ".agents" / "agents" / "scout.md").exists()
     assert (root / ".claude" / "agents" / "scout.md").exists()
     assert stale_index.exists()
@@ -284,7 +286,8 @@ def test_check_offers_both_ways_out_of_a_stale_file(sa, tmp_path, capsys):
 
     assert sa.main(["--check", "--root", str(root)]) == 1
     fail = capsys.readouterr().err.splitlines()[-1]
-    assert "Move each STALE file into .agents/" in fail
+    assert ".agents/skills/<name>/" in fail
+    assert ".agents/roles/<name>.md" in fail
     assert "--write --prune" in fail
 
 

@@ -1,6 +1,7 @@
 """``scripts/check_skips.py``: what it flags, what it accepts, and a baseline that only shrinks.
 
-Run in-process on source strings and throwaway trees. No database, no network; the only subprocess is git, in a throwaway repository.
+Run in-process on source strings, throwaway trees and this checkout. No database, no network. Scanning a tree
+starts git, whether or not the tree is a repository.
 """
 
 from __future__ import annotations

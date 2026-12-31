@@ -419,7 +419,8 @@ def main(argv: list[str] | None = None) -> int:
             for rel in stale:
                 print(
                     f"WARN: stale file left in place: {rel.as_posix()} "
-                    "(move it to .agents/ or pass --write --prune to remove)",
+                    "(move a skill's file to .agents/skills/<name>/ or a role to .agents/roles/<name>.md, "
+                    "or pass --write --prune to remove)",
                     file=sys.stderr,
                 )
             print(
@@ -460,7 +461,10 @@ def main(argv: list[str] | None = None) -> int:
         command = "python scripts/sync_agents.py --write"
         hint = f"Run: {command}"
         if stale:
-            hint = f"Move each STALE file into .agents/ and run {command}, or delete it: {command} --prune"
+            hint = (
+                "Move each STALE file to its source (a skill's file to .agents/skills/<name>/, a role to "
+                f".agents/roles/<name>.md) and run {command}, or delete it: {command} --prune"
+            )
         print(
             f"FAIL: generated agent adapters or index are out of date. {hint}",
             file=sys.stderr,
