@@ -5,6 +5,8 @@ description: >-
   docstring), when CI's contract diff-guard fails, or when asked to regenerate the API contract.
 ---
 
+<!-- Generated from .agents/skills/contract-sync/SKILL.md by scripts/sync_agents.py; do not edit by hand. -->
+
 # Contract sync
 
 `backend/openapi.json` and `frontend/src/api/types.gen.ts` are generated from the FastAPI app. CI regenerates both

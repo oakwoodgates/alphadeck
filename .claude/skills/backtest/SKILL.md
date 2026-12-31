@@ -6,6 +6,8 @@ description: >-
   pass's numbers.
 ---
 
+<!-- Generated from .agents/skills/backtest/SKILL.md by scripts/sync_agents.py; do not edit by hand. -->
+
 # Backtest pass
 
 ## Guardrails

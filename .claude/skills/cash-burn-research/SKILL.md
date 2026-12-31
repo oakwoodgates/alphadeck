@@ -5,6 +5,8 @@ description: >-
   a click list (Approve, Fix, leave flagged) for small companies. Read-only; every click is the steward's.
 ---
 
+<!-- Generated from .agents/skills/cash-burn-research/SKILL.md by scripts/sync_agents.py; do not edit by hand. -->
+
 # Cash-and-burn research
 
 Agents research flagged cash and quarterly burn; the steward clicks in Admin, Cash & burn.

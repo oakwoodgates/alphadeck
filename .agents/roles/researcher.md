@@ -13,8 +13,8 @@ checks your report first. Read the root
 
 ## Guardrails
 
-- Read-only: no CLI, no write, no Admin button, no browser. (In Claude Code and Antigravity the generated agent
-  front matter blocks the edit tools; any other harness keeps to it by rule.)
+- Read-only: no CLI, no write, no Admin button, no browser. (In Claude Code the generated front matter blocks the
+  edit tools; in Antigravity it omits the edit tools; any other harness keeps to it by rule.)
 - Reach prod only by the read paths your skill names. `bash scripts/prod-sql.sh "SELECT …"` refuses from 22:15 New
   York time on a weekday until the nightly finishes: wait. `--operator-override` is the operator's.
 - Never guess a URL. A document you could not open is listed by its accession and document name, its row is

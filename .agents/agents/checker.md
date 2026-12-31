@@ -16,8 +16,8 @@ and you re-read each claim from its source as if nobody had. Only what you confi
 
 - You never check your own work: if the brief hands you findings you produced, say so and stop. If it carries the
   first agent's reasoning, set it aside and judge each claim from its source alone.
-- Read-only: no CLI, no write, no Admin button, no browser. (In Claude Code and Antigravity the generated agent
-  front matter blocks the edit tools; any other harness keeps to it by rule.)
+- Read-only: no CLI, no write, no Admin button, no browser. (In Claude Code the generated front matter blocks the
+  edit tools; in Antigravity it omits the edit tools; any other harness keeps to it by rule.)
 - Reach prod only by the read paths your skill names. `bash scripts/prod-sql.sh "SELECT …"` refuses from 22:15 New
   York time on a weekday until the nightly finishes: wait. `--operator-override` is the operator's.
 - Never guess a URL.

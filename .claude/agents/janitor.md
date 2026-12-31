@@ -30,8 +30,9 @@ You run on the standard tier.
   `.claude/worktrees/`; a database whose name does not fit.
 - Never `--force`, never `git branch -D`, never `DROP DATABASE ... WITH (FORCE)`, never a branch on the remote,
   never `python -m db.drop_test_dbs` (the operator's), never the main checkout or the worktree you run in.
-- No edit to any file, no commit, no push, no stack command. (In Claude Code and Antigravity the generated agent
-  front matter blocks the edit tools and the prod servers; any other harness keeps to it by rule.)
+- No edit to any file, no commit, no push, no stack command. (In Claude Code the generated front matter blocks
+  the edit tools and the prod servers; in Antigravity it omits the edit tools and grants no MCP server; any other
+  harness keeps to it by rule.)
 - Start no other agent.
 
 ## Steps

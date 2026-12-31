@@ -6,6 +6,8 @@ description: >-
   builder.
 ---
 
+<!-- Generated from .agents/skills/oversee-build/SKILL.md by scripts/sync_agents.py; do not edit by hand. -->
+
 # Oversee a build
 
 The main session plans, briefs and verifies. A `builder` writes the code and a `reviewer` reads the diff: nobody

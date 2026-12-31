@@ -6,6 +6,8 @@ description: >-
   before any write; a write on prod is the operator's.
 ---
 
+<!-- Generated from .agents/skills/data-repair/SKILL.md by scripts/sync_agents.py; do not edit by hand. -->
+
 # Data repair
 
 The `backend/pipeline/` CLIs that rewrite stored data after a fix, or fill history the nightly misses.
