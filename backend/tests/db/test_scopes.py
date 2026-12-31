@@ -499,8 +499,8 @@ def test_the_replay_mirror_applies_the_same_map(db, two_workspaces, tmp_path):
 
 
 # --- V2 W0a: one owner per table (domain.scopes.UNSCOPED_TABLES + owner_of) ---------------------------------
-# Additive block (V2 PR 1). ``owner_of`` answers for any table, so the map must name EVERY table, not only the
-# tenant-bearing ones.
+# Additive block (V2 PR 1). Every table has one owner (invariant 12), so the map must name EVERY table, not only
+# the tenant-bearing ones.
 
 
 def _every_created_table() -> set[str]:

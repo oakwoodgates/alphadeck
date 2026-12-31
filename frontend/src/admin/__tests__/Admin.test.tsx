@@ -1471,8 +1471,8 @@ describe("Admin — share counts and cash/burn left in a workspace (V2 W0b)", ()
     renderAdmin();
     const line = screen.getByTestId("adm-platform-rows-in-workspaces");
     expect(line.textContent).toContain(
-      "2 share-count or cash/burn row(s) sit in a workspace; nothing reads them. " +
-        "No command moves them: they need a repair decision.",
+      "2 share-count or cash/burn row(s) sit in a workspace, where nothing reads them. " +
+        "No tool moves them: ask the operator for a repair.",
     );
     expect(line.className).toContain("adm-loud");
   });

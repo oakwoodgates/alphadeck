@@ -66,7 +66,8 @@ Operations ([OPERATIONS](OPERATIONS.md), [SECURITY](SECURITY.md)):
   report-only), port 8000 unpublished and `set_real_ip_from` set in nginx.
 - A durable fix for the 502 after a backend recreate: an nginx `resolver` with a variable `proxy_pass`. Today
   `deploy.sh` restarts the frontend.
-- Remove the `v1-pre-v2` image tags and the V1 dumps (the operator's; V2 stays).
+- The operator removes the `v1-pre-v2` image tags and the V1 dumps. This is safe because V2 is approved and will not
+  be rolled back.
 - Retire or keep the sig stack, which duplicates what a fork does and has no branch of its own.
 
 Scoring and calls:

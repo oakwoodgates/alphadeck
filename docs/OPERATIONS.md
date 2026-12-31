@@ -182,10 +182,8 @@ is WSL.
   the boot migrates it. Steps: the `backup-restore` skill; its `DROP DATABASE alphadeck` is the only sanctioned one.
 - Recover lost history by restoring a dump, never by re-ingesting: a re-ingest stamps today's `recorded_at`.
 
-**A dump from before the V2 cutover.** V2 stays: there is no rollback to V1, and the current code cannot carry a V1
-dump forward (its share counts and cash/burn sit in a workspace, where nothing reads them). The retired cutover
-tools are in git at `d2737842` (`backend/pipeline/v2_*.py`). The `v1-pre-v2` image tags and the V1 dumps are the
-operator's to remove ([ROADMAP](ROADMAP.md)).
+**A V1 dump.** The current code cannot carry a V1 dump forward to V2. The tools that did are in git at `d2737842`
+(`backend/pipeline/v2_*.py`).
 
 ### The `/backtest` archive
 
