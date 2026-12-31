@@ -81,8 +81,9 @@ def score(
     """Pure Key-2 breakout over ascending EOD bars (last bar = the asof bar).
 
     Reports the latest live bar making a new ``breakout_base_window``-day closing high, up at least
-    ``breakout_min_return`` over ``breakout_return_days``, dated at that bar. Volume-backed is CORE,
-    else FLIP. A weak close or a failed next-day hold cuts the score.
+    ``breakout_min_return`` over ``breakout_return_days``, dated at that bar. CORE when it is
+    volume-backed and, under ``breakout_weak_close_grade_down``, does not close weak; else FLIP. A
+    weak close or a failed next-day hold cuts the score.
     """
     bars = [b for b in bars if b.get("close") is not None]
     need = max(cfg.breakout_base_window, cfg.breakout_return_days, cfg.breakout_min_base_bars) + 1
@@ -168,7 +169,8 @@ def detect(
     asof: date,
     cfg: CallConfig = DEFAULT_CONFIG,
 ) -> SignalEvent | None:
-    """Key 2 — breakout confirmation (arms), graded by volume. Reads EOD bars via the point-in-time view."""
+    """Key 2 — breakout confirmation (arms), graded by volume and close. Reads EOD bars via the
+    point-in-time view."""
     bars = pit.price_history(security_id, lookback_days=cfg.breakout_lookback_days)
     return score(bars, security_id, asof, cfg)
 

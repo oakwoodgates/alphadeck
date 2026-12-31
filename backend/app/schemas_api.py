@@ -220,8 +220,8 @@ class MemberCallOut(BaseModel):
 
 class RiskWithheldMemberOut(BaseModel):
     """A member with both keys that a risk keeps from arming, with each risk that does: `blocked` (a severe
-    risk on the company) or `de_armed` (a breakdown gave back the breakout it confirmed on, whether or not it
-    had armed; signal validity, never a sell).
+    risk on the company) or `de_armed` (a breakdown at its entry grade left it nothing to arm on, whether or
+    not it had armed; signal validity, never a sell).
     """
 
     security_id: UUID
@@ -237,7 +237,7 @@ class CallCardResponse(BaseModel):
     state: State
     verdict: Verdict
     conviction_grade: Grade | None = None
-    confirmation_grade: Grade | None = None  # core = volume-backed, flip = momentum-only
+    confirmation_grade: Grade | None = None  # core takes volume, but a weak close can make it flip
     entry_grade: Grade | None = None
     armed_security_id: UUID | None = None
     expression: str

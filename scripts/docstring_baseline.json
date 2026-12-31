@@ -97,7 +97,7 @@
   "plan-id": 1
  },
  "backend/domain/call.py": {
-  "plan-id": 5
+  "plan-id": 3
  },
  "backend/domain/config.py": {
   "plan-id": 17
@@ -122,8 +122,7 @@
   "plan-id": 2
  },
  "backend/domain/signal.py": {
-  "date": 1,
-  "plan-id": 1
+  "date": 1
  },
  "backend/domain/split_hold.py": {
   "plan-id": 2

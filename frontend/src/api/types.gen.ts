@@ -24396,8 +24396,8 @@ export interface components {
         /**
          * RiskWithheldMemberOut
          * @description A member with both keys that a risk keeps from arming, with each risk that does: `blocked` (a severe
-         *     risk on the company) or `de_armed` (a breakdown gave back the breakout it confirmed on, whether or not it
-         *     had armed; signal validity, never a sell).
+         *     risk on the company) or `de_armed` (a breakdown at its entry grade left it nothing to arm on, whether or
+         *     not it had armed; signal validity, never a sell).
          */
         RiskWithheldMemberOut: {
             /**
@@ -24413,8 +24413,8 @@ export interface components {
         /**
          * RiskWithheldReason
          * @description One risk that keeps a member from arming. ``blocked``: a severe risk, at any grade; ``de_armed``: a
-         *     breakdown gave back the breakout it confirmed on, whether or not it had armed (signal validity, never
-         *     a sell). ``label`` is the risk's own words; its sources are on the matching ``risk_signals`` row.
+         *     breakdown at its entry grade left it nothing to arm on, whether or not it had armed (signal validity,
+         *     never a sell). ``label`` is the risk's own words; its sources are on the matching ``risk_signals`` row.
          */
         RiskWithheldReason: {
             /**
