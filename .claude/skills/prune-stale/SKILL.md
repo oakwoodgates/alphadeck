@@ -8,7 +8,9 @@ description: >-
 # Prune stale worktrees, branches and test databases
 
 Agent builds and old sessions leave worktrees, branches and per-worktree test databases behind. Survey first
-(read-only), then remove. The one irreversible step is `DROP DATABASE`.
+(read-only), then remove. The one irreversible step is `DROP DATABASE`. A dispatched [janitor] follows this skill
+under its role file's narrower rules: it removes only what is provably safe, and a worktree only when the brief
+names it, and hands back the rest.
 
 ## Guardrails
 
@@ -71,4 +73,5 @@ Remove:
 
 [OPERATIONS], "Forks" and "The stacks".
 
+[janitor]: ../../agents/janitor.md
 [OPERATIONS]: ../../../docs/OPERATIONS.md

@@ -2,22 +2,23 @@
 name: oversee-build
 description: >-
   Use when the operator asks the main session to build, implement, fix or refactor product code: plan it,
-  brief a `builder`, review its plan and diff, verify on dev and bring the operator in once. Not for a
-  dispatched builder.
+  brief a `builder` and a `reviewer`, verify on dev and bring the operator in once. Not for a dispatched
+  builder.
 ---
 
 # Oversee a build
 
-The main session plans, briefs, reviews and verifies. A `builder` agent writes the code, because nobody checks
-their own work: a diff the session wrote itself gets no second reader.
+The main session plans, briefs and verifies. A `builder` writes the code and a `reviewer` reads the diff: nobody
+checks their own work.
 
 ## Guardrails
 
 - Do not edit `backend/` or `frontend/` source yourself. One exception: a one-line fix for a finding from your
-  own review, which you name in the report. Anything else that seems too small to dispatch: ask.
-- Every dispatch names its `model`. A builder with none inherits the session's model. `opus` for call logic,
-  read paths and invariant-sensitive code; `sonnet` for mechanical builds, research, dry runs, docs and UI
-  walks. A top-tier builder needs a one-line reason, said to the operator.
+  the review, which you name in the report. Anything else that seems too small to dispatch: ask.
+- Every dispatch names its `model` unless its role file sets one; a builder with none inherits the session's.
+  Strong (`opus`): call logic, read paths, invariant-sensitive code. Standard (`sonnet`): mechanical builds,
+  research, dry runs, docs, UI walks. Light (`haiku`): only to fetch, list or convert; never to read, check,
+  review or decide a deletion. Top, the session's model, needs a one-line reason, said to the operator.
 - At most three builders at once, and never two on the same files.
 - Builders commit and never push. You push a branch after you reviewed it.
 - No card name, and no ticker tied to a card, in a brief's outputs: commit messages, PR text, tracked docs.
@@ -43,9 +44,10 @@ their own work: a diff the session wrote itself gets no second reader.
 4. Plan first. The builder investigates and returns a plan with no code. Have it create its branch and an empty
    commit before it reports: an isolation worktree with no change is deleted when the agent stops. Approve,
    edit or deny the plan, then it builds.
-5. Review the diff yourself against the invariants (`invariant-review`). When the change decides how stored
-   data is applied or hidden, run the builder's function on real rows and read the source text of each case it
-   hides.
+5. Once the builder has stopped, dispatch a [reviewer](../../agents/reviewer.md) with its brief and the diff
+   (base and head sha, worktree). Open the code for each finding before you act on it. When the change decides
+   how stored data is applied or hidden, run the builder's function on real rows and read the source text of
+   each case it hides.
 6. Test the charts the change touched. A builder's stamp says it read a chart, not that the chart is true: a
    stamped chart has kept lines its change made false. For each chart in
    `git diff --name-only <base>...<sha> -- docs/flowcharts/*.html`, when the change alters what the flow does,
@@ -62,11 +64,11 @@ their own work: a diff the session wrote itself gets no second reader.
 
 ## Checks
 
-- Each dispatch carried a `model`, a base sha and a worktree of its own.
+- Each builder dispatch carried a `model`, a base sha and a worktree of its own.
 - `python scripts/agent_tree.py` shows no agent below level 2 and no builder with sub-agents its brief did
   not allow. A builder's own token count leaves out its sub-agents: read the tree's totals.
 - Every claim you pass to the operator came from a command you ran or a diff you read, not from a builder's
-  report alone.
+  or reviewer's report alone.
 - Every chart the change touched was put through the acceptance test, or the report says why it was only
   stamped.
 - The stop rule for review was stated before round one.

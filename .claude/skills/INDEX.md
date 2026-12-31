@@ -25,7 +25,7 @@ Use when asked to back up or snapshot the database, check snapshots, or restore 
 
 ## cash-burn-research
 
-Use when researching the steward's cash-and-burn queue: brief a research agent and a separate fact-check agent to read filings and return a click list (Approve, Fix, leave flagged) for small companies. Read-only; every click is the steward's.
+Use when researching the steward's cash-and-burn queue: a `researcher` and a `checker` read filings and return a click list (Approve, Fix, leave flagged) for small companies. Read-only; every click is the steward's.
 
 `.claude/skills/cash-burn-research/SKILL.md`
 
@@ -67,7 +67,7 @@ Use when asked to create, start, stop, refresh or destroy a fork: an isolated ex
 
 ## invariant-review
 
-Use when reviewing a diff against Alpha Deck's own rules (invariants 1 to 14, the Workbench interaction principles, the cost rule), or before merging changes to signals, calls, discovery, tenancy, the Workbench or `backend/llm`. Findings are proposals.
+Use when reviewing a diff against Alpha Deck's own rules (invariants 1 to 14, the Workbench interaction principles, the cost rule, the writing standard), or before merging changes to signals, calls, discovery, tenancy, the Workbench or `backend/llm`. Findings are proposals.
 
 `.claude/skills/invariant-review/SKILL.md`
 
@@ -79,13 +79,13 @@ Use when asked to merge or land a PR or a set of PRs into main and prove main ha
 
 ## oversee-build
 
-Use when the operator asks the main session to build, implement, fix or refactor product code: plan it, brief a `builder`, review its plan and diff, verify on dev and bring the operator in once. Not for a dispatched builder.
+Use when the operator asks the main session to build, implement, fix or refactor product code: plan it, brief a `builder` and a `reviewer`, verify on dev and bring the operator in once. Not for a dispatched builder.
 
 `.claude/skills/oversee-build/SKILL.md`
 
 ## predecessor-research
 
-Use when researching the owed predecessor-link rows on Admin, Price feed repairs: brief a research agent and a separate fact-check agent to classify each by succession scenario and return a click list. Read-only; every click is the steward's.
+Use when researching the owed predecessor-link rows on Admin, Price feed repairs: a `researcher` and a `checker` classify each by succession scenario and return a click list. Read-only; every click is the steward's.
 
 `.claude/skills/predecessor-research/SKILL.md`
 
@@ -109,7 +109,7 @@ Use when seeding a thesis card on the dev stack from a spec: create it with its 
 
 ## share-count-research
 
-Use when researching the steward's share-count queue: brief research agents to read filings and the Massive.com evidence and return a click list (Approve, Fix, Close as kept, leave flagged). Read-only; every click is the steward's.
+Use when researching the steward's share-count queue: `researcher` agents read filings and the Massive.com evidence and return a click list (Approve, Fix, Close as kept, leave flagged). Read-only; every click is the steward's.
 
 `.claude/skills/share-count-research/SKILL.md`
 
@@ -127,6 +127,47 @@ Use when asked to run the backend tests, to say whether tests pass, or before cl
 
 ## two-reader-check
 
-Use when agents give different answers about how something works, or when a doc, flowchart or docstring must be checked against the code: one reader sees only the docs, one only the code, then compare and fix the sources.
+Use when agents disagree about how something works, or when a doc, flowchart or docstring must be checked against the code: one `reader` sees only the docs, one only the code, then compare and fix the sources.
 
 `.claude/skills/two-reader-check/SKILL.md`
+
+# Roles
+
+A role file says who does a job: what the agent may touch, what it is handed and what it returns. A skill names the
+role it briefs. A harness with no agent files gives the role's file to the agent as its instructions.
+
+## builder
+
+Use when dispatching one scoped build in a named worktree: implement the orchestrator's spec, test it under the foreground and no-overlap rules, commit without pushing and report verbatim results.
+
+`.claude/agents/builder.md`
+
+## checker
+
+Use when a second agent must confirm another agent's findings.
+
+`.claude/agents/checker.md`
+
+## janitor
+
+Use when finished work leaves worktrees, branches or test databases to clear.
+
+`.claude/agents/janitor.md`
+
+## reader
+
+Use when a question is answered from named sources only.
+
+`.claude/agents/reader.md`
+
+## researcher
+
+Use when a skill briefs read-only research on filings or prod rows.
+
+`.claude/agents/researcher.md`
+
+## reviewer
+
+Use when a diff is reviewed against the project's rules.
+
+`.claude/agents/reviewer.md`

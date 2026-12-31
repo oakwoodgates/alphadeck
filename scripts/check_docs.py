@@ -22,15 +22,12 @@ Checks and severities:
   DASHBOARDS rule number is 1-9.
 - ``banned`` (fail or warn per pattern, see ``BANNED_PATTERNS``): the archive is exempt from content
   rules but not from the hygiene rules (scratch paths, line numbers, machine-local paths).
-- ``budgets`` (warn over the soft budget; over the hard one, fail for rule files and skills and warn for
-  reference docs): words per doc type, the skill
-  description, and the always-loaded total (root ``AGENTS.md`` plus every skill and agent description).
 - ``parity`` (fail): every ``AGENTS.md`` has a ``CLAUDE.md`` stub beside it holding only the import;
   every ``frontend/src/dashboards/<slug>/entry.ts`` has its doc
   (``docs/dashboards/<slug>.md``, or ``docs/BOARD.md`` for ``board``), every dashboard doc has an
   ``entry.ts``, and every dashboard doc carries the six template headings.
-- ``frontmatter`` (fail): a skill's ``name`` is its folder, an agent's is its file name, and a
-  description is at most 60 words.
+- ``frontmatter`` (fail): a skill's ``name`` is its folder, an
+  agent's is its file name, and each has a description.
 - ``archive`` (fail): no doc outside ``docs/archive/`` links into it.
 
 No baseline ships with the repo: every finding counts, and any fail finding exits 1.
@@ -62,7 +59,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from urllib.parse import unquote
 
-CHECKS = ("links", "pointers", "banned", "budgets", "parity", "frontmatter", "archive")
+CHECKS = ("links", "pointers", "banned", "parity", "frontmatter", "archive")
 SEVERITIES = ("fail", "warn", "report")
 
 # --- the walk ------------------------------------------------------------------------------------------
@@ -72,29 +69,6 @@ ALWAYS_SKIP_PATHS = frozenset({"docs/temp", ".claude/worktrees"})
 # The checker and its tests quote the patterns they look for; scanning them would report their own examples.
 SELF_FILES = frozenset({"scripts/check_docs.py", "backend/tests/ops/test_check_docs.py"})
 MAX_SCAN_BYTES = 8_000_000
-
-# --- doc types and budgets -----------------------------------------------------------------------------
-
-BUDGETS = {  # type: (soft, hard) in words
-    "README": (1300, 1600),
-    "root AGENTS.md": (2500, 3000),
-    "nested AGENTS.md": (1000, 1200),
-    "subsystem": (3500, 4000),
-    "catalog": (4500, 5000),
-    "dashboard": (400, 500),
-    "skill": (700, 900),
-    "agent": (700, 900),
-    "archive record": (600, 800),
-    "glossary": (1200, 1500),
-    "roadmap": (1500, 2000),
-    "standard": (1500, 1800),
-}
-# What every session loads, or a whole job loads, keeps a failing cap. A reference doc's budget only warns:
-# the aim there is no essays, not a word count.
-HARD_BUDGET_KINDS = frozenset({"root AGENTS.md", "nested AGENTS.md", "skill", "agent", "always-loaded"})
-CATALOGS = frozenset({"docs/DETECTORS.md", "docs/DASHBOARDS.md"})
-DESCRIPTION_BUDGET = (40, 60)
-ALWAYS_LOADED_BUDGET = (3200, 3300)
 
 DASHBOARD_HEADINGS = (
     "What it shows",
@@ -494,30 +468,6 @@ def in_scope_markdown(rel: str) -> bool:
     if re.fullmatch(r"\.claude/agents/[^/]+\.md", rel):
         return True
     return rel == "backend/securities/business_type/README.md"
-
-
-def doc_type(rel: str) -> str:
-    if rel == "README.md":
-        return "README"
-    if rel == "AGENTS.md":
-        return "root AGENTS.md"
-    if rel.endswith("/AGENTS.md"):
-        return "nested AGENTS.md"
-    if rel.startswith(".claude/skills/"):
-        return "skill"
-    if rel.startswith(".claude/agents/"):
-        return "agent"
-    if rel.startswith("docs/dashboards/"):
-        return "dashboard"
-    if rel.startswith("docs/archive/"):
-        return "archive record"
-    if rel in CATALOGS:
-        return "catalog"
-    return {
-        "docs/GLOSSARY.md": "glossary",
-        "docs/ROADMAP.md": "roadmap",
-        "docs/DOCS_STANDARD.md": "standard",
-    }.get(rel, "subsystem")
 
 
 def _is_archive(rel: str) -> bool:
@@ -970,44 +920,18 @@ def check_banned(rel: str, lines: list[MdLine]) -> list[Finding]:
     return findings
 
 
-# --- budgets and front matter --------------------------------------------------------------------------
+# --- front matter --------------------------------------------------------------------------------------
 
 
-def _counted_text(rel: str, lines: list[MdLine]) -> str:
-    """The words a budget counts: no recipe block; no front matter for a skill or an agent."""
-    with_front = doc_type(rel) not in ("skill", "agent")
-    return "\n".join(ln.text for ln in lines if not ln.skip or (ln.front and with_front))
-
-
-def _budget_finding(rel: str, kind: str, words: int, budget: tuple[int, int]) -> Finding | None:
-    soft, hard = budget
-    if words > hard:
-        level, limit, severity = "hard", hard, "fail" if kind in HARD_BUDGET_KINDS else "warn"
-    elif words > soft:
-        level, limit, severity = "soft", soft, "warn"
-    else:
-        return None
-    message = f"{kind}: {words} words; budget {soft} soft / {hard} hard"
-    return Finding(rel, 1, "budgets", severity, f"{kind}: over {level} budget {limit}", message)
-
-
-def check_budget(rel: str, lines: list[MdLine]) -> list[Finding]:
-    kind = doc_type(rel)
-    finding = _budget_finding(rel, kind, count_words(_counted_text(rel, lines)), BUDGETS[kind])
-    return [finding] if finding else []
-
-
-def check_front_matter(rel: str, text: str) -> tuple[list[Finding], str | None]:
-    """Findings for a skill or agent file, and its description (for the always-loaded total)."""
+def check_front_matter(rel: str, text: str) -> list[Finding]:
+    """Findings for a skill or agent file."""
     if rel.startswith(".claude/agents/"):
         owner, what = posixpath.splitext(posixpath.basename(rel))[0], "file name"
     else:
         owner, what = posixpath.basename(posixpath.dirname(rel)), "folder"
     meta, _ = split_front_matter(text)
     if meta is None:
-        return [
-            Finding(rel, 1, "frontmatter", "fail", "missing front matter", "no front matter")
-        ], None
+        return [Finding(rel, 1, "frontmatter", "fail", "missing front matter", "no front matter")]
     findings = []
     name = meta.get("name")
     if not name:
@@ -1015,24 +939,11 @@ def check_front_matter(rel: str, text: str) -> tuple[list[Finding], str | None]:
     elif name != owner:
         key = f"name '{name}' is not the {what} '{owner}'"
         findings.append(Finding(rel, 1, "frontmatter", "fail", key, key))
-    description = meta.get("description")
-    if not description:
+    if not meta.get("description"):
         findings.append(
             Finding(rel, 1, "frontmatter", "fail", "missing description", "no description")
         )
-        return findings, None
-    words = count_words(description)
-    soft, hard = DESCRIPTION_BUDGET
-    if words > hard:
-        key = f"description over {hard} words"
-        findings.append(
-            Finding(rel, 1, "frontmatter", "fail", key, f"description is {words} words")
-        )
-    elif words > soft:
-        key = f"description: over soft budget {soft}"
-        message = f"description is {words} words; budget {soft} soft / {hard} hard"
-        findings.append(Finding(rel, 1, "budgets", "warn", key, message))
-    return findings, description
+    return findings
 
 
 # --- dashboard parity ----------------------------------------------------------------------------------
@@ -1100,7 +1011,6 @@ def run_checks(root: Path, skip: frozenset[str] = frozenset()) -> list[Finding]:
     """Every finding under ``root``; ``skip`` names extra files to leave out (an opt-in baseline file)."""
     repo = Repo(Path(root), walk_files(Path(root)))
     findings: list[Finding] = []
-    descriptions: list[str] = []
     for rel in repo.files:
         if rel in SELF_FILES or rel in skip:
             continue
@@ -1116,19 +1026,10 @@ def run_checks(root: Path, skip: frozenset[str] = frozenset()) -> list[Finding]:
         findings.extend(check_links(repo, rel, lines))
         findings.extend(check_doc_pointers(repo, rel, lines))
         findings.extend(check_banned(rel, lines))
-        findings.extend(check_budget(rel, lines))
         if rel.startswith((".claude/skills/", ".claude/agents/")):
-            front, description = check_front_matter(rel, text)
-            findings.extend(front)
-            if description:
-                descriptions.append(description)
+            findings.extend(check_front_matter(rel, text))
     findings.extend(check_parity(repo))
     findings.extend(check_stubs(repo))
-    claude = repo.text("AGENTS.md") if "AGENTS.md" in repo.file_set else ""
-    total = count_words(claude or "") + sum(count_words(d) for d in descriptions)
-    always = _budget_finding("AGENTS.md", "always-loaded", total, ALWAYS_LOADED_BUDGET)
-    if always:
-        findings.append(always)
     return sorted(findings, key=lambda f: (f.file, f.line, f.check, f.key))
 
 

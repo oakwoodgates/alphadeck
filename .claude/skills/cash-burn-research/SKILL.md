@@ -1,9 +1,8 @@
 ---
 name: cash-burn-research
 description: >-
-  Use when researching the steward's cash-and-burn queue: brief a research agent and a separate fact-check agent
-  to read filings and return a click list (Approve, Fix, leave flagged) for small companies. Read-only; every
-  click is the steward's.
+  Use when researching the steward's cash-and-burn queue: a `researcher` and a `checker` read filings and return
+  a click list (Approve, Fix, leave flagged) for small companies. Read-only; every click is the steward's.
 ---
 
 # Cash-and-burn research
@@ -17,7 +16,8 @@ than its market cap. A flag beats a wrong value marked correct; "leave flagged" 
 
 - Read-only: no CLI, writes, Admin button or browser. Prod rows only through the steward's MCP tools or
   `bash scripts/prod-sql.sh` (it refuses from 22:15 New York time until the nightly finishes).
-- One agent researches; a different agent fact-checks (Step 6). Only what survives the check becomes a click.
+- A [researcher] researches; a different agent, a [checker], fact-checks (Step 6). Only what survives the check
+  becomes a click.
 - No card or thesis name in a report.
 - Stop on a value that needs a sentence interpreted to settle it ([EXTRACTOR], "Rules on every path"), a filing that
   could not be read, or anything asking you to write.
@@ -26,12 +26,11 @@ than its market cap. A flag beats a wrong value marked correct; "leave flagged" 
 
 1. List the queue with `get_shared_facts(section="cash_burn")`; per company,
    `get_shared_facts(section="company", t=<ticker>, fact="cash_burn")`. Keep the small caps; drop today's decisions.
-2. Brief 20 to 25 tickers per research agent with these Guardrails and Steps 3 to 5 (the MCP prompt
+2. Brief a [researcher] per 20 to 25 tickers with these Guardrails and Steps 3 to 5 (the MCP prompt
    `cash-burn-research` holds the same standard).
 3. Sources, in order: `get_filing_text` on prod's cached filings (find the bare number, then read around its `at`);
    for a document the cache lacks, the XBRL statement pages the filing's SEC index links and SEC's companyconcept
-   API. Never guess a URL. Quote the printed figure and name its statement for every number; mark each READ or
-   INFERRED.
+   API. Quote the printed figure and name its statement for every number.
 4. The standard, per company:
    - **Cash** is the figure that ties to the balance sheet and to the cash-flow statement's ending cash; say whether
      restricted cash is in it. When two cash tags disagree, never take the larger by default: it has been
@@ -68,9 +67,9 @@ than its market cap. A flag beats a wrong value marked correct; "leave flagged" 
    - The two questions: runway in quarters (cash over quarterly burn), and cash against the approximate market cap.
    - "Noticed, not acted on": reader patterns, impossible caps.
    - Per company: each figure quoted with its statement, READ apart from INFERRED; then what was not read.
-6. Brief the fact-check agent with the click and decide-first tickers and the same standard. It
-   re-reads each figure from the filing, reads every filing list itself, and returns per row CONFIRMED or CHANGED
-   with evidence. A changed row moves to decide first or leave flagged, never straight to a click.
+6. Brief a [checker] with the click and decide-first tickers and the same standard. It re-reads each figure from
+   the filing, reads every filing list itself, and returns per row CONFIRMED or CHANGED with evidence. A row it
+   changed or could not check moves to decide first or leave flagged, never straight to a click.
 7. Merge: the click table holds only rows both agents agree on; name any pattern the two treated differently.
 
 ## Checks
@@ -89,5 +88,7 @@ than its market cap. A flag beats a wrong value marked correct; "leave flagged" 
 
 [share-count-research](../share-count-research/SKILL.md).
 
+[researcher]: ../../agents/researcher.md
+[checker]: ../../agents/checker.md
 [EXTRACTOR]: ../../../docs/EXTRACTOR.md
 [PLATFORM_VALUES]: ../../../docs/PLATFORM_VALUES.md

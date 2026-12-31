@@ -93,7 +93,7 @@ jobs:
       # Blocking (docs/DOCS_STANDARD.md): any fail-severity finding fails the job. There is no baseline.
       - name: Docs checker
         run: python scripts/check_docs.py
-      # The skills index (.claude/skills/INDEX.md) is generated from each skill's front matter.
+      # The skills index (.claude/skills/INDEX.md) is generated from each skill's and role's front matter.
       - name: Skills index
         run: python scripts/skills_index.py --check
       # Each flowchart's .md is generated from the data block of its .html; the check also looks up every module
@@ -101,8 +101,9 @@ jobs:
       # shown stamp state (verified, or code changed since the check) is not true of the code it cites.
       - name: Flowcharts
         run: python scripts/flowcharts.py --check
-      # Docstrings and comments in backend/ stay short and free of history (backend/AGENTS.md). A file may not
-      # exceed its count in scripts/docstring_baseline.json; a cleaned file drops out of the baseline.
+      # Docstrings, comments and prompts in backend/ and frontend/ stay free of plan labels and PR numbers,
+      # and outside tests of dates (docs/DOCS_STANDARD.md, "Run the checker"). A file may not exceed its count in
+      # scripts/docstring_baseline.json; a cleaned file drops out of the baseline.
       - name: Docstring checker
         run: python scripts/check_docstrings.py --check
       # Code in backend/ that skips something counts it or says why not (backend/AGENTS.md). A file may not exceed

@@ -20,6 +20,7 @@ Rules for the user-facing editor, separate from the invariants. Invariants prote
 - A data-fed link goes through `ExternalLink` (`src/components/ExternalLink.tsx`), never a bare `<a href={...}>`; an EDGAR label only through `isSecLink`. `src/components/__tests__/externalLinkGuard.test.ts` enforces both; the rules are in `docs/SECURITY.md`.
 - `src/api/types.gen.ts` is generated from `backend/openapi.json` by `npm run gen:api`. Never hand-edit it; regenerate it in the same PR as the backend change.
 - UI copy is American English. A dashboard follows `docs/DASHBOARDS.md` and its own `docs/dashboards/<slug>.md`.
+- Comments, test text and screen text read as `docs/DOCS_STANDARD.md`, "Writing" says. `python scripts/check_docstrings.py`, from the repo root, fails on a new plan label or PR number in a comment (CSS included), and on a new date outside tests; put a real name that looks like a label in backticks.
 
 ## Commands
 
