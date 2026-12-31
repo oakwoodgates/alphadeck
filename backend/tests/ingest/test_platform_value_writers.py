@@ -42,6 +42,8 @@ import re
 from collections.abc import Iterator
 from pathlib import Path
 
+from tests.source_tree import product_files
+
 _BACKEND = Path(__file__).resolve().parents[2]
 _TABLES = ("fact_shares_outstanding", "fact_cash_burn")
 # the record tables around the values: candidates, the steward's decisions and pins, the stale-company decisions
@@ -120,14 +122,12 @@ _RECORD_WRITE_SQL = _write_sql(_RECORD_TABLES)
 
 
 def _product_sources(root: Path) -> Iterator[Path]:
-    """Every product module under ``root`` (the backend): its package directories, never tests or a venv."""
+    """Every product module under ``root``: the backend, or the tree a self-test planted."""
+    if root == _BACKEND:
+        yield from product_files(".py")
+        return
     for d in sorted(root.iterdir()):
-        if (
-            d.is_dir()
-            and not d.name.startswith(".")
-            and d.name not in ("tests", "__pycache__", "data")
-            and not d.name.endswith(".egg-info")
-        ):
+        if d.is_dir() and d.name != "tests":
             yield from sorted(d.rglob("*.py"))
 
 

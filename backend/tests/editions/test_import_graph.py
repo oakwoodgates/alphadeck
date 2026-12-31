@@ -8,6 +8,8 @@ import subprocess
 import sys
 from pathlib import Path
 
+from tests.source_tree import product_files
+
 BACKEND = Path(__file__).resolve().parents[2]
 
 
@@ -24,9 +26,9 @@ def _imports(path: Path) -> set[str]:
 
 def test_no_module_outside_editions_imports_it():
     offenders = []
-    for p in BACKEND.rglob("*.py"):
+    for p in product_files(".py"):
         rel = p.relative_to(BACKEND)
-        if rel.parts[0] in ("editions", "tests", ".venv") or "site-packages" in rel.parts:
+        if rel.parts[0] == "editions":
             continue
         if any(m == "editions" or m.startswith("editions.") for m in _imports(p)):
             offenders.append(rel.as_posix())

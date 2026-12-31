@@ -26,6 +26,8 @@ from collections.abc import Iterator
 from functools import lru_cache
 from pathlib import Path
 
+from tests.source_tree import product_files
+
 _BACKEND = Path(__file__).resolve().parents[2]
 _TABLE = "fact_thesis_catalyst"
 _WRITER = "repositories/thesis_catalyst_repo.py"
@@ -57,17 +59,9 @@ def _product_files() -> tuple[tuple[str, ast.Module], ...]:
 
 
 def _walk() -> Iterator[tuple[str, ast.Module]]:
-    roots = [
-        p
-        for p in sorted(_BACKEND.iterdir())
-        if not p.name.startswith(".") and p.name not in ("tests", "build", "node_modules")
-    ]
-    for root in roots:
-        for path in [root] if root.is_file() else sorted(root.rglob("*.py")):
-            if path.suffix != ".py":
-                continue
-            rel = path.relative_to(_BACKEND).as_posix()
-            yield rel, ast.parse(path.read_text(encoding="utf-8"), filename=rel)
+    for path in product_files(".py"):
+        rel = path.relative_to(_BACKEND).as_posix()
+        yield rel, ast.parse(path.read_text(encoding="utf-8"), filename=rel)
 
 
 def _strings(tree: ast.Module) -> list[str]:

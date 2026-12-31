@@ -23,6 +23,7 @@ from editions.run import main as editions_main
 from repositories import calls_repo, editions_repo
 from tests.app.test_editions_reset import CUT, _publish, _security, _workspace, thesis_in
 from tests.calls.factories import insider_event
+from tests.source_tree import product_files, source_files
 
 BACKEND = Path(__file__).resolve().parents[2]
 CHILD = ("edition_event", "edition_entry", "edition_call", "edition_outcome", "edition_cause")
@@ -196,17 +197,8 @@ _THE_PURGE = BACKEND / "editions" / "purge.py"
 
 
 def _shipped_sources() -> list[Path]:
-    roots = [BACKEND, BACKEND.parent / "scripts"]
-    out = []
-    for root in roots:
-        for p in root.rglob("*"):
-            if p.suffix not in (".py", ".sql", ".sh") or not p.is_file():
-                continue
-            rel = p.relative_to(BACKEND.parent).as_posix()
-            if "/.venv/" in f"/{rel}" or rel.startswith("backend/tests/"):
-                continue
-            out.append(p)
-    return out
+    kinds = (".py", ".sql", ".sh")
+    return product_files(*kinds) + source_files(BACKEND.parent / "scripts", *kinds)
 
 
 def test_only_the_purge_deletes_from_the_editions_store():

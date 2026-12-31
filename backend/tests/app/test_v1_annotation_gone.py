@@ -11,13 +11,13 @@ machinery again.
 from __future__ import annotations
 
 import importlib.util
-import os
 from pathlib import Path
 
 import pytest
 
 from app.main import app
 from domain.settings import Settings
+from tests.source_tree import source_files
 
 BACKEND = Path(__file__).resolve().parents[2]
 
@@ -47,17 +47,7 @@ ALLOWED = (
     "tests/app/test_v1_annotation_gone.py",
 )
 
-# build output, caches, the virtualenv and local data are not source
-SKIP_DIRS = {
-    ".venv",
-    "__pycache__",
-    "alphadeck_backend.egg-info",
-    ".ruff_cache",
-    ".pytest_cache",
-    ".mypy_cache",
-    "data",
-}
-TEXT_SUFFIXES = {
+TEXT_SUFFIXES = (
     ".py",
     ".sql",
     ".json",
@@ -69,7 +59,7 @@ TEXT_SUFFIXES = {
     ".cfg",
     ".ini",
     ".csv",
-}
+)
 
 
 @pytest.mark.parametrize("module", GONE_MODULES)
@@ -105,13 +95,10 @@ def test_the_setting_is_gone() -> None:
 
 def test_nothing_outside_the_allowed_files_names_the_old_machinery() -> None:
     hits: list[str] = []
-    for root, dirs, names in os.walk(BACKEND):
-        dirs[:] = [d for d in dirs if d not in SKIP_DIRS]
-        for name in names:
-            p = Path(root) / name
-            rel = p.relative_to(BACKEND).as_posix()
-            if p.suffix not in TEXT_SUFFIXES or any(rel.startswith(a) for a in ALLOWED):
-                continue
-            text = p.read_text(encoding="utf-8", errors="ignore")
-            hits += [f"{rel}: {w}" for w in FORBIDDEN if w in text]
+    for p in source_files(BACKEND, *TEXT_SUFFIXES):
+        rel = p.relative_to(BACKEND).as_posix()
+        if any(rel.startswith(a) for a in ALLOWED):
+            continue
+        text = p.read_text(encoding="utf-8", errors="ignore")
+        hits += [f"{rel}: {w}" for w in FORBIDDEN if w in text]
     assert not hits, "\n".join(hits)

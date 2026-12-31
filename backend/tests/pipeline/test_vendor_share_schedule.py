@@ -21,6 +21,7 @@ from pathlib import Path
 import pytest
 
 from tests.shell_support import NO_SHELL_REASON, find_shell, path_with
+from tests.source_tree import product_files
 
 _BACKEND = Path(__file__).resolve().parents[2]
 _BASH = find_shell("bash")
@@ -290,9 +291,8 @@ def test_the_filing_search_table_is_touched_only_by_the_fenced_store_module():
     fence names: no second module can hand a stored search to the call path."""
     touching = [
         p.relative_to(_BACKEND).as_posix()
-        for p in sorted(_BACKEND.rglob("*.py"))
-        if not {".venv", "tests"} & set(p.relative_to(_BACKEND).parts)
-        and re.search(
+        for p in product_files(".py")
+        if re.search(
             r"(INTO|FROM|UPDATE|JOIN)\s+vendor_share_filing_search\b", p.read_text(encoding="utf-8")
         )
     ]
