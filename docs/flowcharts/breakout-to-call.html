@@ -72,7 +72,7 @@ window.FLOWCHART_DATA = {
       "#14 Behavior keys on the property"
     ],
     outputs: [
-      "`CallCard` (state, verdict, conviction / confirmation / entry grade, `exit_by`, `arm_until`, `confidence`, `armed_members`, `watch_members`, `missing`, `counter_case`), recomputed on every read by `pipeline.core.assemble_from_pit`.",
+      "`CallCard` (state, verdict, conviction / confirmation / entry grade, `exit_by`, `arm_until`, `confidence`, `armed_members`, `watch_members`, `risk_withheld_members`, `missing`, `counter_case`), recomputed on every read by `pipeline.core.assemble_from_pit`.",
       "The `calls` log of record: the nightly pass appends one row per as-of; a re-run of the same as-of appends only when the card differs in substance (`calls_repo.record_if_changed`).",
       "Pushes: a `TransitionEvent` on a state or verdict move, a newly armed name on an Armed card or an Armed first call (loud only for `armed` and `upgrade`), and one quiet pass-end digest of names newly armed that no loud push listed and of names no longer armed that no push named."
     ]
@@ -161,7 +161,7 @@ window.FLOWCHART_DATA = {
       details: [
         "Declines with 245 or fewer bars (`breakout_52w_min_base_bars`), and on a bar with no volume (`_rvol` returns `None`).",
         "Score `min(0.6 + 0.25 x price_leg + 0.15 x vol_leg, 0.95)`, price_leg full at 10% above the high, vol_leg full at 3.0x (twice the gate).",
-        "Because the card grades a key at its highest trigger, a core 52-week breakout keeps Key 2 core even when an 8-day breakout on the same name is flip."
+        "Because the card grades a key at its highest trigger, a core 52-week breakout keeps Key 2 core even when an 8-day breakout on the same name is flip. A 52-week breakout that a 200-day break cancelled no longer counts toward the grade."
       ],
       invariants: ["#3 Deterministic triggers", "#9 Recall is sacred"],
       code: ["backend/signals/breakout_52w.py::score", "backend/signals/breakout_52w.py::_rvol", "backend/signals/common.py::breakout_52w_window"]
@@ -335,7 +335,7 @@ window.FLOWCHART_DATA = {
       summary: "A breakdown counts against a member only when its `dearm_grade` equals the member's entry grade (the weaker of its two keys). It then cancels every confirmation of the member dated before it, whatever date a later conviction carries. With no confirmation left the member does not arm, or de-arms; with one left, the entry grade is read again from what stands and tested the same way.",
       details: [
         "So a flip breakdown never shakes a core entry: a volume-backed breakout on a core conviction that falls back under its 8-day base stays armed until the 200-day break.",
-        "A core break is dated at its cross bar: it cancels the breakouts made before the cross, and a breakout made after it stands. A fast break is dated at the latest bar: it cancels every earlier confirmation for as long as the close stays under the base, and the member re-arms when the close reclaims it. A later filing does not bring a cancelled confirmation back."
+        "A core break is dated at its cross bar: it cancels the breakouts made before the cross, and a breakout made after it stands. A fast break is dated at the latest bar: it cancels every earlier confirmation for as long as the close stays under the base and that breakout is inside its window, and the member re-arms when the close reclaims it. A confirmation dated the same bar as a break stands. A core break stops firing once the close is back at or above the 200-day average, and a breakout it cancelled counts again while it is inside its window. A later filing does not bring a cancelled confirmation back."
       ],
       invariants: ["#5 Advisory only", "#14 Behavior keys on the property"],
       code: ["backend/calls/assembler.py::_standing_triggers", "backend/calls/assembler.py::_entry_grade"]
@@ -343,9 +343,9 @@ window.FLOWCHART_DATA = {
     {
       id: "DEARMED", stage: "S5", kind: "skip", x: 1020, y: 1760, w: 440, h: 80,
       kicker: "DE-ARMED · NOT A SELL", title: "Signal No Longer Valid", sub: "_DEARM_FLIP · _DEARM_CORE · _DEARM_MIXED",
-      summary: "The member leaves the armed menu. If no member stays actionable the card falls to Warming with one of three recorded de-arm expressions, picked by the grades that de-armed; each says it is a signal-validity event, not a sell.",
+      summary: "The member leaves the armed menu. If no member stays actionable the card falls to Warming with one of three recorded de-arm expressions, picked by the grades that de-armed (the mixed string when breaks of both grades did, and the member then lists both reasons); each says it is a signal-validity event, not a sell.",
       details: [
-        "Re-arm routes: price reclaims the base while the trigger is live, a fresh breakout, or (flip) the broken breakout ages out while another confirmation stays live; (core) a breakout made after the break. A fresh conviction alone does not re-arm."
+        "Re-arm routes: price reclaims the base while the trigger is live, a fresh breakout, or (flip) the broken breakout ages out while another confirmation stays live; (core) a breakout made after the break, or the close back at or above the 200-day average while the cancelled breakout is inside its window. A fresh conviction alone does not re-arm."
       ],
       invariants: ["#5 Advisory only", "#6 Explainability"],
       code: ["backend/calls/assembler.py::_dearm_expression"]
@@ -353,7 +353,7 @@ window.FLOWCHART_DATA = {
     {
       id: "MEMBER_ARM", stage: "S5", kind: "event", x: 520, y: 1890, w: 460, h: 96,
       kicker: "MEMBER ACTIONABLE", title: "Member Call: Grades, Verdict, Clocks", sub: "MemberCall · weaker_grade · _verdict · confidence",
-      summary: "Conviction grade and confirmation grade are each the highest live trigger of that key; the entry grade is the weaker of the two. The verdict follows the entry grade and the conviction's horizon; `exit_by` is the latest conviction window end and `arm_until` the latest confirmation window end, both anchored on fire dates.",
+      summary: "Conviction grade and confirmation grade are each the highest live trigger of that key that stands (a confirmation a breakdown cancelled is left out); the entry grade is the weaker of the two. The verdict follows the entry grade and the conviction's horizon; `exit_by` is the latest conviction window end and `arm_until` the latest window end of the confirmations that stand, both anchored on fire dates.",
       details: [
         "Verdict: flip conviction with no window of 90+ days -> `flip_only`; flip conviction with one -> `starter_entry`; core conviction with flip entry -> `starter_entry`; both core -> `core_entry` (`conviction_hold_threshold_days`).",
         "Setup strength: a noisy-OR of the strongest score per trigger kind, capped at 0.80 when one kind fired and at 0.55 when the entry grade is flip, minus 0.10 x the strongest score of each active risk kind.",
@@ -587,7 +587,7 @@ window.FLOWCHART_DATA = {
     { stage: "Assembler", name: "Live filter", cond: "`next_scheduled_day(asof) <= fire date + alpha_liveness_days`", out: "Kept in `live_entry`, else dropped", dial: "each family's alpha-liveness dial", node: "D_LIVE" },
     { stage: "Assembler", name: "Co-location", cond: "Live conviction and live confirmation on the same security", out: "Member in the arming pool; else one key only", dial: "arming_requires_confirmation, conviction_kinds, confirmation_kinds, revenue_accel_key", node: "D_COLOC" },
     { stage: "Assembler", name: "Risk veto", cond: "Grade-blind risk on the member with score >= 0.7", out: "Member withheld and listed in `risk_withheld_members`; a `missing[]` line when no member can arm", dial: "risk_block_severity", node: "D_VETO" },
-    { stage: "Assembler", name: "De-arm", cond: "Breakdown score >= 0.7, `dearm_grade` == member entry grade, and no confirmation of the member dated on or after it", out: "Member de-armed; de-arm expression", dial: "breakdown_severity, breakdown_dearm_enabled, breakdown_dearm_scope", node: "D_DEARM" },
+    { stage: "Assembler", name: "De-arm", cond: "Breakdown score >= 0.7, `dearm_grade` == member entry grade, and no confirmation of the member dated on or after it; each cancelled confirmation is dropped and the entry grade read again from what stands", out: "Member de-armed; de-arm expression", dial: "breakdown_severity, breakdown_dearm_enabled, breakdown_dearm_scope", node: "D_DEARM" },
     { stage: "Assembler", name: "Verdict", cond: "Entry grade and whether any conviction window >= 90 days", out: "`flip_only`, `starter_entry` or `core_entry`", dial: "conviction_hold_threshold_days", node: "MEMBER_ARM" },
     { stage: "Assembler", name: "Setup strength caps", cond: "One trigger kind; entry grade flip", out: "Capped at 0.80; capped at 0.55; minus 0.10 x each risk kind's top score", dial: "single_detector_cap, starter_confidence_cap, risk_penalty_per_signal", node: "MEMBER_ARM" },
     { stage: "Card", name: "State order", cond: "Open position; any member actionable; >= 1 live entry trigger", out: "Managing, Armed, Warming, else Incubating", dial: "warming_min_entry_triggers", node: "D_STATE" },
