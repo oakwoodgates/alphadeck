@@ -155,7 +155,10 @@ def ingest_calls(path: Path) -> set[str]:
     """The functions in ``path`` that call an ingest function, however it was imported (a bare or aliased name
     from ``ingest.shares`` / ``ingest.cash_burn``, or any ``<x>.ingest_shares_outstanding(...)``).
     """
-    tree = ast.parse(path.read_text(encoding="utf-8"))
+    text = path.read_text(encoding="utf-8")
+    if not any(name in text for name in _INGEST_FUNCTIONS):
+        return set()  # an import or a call spells the name out, so there is nothing to parse for
+    tree = ast.parse(text)
     names: set[str] = set()
     for node in ast.walk(tree):
         if isinstance(node, ast.ImportFrom) and node.module in _INGEST_MODULES:
@@ -280,7 +283,10 @@ def _stale_repo_names(tree: ast.AST) -> tuple[set[str], set[str]]:
 
 def record_append_calls(path: Path) -> set[str]:
     """The record append functions ``path`` calls (the keys of ``_RECORD_CALLERS``), however imported."""
-    tree = ast.parse(path.read_text(encoding="utf-8"))
+    text = path.read_text(encoding="utf-8")
+    if not any(name in text for name in (*_PV_REPO_APPENDS, _STALE_REPO)):
+        return set()  # an import or a call spells the name out, so there is nothing to parse for
+    tree = ast.parse(text)
     mods, bare = _stale_repo_names(tree)
     aliases = {
         (a.asname or a.name): a.name
