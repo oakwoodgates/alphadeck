@@ -1855,8 +1855,6 @@ export type ValueFlagListOut = components["schemas"]["ValueFlagListOut"];
 
 /** The prefix of every user read of the shared values (company and thesis): one key to refresh or clear. */
 export const PLATFORM_VALUES_KEY = "platform-values";
-/** The prefix of the user's own flag list. */
-export const VALUE_FLAGS_KEY = "value-flags";
 
 /** One company's two shared values as the signed-in user reads them (state, who set it, the filing, their own flag).
  *  CURRENT: there is no as-of. Not `useCompanyValues`, which is the steward's admin read. */
@@ -1889,14 +1887,13 @@ export function useUserThesisValues(thesisId: string | undefined) {
   });
 }
 
-// A flag changes no value; it changes what the user's own read says (`my_flag`) and their flag list. A refusal (409:
-// the state moved) re-reads too, so the screen shows where the server is. The error body is thrown as it came: its
-// `detail` is the server's sentence (403, 404, 409, 429) and the screen shows it.
+// A flag changes no value; it changes the `my_flag` the user's own read of the values carries, so that read is
+// refreshed. A refusal (409: the state moved) refreshes it too, so the screen shows where the server is. The error body
+// is thrown as it came: its `detail` is the server's sentence (403, 404, 409, 429) and the screen shows it.
 function useFlagInvalidation() {
   const qc = useQueryClient();
   return () => {
     qc.invalidateQueries({ queryKey: [PLATFORM_VALUES_KEY] });
-    qc.invalidateQueries({ queryKey: [VALUE_FLAGS_KEY] });
   };
 }
 

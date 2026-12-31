@@ -1,10 +1,10 @@
 import { useEffect, useId, useRef, useState, type ReactNode } from "react";
 
-// A generic, content-agnostic slide-out overlay — a reusable spine (the Scoreboard episode
-// scorecard and the CompanyDrawer mount into it). A sibling overlay, MODAL unless `nonModal`: a dimming
-// backdrop + a right-side panel that slides in. Reversible by construction (workbench principle #1): the ✕, the backdrop,
-// and Escape all close, and closing never touches what's underneath — the caller owns the content
-// and its state, the Drawer only frames it.
+// A panel that slides in from the right over the page. It frames whatever content the caller passes: the Scoreboard's
+// episode scorecard and the CompanyDrawer both use it. By default it is modal, with a backdrop that dims the page
+// behind it. With `nonModal` there is no backdrop and the page stays usable, until the user expands the panel to full
+// width, which makes it modal. The ✕, Escape and a click on the backdrop each close it (WB#1). Closing changes nothing
+// on the page underneath, because the caller owns the content and its state.
 
 interface Props {
   open: boolean;
