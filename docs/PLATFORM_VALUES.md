@@ -40,9 +40,9 @@ Admin status counts share or cash rows left under a workspace (`platform_rows_in
 so it should be 0.
 
 **Who set it.** Migration 0206 limits `ratified_by` on new rows: `auto` or NULL is the machine, `operator` a V1 row
-carried over, an email the steward. The check was added `NOT VALID`, and the V2 cutover
-validated it on prod; a new database keeps it `NOT VALID`, which still checks every new row. `domain.platform_values.ratifier_kind` maps a stored value to `machine`, `carried` or
-`steward`.
+carried over, an email the steward. Each of the two tables has its own constraint. Both constraints are validated on
+prod. On a new database both stay `NOT VALID`, which still checks every new row.
+`domain.platform_values.ratifier_kind` maps a stored value to `machine`, `carried` or `steward`.
 
 **Cash columns.** What `cash_usd` includes: [EXTRACTOR](EXTRACTOR.md#the-uniform-cash-rule). Migration 0208 adds
 `currency` (the statement's ISO code; the `*_usd` columns hold that currency's figures, never converted) and

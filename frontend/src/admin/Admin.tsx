@@ -902,8 +902,8 @@ export function Admin({ header, tab, onSelectTab }: Props) {
                     field. */}
                 {(status.platform_rows_in_workspaces ?? 0) > 0 && (
                   <div className="adm-line adm-loud" data-testid="adm-platform-rows-in-workspaces">
-                    {status.platform_rows_in_workspaces} share-count or cash/burn row(s) sit in a workspace;
-                    nothing reads them. No command moves them: they need a repair decision.
+                    {status.platform_rows_in_workspaces} share-count or cash/burn row(s) sit in a workspace, where
+                    nothing reads them. No tool moves them: ask the operator for a repair.
                   </div>
                 )}
                 {/* editions S5 — the Scoreboard editions' nightly page job, as the backend's one line (which
