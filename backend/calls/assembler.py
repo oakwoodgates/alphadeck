@@ -196,8 +196,9 @@ def assemble_call(
     state = _state(thesis, live_entry, asof, can_arm, risk_blocked, cfg)
 
     # Graded confirmation (§3): a flip confirmation still arms, with capped confidence, a counter-case
-    # caveat and, on a core conviction, a cautious expression. The flag is true for every flip
-    # confirmation, including a volume-backed breakout that closed weak and a laggard.
+    # caveat and, on a core conviction, a cautious expression. The flag needs an Armed card whose headline
+    # member has a flip confirmation: a momentum-only breakout, a volume-backed one that closed weak or a
+    # laggard.
     momentum_only = (
         bool(confirmation_events) and confirmation_grade != Grade.CORE and state == State.ARMED
     )
@@ -246,9 +247,9 @@ def assemble_call(
         else []
     )
 
-    # The Confirmation key's detail is picked by the confirmation grade alone, like the caveat above, so
-    # the two agree. Every flip confirmation reads as momentum-only, including a volume-backed breakout
-    # that closed weak and a laggard.
+    # The Confirmation key's detail: awaiting when no member has a live confirmation, else by
+    # ``confirmation_grade``, where anything but core reads as momentum-only. It does not test the state,
+    # so a Warming or Managing card with a flip confirmation shows that detail without the caveat above.
     confirmation_detail = (
         "Awaiting market confirmation."
         if not confirmation_on

@@ -100,11 +100,12 @@ class CallConfig(DomainModel):
     confirmation_kinds: frozenset[Kind] = frozenset({Kind.TECHNICAL_BREAKOUT, Kind.LAGGARD})
 
     # --- risk-veto (§2) ---
-    # The score at which a fired risk acts on the member it is on. One with no ``dearm_grade`` then
-    # withholds the member at any grade. A breakdown only cancels the confirmations dated before it,
-    # and only while its ``dearm_grade`` is the member's entry grade.
+    # The score a fired risk needs to keep the member it is on from arming. One with no ``dearm_grade``
+    # withholds the member at any grade. A breakdown cancels the confirmations dated before it, and only
+    # while its ``dearm_grade`` is the member's entry grade. Every fired risk, whatever its score,
+    # cuts its member's setup strength and enters the counter-case.
     risk_block_severity: float = (
-        0.7  # a fired risk signal with score >= this is severe, and acts as above
+        0.7  # at or above this score a fired risk can withhold a member or cancel its confirmations
     )
 
     # --- confidence (§7) ---
@@ -356,8 +357,8 @@ class CallConfig(DomainModel):
     # quick trade, not a structural hold. False disables.
     breakout_weak_close_grade_down: bool = True
     # Confidence ceiling for a STARTER — a call whose entry grade is flip because EITHER key is weak
-    # (an unconfirmed/momentum-only breakout, OR a provisional conviction). An "enter small" call must
-    # never read loud: it would invert inverse-loudness and out-rank steadier calls in the Decision
+    # (a flip confirmation, OR a flip conviction). An "enter small" call must never read loud: it would
+    # invert inverse-loudness and out-rank steadier calls in the Decision
     # Queue. Capped here regardless of how strong the OTHER key is (the noisy-OR of the strong key alone
     # would otherwise float it high). Calibration dial.
     starter_confidence_cap: float = 0.55

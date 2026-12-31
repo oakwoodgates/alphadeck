@@ -24395,9 +24395,9 @@ export interface components {
         };
         /**
          * RiskWithheldMemberOut
-         * @description A member with both keys that a risk keeps from arming, with each risk that does: `blocked` (a severe
-         *     risk on the company) or `de_armed` (a breakdown at its entry grade left it nothing to arm on, whether or
-         *     not it had armed; signal validity, never a sell).
+         * @description A member with both keys that a risk keeps from arming, with each risk that does. `blocked`: a severe
+         *     risk on the company. `de_armed`: the price closed below the level its entry depends on, which cancelled
+         *     the confirmations it needed to arm; it may never have armed, and it is never a sell.
          */
         RiskWithheldMemberOut: {
             /**
@@ -24412,9 +24412,11 @@ export interface components {
         };
         /**
          * RiskWithheldReason
-         * @description One risk that keeps a member from arming. ``blocked``: a severe risk, at any grade; ``de_armed``: a
-         *     breakdown at its entry grade left it nothing to arm on, whether or not it had armed (signal validity,
-         *     never a sell). ``label`` is the risk's own words; its sources are on the matching ``risk_signals`` row.
+         * @description One risk that keeps a member from arming. ``blocked``: a severe risk, at any grade; ``de_armed``:
+         *     the price closed below the level its entry depends on, which cancelled the confirmations it needed to
+         *     arm. That level is the 200-day average for a core entry and the 8-day breakout base for a flip entry.
+         *     A member can be ``de_armed`` without having armed before, and it is never a sell. ``label`` is the
+         *     risk's own words; its sources are on the matching ``risk_signals`` row.
          */
         RiskWithheldReason: {
             /**

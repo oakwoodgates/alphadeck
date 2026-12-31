@@ -219,9 +219,9 @@ class MemberCallOut(BaseModel):
 
 
 class RiskWithheldMemberOut(BaseModel):
-    """A member with both keys that a risk keeps from arming, with each risk that does: `blocked` (a severe
-    risk on the company) or `de_armed` (a breakdown at its entry grade left it nothing to arm on, whether or
-    not it had armed; signal validity, never a sell).
+    """A member with both keys that a risk keeps from arming, with each risk that does. `blocked`: a severe
+    risk on the company. `de_armed`: the price closed below the level its entry depends on, which cancelled
+    the confirmations it needed to arm; it may never have armed, and it is never a sell.
     """
 
     security_id: UUID
@@ -237,7 +237,10 @@ class CallCardResponse(BaseModel):
     state: State
     verdict: Verdict
     conviction_grade: Grade | None = None
-    confirmation_grade: Grade | None = None  # core takes volume, but a weak close can make it flip
+    # The highest grade among the headline member's confirmations, or the whole card's when no member can
+    # arm. A 52-week breakout is core and a laggard is flip. An 8-day breakout is core when it is
+    # volume-backed and does not close weak, else flip.
+    confirmation_grade: Grade | None = None
     entry_grade: Grade | None = None
     armed_security_id: UUID | None = None
     expression: str

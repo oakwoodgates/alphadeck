@@ -36,9 +36,12 @@ class MemberCall(DomainModel):
     """One basket member's own call, a row of the per-member menu.
 
     `CallCard.armed_members` holds the members that can arm, best first (``calls.assembler.rank_members``).
-    A member that a risk blocks or a breakdown de-arms is in `risk_withheld_members` instead, unless it is
-    the held name, which leads `armed_members` while Managing. `watch_members` holds the confirmation-only
-    members. On an Armed card the thesis-level fields are those of `armed_members[0]`.
+    A member with both keys that a risk blocks or a breakdown de-arms is in `risk_withheld_members`
+    instead. `watch_members` holds the confirmation-only members, blocked or not. While Managing, the held
+    name leads `armed_members` and is on neither other list.
+
+    On an Armed card the card's verdict, three grades, `confidence`, `exit_by` and `arm_until` are those of
+    `armed_members[0]`. Its trigger and risk lists cover every member.
     """
 
     security_id: UUID  # the member; the API resolves it to a ticker (like TriggerRef)
@@ -68,9 +71,11 @@ class MemberCall(DomainModel):
 
 
 class RiskWithheldReason(DomainModel):
-    """One risk that keeps a member from arming. ``blocked``: a severe risk, at any grade; ``de_armed``: a
-    breakdown at its entry grade left it nothing to arm on, whether or not it had armed (signal validity,
-    never a sell). ``label`` is the risk's own words; its sources are on the matching ``risk_signals`` row.
+    """One risk that keeps a member from arming. ``blocked``: a severe risk, at any grade; ``de_armed``:
+    the price closed below the level its entry depends on, which cancelled the confirmations it needed to
+    arm. That level is the 200-day average for a core entry and the 8-day breakout base for a flip entry.
+    A member can be ``de_armed`` without having armed before, and it is never a sell. ``label`` is the
+    risk's own words; its sources are on the matching ``risk_signals`` row.
     """
 
     effect: Literal["blocked", "de_armed"]
@@ -98,7 +103,10 @@ class CallCard(DomainModel):
     state: State
     verdict: Verdict
     conviction_grade: Grade | None = None  # the thesis quality (the conviction key)
-    confirmation_grade: Grade | None = None  # core takes volume, but a weak close can make it flip
+    # The highest grade among the headline member's confirmations, or the whole card's when no member can
+    # arm. A 52-week breakout is core and a laggard is flip. An 8-day breakout is core when it is
+    # volume-backed and does not close weak, else flip.
+    confirmation_grade: Grade | None = None
     entry_grade: Grade | None = None  # the action/size grade (the weaker key) — drives the verdict
     armed_security_id: UUID | None = None  # the co-located security that armed (None unless Armed)
     expression: str

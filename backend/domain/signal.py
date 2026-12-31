@@ -34,10 +34,11 @@ class SignalEvent(DomainModel):
     kind: Kind
     type: CatalystType | None = None
     grade: Grade | None = None  # None when role=risk_signal
-    # The entry grade a break targets (CALL_LOGIC §2). While a member's entry grade is this one, the
-    # assembler cancels its confirmations dated before the break; a later or same-day one stands. Only
-    # the breakdown detectors set it, though the validator allows it on any risk signal. It is not the
-    # signal's own strength: a risk carries no ``grade``.
+    # The entry grade a break targets (CALL_LOGIC §2). A break that scores at least
+    # ``risk_block_severity`` cancels a member's confirmations dated before it while the member's entry
+    # grade is this one; a later or same-day confirmation stands. Only the breakdown detectors set it,
+    # though the validator allows it on any risk signal. It is not the signal's own strength: a risk
+    # carries no ``grade``.
     dearm_grade: Grade | None = None
     score: float = Field(ge=0.0, le=1.0)
     fired: bool
