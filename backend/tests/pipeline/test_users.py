@@ -12,19 +12,16 @@ from app import auth
 from domain.scopes import DATA_TENANT_ID, FOUNDING_WORKSPACE_ID
 from pipeline import users
 from repositories import user_meta_repo
+from tests.db_reset import reset_users
 
 
 @pytest.fixture
 def conn(db):
-    with db.cursor() as cur:
-        cur.execute(
-            "TRUNCATE app_user CASCADE"
-        )  # the auth tables are not in the shared fixture's truncate
-    db.commit()
+    reset_users(db)  # the auth tables are not in the shared fixture's reset
     yield db
     db.rollback()
+    reset_users(db)
     with db.cursor() as cur:  # the workspaces `create` made (the shared fixture keeps tenant rows)
-        cur.execute("TRUNCATE app_user CASCADE")
         cur.execute("DELETE FROM tenant WHERE name LIKE %s", ("%'s workspace",))
     db.commit()
 

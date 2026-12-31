@@ -46,6 +46,7 @@ from tests.agent_tools.test_server import TOOLS  # noqa: E402
 from tests.app.test_auth_gate import OPEN, _fill, _operations  # noqa: E402
 from tests.auth_fixtures import sign_out  # noqa: E402
 from tests.cards import save_card_for  # noqa: E402
+from tests.db_reset import reset_users
 from tests.workspaces import new_workspace  # noqa: E402
 from workbench import ingest_jobs  # noqa: E402
 
@@ -260,8 +261,8 @@ def ow(db, pinned_today, monkeypatch):
     # the suite's self-registration tests run with it ON; section 10b turns it off
     monkeypatch.setenv("ALPHADECK_OAUTH_DYNAMIC_REGISTRATION", "true")
     get_settings.cache_clear()
+    reset_users(db)  # reaches every oauth table but oauth_client
     with db.cursor() as cur:
-        cur.execute("TRUNCATE app_user CASCADE")  # cascades to every oauth table but oauth_client
         cur.execute("DELETE FROM oauth_client WHERE registration = 'dcr'")
         cur.execute("DELETE FROM oauth_client WHERE client_id LIKE 'steward-added-%'")
         cur.execute("UPDATE oauth_client SET disabled_at = NULL")

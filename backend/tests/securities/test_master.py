@@ -18,7 +18,7 @@ _SEC = _FIXTURES / "sec"
 
 
 def _insert(db, *, ticker, name=None, cik=None, tenant_id=DEFAULT_TENANT_ID, recorded_at=None):
-    """Insert one master row directly (the `db` fixture truncates security_master)."""
+    """Insert one master row directly (the `db` fixture empties security_master)."""
     sid = uuid.uuid4()
     cols = "id, tenant_id, ticker, name, cik, valid_from"
     vals = [sid, tenant_id, ticker, name, cik, date(2026, 1, 1)]

@@ -185,7 +185,7 @@ def test_the_boot_assert_refuses_without_a_data_tenant(db):
         cur.execute("UPDATE tenant SET kind = 'workspace' WHERE id = %s", (DATA_TENANT_ID,))
     with pytest.raises(DataTenantMissing, match="not 'data'"):
         assert_data_tenant(db)
-    db.rollback()  # the fixture's TRUNCATE committed already; this undoes only the kind flip
+    db.rollback()  # the fixture's reset committed already; this undoes only the kind flip
     assert_data_tenant(db)
 
 

@@ -31,6 +31,7 @@ from pipeline.walk_memo import WalkMemo, is_clean, reused_copy
 from repositories import thesis_repo
 from skips.kinds import FORM4_OTHER_ISSUER, FORM4_UNPARSEABLE
 from skips.tally import Skip, skip_key
+from tests.db_reset import reset_tables
 
 _ASOF = date(2026, 6, 10)
 _XML = (Path(__file__).resolve().parents[1] / "fixtures" / "edgar" / "form4_sample.xml").read_text(
@@ -197,13 +198,8 @@ def _counts(db) -> dict[str, int]:
 
 
 def _reset(db) -> None:
-    with db.cursor() as cur:
-        cur.execute(
-            "TRUNCATE thesis, security_master, "
-            + ", ".join(t for t in _TABLES if t != "calls")
-            + " CASCADE"
-        )
     db.commit()
+    reset_tables(db, ("thesis", "security_master", *(t for t in _TABLES if t != "calls")))
 
 
 def _pass(db, tmp_path, monkeypatch, *, on: bool, capsys):

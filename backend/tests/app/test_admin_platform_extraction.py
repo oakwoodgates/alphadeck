@@ -19,6 +19,7 @@ from dashboards.cache import CACHE
 from domain.settings import get_settings
 from pipeline import extraction_run_log
 from tests.auth_fixtures import sign_out
+from tests.db_reset import reset_users
 from tests.workspaces import new_workspace
 
 PASSWORD = "correct horse battery"
@@ -98,8 +99,7 @@ def signed_in(db):
     ``POST /auth/login``; the suite's steward override removed."""
     sign_out(app)
     app.dependency_overrides[get_conn] = lambda: db
-    with db.cursor() as cur:
-        cur.execute("TRUNCATE app_user CASCADE")
+    reset_users(db)
     auth.reset_throttle()
     get_settings.cache_clear()
     CACHE.clear()

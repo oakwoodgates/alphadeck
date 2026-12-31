@@ -37,6 +37,7 @@ from pipeline import onboarding
 from repositories import candidate_repo, draft_job_repo, thesis_repo
 from repositories.candidate_repo import CandidateUpsert
 from tests.auth_fixtures import sign_out
+from tests.db_reset import reset_users
 
 PASSWORD = "correct horse battery"
 
@@ -109,8 +110,7 @@ def fix_env(db, pinned_today, monkeypatch):
     app.dependency_overrides[get_edgar_client] = lambda: _FakeEfts()
     app.dependency_overrides[get_research_client] = lambda: _FakeLLM()
     app.dependency_overrides[get_decompose_client] = lambda: _FakeLLM()
-    with db.cursor() as cur:
-        cur.execute("TRUNCATE app_user CASCADE")
+    reset_users(db)
     auth.reset_throttle()
     monkeypatch.delenv("ALPHADECK_SYSTEM_TOKEN", raising=False)
     monkeypatch.delenv("ALPHADECK_COOKIE_SECURE", raising=False)

@@ -658,7 +658,7 @@ def test_yahoo_is_the_session_source_and_compose_injects_it_into_BOTH_services(m
 def test_database_url_is_read_late_at_the_edge(monkeypatch):
     """db.session.database_url() reads DATABASE_URL LATE (a fresh os.environ.get per call), so a monkeypatch
     AFTER import wins — never off the cached Settings. (A cached Settings frozen at import could point a test
-    at the demo DB the db fixture truncates — the hazard this rule defends.)"""
+    at the demo DB the db fixture empties — the hazard this rule defends.)"""
     monkeypatch.setenv("DATABASE_URL", "postgresql://late:read@localhost:5544/proof")
     assert database_url() == "postgresql://late:read@localhost:5544/proof"
 

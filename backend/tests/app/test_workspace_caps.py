@@ -39,6 +39,7 @@ from tests.app.test_user_fetches import (
 )
 from tests.auth_fixtures import sign_out
 from tests.cards import save_card
+from tests.db_reset import reset_users
 from tests.thread_support import BARRIER_TIMEOUT_S, join_all
 
 
@@ -67,8 +68,7 @@ def ws(db, kicked, monkeypatch):
     """A plain user P on workspace ``w`` (caps NULL until a test sets them)."""
     sign_out(app)
     app.dependency_overrides[get_conn] = lambda: db
-    with db.cursor() as cur:
-        cur.execute("TRUNCATE app_user CASCADE")
+    reset_users(db)
     auth.reset_throttle()
     monkeypatch.delenv("ALPHADECK_SYSTEM_TOKEN", raising=False)
     monkeypatch.delenv("ALPHADECK_COOKIE_SECURE", raising=False)
@@ -188,13 +188,11 @@ def _unarchive(c, card):
 
 @pytest.fixture
 def users_conn(db):
-    with db.cursor() as cur:
-        cur.execute("TRUNCATE app_user CASCADE")
-    db.commit()
+    reset_users(db)
     yield db
     db.rollback()
+    reset_users(db)
     with db.cursor() as cur:
-        cur.execute("TRUNCATE app_user CASCADE")
         cur.execute("DELETE FROM tenant WHERE name LIKE %s", ("%'s workspace",))
     db.commit()
 

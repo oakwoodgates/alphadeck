@@ -124,3 +124,10 @@ def _record(outcome: str) -> None:
     if outcome not in (FAST, CLEAN):
         truncated.append(f"{outcome}: at {test}, after {_last_test}")
     _last_test = test
+
+
+def reset_users(conn: psycopg.Connection) -> None:
+    """Empty the accounts and everything that hangs off one (sessions, tokens, grants, flags), which the ``db``
+    fixture keeps. Commits what ``conn`` has open first."""
+    conn.commit()
+    reset_tables(conn, ("app_user",))

@@ -25,6 +25,7 @@ from ingest.prices.eod_loader import ingest_prices
 from ingest.revenue_mix import ingest_revenue_mix
 from repositories import candidate_repo, thesis_repo
 from tests.auth_fixtures import sign_out
+from tests.db_reset import reset_users
 
 PASSWORD = "correct horse battery"
 
@@ -82,8 +83,7 @@ def _bars_trending_up(asof: date, n: int, *, start: float = 10.0, step: float = 
 def world(db, pinned_today, monkeypatch):
     sign_out(app)
     app.dependency_overrides[get_conn] = lambda: db
-    with db.cursor() as cur:
-        cur.execute("TRUNCATE app_user CASCADE")
+    reset_users(db)
     auth.reset_throttle()
     monkeypatch.delenv("ALPHADECK_SYSTEM_TOKEN", raising=False)
     monkeypatch.delenv("ALPHADECK_COOKIE_SECURE", raising=False)

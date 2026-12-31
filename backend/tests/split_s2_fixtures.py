@@ -149,7 +149,7 @@ def shares_rows(tk: str) -> list[dict[str, Any]]:
     return [r for r in blob["rows"] if r["ticker"] == tk]
 
 
-# --- DB seeding (a test's own per-worktree DB; the ``db`` fixture truncates it) -----------------------------
+# --- DB seeding (a test's own per-worktree DB; the ``db`` fixture empties it) -----------------------------
 
 
 def seed_security(db, tk: str) -> uuid.UUID:

@@ -44,6 +44,7 @@ from tests.agent_tools.fake_api import FakeApi  # noqa: E402
 from tests.agent_tools.test_server import TOOLS  # noqa: E402
 from tests.auth_fixtures import sign_out  # noqa: E402
 from tests.cards import save_card_for  # noqa: E402
+from tests.db_reset import reset_users
 from tests.workspaces import new_workspace  # noqa: E402
 from workbench import ingest_jobs  # noqa: E402
 
@@ -98,8 +99,7 @@ def world(db, pinned_today, monkeypatch):
     monkeypatch.setattr(ingest_jobs, "_DEFAULT_EXECUTOR", lambda job: None)  # no real ingest thread
     monkeypatch.delenv("ALPHADECK_SYSTEM_TOKEN", raising=False)
     get_settings.cache_clear()
-    with db.cursor() as cur:
-        cur.execute("TRUNCATE app_user CASCADE")
+    reset_users(db)
     auth.reset_throttle()
 
     w_a, w_b, w_s = (new_workspace(db, f"hosted {x}") for x in ("A", "B", "S"))

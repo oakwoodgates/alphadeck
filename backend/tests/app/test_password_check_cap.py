@@ -19,6 +19,7 @@ from app.main import app
 from domain.scopes import FOUNDING_WORKSPACE_ID
 from domain.settings import get_settings
 from tests.auth_fixtures import sign_out
+from tests.db_reset import reset_users
 
 PASSWORD = "correct horse battery"
 BUSY = "Sign-in is busy. Try again in a moment."
@@ -28,9 +29,7 @@ BUSY = "Sign-in is busy. Try again in a moment."
 def client(db, monkeypatch):
     sign_out(app)
     app.dependency_overrides[get_conn] = lambda: db
-    with db.cursor() as cur:
-        cur.execute("TRUNCATE app_user CASCADE")
-    db.commit()
+    reset_users(db)
     auth.reset_throttle()
     monkeypatch.setenv("ALPHADECK_PASSWORD_CHECK_CONCURRENCY", "1")
     monkeypatch.setenv("ALPHADECK_PASSWORD_CHECK_WAIT_S", "0.1")

@@ -25,6 +25,7 @@ from domain.settings import get_settings
 from pipeline import users
 from tests.app.test_auth_gate import _KICKS_A_JOB, OPEN, _fill, _operations
 from tests.auth_fixtures import sign_out
+from tests.db_reset import reset_users
 from tests.workspaces import new_workspace
 
 PASSWORD = "correct horse battery"
@@ -42,8 +43,7 @@ ACCOUNT_READS = (
 def ro(db, monkeypatch):
     sign_out(app)
     app.dependency_overrides[get_conn] = lambda: db
-    with db.cursor() as cur:
-        cur.execute("TRUNCATE app_user CASCADE")  # the auth tables are not in the shared truncate
+    reset_users(db)  # the auth tables are not in the shared reset
     auth.reset_throttle()
     monkeypatch.delenv("ALPHADECK_SYSTEM_TOKEN", raising=False)
     monkeypatch.delenv("ALPHADECK_PUBLIC_ORIGIN", raising=False)

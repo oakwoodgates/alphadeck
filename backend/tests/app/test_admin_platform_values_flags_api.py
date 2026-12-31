@@ -54,6 +54,7 @@ from platform_values import flags as flags_module
 from tests.app.test_workbench_api import _insert_security
 from tests.auth_fixtures import sign_out
 from tests.cards import save_card_for
+from tests.db_reset import reset_users
 from tests.thread_support import BARRIER_TIMEOUT_S, join_all
 
 PASSWORD = "correct horse battery"
@@ -110,8 +111,7 @@ def slack(monkeypatch) -> list[str]:
 def world(db, security_id, pinned_today, monkeypatch, slack):
     sign_out(app)
     app.dependency_overrides[get_conn] = lambda: db
-    with db.cursor() as cur:
-        cur.execute("TRUNCATE app_user CASCADE")  # the auth tables are not in the shared truncate
+    reset_users(db)  # the auth tables are not in the shared reset
     auth.reset_throttle()
     for var in (
         "ALPHADECK_SYSTEM_TOKEN",

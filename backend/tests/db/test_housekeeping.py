@@ -17,6 +17,7 @@ from app import auth
 from app.oauth import store
 from db import housekeeping
 from domain.scopes import FOUNDING_WORKSPACE_ID
+from tests.db_reset import reset_users
 
 DAY = timedelta(days=1)
 HOUR = timedelta(hours=1)
@@ -37,8 +38,8 @@ TABLES = (
 @pytest.fixture
 def conn(db):
     def wipe():
+        reset_users(db)  # every sign-in table but oauth_client
         with db.cursor() as cur:
-            cur.execute("TRUNCATE app_user CASCADE")  # every sign-in table but oauth_client
             cur.execute(
                 "DELETE FROM oauth_client WHERE registration = 'dcr' OR client_id = 'static-old'"
             )

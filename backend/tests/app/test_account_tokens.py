@@ -15,6 +15,7 @@ from app.deps import get_conn
 from app.main import app
 from domain.settings import get_settings
 from tests.auth_fixtures import sign_out
+from tests.db_reset import reset_users
 from tests.workspaces import new_workspace
 
 PASSWORD = "correct horse battery"
@@ -25,8 +26,7 @@ SYSTEM = "system-token-for-the-account-tokens-suite"
 def two(db, monkeypatch):
     sign_out(app)
     app.dependency_overrides[get_conn] = lambda: db
-    with db.cursor() as cur:
-        cur.execute("TRUNCATE app_user CASCADE")
+    reset_users(db)
     auth.reset_throttle()
     monkeypatch.setenv("ALPHADECK_SYSTEM_TOKEN", SYSTEM)
     monkeypatch.delenv("ALPHADECK_PUBLIC_ORIGIN", raising=False)
