@@ -56,4 +56,6 @@ def test_a_planted_host_environment_is_stripped_and_the_rest_kept():
 
 def test_compiled_tests_are_kept_and_never_in_the_checkout_when_the_host_forbids_bytecode():
     assert sys.dont_write_bytecode is False  # else every worker compiles every test module again
+    if os.environ.get("PYTHONDONTWRITEBYTECODE"):
+        assert sys.pycache_prefix is not None  # else they land beside the tests
     assert sys.pycache_prefix is None or not Path(sys.pycache_prefix).is_relative_to(REPO)

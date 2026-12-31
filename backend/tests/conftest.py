@@ -89,7 +89,8 @@ def pytest_testnodedown(node, error):
 
 
 def pytest_terminal_summary(terminalreporter):
-    """How the per-test database resets went. A truncate costs seconds and names a test that left a session open."""
+    """How the per-test database resets went, with a line for each that fell back to the truncate, which costs
+    seconds: the sessions the server showed at that moment, and the tests it happened between."""
     from tests import db_reset
 
     if db_reset.outcomes:
