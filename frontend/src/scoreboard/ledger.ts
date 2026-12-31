@@ -1,6 +1,4 @@
 import type {
-  DisplaySignal,
-  MemberDisplaySignalsOut,
   ScoredMemberOut,
   TransitionOut,
 } from "../api/hooks";
@@ -200,7 +198,7 @@ export interface IdentityCell {
  *  scored member (found by security_id in the parent). A missing field reads "—" (NEVER a guess, #6) —
  *  type/origin included: both derive server-side (the SIC maps / the SEC's own locators) and abstain to
  *  null, so the "—" is the honest unknown. Deliberately NOT the scoring meters / fit / size-weight — that
- *  duplication is the NamePanel's job, which the operator asked the Scoreboard drawer to stay out of. */
+ *  duplication is the CompanyDrawer's job, which the operator asked the Scoreboard drawer to stay out of. */
 export function identityCells(scored: ScoredMemberOut | null | undefined): IdentityCell[] {
   const cells: IdentityCell[] = [
     // the business-type LEAF (Business-Type M1) + the royalty overlay when it lights (never a bare
@@ -225,34 +223,6 @@ export function identityCells(scored: ScoredMemberOut | null | undefined): Ident
   // would carry no signal). Off the scored wire (identity_for), never a call input — pure identity.
   if (scored?.price_symbol) cells.push({ label: "priced under", value: scored.price_symbol });
   return cells;
-}
-
-// The display-signal registry render order — MIRRORS the import order in backend/signals/display/__init__.py
-// ("registration order is the panel's render order"), by each member's wire `kind`. The ledger owns the
-// order so it is stable regardless of wire order; an unregistered new kind sorts last (renders, zero FE
-// change), so this list drifting behind the registry costs placement, never a dropped signal.
-const SIGNAL_ORDER = [
-  "sma_position", // sma
-  "trailing_returns", // trailing_returns
-  "range_52w", // range52w
-  "volume_regime", // volume_regime
-  "rvol", // rvol
-  "relative_strength", // relative_strength
-  "insider_flow_90d", // insider_flow
-  "etf_flow", // etf_flow
-  "vcp", // vcp
-];
-
-/** The present-only display-signal headlines for the drawer strip, in registry order. Renders ONLY the
- *  signals that actually carry a headline (honest loudness #7 — a headline-less signal is silence, not a
- *  blank row). The component renders each via the shared Cockpit DisplayHeadlineRow. */
-export function signalHeadlines(member: MemberDisplaySignalsOut | null | undefined): DisplaySignal[] {
-  const withHeadline = (member?.signals ?? []).filter((s) => s.headline);
-  const rank = (k: string) => {
-    const i = SIGNAL_ORDER.indexOf(k);
-    return i === -1 ? SIGNAL_ORDER.length : i;
-  };
-  return [...withHeadline].sort((a, b) => rank(a.kind) - rank(b.kind));
 }
 
 /** The ledger's market cap: the number, or "withheld" and the owner's reason when it holds the cap back. */

@@ -10,7 +10,6 @@ import {
   labelFit,
   lineWidth,
   moveFocus,
-  nameFits,
   neighborsOf,
   pairWords,
   setDefs,
@@ -93,11 +92,6 @@ describe("the shared-company dots", () => {
 });
 
 describe("the bubbles' labels and keyboard moves", () => {
-  it("shows a name on its bubble only when it fits", () => {
-    expect(nameFits("Alpha", 40)).toBe(true);
-    expect(nameFits("A card with a very long name", 20)).toBe(false);
-  });
-
   it("wraps a long name at word boundaries inside the bubble, at most three lines", () => {
     const name = "Synthetic Widget Components And Assembly Supply Chain Study";
     const fit = labelFit(name, 60)!;

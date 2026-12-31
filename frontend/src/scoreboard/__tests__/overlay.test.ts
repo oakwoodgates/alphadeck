@@ -886,7 +886,7 @@ describe("tapeSignals — only the two dated-event kinds become chips (the allow
   });
 
   it("an UNREGISTERED new display kind stays off the chart until someone opts it in (#7)", () => {
-    // the mirror of signalHeadlines' zero-FE-change framework: a headline renders by default, a CHIP
+    // a headline renders by default in the drawer, a CHIP
     // does not — a chip is a claim on the price path, so silence is the safe default for a new member
     const member = { signals: [dsig("brand_new", [GOLDEN])] } as unknown as MemberDisplaySignalsOut;
     expect(tapeSignals(member)).toEqual([]);

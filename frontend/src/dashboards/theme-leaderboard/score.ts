@@ -1,3 +1,4 @@
+import { percentiles } from "../percentiles";
 import type { LeaderboardCardOut } from "./useThemeLeaderboard";
 
 // The Theme Leaderboard's score (docs/dashboards/theme-leaderboard.md), the stated formula, recomputed here for the
@@ -27,26 +28,6 @@ export type ScoreInput = {
 /** A card's five percentiles (0 to 1; `null` = that part has no reading) and its score (0 to 100; `null` when any
  *  part is missing). */
 export type Score = Record<Part, number | null> & { score: number | null };
-
-/** Each present value's percentile among the present values, a higher value = a higher percentile, the mid-rank
- *  over n - 1: (below + (equal - 1) / 2) / (n - 1), `equal` counting the value itself. The best of n is 1, the
- *  worst 0, a tie shares the average of the ranks it spans, a lone value is 0.5 (nothing to compare it with). A
- *  blank stays blank. */
-export function percentiles(values: ReadonlyArray<number | null>): Array<number | null> {
-  const present = values.filter((v): v is number => v !== null);
-  const n = present.length;
-  return values.map((v) => {
-    if (v === null) return null;
-    if (n === 1) return 0.5;
-    let below = 0;
-    let equal = 0;
-    for (const w of present) {
-      if (w < v) below += 1;
-      else if (w === v) equal += 1;
-    }
-    return (below + (equal - 1) / 2) / (n - 1);
-  });
-}
 
 /** The score of each card among `rows` (the cards shown), in order. Each part's percentile is taken among the cards
  *  with that reading (a higher value ranks higher for all five); the score is the mean of the five times 100, and

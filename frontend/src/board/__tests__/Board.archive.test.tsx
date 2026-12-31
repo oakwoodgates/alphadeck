@@ -45,7 +45,7 @@ beforeEach(() => {
 
 describe("Board — archive (hygiene, never delete)", () => {
   it("partitions: active in the columns, archived in the collapsed section (visible, not vanished)", () => {
-    render(<Board asof="2026-07-11" onAsofChange={noop} onSelect={noop} onOpenWorkbench={noop} />);
+    render(<Board asof="2026-07-11" onAsofChange={noop} onSelect={noop} />);
     expect(screen.getByText("live one")).toBeInTheDocument(); // a column card
     expect(screen.getByText("Archived (1)")).toBeInTheDocument(); // the quiet section
     expect(screen.getByText("parked one")).toBeInTheDocument(); // grayed row inside it, NOT a card
@@ -54,7 +54,7 @@ describe("Board — archive (hygiene, never delete)", () => {
 
   it("the sibling ✕ archives; restore un-archives — both through the mutation", async () => {
     const user = userEvent.setup();
-    render(<Board asof="2026-07-11" onAsofChange={noop} onSelect={noop} onOpenWorkbench={noop} />);
+    render(<Board asof="2026-07-11" onAsofChange={noop} onSelect={noop} />);
 
     await user.click(screen.getByLabelText("archive live one"));
     expect(h.setArchived).toHaveBeenCalledWith({ thesisId: "t-live", archived: true });
@@ -67,14 +67,14 @@ describe("Board — archive (hygiene, never delete)", () => {
     const sentence =
       "Restoring this card would make 26 live cards; this workspace's limit is 25. Archive another card first.";
     h.archiveError = { detail: sentence };
-    render(<Board asof="2026-07-11" onAsofChange={noop} onSelect={noop} onOpenWorkbench={noop} />);
+    render(<Board asof="2026-07-11" onAsofChange={noop} onSelect={noop} />);
     expect(screen.getByRole("alert")).toHaveTextContent(sentence);
   });
 
   it("archived theses get NO call computation (their ids never reach useCalls)", () => {
     // useCalls above derives its return from the ids it receives: if the archived id were passed,
     // a second incubating card named "parked one" would render in the columns — assert it doesn't
-    render(<Board asof="2026-07-11" onAsofChange={noop} onSelect={noop} onOpenWorkbench={noop} />);
+    render(<Board asof="2026-07-11" onAsofChange={noop} onSelect={noop} />);
     const cards = document.querySelectorAll(".card");
     expect(cards).toHaveLength(1); // only the live one computed into a column card
   });

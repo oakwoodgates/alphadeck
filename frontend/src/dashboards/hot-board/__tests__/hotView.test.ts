@@ -28,7 +28,7 @@ import {
   signTone,
   sinceArmCells,
   sortRows,
-  sparkPath,
+  sparkGeometry,
   strengthWords,
   tapeCells,
   toggleCounts,
@@ -268,16 +268,31 @@ describe("heat in words", () => {
 
 describe("the sparkline", () => {
   it("draws a path and breaks it on a blank slot", () => {
-    expect(sparkPath([1, 2, 3], 72, 16)).toBe("M0.0 15.0L36.0 8.0L72.0 1.0");
-    const broken = sparkPath([1, null, 3, 4], 72, 16) as string;
-    expect(broken.match(/M/g)).toHaveLength(2);
+    expect(sparkGeometry([1, 2, 3], 72, 16)?.d).toBe("M0.0 14.5L36.0 8.0L72.0 1.5");
+    expect(sparkGeometry([1, null, 3, 4], 72, 16)?.d.match(/M/g)).toHaveLength(2);
   });
   it("draws nothing for fewer than two closes", () => {
-    expect(sparkPath([null, null, 5], 72, 16)).toBeNull();
-    expect(sparkPath([], 72, 16)).toBeNull();
+    expect(sparkGeometry([null, null, 5], 72, 16)).toBeNull();
+    expect(sparkGeometry([], 72, 16)).toBeNull();
   });
-  it("is flat, not NaN, when every close is equal", () => {
-    expect(sparkPath([4, 4, 4], 72, 16)).not.toContain("NaN");
+  it("is flat, not NaN, and has no tone when every close is equal", () => {
+    const geo = sparkGeometry([4, 4, 4], 72, 16);
+    expect(geo?.d).toBe("M0.0 14.5L36.0 14.5L72.0 14.5");
+    expect(geo?.tone).toBe("");
+  });
+  it("puts the endpoint on the last real close, not on a blank slot after it", () => {
+    expect(sparkGeometry([1, 3, null], 72, 16)).toMatchObject({ endX: 36, endY: 1.5 });
+  });
+  it("tones by the first and last real closes", () => {
+    expect(sparkGeometry([null, 1, 9, 2], 72, 16)?.tone).toBe("pos");
+    expect(sparkGeometry([3, 9, 2, null], 72, 16)?.tone).toBe("neg");
+  });
+  it("ticks the arm night at its own slot, and not at all when it is unknown or before the window", () => {
+    expect(sparkGeometry([1, 2, 3], 72, 16, 0)?.armX).toBe(72);
+    expect(sparkGeometry([1, 2, 3], 72, 16, 2)?.armX).toBe(0);
+    expect(sparkGeometry([1, 2, 3], 72, 16, 3)?.armX).toBeNull();
+    expect(sparkGeometry([1, 2, 3], 72, 16, null)?.armX).toBeNull();
+    expect(sparkGeometry([1, 2, 3], 72, 16)?.armX).toBeNull();
   });
 });
 

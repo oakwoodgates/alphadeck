@@ -12,7 +12,6 @@ vi.mock("../client", () => ({ api: { GET: h.get, POST: h.post } }));
 
 import {
   useLogout,
-  useMyFlags,
   useRaiseFlag,
   useUserCompanyValues,
   useUserThesisValues,
@@ -75,13 +74,12 @@ describe("the user's reads of the shared values", () => {
 });
 
 describe("the flag routes", () => {
-  it("useRaiseFlag posts the body and re-reads the values and the user's flags", async () => {
+  it("useRaiseFlag posts the body and re-reads the values", async () => {
     const { qc, wrapper } = setup();
     const spy = vi.spyOn(qc, "invalidateQueries");
     const { result } = renderHook(() => useRaiseFlag(), { wrapper });
     result.current.mutate({ security_id: SID, value_type: "cash_burn", note: "wrong" });
     await waitFor(() => expect(spy).toHaveBeenCalledWith({ queryKey: ["platform-values"] }));
-    expect(spy).toHaveBeenCalledWith({ queryKey: ["value-flags"] });
     expect(h.post).toHaveBeenCalledWith("/value-flags", {
       body: { security_id: SID, value_type: "cash_burn", note: "wrong" },
     });
@@ -106,33 +104,22 @@ describe("the flag routes", () => {
     const { result } = renderHook(() => useWithdrawFlag(), { wrapper });
     result.current.mutate({ flagId: "f-9" });
     await waitFor(() => expect(spy).toHaveBeenCalledWith({ queryKey: ["platform-values"] }));
-    expect(spy).toHaveBeenCalledWith({ queryKey: ["value-flags"] });
     expect(h.post).toHaveBeenCalledWith("/value-flags/{flag_id}/withdraw", {
       params: { path: { flag_id: "f-9" } },
     });
   });
-
-  it("useMyFlags reads GET /value-flags (paged)", async () => {
-    h.get.mockResolvedValue({ data: { items: [], total: 0 }, error: undefined });
-    const { wrapper } = setup();
-    const { result } = renderHook(() => useMyFlags(25, 50), { wrapper });
-    await waitFor(() => expect(result.current.isSuccess).toBe(true));
-    expect(h.get).toHaveBeenCalledWith("/value-flags", { params: { query: { limit: 25, offset: 50 } } });
-  });
 });
 
 describe("sign-out clears the new reads with the rest of the cache", () => {
-  it("useLogout drops the shared-value and flag keys", async () => {
+  it("useLogout drops the shared-value keys", async () => {
     h.post.mockResolvedValue({ data: undefined, error: undefined });
     const { qc, wrapper } = setup();
     qc.setQueryData(["platform-values", "company", SID], { shares: {} });
     qc.setQueryData(["platform-values", "thesis", TID], { members: [] });
-    qc.setQueryData(["value-flags", 50, 0], { items: [] });
     const { result } = renderHook(() => useLogout(), { wrapper });
     result.current.mutate();
     await waitFor(() => expect(result.current.isSuccess || result.current.isError).toBe(true));
     expect(qc.getQueryData(["platform-values", "company", SID])).toBeUndefined();
     expect(qc.getQueryData(["platform-values", "thesis", TID])).toBeUndefined();
-    expect(qc.getQueryData(["value-flags", 50, 0])).toBeUndefined();
   });
 });

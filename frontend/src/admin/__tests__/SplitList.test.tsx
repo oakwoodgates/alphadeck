@@ -1,5 +1,5 @@
 import { cleanup, render, screen, within } from "@testing-library/react";
-import userEvent from "@testing-library/user-event";
+import userEvent from "../../test/userEvent";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import { SplitList } from "../SplitList";
@@ -1698,12 +1698,6 @@ describe("SplitList: split filings not placed (F1-5)", () => {
       expect(html).not.toContain("adm-splits-unplaced");
       expect(html).not.toContain("not placed");
       expect(html).toContain("adm-splits-review");
-    });
-
-    it("renders nothing for an older server's empty list", () => {
-      serve({ needs_review: [], announced: [], confirmed: [], set_aside: [], total: 0 });
-      const { container } = render(<SplitList />);
-      expect(container).toBeEmptyDOMElement();
     });
 
     it("keeps today's decisions working (a Dismiss on a jump is still the jump's)", async () => {

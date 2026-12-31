@@ -1972,7 +1972,7 @@
   "plan-id": 1,
   "pr-ref": 1
  },
- "frontend/src/admin/__tests__/CorrectForm.ads.test.ts": {
+ "frontend/src/admin/__tests__/CorrectForm.ads.test.tsx": {
   "plan-id": 1
  },
  "frontend/src/admin/__tests__/DataFlagList.test.tsx": {
@@ -2146,10 +2146,6 @@
  "frontend/src/cockpit/FundLaunchesLine.tsx": {
   "pr-ref": 1
  },
- "frontend/src/cockpit/NamePanel.tsx": {
-  "plan-id": 8,
-  "pr-ref": 1
- },
  "frontend/src/cockpit/SpineListEditors.tsx": {
   "plan-id": 2
  },
@@ -2221,15 +2217,6 @@
   "plan-id": 2
  },
  "frontend/src/cockpit/__tests__/FundLaunchesLine.test.tsx": {
-  "plan-id": 1
- },
- "frontend/src/cockpit/__tests__/NamePanel.runwayPace.test.tsx": {
-  "pr-ref": 1
- },
- "frontend/src/cockpit/__tests__/NamePanel.sharedValues.test.tsx": {
-  "plan-id": 1
- },
- "frontend/src/cockpit/__tests__/NamePanel.test.tsx": {
   "plan-id": 1
  },
  "frontend/src/cockpit/__tests__/SpineListEditors.test.tsx": {
@@ -2373,7 +2360,7 @@
  "frontend/src/index.css": {
   "date": 1,
   "measured": 10,
-  "plan-id": 81,
+  "plan-id": 80,
   "pr-ref": 5
  },
  "frontend/src/nav.ts": {
@@ -2429,7 +2416,7 @@
   "plan-id": 1
  },
  "frontend/src/scoreboard/__tests__/ledger.test.ts": {
-  "plan-id": 9
+  "plan-id": 8
  },
  "frontend/src/scoreboard/__tests__/overlay.split.test.ts": {
   "plan-id": 1
@@ -2475,9 +2462,6 @@
  "frontend/src/settings/agents/AgentsTab.tsx": {
   "date": 2
  },
- "frontend/src/test/setup.ts": {
-  "plan-id": 1
- },
  "frontend/src/util/format.ts": {
   "date": 2,
   "plan-id": 6
@@ -2501,8 +2485,5 @@
  "frontend/src/workbench/format.ts": {
   "plan-id": 4,
   "pr-ref": 2
- },
- "frontend/vite.config.ts": {
-  "plan-id": 2
  }
 }

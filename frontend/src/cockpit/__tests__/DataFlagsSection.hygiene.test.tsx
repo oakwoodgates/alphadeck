@@ -5,7 +5,7 @@ import type { MemberDataFlagsOut } from "../../api/hooks";
 import { DataFlagMark, DataFlagsSection } from "../DataFlagMark";
 
 // Data hygiene (2026-10-24): the "fundamentals not current" flag and the short-history quiet MARKER in the
-// NamePanel's "Data · this name" section. The flag reaches no cell (no column reads fundamentals), so the row
+// CompanyDrawer's "Data · this name" section. The flag reaches no cell (no column reads fundamentals), so the row
 // carries no mark; the marker is information, not a defect — one muted line, last, never a mark.
 const fundamentals = {
   kind: "fundamentals_not_current",
@@ -34,7 +34,7 @@ function member(over: Partial<MemberDataFlagsOut>): MemberDataFlagsOut {
   return { security_id: "s1", ticker: "PYPL", marked: false, flags: [], splits: [], notes: [], theses: [], ...over };
 }
 
-describe("NamePanel data section — fundamentals flag and short-history marker", () => {
+describe("DataFlagsSection — fundamentals flag and short-history marker", () => {
   it("shows the fundamentals flag in full, touching no number, and the marker last", () => {
     render(<DataFlagsSection member={member({ flags: [fundamentals], notes: [shortHistory] })} />);
     expect(screen.getByText("fundamentals not current")).toBeInTheDocument();
@@ -64,17 +64,12 @@ describe("NamePanel data section — fundamentals flag and short-history marker"
     const m = member({
       unread: [{ kind: "k", label: "Fundamentals checks", reason: "The copy of SEC's data file is missing." }],
     });
-    render(
-      <>
-        <DataFlagsSection member={m} />
-        <DataFlagMark member={m} />
-      </>,
-    );
+    render(<DataFlagsSection member={m} />);
     const row = screen.getByTestId("np-unread");
     expect(row).toHaveTextContent("could not read");
     expect(row).toHaveTextContent("Fundamentals checks");
     expect(row).toHaveTextContent("The copy of SEC's data file is missing.");
-    expect(screen.queryByTestId("data-flag-mark")).toBeNull();
+    expect(render(<DataFlagMark member={m} />).container).toBeEmptyDOMElement();
   });
 
   it("a name whose inputs were all read, with nothing to say, still renders nothing", () => {

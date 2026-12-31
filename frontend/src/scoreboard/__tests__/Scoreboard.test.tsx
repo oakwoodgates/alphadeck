@@ -274,7 +274,6 @@ function renderBoard(over: Partial<typeof fx> = {}) {
       asof="2026-07-11"
       onAsofChange={() => {}}
       onBack={() => {}}
-      onOpenWorkbench={() => {}}
       onSelect={onSelect}
     />,
   );
