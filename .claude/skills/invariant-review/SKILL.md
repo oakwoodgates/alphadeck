@@ -6,6 +6,8 @@ description: >-
   tenancy, the Workbench or `backend/llm`. Findings are proposals.
 ---
 
+<!-- Generated from .agents/skills/invariant-review/SKILL.md by scripts/sync_agents.py; do not edit by hand. -->
+
 # Invariant review
 
 The project-specific overlay a generic code review cannot do; it complements `/code-review` (bugs) and does not

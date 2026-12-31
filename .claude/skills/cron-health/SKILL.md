@@ -5,6 +5,8 @@ description: >-
   stale. Diagnosis is read-only; propose any re-run, repair or restore to the operator, never apply it.
 ---
 
+<!-- Generated from .agents/skills/cron-health/SKILL.md by scripts/sync_agents.py; do not edit by hand. -->
+
 # Cron health
 
 ## Guardrails

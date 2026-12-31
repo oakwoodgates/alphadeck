@@ -5,6 +5,8 @@ description: >-
   classify each by succession scenario and return a click list. Read-only; every click is the steward's.
 ---
 
+<!-- Generated from .agents/skills/predecessor-research/SKILL.md by scripts/sync_agents.py; do not edit by hand. -->
+
 # Predecessor research
 
 Agents classify each owed predecessor-link row by its scenario number in [SUCCESSION]; the steward clicks Link,

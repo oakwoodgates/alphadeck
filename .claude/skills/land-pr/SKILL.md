@@ -5,6 +5,8 @@ description: >-
   lands through an integration branch; a single PR merges directly; merge commits only.
 ---
 
+<!-- Generated from .agents/skills/land-pr/SKILL.md by scripts/sync_agents.py; do not edit by hand. -->
+
 # Land a PR
 
 A multi-PR effort lands through an integration branch: sub-PRs target it, they land into it in one sitting, and

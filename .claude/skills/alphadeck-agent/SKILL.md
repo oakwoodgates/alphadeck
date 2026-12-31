@@ -7,6 +7,8 @@ description: >-
 argument-hint: "[morning-brief|board-review|explain-call|ticker-check|compare-rotation|card-data-check|discovery-review] [the recipe's arguments]"
 ---
 
+<!-- Generated from .agents/skills/alphadeck-agent/SKILL.md by scripts/sync_agents.py; do not edit by hand. -->
+
 # Alpha Deck agent reads
 
 ARGUMENTS: $ARGUMENTS

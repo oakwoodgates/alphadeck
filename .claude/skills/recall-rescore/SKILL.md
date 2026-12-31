@@ -5,6 +5,8 @@ description: >-
   recall or run the answer key. Runs Build Studio discovery on dev and scores the saved run at CIK level.
 ---
 
+<!-- Generated from .agents/skills/recall-rescore/SKILL.md by scripts/sync_agents.py; do not edit by hand. -->
+
 # Recall re-score
 
 Invariant 9 forbids a silently dropped name. This is its gate: a live Build Studio discovery run scored against the

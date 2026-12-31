@@ -49,7 +49,7 @@ def _tree(root: Path) -> Path:
     return root
 
 
-def test_write_then_check_passes_and_mirrors_skills(sa, tmp_path):
+def test_write_then_check_passes_and_mirrors_skills_with_banner(sa, tmp_path):
     root = _tree(tmp_path)
     _skill(
         root,
@@ -64,7 +64,27 @@ def test_write_then_check_passes_and_mirrors_skills(sa, tmp_path):
     assert "Use when beta runs in two lines." in text
     assert ".agents/skills/beta/SKILL.md" in text
     claude_alpha = (root / ".claude" / "skills" / "alpha" / "SKILL.md").read_text(encoding="utf-8")
+    assert (
+        "<!-- Generated from .agents/skills/alpha/SKILL.md by scripts/sync_agents.py; "
+        "do not edit by hand. -->"
+    ) in claude_alpha
     assert "[scout](../../agents/scout.md)" in claude_alpha
+
+
+def test_binary_asset_in_skill_folder_mirrors_without_utf8_crash(sa, tmp_path, capsys):
+    root = _tree(tmp_path)
+    asset = root / ".agents" / "skills" / "alpha" / "diagram.png"
+    payload = b"\x89PNG\r\n\x1a\n\xff\x00\xfe"
+    asset.write_bytes(payload)
+    assert sa.main(["--root", str(root), "--write"]) == 0
+    assert sa.main(["--root", str(root), "--check"]) == 0
+    mirrored = root / ".claude" / "skills" / "alpha" / "diagram.png"
+    assert mirrored.read_bytes() == payload
+
+    mirrored.write_bytes(b"\x89PNG\x00")
+    capsys.readouterr()
+    assert sa.main(["--root", str(root), "--check"]) == 1
+    assert "DIFF: binary asset .claude/skills/alpha/diagram.png" in capsys.readouterr().out
 
 
 def test_missing_generated_files_fail(sa, tmp_path):
@@ -142,7 +162,7 @@ def test_roles_compile_for_antigravity_claude_and_index(sa, tmp_path):
     agy_reader = (root / ".agents" / "agents" / "reader.md").read_text(encoding="utf-8")
     assert "model: pro\n" in agy_reader
     assert "subagent: true\nmainAgent: false\n" in agy_reader
-    assert "tools: [read_file]\n" in agy_reader
+    assert "tools: [read_file, run_command]\n" in agy_reader
 
     claude_reader = (root / ".claude" / "agents" / "reader.md").read_text(encoding="utf-8")
     assert "model: opus\ntools: Read, Grep, Glob\n" in claude_reader
@@ -175,7 +195,7 @@ def test_no_role_files_gets_no_roles_part(sa, tmp_path, empty_folder):
     assert "# Roles" not in _index(sa, root)
 
 
-def test_stale_generated_files_fail_check_and_are_pruned_by_write(sa, tmp_path, capsys):
+def test_stale_generated_files_stay_until_explicit_prune(sa, tmp_path, capsys):
     root = _tree(tmp_path)
     _role(
         root,
@@ -187,13 +207,28 @@ def test_stale_generated_files_fail_check_and_are_pruned_by_write(sa, tmp_path, 
     stale_index = root / ".claude" / "skills" / sa.INDEX_NAME
     stale_index.write_text("stale\n", encoding="utf-8")
     capsys.readouterr()
+
     assert sa.main(["--root", str(root), "--check"]) == 1
     err = capsys.readouterr().err
     assert "STALE: .agents/agents/scout.md" in err
     assert "STALE: .claude/agents/scout.md" in err
     assert f"STALE: .claude/skills/{sa.INDEX_NAME}" in err
+    assert "--write --prune" in err
 
-    assert sa.main(["--root", str(root), "--write"]) == 0
+    # Bare --write must never silently delete untracked/stale files in generated folders.
+    assert sa.main(["--root", str(root), "--write"]) == 1
+    err = capsys.readouterr().err
+    assert "WARN: stale file left in place: .agents/agents/scout.md" in err
+    assert (root / ".agents" / "agents" / "scout.md").exists()
+    assert (root / ".claude" / "agents" / "scout.md").exists()
+    assert stale_index.exists()
+
+    # --write --prune removes them and prints every deleted path.
+    assert sa.main(["--root", str(root), "--write", "--prune"]) == 0
+    out = capsys.readouterr().out
+    assert "PRUNED: .agents/agents/scout.md" in out
+    assert "PRUNED: .claude/agents/scout.md" in out
+    assert f"PRUNED: .claude/skills/{sa.INDEX_NAME}" in out
     assert not (root / ".agents" / "agents" / "scout.md").exists()
     assert not (root / ".claude" / "agents" / "scout.md").exists()
     assert not stale_index.exists()

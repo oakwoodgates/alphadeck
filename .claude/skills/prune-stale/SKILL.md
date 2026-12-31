@@ -5,6 +5,8 @@ description: >-
   first, then removes merged and superseded ones; the real databases are never dropped.
 ---
 
+<!-- Generated from .agents/skills/prune-stale/SKILL.md by scripts/sync_agents.py; do not edit by hand. -->
+
 # Prune stale worktrees, branches and test databases
 
 Agent builds and old sessions leave worktrees, branches and per-worktree test databases behind. Survey first

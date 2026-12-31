@@ -5,6 +5,8 @@ description: >-
   backend answers, or a `deploy.sh` exit 4 or 5. Reads containers and three probes, then applies the fix.
 ---
 
+<!-- Generated from .agents/skills/stack-recovery/SKILL.md by scripts/sync_agents.py; do not edit by hand. -->
+
 # Stack recovery
 
 Diagnose read-only first. The fixes are a frontend restart (nginx holds no state) or the operator's Docker

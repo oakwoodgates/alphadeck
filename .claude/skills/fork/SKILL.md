@@ -6,6 +6,8 @@ description: >-
   clears copied webhooks and rehearses extraction from the cache.
 ---
 
+<!-- Generated from .agents/skills/fork/SKILL.md by scripts/sync_agents.py; do not edit by hand. -->
+
 # Fork
 
 A fork is a full stack (frontend, backend, Postgres; no cron) in `.claude/worktrees/fork-<name>` on branch

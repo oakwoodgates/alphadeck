@@ -6,6 +6,8 @@ description: >-
   `/backtest` archive refresh; prod needs the operator's go.
 ---
 
+<!-- Generated from .agents/skills/deploy/SKILL.md by scripts/sync_agents.py; do not edit by hand. -->
+
 # Deploy
 
 `scripts/deploy.sh` takes merged code live on prod; its header is the usage, refusals and exit codes.

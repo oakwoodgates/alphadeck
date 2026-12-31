@@ -8,11 +8,12 @@ and canonical roles live in ``.agents/roles/<name>.md`` with harness-neutral fro
 - ``.agents/INDEX.md``: universal skills and roles index for harnesses without native discovery.
 - ``.agents/agents/<name>.md``: Antigravity subagent definitions (native tool allowlists and model tiers).
 - ``.claude/agents/<name>.md``: Claude Code subagent definitions (model and tool guards).
-- ``.claude/skills/<name>/``: Claude Code mirror of canonical skills (rewriting ``../../roles/`` links to
-  ``../../agents/``).
+- ``.claude/skills/<name>/``: Claude Code mirror of canonical skills (with a generated banner and ``../../roles/``
+  links rewritten to ``../../agents/``).
 
-``python scripts/sync_agents.py --check``  exit 1 when any source is invalid or any generated file drifts
-``python scripts/sync_agents.py --write``  regenerate every adapter and index, pruning stale generated files
+``python scripts/sync_agents.py --check``          exit 1 when any source is invalid or any generated file drifts
+``python scripts/sync_agents.py --write``          regenerate every adapter and index (warns on stale files)
+``python scripts/sync_agents.py --write --prune``  regenerate and delete stale generated files, printing each path
 """
 
 from __future__ import annotations
@@ -50,8 +51,9 @@ CLAUDE_MODEL = {
     "light": "haiku",
 }
 
+# Antigravity App has no standalone grep or glob tool; codebase search uses run_command in the sandbox.
 ANTIGRAVITY_TOOL_MAP = (
-    ("read", ("read_file",)),
+    ("read", ("read_file", "run_command")),
     ("edit", ("edit_file", "write_file")),
     ("shell", ("run_command", "manage_task")),
     ("web", ("search_web",)),
@@ -249,7 +251,9 @@ def render_antigravity_agent(role: RoleSpec) -> str:
     tools: list[str] = []
     for cap, native in ANTIGRAVITY_TOOL_MAP:
         if cap in role.capabilities:
-            tools.extend(native)
+            for tool in native:
+                if tool not in tools:
+                    tools.append(tool)
     front = [
         "---",
         f"name: {role.name}",
@@ -299,16 +303,28 @@ def render_claude_agent(role: RoleSpec) -> str:
     return "\n".join(front) + f"\n\n{banner}\n\n{role.body}"
 
 
-def _adapt_skill_for_claude(text: str) -> str:
-    """Rewrite canonical role links inside a skill so the Claude mirror links to ``.claude/agents/``."""
-    return _norm(text).replace("../../roles/", "../../agents/")
+def _adapt_skill_for_claude(name: str, text: str) -> str:
+    """Mark a mirrored skill as generated and rewrite canonical role links to ``.claude/agents/``."""
+    norm = _norm(text).replace("../../roles/", "../../agents/")
+    banner = (
+        f"<!-- Generated from {CANONICAL_SKILLS_DIR.as_posix()}/{name}/SKILL.md "
+        "by scripts/sync_agents.py; do not edit by hand. -->"
+    )
+    lines = norm.split("\n")
+    if lines and lines[0].strip() == "---":
+        for idx, line in enumerate(lines[1:], start=1):
+            if line.strip() == "---":
+                head = "\n".join(lines[: idx + 1])
+                tail = "\n".join(lines[idx + 1 :]).lstrip("\n")
+                return f"{head}\n\n{banner}\n\n{tail}"
+    return f"{banner}\n\n{norm}"
 
 
 def build_expected_files(
     root: Path, skills: list[tuple[str, str]], roles: list[RoleSpec]
-) -> dict[Path, str]:
-    """Every generated file relative to ``root`` mapped to its expected UTF-8 LF text."""
-    expected: dict[Path, str] = {INDEX_PATH: render_index(skills, roles)}
+) -> dict[Path, str | bytes]:
+    """Every generated file relative to ``root`` mapped to its expected LF text (or raw bytes for non-SKILL assets)."""
+    expected: dict[Path, str | bytes] = {INDEX_PATH: render_index(skills, roles)}
     for role in roles:
         expected[ANTIGRAVITY_AGENTS_DIR / f"{role.name}.md"] = render_antigravity_agent(role)
         expected[CLAUDE_AGENTS_DIR / f"{role.name}.md"] = render_claude_agent(role)
@@ -318,8 +334,10 @@ def build_expected_files(
         for src in sorted(p for p in src_folder.rglob("*") if p.is_file()):
             rel_in_skill = src.relative_to(src_folder)
             dst = CLAUDE_SKILLS_DIR / name / rel_in_skill
-            raw = src.read_text(encoding="utf-8")
-            expected[dst] = _adapt_skill_for_claude(raw) if src.name == "SKILL.md" else _norm(raw)
+            if src.name == "SKILL.md":
+                expected[dst] = _adapt_skill_for_claude(name, src.read_text(encoding="utf-8"))
+            else:
+                expected[dst] = src.read_bytes()
     return expected
 
 
@@ -345,6 +363,14 @@ def _prune_empty_dirs(path: Path) -> None:
             sub.rmdir()
 
 
+def _matches(target: Path, expected: str | bytes) -> bool:
+    if not target.is_file():
+        return False
+    if isinstance(expected, bytes):
+        return target.read_bytes() == expected
+    return _norm(target.read_text(encoding="utf-8")) == expected
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     mode = parser.add_mutually_exclusive_group(required=True)
@@ -352,8 +378,15 @@ def main(argv: list[str] | None = None) -> int:
         "--check", action="store_true", help="exit 1 when any generated file is out of date"
     )
     mode.add_argument("--write", action="store_true", help="regenerate all adapters and the index")
+    parser.add_argument(
+        "--prune",
+        action="store_true",
+        help="with --write, delete stale files in generated folders and print each removed path",
+    )
     parser.add_argument("--root", help="repo root (default: the parent of scripts/)")
     args = parser.parse_args(argv)
+    if args.prune and not args.write:
+        parser.error("--prune requires --write")
     root = Path(args.root).resolve() if args.root else Path(__file__).resolve().parents[1]
 
     skills, problems = collect_skills(root)
@@ -372,12 +405,28 @@ def main(argv: list[str] | None = None) -> int:
     if args.write:
         for rel, content in sorted(expected.items()):
             target = root / rel
-            if target.is_file() and _norm(target.read_text(encoding="utf-8")) == content:
+            if _matches(target, content):
                 continue
             target.parent.mkdir(parents=True, exist_ok=True)
-            target.write_text(content, encoding="utf-8", newline="\n")
+            if isinstance(content, bytes):
+                target.write_bytes(content)
+            else:
+                target.write_text(content, encoding="utf-8", newline="\n")
+        if stale and not args.prune:
+            for rel in stale:
+                print(
+                    f"WARN: stale file left in place: {rel.as_posix()} "
+                    "(move it to .agents/ or pass --write --prune to remove)",
+                    file=sys.stderr,
+                )
+            print(
+                f"FAIL: synced generated files ({counts}), but {len(stale)} stale file(s) remain",
+                file=sys.stderr,
+            )
+            return 1
         for rel in stale:
             (root / rel).unlink()
+            print(f"PRUNED: {rel.as_posix()}")
         for folder in (ANTIGRAVITY_AGENTS_DIR, CLAUDE_AGENTS_DIR, CLAUDE_SKILLS_DIR):
             _prune_empty_dirs(root / folder)
         print(f"OK: synced agent adapters and index ({counts})")
@@ -389,9 +438,13 @@ def main(argv: list[str] | None = None) -> int:
         print(f"STALE: {rel.as_posix()} has no canonical source under .agents/", file=sys.stderr)
     for rel, content in sorted(expected.items()):
         target = root / rel
-        actual = _norm(target.read_text(encoding="utf-8")) if target.is_file() else ""
-        if actual != content:
-            drifted = True
+        if _matches(target, content):
+            continue
+        drifted = True
+        if isinstance(content, bytes):
+            print(f"DIFF: binary asset {rel.as_posix()} differs from canonical source")
+        else:
+            actual = _norm(target.read_text(encoding="utf-8")) if target.is_file() else ""
             diff = difflib.unified_diff(
                 actual.splitlines(),
                 content.splitlines(),
@@ -401,9 +454,13 @@ def main(argv: list[str] | None = None) -> int:
             )
             print("\n".join(diff))
     if drifted:
+        hint = (
+            "python scripts/sync_agents.py --write --prune"
+            if stale
+            else "python scripts/sync_agents.py --write"
+        )
         print(
-            "FAIL: generated agent adapters or index are out of date. "
-            "Run: python scripts/sync_agents.py --write",
+            f"FAIL: generated agent adapters or index are out of date. Run: {hint}",
             file=sys.stderr,
         )
         return 1
