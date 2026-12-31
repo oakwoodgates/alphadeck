@@ -34,11 +34,11 @@ class SignalEvent(DomainModel):
     kind: Kind
     type: CatalystType | None = None
     grade: Grade | None = None  # None when role=risk_signal
-    # A DE-ARM targeting grade — set ONLY on a ``breakdown`` risk signal (M4a, CALL_LOGIC §2). A
-    # structural break de-arms an armed entry of THIS grade only (a core-breakdown de-arms a core hold,
-    # a flip-breakdown a flip entry); the assembler reads this PROPERTY to make its risk-veto grade-aware
-    # without a per-kind branch (the through-line). Distinct from ``grade`` (a risk carries no
-    # call-strength grade): this is a targeting parameter, not the signal's own strength class.
+    # The entry grade a break targets (CALL_LOGIC §2). A break that scores at least
+    # ``risk_block_severity`` cancels a member's confirmations dated before it while the member's entry
+    # grade is this one; a later or same-day confirmation stands. Only the breakdown detectors set it,
+    # though the validator allows it on any risk signal. It is not the signal's own strength: a risk
+    # carries no ``grade``.
     dearm_grade: Grade | None = None
     score: float = Field(ge=0.0, le=1.0)
     fired: bool

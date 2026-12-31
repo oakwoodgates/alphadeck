@@ -67,8 +67,10 @@ def _bar_window(days: int, unit: str, sessions: int | None, family: str) -> BarW
 
 
 def breakout_window(cfg: CallConfig) -> BarWindow:
-    """The 8-day volume breakout's window, and the FLIP BREAKDOWN's: it searches the same breakouts the arm
-    cleared (``signals/breakdown._recent_flip_base``), so it counts on the same clock."""
+    """The 8-day volume breakout's window. The flip breakdown uses it too: it reads the base of the
+    latest live 8-day breakout (``signals/breakdown._recent_flip_base``), whichever confirmation the
+    member armed on.
+    """
     return _bar_window(
         cfg.breakout_alpha_liveness_days,
         cfg.breakout_alpha_liveness_unit,

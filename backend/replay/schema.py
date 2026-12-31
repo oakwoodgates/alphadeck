@@ -130,7 +130,7 @@ class Episode(BaseModel):
     # `key1_sources` is all of them, since one arm can carry more than one.
     key1_source: str | None = None
     key1_sources: list[str] = []
-    # The CONFIRMATION grade at the arm (volume-backed core vs momentum-only flip). Already captured on
+    # The CONFIRMATION grade at the arm (`MemberCall.confirmation_grade`). Already captured on
     # `MemberRow`; copied here, never recomputed, so the episode carries the pair the slices need.
     confirmation_grade: Grade | None = None
 

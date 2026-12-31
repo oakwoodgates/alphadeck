@@ -63,7 +63,7 @@ def _key1_requirement_met(sec: UUID, live_entry: list[SignalEvent], cfg: CallCon
     Off (the default): always True. On: a member whose only live conviction is a computed screen
     (``signals/conviction_source.py``) arms only against a CORE confirmation; any non-computed
     conviction leaves the ordinary rule in place. Reads the confirmation grade, not the entry grade,
-    because the requirement is "volume-backed".
+    because the requirement is on the confirmation alone.
     """
     if not cfg.computed_conviction_requires_core_confirmation:
         return True
@@ -100,7 +100,8 @@ def assemble_call(
 
     # Date-aware liveness (§2): a fired entry trigger counts only while the first session after this
     # night is on or before its window's end, so no night shows a trigger nobody can act on.
-    # ``e.asof`` is the fire date, so an Armed call stays armed until that firing ages out.
+    # ``e.asof`` is the fire date, so a firing ages out on its own clock. An Armed call can end sooner:
+    # a severe risk withholds the member, or a break cancels the confirmation it rests on (below).
     live_entry = [e for e in fired_entry if _live(e, asof)]
 
     # Two keys + co-location (§2): a conviction trigger only warms; arming needs a confirmation on
@@ -114,8 +115,9 @@ def assemble_call(
     # Per-member risk scoping: a severe grade-blind risk withholds only the name it is on, never the
     # theme. Breakdowns take the grade-aware path instead.
     blocked_secs = {r.security_id for r in block_risks if r.score >= cfg.risk_block_severity}
-    # The ACTIONABLE armed members = co-located AND not risk-blocked (conviction alone can arm when the
-    # config doesn't require confirmation). Ranked for the menu + the headline; the headline is the top.
+    # The members that could arm on their keys: the co-located ones (conviction alone can arm when the
+    # config doesn't require confirmation). The actionable members are these less the risk-blocked and
+    # the de-armed, ranked for the menu; the headline is the top one.
     pool = armed_secs if cfg.arming_requires_confirmation else (armed_secs or conv_secs)
     # Applied to the pool rather than `armed_secs` so it also covers the conviction-alone branch: a
     # computed screen without a core confirmation must not arm under either arming mode.
@@ -193,13 +195,15 @@ def assemble_call(
 
     state = _state(thesis, live_entry, asof, can_arm, risk_blocked, cfg)
 
-    # Graded confirmation (§3): a momentum-only (flip-grade) breakout still arms, but as a STARTER —
-    # reduced confidence, a volume-gap counter-case, and a cautious expression. Volume stays central.
+    # Graded confirmation (§3): a flip confirmation still arms, with capped confidence, a counter-case
+    # caveat and, on a core conviction, a cautious expression. The flag needs an Armed card whose headline
+    # member has a flip confirmation: a momentum-only breakout, a volume-backed one that closed weak or a
+    # laggard.
     momentum_only = (
         bool(confirmation_events) and confirmation_grade != Grade.CORE and state == State.ARMED
     )
-    # A STARTER = any armed call whose entry grade is flip — i.e. EITHER key is weak (a momentum-only
-    # breakout OR a provisional conviction). Drives the confidence cap so an enter-small call never reads
+    # A STARTER = any armed call whose entry grade is flip — i.e. EITHER key is weak (a flip
+    # confirmation OR a flip conviction). Drives the confidence cap so an enter-small call never reads
     # loud: the weak key has to pull confidence down even when the other key is strong (§7).
     is_starter = state == State.ARMED and entry_grade == Grade.FLIP
 
@@ -243,8 +247,9 @@ def assemble_call(
         else []
     )
 
-    # The Confirmation key's detail reflects the ACTUAL confirmation grade (not a hardcoded
-    # "volume-backed"), so it can't overstate a momentum-only breakout or contradict the caveat above.
+    # The Confirmation key's detail: awaiting when no member has a live confirmation, else by
+    # ``confirmation_grade``, where anything but core reads as momentum-only. It does not test the state,
+    # so a Warming or Managing card with a flip confirmation shows that detail without the caveat above.
     confirmation_detail = (
         "Awaiting market confirmation."
         if not confirmation_on
@@ -573,8 +578,8 @@ def _verdict(
             # mean "enter small, build" — the difference (build into confirmation firming vs more
             # catalysts) lives in the expression/counter-case, not a separate verdict.
             return Verdict.STARTER_ENTRY if conviction_holdable else Verdict.FLIP_ONLY
-        # core conviction (full size): a full core entry only when confirmation is volume-backed
-        # (entry grade core); otherwise a STARTER that upgrades to core when volume confirms.
+        # core conviction (full size): a full core entry only when the confirmation is core too;
+        # otherwise a STARTER that upgrades when a core confirmation lands.
         return Verdict.CORE_ENTRY if entry_grade == Grade.CORE else Verdict.STARTER_ENTRY
     # Warming: a hold-worthy conviction is a real thesis waiting on confirmation (not_yet); a
     # short-horizon flip conviction is sentiment (flip_only).

@@ -14,7 +14,7 @@ This is the overview. Each step's full detail, the fields extracted and every br
 
 How a volume breakout on one basket member becomes (or does not become) an Armed call. The 8-day `volume_breakout` detector, the 52-week `breakout_52w` detector and the `laggard` rotation are the three producers of Key 2 (confirmation; kinds `technical_breakout` and `laggard`). A breakout alone never arms: the assembler arms a member only when a live Key 1 (conviction: an insider cluster, a catalyst, revenue re-acceleration, a 13D, or the card's theme conviction) sits on the same security, no severe grade-blind risk withholds it and no grade-matched breakdown has de-armed it. Member calls roll up into the card's state (Incubating, Warming, Armed, Managing), its grades, verdict, clocks and watch tier; the nightly pass records the card once per night (again on a re-run only when it changed) and pushes loudly only on a move into Armed or an armed upgrade. Every number on the path comes from deterministic code over stored bars and filings, and every fired event carries its inputs in its provenance.
 
-- `CallCard` (state, verdict, conviction / confirmation / entry grade, `exit_by`, `arm_until`, `confidence`, `armed_members`, `watch_members`, `missing`, `counter_case`), recomputed on every read by `pipeline.core.assemble_from_pit`.
+- `CallCard` (state, verdict, conviction / confirmation / entry grade, `exit_by`, `arm_until`, `confidence`, `armed_members`, `watch_members`, `risk_withheld_members`, `missing`, `counter_case`), recomputed on every read by `pipeline.core.assemble_from_pit`.
 - The `calls` log of record: the nightly pass appends one row per as-of; a re-run of the same as-of appends only when the card differs in substance (`calls_repo.record_if_changed`).
 - Pushes: a `TransitionEvent` on a state or verdict move, a newly armed name on an Armed card or an Armed first call (loud only for `armed` and `upgrade`), and one quiet pass-end digest of names newly armed that no loud push listed and of names no longer armed that no push named.
 - Key 2 producers: `volume_breakout` (core or flip, 10-day window), `breakout_52w` (core, 45-day window), `laggard` (flip, 15-day window from the leader's breakout)
@@ -52,7 +52,7 @@ How a volume breakout on one basket member becomes (or does not become) an Armed
   - `WITHHELD` Keys In, Entry Withheld: The member is left out of `armed_members` and out of the watch tier, and is listed in `risk_withheld_members` with its reason.
   - `D_DEARM` A Breakdown Matching the Entry Grade?: A breakdown counts against a member only when its `dearm_grade` equals the member's entry grade (the weaker of its two keys).
   - `DEARMED` Signal No Longer Valid: The member leaves the armed menu.
-  - `MEMBER_ARM` Member Call: Grades, Verdict, Clocks: Conviction grade and confirmation grade are each the highest live trigger of that key; the entry grade is the weaker of the two.
+  - `MEMBER_ARM` Member Call: Grades, Verdict, Clocks: Conviction grade and confirmation grade are each the highest live trigger of that key that stands (a confirmation a breakdown cancelled is left out); the entry grade is the weaker of the two.
 - **6. Card State, Record and Push** (calls/assembler.py::_state · repositories/calls_repo.py · pipeline/push_policy.py · notify/policy.py)
   - `D_STATE` Managing, Armed, Warming or Incubating?: Checked in order: an open position as of tonight -> Managing; some member actionable -> Armed; at least one live entry trigger anywhere -> Warming; else Incubating.
   - `CARD_WARM` Warming or Incubating Card: Warming: `not_yet`, or `flip_only` for a short-window flip conviction.
@@ -74,7 +74,7 @@ How a volume breakout on one basket member becomes (or does not become) an Armed
 | Live filter | `next_scheduled_day(asof) <= fire date + alpha_liveness_days` | Kept in `live_entry`, else dropped | `D_LIVE` |
 | Co-location | Live conviction and live confirmation on the same security | Member in the arming pool; else one key only | `D_COLOC` |
 | Risk veto | Grade-blind risk on the member with score >= 0.7 | Member withheld and listed in `risk_withheld_members`; a `missing[]` line when no member can arm | `D_VETO` |
-| De-arm | Breakdown score >= 0.7, `dearm_grade` == member entry grade, and no confirmation of the member dated on or after it | Member de-armed; de-arm expression | `D_DEARM` |
+| De-arm | Breakdown score >= 0.7, `dearm_grade` == member entry grade, and no confirmation of the member dated on or after it; each cancelled confirmation is dropped and the entry grade read again from what stands | Member de-armed; de-arm expression | `D_DEARM` |
 | Verdict | Entry grade and whether any conviction window >= 90 days | `flip_only`, `starter_entry` or `core_entry` | `MEMBER_ARM` |
 | Setup strength caps | One trigger kind; entry grade flip | Capped at 0.80; capped at 0.55; minus 0.10 x each risk kind's top score | `MEMBER_ARM` |
 | State order | Open position; any member actionable; >= 1 live entry trigger | Managing, Armed, Warming, else Incubating | `D_STATE` |

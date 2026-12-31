@@ -85,7 +85,7 @@ lifecycle is a loop (Incubating, Warming, Armed, Managing), and Armed and Warmin
 | State | When |
 |---|---|
 | Managing | The thesis has an open position as of the night (`opened_on` unset or on or before it), whatever the triggers |
-| Armed | Some voting member is actionable: a live conviction and a live confirmation on the same security (`arming_requires_confirmation`), not withheld by a risk, not de-armed, and (under the dormant `computed_conviction_requires_core_confirmation`) not a computed-only conviction on a momentum-only confirmation |
+| Armed | Some voting member is actionable: a live conviction and a live confirmation on the same security (`arming_requires_confirmation`), not withheld by a risk, not de-armed, and (under the dormant `computed_conviction_requires_core_confirmation`) not a computed-only conviction on a flip confirmation |
 | Warming | At least `warming_min_entry_triggers` live entry triggers anywhere on the card and no member actionable: keys on different names, one key only, or keys co-located on a member that a risk withholds or a breakdown de-arms |
 | Incubating | Otherwise |
 
@@ -217,7 +217,7 @@ signal windows and is never a sell rule).
 | Managing | | `managing` |
 
 The two `starter_entry` rows mirror each other: a provisional conviction with a strong confirmation, and a core
-conviction with a momentum-only confirmation. Both mean the setup is provisional; what could firm it lives in
+conviction with a flip confirmation. Both mean the setup is provisional; what could firm it lives in
 the expression and the counter-case. A verdict is readiness, never a position size.
 
 **Per-member Managing.** When the open position carries a `security_id` (a take logged on a name), the held

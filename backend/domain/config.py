@@ -100,8 +100,12 @@ class CallConfig(DomainModel):
     confirmation_kinds: frozenset[Kind] = frozenset({Kind.TECHNICAL_BREAKOUT, Kind.LAGGARD})
 
     # --- risk-veto (§2) ---
+    # The score a fired risk needs to keep the member it is on from arming. One with no ``dearm_grade``
+    # withholds the member at any grade. A breakdown cancels the confirmations dated before it, and only
+    # while its ``dearm_grade`` is the member's entry grade. Every fired risk, whatever its score,
+    # cuts its member's setup strength and enters the counter-case.
     risk_block_severity: float = (
-        0.7  # a fired risk signal with score >= this withholds the Armed call
+        0.7  # at or above this score a fired risk can withhold a member or cancel its confirmations
     )
 
     # --- confidence (§7) ---
@@ -253,9 +257,9 @@ class CallConfig(DomainModel):
     # ASSEMBLER dial (read in calls/assembler.py).
     revenue_accel_key: Literal["conviction", "confirmation"] = "conviction"
     # **DORMANT — backtest hypothesis dial (H1 leg 3); the default IS today.** When True, a member whose
-    # ONLY live conviction is a COMPUTED screen arms solely against a volume-backed CORE confirmation; a
-    # momentum-only (flip) breakout is no longer enough for it. A member that also carries a named-actor
-    # or operator-ratified conviction (an insider cluster, a 13D, a ratified catalyst) is UNTOUCHED.
+    # ONLY live conviction is a COMPUTED screen arms solely against a CORE confirmation; a flip one is
+    # not enough for it. A member that also carries a named-actor or operator-ratified conviction (an
+    # insider cluster, a 13D, a ratified catalyst) is UNTOUCHED.
     #
     # "Computed" is defined by PROVENANCE SOURCE, in one registry with a test that refuses to leave a new
     # conviction-emitting detector unclassified — `signals/conviction_source.py`. Source, not label prefix:
@@ -306,16 +310,16 @@ class CallConfig(DomainModel):
     entry_window_closing_sessions: int = 2
 
     # --- volume_breakout / Key 2 (deliberately minimal placeholder) — STARTING calibration ---
-    # A price breakout (new short-term closing high + a multi-day return thrust) is the entry; VOLUME
-    # grades the confirmation: volume-backed (vol >= breakout_volume_mult x base avg) = full CORE-quality
-    # confirmation; a momentum thrust on weak volume still ARMS but as a lower-grade (flip) confirmation
-    # — reduced confidence + a volume-gap counter-case (see the assembler). Volume stays central.
+    # A price breakout (new short-term closing high + a multi-day return thrust) is the confirmation.
+    # It grades core when it is volume-backed (vol >= breakout_volume_mult x base avg) and does not
+    # close weak (``breakout_weak_close_grade_down``), else flip. A flip confirmation still arms, with
+    # setup strength capped and a caveat in the counter-case (see the assembler).
     breakout_lookback_days: int = 120
     breakout_base_window: int = 8  # prior closes for the new-closing-high check
     breakout_min_base_bars: int = 5
     breakout_return_days: int = 10  # the momentum-thrust window
     breakout_min_return: float = 0.08  # close-to-close return over breakout_return_days
-    breakout_volume_mult: float = 1.5  # vol >= mult x base avg => volume-backed (CORE) confirmation
+    breakout_volume_mult: float = 1.5  # vol >= mult x base avg => volume-backed
     breakout_alpha_liveness_days: int = 10
     # Dormant backtest dials; the defaults are the current behavior. The unit this family's window
     # counts in. ``"calendar"``: the window ends ``breakout_alpha_liveness_days`` calendar days
@@ -324,7 +328,7 @@ class CallConfig(DomainModel):
     # session calendar (``domain.trading_days``). Only bar-driven families carry the pair
     # (``BAR_WINDOW_FAMILIES``). The window end is computed in one place
     # (``signals.common.window_end``), so every reader of the window agrees. The flip breakdown
-    # reads this family's window too, since it searches the same breakouts the arm cleared. Detector
+    # reads this family's window too, since it looks for the same 8-day breakouts. Detector
     # dials (read in ``signals/common.breakout_window``).
     breakout_alpha_liveness_unit: Literal["calendar", "sessions"] = "calendar"
     # Set exactly when the unit is ``"sessions"`` (``_bar_window_units`` refuses either half alone). Bounds:
@@ -333,13 +337,12 @@ class CallConfig(DomainModel):
     # worst-case night of the covered calendar (``tests/domain/test_bar_window_dials.py`` checks it) — a
     # window longer than the pull would be silently truncated, the failure a sweep must never measure.
     breakout_alpha_liveness_sessions: int | None = Field(default=None, ge=1, le=60)
-    # --- §3.1 follow-through and hold quality: sharpens the volume_breakout SCORE (grade unchanged)
-    # ---
-    # The breakout still fires and its grade stays volume-based; follow-through is a score input
-    # only. A weak close or a failed next-day hold scores lower. A fresh breakout with no next bar
-    # yet is not a failed hold, and missing high/low data never penalizes (invariant 9). The two
-    # penalties are score multiplier cuts that stack. Grading a weak-close breakout down to flip is
-    # ``breakout_weak_close_grade_down`` below.
+    # --- §3.1 follow-through and hold quality of a volume_breakout ---
+    # A weak close or a failed next-day hold scores lower, and neither stops the breakout firing. The
+    # two penalties are score multiplier cuts that stack. A weak close also grades the breakout down
+    # to flip (``breakout_weak_close_grade_down`` below); a failed hold never changes the grade. A
+    # fresh breakout with no next bar yet is not a failed hold, and missing high/low data never
+    # penalizes (invariant 9).
     breakout_close_strength_min: float = (
         0.70  # (close-low)/(high-low) >= this = a strong (top-of-range) close
     )
@@ -354,8 +357,8 @@ class CallConfig(DomainModel):
     # quick trade, not a structural hold. False disables.
     breakout_weak_close_grade_down: bool = True
     # Confidence ceiling for a STARTER — a call whose entry grade is flip because EITHER key is weak
-    # (an unconfirmed/momentum-only breakout, OR a provisional conviction). An "enter small" call must
-    # never read loud: it would invert inverse-loudness and out-rank steadier calls in the Decision
+    # (a flip confirmation, OR a flip conviction). An "enter small" call must never read loud: it would
+    # invert inverse-loudness and out-rank steadier calls in the Decision
     # Queue. Capped here regardless of how strong the OTHER key is (the noisy-OR of the strong key alone
     # would otherwise float it high). Calibration dial.
     starter_confidence_cap: float = 0.55
@@ -432,21 +435,20 @@ class CallConfig(DomainModel):
     breakdown_core_lookback_days: int = (
         430  # calendar pull: >= 200 trading bars for the SMA + the regime scan
     )
-    # FLIP: a close back below the 8-day breakout base the flip entry cleared, the fast de-arm. The
-    # base and the freshness window reuse the 8-day volume_breakout dials (breakout_base_window /
-    # breakout_return_days / breakout_alpha_liveness_days / breakout_min_return /
-    # breakout_lookback_days): the flip breakdown is that breakout's mirror, so it reads the same
-    # base the arm cleared.
+    # FLIP: a close back below the base of the latest live 8-day breakout, the fast de-arm. It finds
+    # that breakout with the volume_breakout dials (breakout_base_window / breakout_return_days /
+    # breakout_alpha_liveness_days / breakout_min_return / breakout_lookback_days). A flip entry that
+    # armed on another confirmation is tested against that same base, and not at all when no 8-day
+    # breakout is live.
     #
-    # A fired breakdown's score, floored above the default risk_block_severity (0.7) so a genuine
-    # base break clears the veto gate and de-arms; raising risk_block_severity above this tunes the
-    # de-arm off. A close below the base de-arms, so the score is a fixed severity, not a depth
-    # gauge.
+    # A fired breakdown's score, set above the default risk_block_severity so a break can de-arm;
+    # raising risk_block_severity above this tunes the de-arm off. The score is a fixed severity, not
+    # a gauge of how deep the break is.
     breakdown_severity: float = 0.8
-    # Default on: the structural de-arm. A close back below the base a name broke out from de-arms
-    # it: in the assembler a break cancels the confirmations dated before it, so a breakout is
-    # never cancelled by a break dated its own bar. False disables; replay.run's --breakdown-dearm /
-    # ALPHADECK_BREAKDOWN_DEARM still force it on for the backtest.
+    # Default on: the structural de-arm. A core entry is tested against the 200-day average, a flip
+    # entry against the 8-day breakout base. In the assembler a break cancels the confirmations dated
+    # before it, so a breakout is never cancelled by a break dated its own bar. False disables;
+    # replay.run's --breakdown-dearm / ALPHADECK_BREAKDOWN_DEARM still force it on for the backtest.
     breakdown_dearm_enabled: bool = True
     # Dormant backtest dial; the default is the current behavior. Which de-arm runs while the master
     # switch above is on: ``all`` or ``core_only`` (the 200d core de-arm runs, the 8-day flip de-arm

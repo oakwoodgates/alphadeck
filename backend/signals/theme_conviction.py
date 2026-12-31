@@ -91,7 +91,7 @@ def broadcast(
             e.grade is Grade.CORE for e in _member_kinds(member_events, sec, cfg.confirmation_kinds)
         )
         if not volume_backed:
-            continue  # quiet: rule 4: needs its OWN volume-backed (CORE) confirmation; momentum-only excluded
+            continue  # quiet: rule 4: needs its own CORE confirmation; a flip one does not qualify
         events.append(
             fired_signal(
                 detector="theme_conviction",

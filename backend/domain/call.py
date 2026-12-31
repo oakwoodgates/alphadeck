@@ -33,12 +33,15 @@ class TriggerRef(DomainModel):
 
 
 class MemberCall(DomainModel):
-    """One basket member's own call — the unit of the per-member ranked menu (M5 Part A).
+    """One basket member's own call, a row of the per-member menu.
 
-    A theme thesis no longer collapses to a single headline: `armed_members` holds each co-located member's
-    own call, ranked (freshness band on liveness runway primary, grade within); `watch_members` holds the
-    confirmation-only members ("moving, no conviction yet — watch"). The thesis-level CallCard fields below
-    reflect the HEADLINE = `armed_members[0]`.
+    `CallCard.armed_members` holds the members that can arm, best first (``calls.assembler.rank_members``).
+    A member with both keys that a risk blocks or a breakdown de-arms is in `risk_withheld_members`
+    instead. `watch_members` holds the confirmation-only members, blocked or not. While Managing, the held
+    name leads `armed_members` and is on neither other list.
+
+    On an Armed card the card's verdict, three grades, `confidence`, `exit_by` and `arm_until` are those of
+    `armed_members[0]`. Its trigger and risk lists cover every member.
     """
 
     security_id: UUID  # the member; the API resolves it to a ticker (like TriggerRef)
@@ -62,13 +65,17 @@ class MemberCall(DomainModel):
     theme_armed: bool = (
         False  # armed via the THEME-conviction FALLBACK (M5b), not its own conviction
     )
-    triggers: list[TriggerRef] = Field(default_factory=list)  # this member's own fired evidence
+    # The live triggers this member's call rests on. When a break cancelled some of its confirmations and
+    # it still stands on others, the cancelled ones are only in the card's `triggers_fired`.
+    triggers: list[TriggerRef] = Field(default_factory=list)
 
 
 class RiskWithheldReason(DomainModel):
-    """One risk that keeps a member from arming. ``blocked``: a severe risk, at any grade; ``de_armed``: a
-    breakdown gave back the breakout it confirmed on, whether or not it had armed (signal validity, never
-    a sell). ``label`` is the risk's own words; its sources are on the matching ``risk_signals`` row.
+    """One risk that keeps a member from arming. ``blocked``: a severe risk, at any grade; ``de_armed``:
+    the price closed below the level its entry depends on, which cancelled the confirmations it needed to
+    arm. That level is the 200-day average for a core entry and the 8-day breakout base for a flip entry.
+    A member can be ``de_armed`` without having armed before, and it is never a sell. ``label`` is the
+    risk's own words; its sources are on the matching ``risk_signals`` row.
     """
 
     effect: Literal["blocked", "de_armed"]
@@ -96,12 +103,17 @@ class CallCard(DomainModel):
     state: State
     verdict: Verdict
     conviction_grade: Grade | None = None  # the thesis quality (the conviction key)
-    confirmation_grade: Grade | None = None  # core=volume-backed, flip=momentum-only
+    # The highest grade among the headline member's confirmations, or the whole card's when no member can
+    # arm. A 52-week breakout is core and a laggard is flip. An 8-day breakout is core when it is
+    # volume-backed and does not close weak, else flip.
+    confirmation_grade: Grade | None = None
     entry_grade: Grade | None = None  # the action/size grade (the weaker key) — drives the verdict
     armed_security_id: UUID | None = None  # the co-located security that armed (None unless Armed)
     expression: str
     exit_by: date | None = None  # the HOLD horizon (conviction key); drives the catalyst surface
-    arm_until: date | None = None  # the ENTRY window (confirmation key); the arm lapses past this
+    # The last day of the ENTRY window (confirmation key). The arm lapses on the first night whose next
+    # session is after it: the night of this date, or the last session before it when it is not a session.
+    arm_until: date | None = None
     catalyst_surface: list[Catalyst] = Field(default_factory=list)
     # Confidence is an ARMED-state metric (§7) — the Armed card's bar. None for a not-yet card
     # (Incubating/Warming) and for Managing (which renders the position, not a confidence bar).
@@ -115,10 +127,7 @@ class CallCard(DomainModel):
     missing: list[str] = Field(default_factory=list)
     counter_case: str = ""
     safe_sleeve: str | None = None
-    # M5 Part A — the per-member ranked menu. `armed_members` is ranked (freshness band on runway primary,
-    # grade within); the headline above is `armed_members[0]`. `watch_members` = confirmation-only members
-    # ("moving, no conviction yet"). For a single-name thesis, `armed_members` is the one armed call (or empty).
-    # When Managing with an attributed position (§4), the HELD member's call (verdict=managing) leads the list.
+    # The per-member menu; `MemberCall` says who is on each list
     armed_members: list[MemberCall] = Field(default_factory=list)
     watch_members: list[MemberCall] = Field(default_factory=list)
     # Members a risk withholds from arming, in the armed list's order; on neither list above. A held
