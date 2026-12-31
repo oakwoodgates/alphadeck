@@ -24,6 +24,7 @@ from domain.scopes import DATA_TENANT_ID
 from domain.settings import get_settings
 from pipeline import backup, onboarding
 from tests.auth_fixtures import sign_out
+from tests.db_reset import reset_users
 from tests.workspaces import new_workspace
 
 PASSWORD = "correct horse battery"
@@ -49,8 +50,7 @@ def world(db, monkeypatch):
     in with a session cookie."""
     sign_out(app)
     app.dependency_overrides[get_conn] = lambda: db
-    with db.cursor() as cur:
-        cur.execute("TRUNCATE app_user CASCADE")
+    reset_users(db)
     auth.reset_throttle()
     monkeypatch.delenv("ALPHADECK_SYSTEM_TOKEN", raising=False)
     get_settings.cache_clear()
@@ -530,14 +530,14 @@ _TEST_CLIENTS = ("known-app", "self-registered")
 
 @pytest.fixture
 def two_clients_gone(db):
-    """``oauth_client`` hangs off no user, so it outlives ``TRUNCATE app_user CASCADE``: remove this file's two
+    """``oauth_client`` hangs off no user, so it outlives ``reset_users``: remove this file's two
     clients before the test (a re-run registers them again) and after it (no other test counts them). The grants
     under them go with the users first."""
 
     def clear() -> None:
         db.rollback()
+        reset_users(db)
         with db.cursor() as cur:
-            cur.execute("TRUNCATE app_user CASCADE")
             cur.execute(
                 "DELETE FROM oauth_client WHERE client_id = ANY(%s)", (list(_TEST_CLIENTS),)
             )

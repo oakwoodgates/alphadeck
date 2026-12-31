@@ -17,12 +17,12 @@ matching fails here instead of waving a real violation through.
 from __future__ import annotations
 
 import ast
-import os
 import re
-from collections.abc import Iterator
 from pathlib import Path
 
 import pytest
+
+from tests.source_tree import source_files
 
 BACKEND = Path(__file__).resolve().parents[2]
 DASHBOARDS_PKG = BACKEND / "dashboards"
@@ -35,22 +35,6 @@ DOC = "docs/DASHBOARDS.md"
 # ---------------------------------------------------------------------------------------------------------
 # the scanners (pure functions of source text, so the self-tests below can feed them a planted violation)
 # ---------------------------------------------------------------------------------------------------------
-
-
-def _py_files(root: Path) -> Iterator[Path]:
-    """Every ``.py`` under ``root``, pruning virtualenvs, caches and dot-directories (never scanned)."""
-    for dirpath, dirnames, filenames in os.walk(root):
-        dirnames[:] = sorted(
-            d
-            for d in dirnames
-            if not d.startswith(".")
-            and d not in ("__pycache__", "node_modules", "site-packages")
-            and not d.endswith(".egg-info")
-            and not (Path(dirpath) / d / "pyvenv.cfg").exists()
-        )
-        for f in sorted(filenames):
-            if f.endswith(".py"):
-                yield Path(dirpath) / f
 
 
 def _is_dynamic_import(func: ast.expr) -> bool:
@@ -229,7 +213,7 @@ def test_the_scan_sees_both_dashboard_trees():
 
 def test_leaf_rule_nothing_outside_app_dashboards_and_tests_imports_a_dashboard():
     offenders: Offenders = {}
-    for p in _py_files(BACKEND):
+    for p in source_files(BACKEND, ".py"):
         rel = _rel(p)
         if rel.split("/")[0] in ("app", "dashboards", "tests"):
             continue
@@ -245,7 +229,7 @@ def test_leaf_rule_nothing_outside_app_dashboards_and_tests_imports_a_dashboard(
 
 def test_leaf_rule_inside_app_only_main_mounts_dashboards_and_only_their_routers_import_them():
     offenders: Offenders = {}
-    for p in _py_files(BACKEND / "app"):
+    for p in source_files(BACKEND / "app", ".py"):
         rel = _rel(p)
         in_routers = p.is_relative_to(DASHBOARD_ROUTERS)
         for name, line in imports_of(p.read_text(encoding="utf-8")):
@@ -265,7 +249,7 @@ def test_leaf_rule_inside_app_only_main_mounts_dashboards_and_only_their_routers
 def test_no_dashboard_imports_the_llm_or_notify():
     offenders: Offenders = {}
     for tree in DASHBOARD_TREES:
-        for p in _py_files(tree):
+        for p in source_files(tree, ".py"):
             rel = _rel(p)
             for name, line, why in llm_or_notify_imports(p.read_text(encoding="utf-8")):
                 offenders.setdefault((rel, line), f"{rel}:{line} imports {name!r} - {why}")
@@ -279,7 +263,7 @@ def test_no_dashboard_imports_the_llm_or_notify():
 def test_no_dashboard_writes_to_the_database():
     offenders: Offenders = {}
     for tree in DASHBOARD_TREES:
-        for p in _py_files(tree):
+        for p in source_files(tree, ".py"):
             rel = _rel(p)
             source = p.read_text(encoding="utf-8")
             for text, line in string_literals_of(source):
@@ -293,7 +277,7 @@ def test_no_dashboard_writes_to_the_database():
                     f"{rel}:{line} calls call_for_thesis without record=False (its default appends "
                     "the card to the calls log)",
                 )
-        for p in sorted(tree.rglob("*.sql")):
+        for p in source_files(tree, ".sql"):
             for label in sql_writes_in(p.read_text(encoding="utf-8")):
                 offenders.setdefault((_rel(p), 0), f"{_rel(p)} carries an SQL write ({label})")
     assert not offenders, _fail_message(

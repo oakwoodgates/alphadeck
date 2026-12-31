@@ -29,8 +29,8 @@ Record tables, two rules:
     ``stale_company_repo.append``) are called only from the writer that owns each, ``_RECORD_CALLERS``: the machine
     writes candidates, the steward writes decisions, pins and stale-company decisions.
 (5) No other product file holds a write statement against a record table (or a table it computes, in a file that
-    names one): only the two repositories that define the appends, ``_RECORD_DEFINERS``. The V2 cutover and the
-    seed write none of them (the cutover keeps these tables whole: ``pipeline/v2_cutover.py``).
+    names one): only the two repositories that define the appends, ``_RECORD_DEFINERS``. The
+    seed writes none of them.
 
 A STALE entry fails too: a listed writer that no longer writes is removed, never left to cover a future one.
 """
@@ -41,6 +41,8 @@ import ast
 import re
 from collections.abc import Iterator
 from pathlib import Path
+
+from tests.source_tree import product_files
 
 _BACKEND = Path(__file__).resolve().parents[2]
 _TABLES = ("fact_shares_outstanding", "fact_cash_burn")
@@ -77,11 +79,6 @@ _DIRECT_WRITERS: dict[str, str] = {
     # mark_changed before the commit (pipeline/platform_repair_guard.py)
     "pipeline/repair_shares_cover_dates.py": "a guarded repair (W2d)",
     "pipeline/repair_filing_dates.py": "a guarded repair (W2d)",
-    # V2 W0b: the one-time, fork-guarded move of the founding workspace's rows INTO the data tenant
-    "pipeline/v2_move.py": "the W0b platform-facts move (into the data tenant only)",
-    # (``pipeline/v2_reset.py``, the W10a cutover, is no longer listed: it runs the move through
-    # ``v2_move.relabel_legs`` above, and since it keeps V1's history (operator decision 2026-11-19) it builds no
-    # write against a computed table, so it no longer writes either table directly.)
     # NOT V2-AWARE (found by this guard; outside W2's plan): deletes byte-identical duplicate versions in every
     # ``_FACT_IDENTITY`` table, every tenant. Listed so a NEW writer still fails; its V2 rules are a follow-up.
     "pipeline/dedup_identical_versions.py": "the duplicate-version dedup (generic; follow-up)",
@@ -125,14 +122,12 @@ _RECORD_WRITE_SQL = _write_sql(_RECORD_TABLES)
 
 
 def _product_sources(root: Path) -> Iterator[Path]:
-    """Every product module under ``root`` (the backend): its package directories, never tests or a venv."""
+    """Every product module under ``root``: the backend, or the tree a self-test planted."""
+    if root == _BACKEND:
+        yield from product_files(".py")
+        return
     for d in sorted(root.iterdir()):
-        if (
-            d.is_dir()
-            and not d.name.startswith(".")
-            and d.name not in ("tests", "__pycache__", "data")
-            and not d.name.endswith(".egg-info")
-        ):
+        if d.is_dir() and d.name != "tests":
             yield from sorted(d.rglob("*.py"))
 
 
@@ -160,7 +155,10 @@ def ingest_calls(path: Path) -> set[str]:
     """The functions in ``path`` that call an ingest function, however it was imported (a bare or aliased name
     from ``ingest.shares`` / ``ingest.cash_burn``, or any ``<x>.ingest_shares_outstanding(...)``).
     """
-    tree = ast.parse(path.read_text(encoding="utf-8"))
+    text = path.read_text(encoding="utf-8")
+    if not any(name in text for name in _INGEST_FUNCTIONS):
+        return set()  # an import or a call spells the name out, so there is nothing to parse for
+    tree = ast.parse(text)
     names: set[str] = set()
     for node in ast.walk(tree):
         if isinstance(node, ast.ImportFrom) and node.module in _INGEST_MODULES:
@@ -285,7 +283,10 @@ def _stale_repo_names(tree: ast.AST) -> tuple[set[str], set[str]]:
 
 def record_append_calls(path: Path) -> set[str]:
     """The record append functions ``path`` calls (the keys of ``_RECORD_CALLERS``), however imported."""
-    tree = ast.parse(path.read_text(encoding="utf-8"))
+    text = path.read_text(encoding="utf-8")
+    if not any(name in text for name in (*_PV_REPO_APPENDS, _STALE_REPO)):
+        return set()  # an import or a call spells the name out, so there is nothing to parse for
+    tree = ast.parse(text)
     mods, bare = _stale_repo_names(tree)
     aliases = {
         (a.asname or a.name): a.name

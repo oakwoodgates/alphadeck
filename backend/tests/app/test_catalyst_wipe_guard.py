@@ -19,6 +19,7 @@ import pytest
 from domain.thesis import Catalyst, Thesis
 from pipeline import seed
 from repositories import thesis_catalyst_repo, thesis_repo
+from tests.source_tree import product_files
 from tests.thesis_catalyst_fixtures import card
 
 
@@ -187,9 +188,7 @@ def test_set_catalysts_is_the_only_writer_of_the_calendar_table():
     backend = Path(__file__).resolve().parents[2]
     writers = sorted(
         path.relative_to(backend).as_posix()
-        for path in backend.rglob("*.py")
-        if not {"tests", ".venv", "build", "node_modules", "__pycache__"}
-        & set(path.relative_to(backend).parts)
-        and write.search(path.read_text(encoding="utf-8"))
+        for path in product_files(".py")
+        if write.search(path.read_text(encoding="utf-8"))
     )
     assert writers == ["repositories/thesis_repo.py"]

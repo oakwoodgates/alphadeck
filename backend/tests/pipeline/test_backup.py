@@ -36,6 +36,49 @@ def _seed(dir_: Path, *stamps: str) -> None:
         (dir_ / f"alphadeck-{ts}.sql").write_text(_COMPLETE_BODY, encoding="utf-8")
 
 
+# --- a complete dump, and the command that makes it -------------------------------------------------
+
+# the end of a finished plain-SQL dump, as pg_dump writes it
+_DUMP_END = f"--\n{backup.DUMP_COMPLETE_MARKER}\n--\n\n"
+
+
+@pytest.mark.parametrize(
+    "text, complete",
+    [
+        ("SELECT 1;\n" + _DUMP_END, True),
+        # newer pg_dump releases end the file with this line, after the trailer
+        ("SELECT 1;\n" + _DUMP_END + "\\unrestrict abc123\n\n", True),
+        ("SELECT 1;\n", False),
+        ("", False),
+    ],
+    ids=["trailer", "trailer then unrestrict", "truncated", "empty"],
+)
+def test_a_dump_is_complete_when_its_tail_carries_the_trailer(tmp_path, text, complete):
+    assert backup.dump_is_complete(text.encode()) is complete
+    path = tmp_path / "alphadeck-20260601T000000.sql"
+    path.write_bytes(text.encode())
+    assert backup._has_trailer(path) is complete
+
+
+def test_a_trailer_before_the_tail_does_not_make_a_file_complete(tmp_path):
+    path = tmp_path / "alphadeck-20260601T000000.sql"
+    path.write_bytes((_DUMP_END + "x" * backup.TAIL_BYTES).encode())
+    assert backup._has_trailer(path) is False
+
+
+def test_the_dump_is_plain_sql_of_the_whole_database_without_owners():
+    """The restore feeds the file to ``psql`` as one user, so the dump is plain SQL (no ``--format``) and names no
+    owner."""
+    assert backup._pg_dump_argv("postgresql://u@h/db", Path("x.sql")) == [
+        "pg_dump",
+        "--no-owner",
+        "--dbname",
+        "postgresql://u@h/db",
+        "--file",
+        "x.sql",
+    ]
+
+
 # --- _slugify -------------------------------------------------------------------------------------
 
 

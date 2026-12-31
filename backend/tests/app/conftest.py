@@ -16,7 +16,7 @@ def _no_ingest_threads(monkeypatch):
     """Neuter the new-member ingest executor for EVERY app test — a basket write that adds members kicks
     a background ingest job (``start_member_load``), and without this every such write in the suite would
     spawn a REAL daemon thread running the REAL ``pipeline.ingest_thesis`` (live EDGAR/Yahoo if a
-    User-Agent is configured, plus test-DB races against per-test truncates). The job still REGISTERS
+    User-Agent is configured, plus test-DB races against per-test resets). The job still REGISTERS
     (the response's ``ingest`` ref is real and pollable as 'running'); it just never executes. The
     dedicated kick suite (``test_member_load_kick``) overrides this with an inline executor + a faked
     ingest unit. Autouse so no test can forget it."""

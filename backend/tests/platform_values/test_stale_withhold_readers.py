@@ -30,6 +30,7 @@ from domain.scopes import DATA_TENANT_ID
 from ingest.shares import ingest_shares_outstanding
 from platform_values import stale, steward
 from tests.session_days import last_session_through
+from tests.source_tree import product_files
 
 STEWARD = "steward@withhold.test"
 OLD_REF = "https://www.sec.gov/Archives/edgar/data/8/000000000824000001/q.htm"
@@ -506,16 +507,13 @@ def _asks_the_rule(tree: ast.AST) -> bool:
 
 def _readers() -> dict[str, list[str]]:
     out: dict[str, list[str]] = {}
-    for d in sorted(_BACKEND.iterdir()):
-        if not d.is_dir() or d.name.startswith(".") or d.name in ("tests", "__pycache__"):
+    for p in product_files(".py"):
+        text = p.read_text(encoding="utf-8")
+        if "fact_shares_outstanding" not in text and "shares_outstanding_facts(" not in text:
             continue
-        for p in sorted(d.rglob("*.py")):
-            text = p.read_text(encoding="utf-8")
-            if "fact_shares_outstanding" not in text and "shares_outstanding_facts(" not in text:
-                continue
-            why = _why_a_reader(ast.parse(text), text)
-            if why:
-                out[p.relative_to(_BACKEND).as_posix()] = why
+        why = _why_a_reader(ast.parse(text), text)
+        if why:
+            out[p.relative_to(_BACKEND).as_posix()] = why
     return out
 
 

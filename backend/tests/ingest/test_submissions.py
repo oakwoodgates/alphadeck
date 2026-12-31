@@ -138,25 +138,21 @@ def test_mrvl_real_accession_two_clock_lags():
     assert (ingested - txn).days == 326  # the ingest lag, real arithmetic — the second clock
 
 
-def test_latest_filing_threads_the_period_of_report_not_the_filing_date():
+def test_a_read_filing_threads_the_period_of_report_not_the_filing_date():
     """THE WIRING REGRESSION the golden suite couldn't see (it tests the pure core with a hand-picked
     date): the live wrapper's date must be the PERIOD OF REPORT. With the FILING date, a cover's "as of"
     (always earlier) failed the shares currency gate on every name -> the universal "dual-class" lie.
     MU's real dates pin it: cover 06-17, filed 06-25, period 05-28."""
     from datetime import date
 
-    from ingest.edgar.extract import _latest_filing
+    from ingest.edgar.extract import _read_filing
 
     class _FakeClient:
-        def get_json(self, url: str, cache_key: str) -> dict:
-            return _subs_with_dates()
-
         def get_text(self, url: str, cache_key: str) -> str:
             return "cover text"
 
-    got = _latest_filing(_FakeClient(), 723125, "10-Q")  # type: ignore[arg-type]
-    assert got is not None
-    _url, _text, period = got
+    row = filings_of(_subs_with_dates(), "10-Q")[0]
+    _url, _text, period = _read_filing(_FakeClient(), 723125, row)  # type: ignore[arg-type]
     assert period == date(2026, 5, 28)  # the PERIOD OF REPORT — not 2026-06-25 (filed)
 
 

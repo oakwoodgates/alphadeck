@@ -277,22 +277,6 @@ def set_term_set(conn: psycopg.Connection, thesis_id: UUID, term_set: list[TermS
         )
 
 
-def set_surfaced_terms(
-    conn: psycopg.Connection, thesis_id: UUID, terms_by_security: dict[UUID, list[str]]
-) -> None:
-    """Freeze per-member ``surfaced_terms`` for the given members: a per-member UPDATE of that column
-    alone, so no other member field changes. A ``security_id`` with no matching row updates nothing. No
-    caller now; kept because this module is an editions engine source. The caller owns the transaction.
-    """
-    with conn.cursor() as cur:
-        for sid, terms in terms_by_security.items():
-            cur.execute(
-                "UPDATE basket_member SET surfaced_terms = %s "
-                "WHERE thesis_id = %s AND security_id = %s",
-                (terms, thesis_id, sid),  # psycopg adapts list[str] <-> text[]
-            )
-
-
 class CountingCatalystRemoval(RuntimeError):
     """The wipe guard: a new catalyst list would drop the calendar row of an entry that still counts
     toward the call (``fact_thesis_catalyst``). Nothing was written. The message names each entry in

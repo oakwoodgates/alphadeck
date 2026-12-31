@@ -11,6 +11,8 @@ from __future__ import annotations
 import re
 from pathlib import Path
 
+from tests.source_tree import product_files
+
 _BACKEND = Path(__file__).resolve().parents[2]
 _REPO = "repositories/value_flag_repo.py"
 ALLOWED: dict[str, str] = {
@@ -22,20 +24,10 @@ ALLOWED: dict[str, str] = {
 _SQL = re.compile(r"\b(?:FROM|JOIN|INTO|UPDATE)\s+value_flag\b", re.IGNORECASE)
 
 
-def _product_files() -> list[Path]:
-    out = []
-    for path in _BACKEND.rglob("*.py"):
-        rel = path.relative_to(_BACKEND).as_posix()
-        if rel.startswith(("tests/", ".venv/", "build/")) or "/site-packages/" in rel:
-            continue
-        out.append(path)
-    return out
-
-
 def test_only_the_listed_files_query_the_flag_table():
     users = {
         path.relative_to(_BACKEND).as_posix()
-        for path in _product_files()
+        for path in product_files(".py")
         if _SQL.search(path.read_text(encoding="utf-8"))
     }
     assert _REPO in users, "the flag repository moved: update this guard"

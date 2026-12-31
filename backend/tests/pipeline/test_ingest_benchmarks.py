@@ -30,6 +30,7 @@ from pipeline import ingest_benchmarks as IB
 from pipeline.ingest_benchmarks import ingest_benchmarks, plan_benchmark_bars
 from securities.benchmarks import BENCHMARKS, seed_benchmarks
 from signals.base import PointInTimeData
+from tests.source_tree import product_files
 
 _FAR_FUTURE = datetime(2100, 1, 1, tzinfo=timezone.utc)
 ET = ZoneInfo("America/New_York")
@@ -180,13 +181,7 @@ def test_no_production_module_writes_the_backdated_stamp():
     test fixtures with the history prod actually holds (the pre-D1 SPY/IWM rows)."""
     backend = Path(__file__).resolve().parents[2]
     hits = []
-    for p in sorted(backend.rglob("*.py")):
-        parts = p.relative_to(backend).parts
-        if any(
-            part.startswith(".") or part in {"tests", "__pycache__"} or part.endswith(".egg-info")
-            for part in parts
-        ):
-            continue
+    for p in product_files(".py"):
         hits += [f"{p.relative_to(backend)}:{n}" for n in _calls_to("ingest_prices_backfill", p)]
     assert hits == [], f"a production writer backdates recorded_at: {hits}"
 

@@ -29,6 +29,7 @@ from pipeline.ingest_thesis import NameResult
 from pipeline.successor_cik import run_successor_scan
 from tests import successor_cik_fixtures as fx
 from tests.auth_fixtures import sign_out
+from tests.db_reset import reset_users
 
 NEW = "0002143673"
 ACCN = "0001493152-26-034947"
@@ -214,9 +215,7 @@ def test_a_plain_user_gets_403_on_both_routes(db):
 
     app.dependency_overrides[get_conn] = lambda: db
     try:
-        with db.cursor() as cur:
-            cur.execute("TRUNCATE app_user CASCADE")
-        db.commit()
+        reset_users(db)
         auth.reset_throttle()
         auth.create_user(
             db,

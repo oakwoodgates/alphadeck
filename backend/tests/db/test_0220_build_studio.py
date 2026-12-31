@@ -1,11 +1,10 @@
-"""Migration 0220 (Clean-Slate Thesis Build Studio) + scopes, cutover, corpus, terms, and draft jobs.
+"""Migration 0220 (Clean-Slate Thesis Build Studio) + scopes, corpus, terms, and draft jobs.
 
 Covers:
 - Pure checks: every table in ``0220_build_studio.sql`` is registered in ``domain.scopes.SCOPE_OF``
-  and ``pipeline.v2_cutover.CUTOVER_ACTION`` and matches ``test_scopes.py``'s table-parser regex.
+  and matches ``test_scopes.py``'s table-parser regex.
 - DB checks: ``fact_security_lifecycle`` ``no_update`` trigger, generated ``tsvector`` FTS +
-  ``corpus_repo`` tenant enforcement, idempotent lossless backfill from ``thesis.term_set`` /
-  ``basket_member`` / ``thesis_exclusion``, ``term_repo`` dual-write to ``thesis.term_set``, and
+  ``corpus_repo`` tenant enforcement, ``term_repo`` dual-write to ``thesis.term_set``, and
   ``draft_job_repo`` lifecycle.
 """
 
@@ -19,10 +18,9 @@ import psycopg
 import pytest
 
 from db.migrate import MIGRATIONS_DIR
-from domain.enums import Authorship, TermTier
+from domain.enums import TermTier
 from domain.scopes import DATA_TENANT_ID, SCOPE_OF, Scope
-from domain.thesis import BasketMember, ExcludedName, Segment, TermSetEntry, Thesis
-from pipeline.v2_cutover import CUTOVER_ACTION
+from domain.thesis import Segment, Thesis
 from repositories import corpus_repo, draft_job_repo, term_repo, thesis_repo
 from tests.workspaces import new_workspace
 
@@ -52,7 +50,7 @@ V = uuid.UUID("00000000-0000-0000-0000-000000000219")
 # --- pure checks ---------------------------------------------------------------------------------------------
 
 
-def test_0218_tables_registered_in_scopes_and_cutover():
+def test_0218_tables_registered_in_scopes():
     sql = re.sub(r"--[^\n]*", "", _MIGRATION_0218.read_text(encoding="utf-8"))
     parsed = {
         m.group(1).lower()
@@ -66,10 +64,8 @@ def test_0218_tables_registered_in_scopes_and_cutover():
     assert parsed == _ALL_0218_TABLES
     for table in _DATA_TABLES:
         assert SCOPE_OF[table] is Scope.DATA, table
-        assert CUTOVER_ACTION[table] == "keep", table
     for table in _WORKSPACE_TABLES:
         assert SCOPE_OF[table] is Scope.WORKSPACE, table
-        assert CUTOVER_ACTION[table] == "keep", table
 
 
 # --- DB checks -----------------------------------------------------------------------------------------------
@@ -296,99 +292,6 @@ def test_fact_security_lifecycle_append_only_trigger_and_idempotency(db):
                 "UPDATE fact_security_lifecycle SET detail = 'rewritten' WHERE id = %s",
                 (ev.id,),
             )
-
-
-def test_0218_backfill_is_lossless_and_idempotent(db):
-    new_workspace(db, "build studio W", workspace_id=W)
-    sid_vote = _make_security(db, "VOTE", "0001000010", "Voting Corp")
-    sid_ctx = _make_security(db, "CTXC", "0001000011", "Context Giant")
-    sid_excl = _make_security(db, "NOPE", "0001000012", "Excluded Corp")
-
-    tid = uuid.uuid4()
-    thesis = Thesis(
-        id=tid,
-        tenant_id=W,
-        name="Backfill Test Card",
-        narrative="Testing lossless backfill",
-        segments=[Segment(label="Reactors"), Segment(label="Fuel")],
-        basket=[
-            BasketMember(
-                ticker="VOTE",
-                role="developer",
-                security_id=sid_vote,
-                segment="Reactors",
-                thesis_fit="Builds SMRs",
-                surfaced_terms=["HALEU", "SMR"],
-                authored_by=Authorship.OPERATOR_EDITED,
-            ),
-            BasketMember(
-                ticker="VOTE",
-                role="developer",
-                security_id=sid_vote,
-                segment="Fuel",
-                thesis_fit="Builds SMRs",
-                surfaced_terms=["enrichment"],
-                authored_by=Authorship.OPERATOR_EDITED,
-            ),
-            BasketMember(
-                ticker="CTXC",
-                role="utility",
-                security_id=sid_ctx,
-                segment="Context",
-                thesis_fit="Payer utility",
-                authored_by=Authorship.SYSTEM_DRAFTED,
-            ),
-        ],
-    )
-    thesis_repo.upsert(db, thesis)
-    thesis_repo.set_term_set(
-        db,
-        tid,
-        [
-            TermSetEntry(term="HALEU", tier=TermTier.SIGNAL, source="seed"),
-            TermSetEntry(term="nuclear power", tier=TermTier.BROAD, source="keyword_gen"),
-        ],
-    )
-    thesis_repo.set_exclusions(
-        db,
-        tid,
-        [ExcludedName(security_id=sid_excl, ticker="NOPE", reason="too indirect")],
-        tenant_id=W,
-    )
-
-    migration_sql = _MIGRATION_0218.read_text(encoding="utf-8")
-    with db.cursor() as cur:
-        cur.execute(migration_sql)
-        cur.execute(migration_sql)  # second run must be an exact idempotent no-op
-
-    terms = term_repo.list_terms(db, tid, W)
-    assert [(t.term, t.tier, t.scope_segment) for t in terms] == [
-        ("HALEU", TermTier.SIGNAL, None),
-        ("nuclear power", TermTier.BROAD, None),
-    ]
-
-    with db.cursor() as cur:
-        cur.execute(
-            "SELECT * FROM thesis_candidate WHERE thesis_id = %s ORDER BY ticker",
-            (tid,),
-        )
-        rows = {r["security_id"]: r for r in cur.fetchall()}
-
-    assert set(rows) == {sid_vote, sid_ctx, sid_excl}
-    assert rows[sid_vote]["state"] == "voting"
-    assert rows[sid_vote]["triage_tier"] == 1
-    assert rows[sid_vote]["seen_by_user"] is True
-    assert rows[sid_vote]["proposed_segments"] == ["Reactors", "Fuel"]
-    assert set(rows[sid_vote]["matched_terms"]) == {"HALEU", "SMR", "enrichment"}
-    assert rows[sid_vote]["fit_summary"] == "Builds SMRs"
-
-    assert rows[sid_ctx]["state"] == "silent"
-    assert rows[sid_ctx]["proposed_segments"] == ["Context"]
-    assert rows[sid_ctx]["seen_by_user"] is True
-
-    assert rows[sid_excl]["state"] == "excluded"
-    assert rows[sid_excl]["decision_reason"] == "too indirect"
-    assert rows[sid_excl]["seen_by_user"] is True
 
 
 def test_term_repo_dual_writes_term_set_and_preserves_probe_stats(db):

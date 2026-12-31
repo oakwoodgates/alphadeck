@@ -1466,14 +1466,14 @@ describe("Admin — the fundamentals set-aside count (migration 0062)", () => {
 });
 
 describe("Admin — share counts and cash/burn left in a workspace (V2 W0b)", () => {
-  it("is one loud line naming the move only when such rows exist", () => {
+  it("is one loud line only when such rows exist", () => {
     h.status = { ...h.status, data: { ...STATUS_CURRENT, platform_rows_in_workspaces: 2 } };
     renderAdmin();
     const line = screen.getByTestId("adm-platform-rows-in-workspaces");
     expect(line.textContent).toContain(
-      "2 share-count or cash/burn row(s) sit in a workspace; V2 reads none of them.",
+      "2 share-count or cash/burn row(s) sit in a workspace, where nothing reads them. " +
+        "No tool moves them: ask the operator for a repair.",
     );
-    expect(line.textContent).toContain("python -m pipeline.v2_cutover move-platform-facts --apply");
     expect(line.className).toContain("adm-loud");
   });
 

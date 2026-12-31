@@ -33,6 +33,7 @@ from ingest.cash_burn import ingest_cash_burn
 from ingest.shares import ingest_shares_outstanding
 from platform_values import user_view
 from repositories import platform_value_repo as repo
+from tests.db_reset import reset_users
 from tests.workspaces import new_workspace
 
 STEWARD = "steward@example.test"
@@ -75,9 +76,7 @@ def _user(db, email: str) -> UUID:
 
 @pytest.fixture
 def users(db):
-    with db.cursor() as cur:
-        cur.execute("TRUNCATE app_user CASCADE")  # the auth tables are not in the shared truncate
-    db.commit()
+    reset_users(db)  # the auth tables are not in the shared reset
     return {k: _user(db, f"{k}@uv.test") for k in ("a", "b", "c")}
 
 

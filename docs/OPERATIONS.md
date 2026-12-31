@@ -182,9 +182,8 @@ is WSL.
   the boot migrates it. Steps: the `backup-restore` skill; its `DROP DATABASE alphadeck` is the only sanctioned one.
 - Recover lost history by restoring a dump, never by re-ingesting: a re-ingest stamps today's `recorded_at`.
 
-**The V2 rollback window.** While it lasts (until the operator removes the `v1-pre-v2` image tags), the full V2
-cutover runbook, rollback included, is `git show 8094406a:docs/V2_CUTOVER.md`, and the pre-V2 backend, cron and
-frontend images carry that tag. A rollback to them follows the rule above.
+**A V1 dump.** The current code cannot carry a V1 dump forward to V2. The tools that did are in git at `d2737842`
+(`backend/pipeline/v2_*.py`).
 
 ### The `/backtest` archive
 
@@ -373,8 +372,6 @@ The cron's schedule settings are in [CRON_SIDECAR](CRON_SIDECAR.md); the sign-in
 
 ## Known limits
 
-- `refresh-fork.sh` still runs the platform-facts move after migrating (a no-op on a dump taken after the
-  cutover) and keeps `--v1-state`.
 - The sig stack duplicates what a fork does and has no branch of its own.
 - Nothing terminates TLS, and the backend's port 8000 is published on loopback, past nginx's headers
   ([SECURITY](SECURITY.md)).

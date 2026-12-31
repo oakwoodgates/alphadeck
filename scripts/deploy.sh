@@ -15,7 +15,8 @@
 #   scripts/deploy.sh --label <label> --backend-only backend [--dry-run]
 #       the backend ALONE: the cron keeps its image, so the two run different code until the cron is rebuilt too.
 #   scripts/deploy.sh --label <label> --hold-cron <service>... [--dry-run]
-#       the same build with the cron sidecar HELD STOPPED (the V2 cutover): services frontend | backend only.
+#       the same build with the cron sidecar HELD STOPPED, for a data change that must land before the nightly
+#       runs the new code: services frontend | backend only.
 #   scripts/deploy.sh --env-only cron|backend [--label <label>] [--dry-run]
 #       an ENV change to ONE service: recreate it with NO build (`up -d --no-deps --no-build <service>` keeps
 #       its image). No backup unless --label is given. `backend` (e.g. an LLM seam's provider or model,
@@ -744,7 +745,7 @@ if [ "$recreated_cron" -eq 1 ]; then
   fi
 elif [ "$HOLD_CRON" -eq 1 ]; then
   if cron_up; then
-    vfail "$CRON_C is 'running', but --hold-cron holds it stopped until the cutover is done — it came up during the deploy; stop it: docker compose ${PROD[*]} stop cron"
+    vfail "$CRON_C is 'running', but --hold-cron holds it stopped until the data change is done — it came up during the deploy; stop it: docker compose ${PROD[*]} stop cron"
   else
     ok "$CRON_C is stopped (held by --hold-cron)"
   fi

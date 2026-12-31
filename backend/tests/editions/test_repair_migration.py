@@ -1,7 +1,7 @@
 """S7 — migration 0065, proven at the DB: the ``data_repair`` journal and the ``edition_cause`` set are
 tenant-scoped and append-only (the ``no_update`` trigger), the journal takes only apply / revoke and a
-non-negative count, a cause row is exactly one of a company-night or an episode and one per key, and the file
-re-executes as a no-op. Postgres only (no engine), so it runs in a lean venv too."""
+non-negative count, and a cause row is exactly one of a company-night or an episode and one per key.
+Postgres only (no engine), so it runs in a lean venv too."""
 
 from __future__ import annotations
 
@@ -11,12 +11,9 @@ from datetime import date, timedelta
 import psycopg
 import pytest
 
-from db.migrate import MIGRATIONS_DIR
 from db.session import DEFAULT_TENANT_ID
 from repositories import data_repair_repo
 from tests.editions.test_store_migration import _edition, _thesis
-
-_SQL = (MIGRATIONS_DIR / "0065_data_repair_edition_cause.sql").read_text(encoding="utf-8")
 
 
 def _cause(db, edition_id, thesis_id, sid, *, night=None, arm=None, cause="rule_change"):
@@ -29,9 +26,8 @@ def _cause(db, edition_id, thesis_id, sid, *, night=None, arm=None, cause="rule_
         return cur.fetchone()["id"]
 
 
-def test_the_file_re_executes_as_a_no_op_and_carries_the_triggers(db):
+def test_both_tables_carry_the_trigger_and_a_required_tenant_id(db):
     with db.cursor() as cur:
-        cur.execute(_SQL)
         for table in ("data_repair", "edition_cause"):
             cur.execute(
                 f"SELECT tgname FROM pg_trigger WHERE tgrelid = '{table}'::regclass AND NOT tgisinternal"

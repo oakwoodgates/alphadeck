@@ -19,6 +19,7 @@ from llm.providers import PROVIDERS
 from llm.providers.base import ModelCheck
 from llm.seams import SEAMS, client_for
 from tests.auth_fixtures import sign_out
+from tests.db_reset import reset_users
 from tests.workspaces import new_workspace
 
 PASSWORD = "correct horse battery"
@@ -45,8 +46,8 @@ def _count(db) -> int:
 def world(db, monkeypatch):
     sign_out(app)
     app.dependency_overrides[get_conn] = lambda: db
+    reset_users(db)
     with db.cursor() as cur:
-        cur.execute("TRUNCATE app_user CASCADE")
         cur.execute("TRUNCATE llm_seam_route")
     auth.reset_throttle()
     monkeypatch.delenv("ALPHADECK_SYSTEM_TOKEN", raising=False)

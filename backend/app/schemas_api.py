@@ -1682,20 +1682,20 @@ class InsiderBuyOut(BaseModel):
     was public, and ``ingested`` stays bookkeeping.
 
     ``character`` is the buy's server-side classification (deterministic field predicates — #3, the same
-    predicates the NamePanel's open-market screen composes): ``open_market`` means "passed the available
+    predicates the open-market insider flow in the company drawer uses): ``open_market`` means "passed the available
     screens", NEVER "proven discretionary" — a buy with no day-low price context stays ``open_market``;
-    ``self_filing`` = the issuer filing a Form 4 on its own stock (labeled, still counted in the panel's
+    ``self_filing`` = the issuer filing a Form 4 on its own stock (labeled, still counted in the drawer's
     90d net-flow — that re-base is deferred); ``primary_market`` (an offer-price IPO/PIPE/placement
-    subscription) and ``implausible`` (bad source data) are SET-ASIDE rows the panel's open-market figure
+    subscription) and ``implausible`` (bad source data) are SET-ASIDE rows the drawer's open-market figure
     excludes — surfaced grayed + labeled instead of hidden (WB #2), so the ledger shows why a buy did or
-    didn't count (#6). The chart's non-set-aside dots reconcile with the panel's net-flow.
+    didn't count (#6). The chart's non-set-aside dots reconcile with the drawer's net-flow.
     ``internal_transfer`` = a buy matched to a sale between LINKED filers (``domain.insider_internal_transfers``
     — James Kim's AMKR shares moved to his children's partnership): set aside like the call sets it aside;
     ``transfer_with`` names the counterparties. ``other_security`` = the row's own title names a non-common
     security of the issuer (preferred, notes, warrants, rights; ``domain.insider_instrument``) and
     ``above_high`` = priced more than the dial above the day's own high: both set aside, as the call sets them
     aside. ``foreign_ordinary`` = a home-market ordinary line on a US ADR's tape: labeled, still counted in the
-    panel's flow (the call screens it), like ``self_filing``.
+    drawer's flow (the call screens it), like ``self_filing``.
 
     ``private_passage`` / ``private_counterparty`` — a buy the filer's OWN footnote says was a private purchase
     (``domain.insider_private_purchases``: a deterministic phrase list, the passage located verbatim — never a
@@ -3559,10 +3559,10 @@ class AdminStatusOut(BaseModel):
     card left on the data tenant is read by no workspace. The Admin page shows one loud line when it is not 0;
     ``null`` when the count could not be read.
 
-    ``platform_rows_in_workspaces`` (V2 W0b) is how many ``fact_shares_outstanding`` plus ``fact_cash_burn`` rows
-    sit under any tenant but the data tenant. V2 reads both from the data tenant only, so it should be 0 once
-    ``python -m pipeline.v2_cutover move-platform-facts --apply`` has run; the Admin page shows one loud line
-    naming that command when it is not. ``null`` when the count could not be read.
+    ``platform_rows_in_workspaces`` is how many ``fact_shares_outstanding`` plus ``fact_cash_burn`` rows
+    sit under any tenant but the data tenant. Both are read from the data tenant only, so it should be 0; the
+    Admin page shows one loud line when it is not. No command moves such rows. ``null`` when the count could not
+    be read.
 
     ``oauth_clients`` (migration 0080) counts the registered OAuth clients, static and self-registered; ``null``
     when the count could not be read. Read-only, never a cron verdict.

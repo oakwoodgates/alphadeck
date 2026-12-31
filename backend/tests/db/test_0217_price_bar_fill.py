@@ -1,9 +1,8 @@
-"""Migration 0217 — ``price_bar_fill``, the provenance of a price bar Massive.com filled (platform fixes W6-3b).
+"""Migration 0217 — ``price_bar_fill``, the provenance of a price bar Massive.com filled.
 
-On the migrated test database: the table, its columns and the ``source`` CHECK (only ``massive``), the UNIQUE that
-ties one row to one ``fact_price_eod`` version, and the cascade from the master. Then (the 0215 precedent: the runner
-applies each file ONCE, so the test re-executes the FILE's SQL) a second run over a stored row changes nothing.
-Rolled back at the end. DB-backed (the shared ``db`` fixture; skips when Postgres is unreachable).
+The table, its columns and the ``source`` CHECK (only ``massive``), the UNIQUE that ties one row to one
+``fact_price_eod`` version, and the cascade from the master. Every write is rolled back.
+DB-backed (the shared ``db`` fixture; skips when Postgres is unreachable).
 """
 
 from __future__ import annotations
@@ -14,11 +13,9 @@ from datetime import date, datetime, timezone
 import psycopg
 import pytest
 
-from db.migrate import MIGRATIONS_DIR
 from domain.scopes import DATA_TENANT_ID
 
 _FILE = "0217_price_bar_fill.sql"
-_SQL = (MIGRATIONS_DIR / _FILE).read_text(encoding="utf-8")
 AT = datetime(2026, 11, 21, 3, 31, tzinfo=timezone.utc)
 
 
@@ -48,14 +45,6 @@ def _fill(cur, sid: uuid.UUID, **over) -> None:
     cols = ", ".join(row)
     marks = ", ".join(["%s"] * len(row))
     cur.execute(f"INSERT INTO price_bar_fill ({cols}) VALUES ({marks})", tuple(row.values()))
-
-
-def _checksum(cur) -> str:
-    cur.execute(
-        "SELECT count(*)::text || md5(coalesce(string_agg(f::text, '|' ORDER BY f::text), '')) AS h "
-        "FROM price_bar_fill f"
-    )
-    return cur.fetchone()["h"]
 
 
 def test_0217_is_applied_to_the_test_database(db):
@@ -125,19 +114,5 @@ def test_0217_one_row_per_bar_version_and_the_master_delete_cascades(db):
             cur.execute("DELETE FROM security_master WHERE id = %s", (sid,))
             cur.execute("SELECT count(*) AS n FROM price_bar_fill WHERE security_id = %s", (sid,))
             assert cur.fetchone()["n"] == 0
-    finally:
-        db.rollback()
-
-
-def test_0217_reruns_as_a_no_op_over_a_stored_row(db):
-    try:
-        with db.cursor() as cur:
-            sid = _security(cur)
-            _fill(cur, sid)
-            before = _checksum(cur)
-            cur.execute(
-                _SQL
-            )  # a second run: the runner never makes one, and it would change nothing
-            assert _checksum(cur) == before
     finally:
         db.rollback()

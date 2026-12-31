@@ -9,7 +9,6 @@ out by plain regex, tuned to this filing class only.
 from __future__ import annotations
 
 import html as _html
-import logging
 import re
 from datetime import date, datetime
 from uuid import UUID
@@ -22,10 +21,6 @@ from db.bitemporal import append_fact
 from db.change_stamp import mark_changed
 from db.session import DEFAULT_TENANT_ID
 from domain.settings import get_settings
-
-# Scoped logger so a skipped/failed filing during a convert scan is VISIBLE in the logs (it propagates to
-# the root handler), mirroring the discovery path — a tolerated skip is never silent.
-_log = logging.getLogger("alphadeck.ingest.converts")
 
 
 class ConvertTerms(BaseModel):
@@ -236,82 +231,3 @@ def ingest_convert_terms(
 
 def _filing_doc_url(cik: str | int, accession: str, doc: str) -> str:
     return f"{get_settings().sec_archives_base}/{int(cik)}/{accession.replace('-', '')}/{doc}"
-
-
-def _is_convert_issuance(text: str) -> bool:
-    """A convert ISSUANCE/closing 8-K (the definitive deal) — distinct from the pricing announcement,
-    which says 'announced the pricing', not 'the Company issued'."""
-    low = text.lower()
-    return (
-        "convertible senior notes" in low
-        and "aggregate principal amount" in low
-        and "the company issued" in low
-    )
-
-
-class ConvertScanDegraded(RuntimeError):
-    """Every 8-K a convert scan fetched failed: a systemic fault (EDGAR unreachable or throttled),
-    not "this company issued no convertibles". Raised instead of returning ``None`` so a fetch
-    outage never reads as a clean empty result (invariant #9).
-    """
-
-    def __init__(self, cik: str | int, failed: int, scanned: int) -> None:
-        self.cik, self.failed, self.scanned = cik, failed, scanned
-        super().__init__(
-            f"convert scan for CIK {cik} degraded: all {failed}/{scanned} 8-K fetches failed after retries"
-        )
-
-
-def _tolerable_fetch_error(e: Exception) -> bool:
-    """Is ``e`` one filing's fetch failure (skip and count) rather than a systemic fault?
-
-    Only ``httpx.HTTPError`` (a live fetch that still failed after retries) is tolerated;
-    ``CacheMiss``, a missing User-Agent, database errors and anything else re-raise.
-    """
-    try:
-        import httpx  # lazy, mirroring the clients — the package imports without it
-    except ImportError:  # pragma: no cover — with httpx absent, no httpx error can have been raised
-        return False  # quiet: no httpx, so no httpx error; the caller raises it again
-    return isinstance(e, httpx.HTTPError)
-
-
-def discover_convert_issuance(
-    client, cik: str | int, *, max_scan: int = 40
-) -> tuple[ConvertTerms, str] | None:
-    """Find a company's convertible-note issuance 8-K from its CIK alone, and parse it.
-
-    Scans up to ``max_scan`` recent 8-Ks, newest first, cache-first; returns (terms, accession) for
-    the first issuance, else None. The pricing-release fields are not read here. One unreadable 8-K
-    is skipped and counted; a systemic fault re-raises; if every fetched 8-K failed, raises
-    ``ConvertScanDegraded``.
-    """
-    from ingest.edgar.submissions import fetch_submissions
-
-    recent = fetch_submissions(client, cik).get("filings", {}).get("recent", {})
-    forms = recent.get("form", [])
-    accns = recent.get("accessionNumber", [])
-    docs = recent.get("primaryDocument", [])
-    scanned = 0  # 8-Ks we ATTEMPTED to fetch (bounded by max_scan)
-    fetch_failed = 0  # of those, how many failed the fetch (tolerated + counted)
-    for form, accession, doc in zip(forms, accns, docs):
-        if form != "8-K" or not doc:
-            continue  # quiet: not an 8-K with a document to read
-        if scanned >= max_scan:
-            break
-        scanned += 1
-        try:
-            raw = client.get_text(_filing_doc_url(cik, accession, doc), f"forms/{accession}/{doc}")
-        except Exception as e:
-            # One unreadable filing is skipped-and-COUNTED (never silently); a systemic fault is re-raised.
-            if not _tolerable_fetch_error(e):
-                raise
-            fetch_failed += 1
-            _log.warning("convert-scan: 8-K %s fetch failed for CIK %s: %s", accession, cik, e)
-            continue
-        text = clean_filing_text(raw)
-        if _is_convert_issuance(text):
-            return parse_convert_terms(text), accession
-    if scanned and fetch_failed == scanned:
-        # EVERY fetched 8-K failed — systematic, not "no converts issued". Surface it; never a false-empty.
-        raise ConvertScanDegraded(cik, fetch_failed, scanned)
-    return None

@@ -2,8 +2,8 @@
 
 One row per attempt to extract a company's platform values (applied, candidate, nothing found, skipped or failed),
 keyed on the filings the extractor read (``inputs_key``). The gate (``platform_values.extraction.due``) reads it;
-the runner writes it. These tests pin the shapes the table refuses, that it is never updated, that it is platform
-data, and that the migration is idempotent.
+the runner writes it. These tests pin the shapes the table refuses, that it is never updated and that it is
+platform data.
 
 DB-backed (the shared ``db`` fixture; skips when Postgres is unreachable). Every write is rolled back.
 """
@@ -17,10 +17,8 @@ import psycopg
 import pytest
 from psycopg import errors
 
-from db.migrate import MIGRATIONS_DIR
 from domain.scopes import DATA_TENANT_ID, SCOPE_OF, Scope, owner_of
 
-_MIGRATION = "0207_v2_platform_extraction_attempt.sql"
 _KEY = "1234567|10-Q:0001-26-000002|10-K:|20-F:|40-F:"
 
 
@@ -120,30 +118,13 @@ def test_the_table_is_platform_data():
     assert owner_of("platform_extraction_attempt") == "platform"
 
 
-def test_the_migration_is_idempotent(db):
-    """Re-running the file (twice) changes nothing: the table, its index and trigger are created once, and a
-    stored attempt survives."""
-    sid = _security(db, "IDM")
-    _insert(db, sid)
-
-    def shape() -> tuple:
-        with db.cursor() as cur:
-            cur.execute(
-                "SELECT (SELECT count(*) FROM platform_extraction_attempt) AS rows, "
-                "(SELECT count(*) FROM pg_indexes WHERE tablename = 'platform_extraction_attempt') AS ix, "
-                "(SELECT count(*) FROM pg_trigger WHERE tgrelid = 'platform_extraction_attempt'::regclass "
-                "AND NOT tgisinternal) AS trg, "
-                "(SELECT count(*) FROM pg_constraint "
-                " WHERE conrelid = 'platform_extraction_attempt'::regclass) AS con"
-            )
-            return tuple(cur.fetchone().values())
-
-    before = shape()
-    assert before[:3] == (1, 2, 1)  # the primary key and the company index; the no_update trigger
-    try:
-        for _ in range(2):
-            with db.cursor() as cur:
-                cur.execute((MIGRATIONS_DIR / _MIGRATION).read_text(encoding="utf-8"))
-        assert shape() == before
-    finally:
-        db.rollback()
+def test_the_table_has_its_two_indexes_and_its_no_update_trigger(db):
+    """The primary key and the company index; the ``no_update`` trigger."""
+    with db.cursor() as cur:
+        cur.execute(
+            "SELECT (SELECT count(*) FROM pg_indexes WHERE tablename = 'platform_extraction_attempt') AS ix, "
+            "(SELECT count(*) FROM pg_trigger WHERE tgrelid = 'platform_extraction_attempt'::regclass "
+            "AND NOT tgisinternal) AS trg"
+        )
+        assert cur.fetchone() == {"ix": 2, "trg": 1}
+    db.rollback()

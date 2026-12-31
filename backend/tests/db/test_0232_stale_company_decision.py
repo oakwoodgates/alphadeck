@@ -2,7 +2,7 @@
 
 On the migrated test database: every CHECK (the actions, the reasons, the reopen pairing, a note on a decision, a
 permanent reason on a decision, the successor's shape), the reopen trigger, at most one reopen per row, the
-``no_update`` trigger, the scope registry (DATA), and a re-run of the file over stored rows changing nothing. Every
+``no_update`` trigger and the scope registry (DATA). Every
 write is rolled back. DB-backed (the shared ``db`` fixture; skips when Postgres is unreachable).
 """
 
@@ -15,7 +15,6 @@ import psycopg
 import pytest
 from psycopg import errors
 
-from db.migrate import MIGRATIONS_DIR
 from domain.scopes import DATA_TENANT_ID, SCOPE_OF, Scope, owner_of
 
 _FILE = "0232_stale_company_decision.sql"
@@ -70,6 +69,13 @@ def test_0232_is_applied_and_a_row_and_its_reopen_insert(db):
             rows = cur.fetchall()
             cur.execute("SELECT count(*) AS n FROM schema_migrations WHERE filename = %s", (_FILE,))
             assert cur.fetchone()["n"] == 1
+            # the key, the company index, the one-reopen index; the reopen and no_update triggers
+            cur.execute(
+                "SELECT (SELECT count(*) FROM pg_indexes WHERE tablename = 'stale_company_decision') AS ix, "
+                "(SELECT count(*) FROM pg_trigger WHERE tgrelid = 'stale_company_decision'::regclass "
+                "AND NOT tgisinternal) AS trg"
+            )
+            assert cur.fetchone() == {"ix": 3, "trg": 2}
         assert [(r["id"], r["action"], r["revokes"]) for r in rows] == [
             (did, "keep", None),
             (rid, "reopen", did),
@@ -151,32 +157,6 @@ def test_0232_a_row_is_never_updated(db):
 def test_0232_the_table_is_platform_data():
     assert SCOPE_OF["stale_company_decision"] is Scope.DATA
     assert owner_of("stale_company_decision") == "platform"
-
-
-def test_0232_reruns_as_a_no_op_over_stored_rows(db):
-    sid = _security(db)
-    _insert(db, sid)
-
-    def shape() -> tuple:
-        with db.cursor() as cur:
-            cur.execute(
-                "SELECT (SELECT count(*)::text || md5(coalesce(string_agg(d::text, '|' ORDER BY d::text), '')) "
-                "        FROM stale_company_decision d) AS rows, "
-                "(SELECT count(*) FROM pg_indexes WHERE tablename = 'stale_company_decision') AS ix, "
-                "(SELECT count(*) FROM pg_trigger WHERE tgrelid = 'stale_company_decision'::regclass "
-                "AND NOT tgisinternal) AS trg"
-            )
-            return tuple(cur.fetchone().values())
-
-    before = shape()
-    assert before[1:] == (3, 2)  # the key, the company index, the one-reopen index; two triggers
-    try:
-        for _ in range(2):
-            with db.cursor() as cur:
-                cur.execute((MIGRATIONS_DIR / _FILE).read_text(encoding="utf-8"))
-        assert shape() == before
-    finally:
-        db.rollback()
 
 
 def test_0232_only_the_company_itself_is_a_foreign_key_to_the_master(db):

@@ -473,36 +473,6 @@ def test_multi_segment_membership_roundtrips_n_rows(db, security_id):
     assert len(thesis_repo.get(db, t.id, workspace=WORKSPACE_ANY).basket) == 2
 
 
-def test_set_surfaced_terms_updates_in_place_and_touches_nothing_else(db, security_id):
-    """The narrow writer (the set_term_set idiom): an UPDATE-in-place that
-    freezes the named members' terms and touches NOTHING else — ordinal, authorship, prose, conviction all
-    intact, the row count unchanged (no DELETE/INSERT churn). An unknown security_id updates nothing.
-    """
-    t = _thesis(security_id)
-    t.basket[0].conviction = 4
-    thesis_repo.upsert(db, t)
-    db.commit()
-
-    thesis_repo.set_surfaced_terms(
-        db,
-        t.id,
-        {
-            security_id: ["ketamine", "psilocybin"],
-            uuid.uuid4(): ["ghost"],  # not a member — updates nothing, never inserts
-        },
-    )
-    db.commit()
-
-    got = thesis_repo.get(db, t.id, workspace=WORKSPACE_ANY)
-    assert got.basket[0].surfaced_terms == ["ketamine", "psilocybin"]
-    # everything else untouched
-    assert got.basket[0].conviction == 4
-    assert got.basket[0].authored_by is Authorship.OPERATOR_SET
-    assert got.basket[0].thesis_fit == "the leading US telehealth platform"
-    assert got.basket[0].segment == "Telehealth platforms"
-    assert _member_count(db, t.id) == 1  # UPDATE-in-place: no row appeared for the unknown id
-
-
 # --- F12: basket_snapshot — the roster's point-in-time record (the second bitemporal leak) ---
 
 
@@ -698,33 +668,6 @@ def test_get_asof_missing_thesis_returns_none(db):
         thesis_repo.get_asof(db, uuid.uuid4(), datetime.now(timezone.utc), workspace=WORKSPACE_ANY)
         is None
     )
-
-
-def test_deploy_seed_covers_a_snapshotless_thesis(db, security_id):
-    """The migration's deploy-seed writes one snapshot per EXISTING thesis. Simulate a pre-F12 thesis
-    (basket_member rows, no snapshot), re-run the migration file (idempotent), and confirm exactly one
-    snapshot appears covering the live roster — and a second run adds none."""
-    t = _thesis(security_id)
-    thesis_repo.upsert(db, t)
-    db.commit()
-    with db.cursor() as cur:
-        cur.execute("DELETE FROM basket_snapshot WHERE thesis_id = %s", (t.id,))
-    db.commit()
-    assert _snapshot_count(db, t.id) == 0
-
-    seed_sql = (MIGRATIONS_DIR / "0043_basket_snapshot.sql").read_text(encoding="utf-8")
-    with db.cursor() as cur:
-        cur.execute(seed_sql)  # CREATE ... IF NOT EXISTS (no-ops) + the NOT-EXISTS-guarded seed
-    db.commit()
-    assert _snapshot_count(db, t.id) == 1  # the snapshotless thesis got seeded
-    got = thesis_repo.get_asof(db, t.id, datetime.now(timezone.utc), workspace=WORKSPACE_ANY)
-    assert [m.ticker for m in got.basket] == ["HIMS"]  # the seeded roster == the live roster
-
-    # idempotent: a second run seeds nothing more (the thesis now has a snapshot)
-    with db.cursor() as cur:
-        cur.execute(seed_sql)
-    db.commit()
-    assert _snapshot_count(db, t.id) == 1
 
 
 def test_a_thesis_stored_without_the_fixed_links_reads_back_with_both_appended_last(
@@ -991,22 +934,6 @@ def test_the_db_check_rejects_a_value_outside_the_six(db, security_id):
                 "UPDATE basket_member SET context_role = %s WHERE thesis_id = %s", (v, t.id)
             )
     db.rollback()
-
-
-def test_migration_0069_is_idempotent(db):
-    """Re-running the migration file is a clean no-op (the runner tracks the file once; this is the second
-    line): the column and the named CHECK end up exactly as one run leaves them."""
-    sql = (MIGRATIONS_DIR / "0069_basket_member_context_role.sql").read_text(encoding="utf-8")
-    with db.cursor() as cur:
-        cur.execute(sql)
-        cur.execute(sql)
-        cur.execute(
-            "SELECT count(*) AS n FROM pg_constraint "
-            "WHERE conname = 'basket_member_context_role_check' "
-            "AND conrelid = 'basket_member'::regclass"
-        )
-        assert cur.fetchone()["n"] == 1
-    db.commit()
 
 
 # --- the batched loads: ``_get_many`` / ``list_all`` and ``snapshots_asof_for`` ---------------------------

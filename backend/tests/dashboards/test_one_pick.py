@@ -18,7 +18,6 @@ Display only: neither table feeds a signal or the call.
 from __future__ import annotations
 
 import ast
-from collections.abc import Iterator
 from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 from uuid import UUID, uuid4
@@ -28,6 +27,7 @@ import pytest
 from db.bitemporal import append_fact
 from domain.config import DEFAULT_CONFIG
 from domain.scopes import DATA_TENANT_ID
+from tests.source_tree import product_files
 
 _BACKEND = Path(__file__).resolve().parents[2]
 _ACCESSORS = ("shares_outstanding_facts(", "cash_burn_facts(")
@@ -51,16 +51,10 @@ _DELEGATES = ("dashboards/market_cap.py",)
 _OTHER_ROWS = {("dashboards/market_cap.py", "cover_shares")}  # the filing cover's fundamentals rows
 
 
-def _product_sources() -> Iterator[Path]:
-    for d in sorted(_BACKEND.iterdir()):
-        if d.is_dir() and not d.name.startswith(".") and d.name not in ("tests", "__pycache__"):
-            yield from sorted(d.rglob("*.py"))
-
-
 def _readers() -> list[str]:
     return sorted(
         p.relative_to(_BACKEND).as_posix()
-        for p in _product_sources()
+        for p in product_files(".py")
         if any(a in p.read_text(encoding="utf-8") for a in _ACCESSORS)
     )
 

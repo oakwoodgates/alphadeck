@@ -1,6 +1,6 @@
 """V2 W8b: V1's call-annotation machinery is GONE (the table stays: its V1 rows are kept, unread).
 
-The cutover keeps V1's calls log and ``call_annotation`` (operator decision 2026-11-19, "keep the history"), but
+V1's calls log and ``call_annotation`` are kept (operator decision 2026-11-19, "keep the history"), but
 nothing on V2 reads, writes or sets aside by an annotation any more (the Scoreboard counts what the system said;
 operator decision K5). These tests pin the end state: the three CLIs and the repository cannot be imported, the Scoreboard
 and Track Record have no annotated reading (no ``include_annotated`` parameter, no ``annotated_policy`` /
@@ -11,13 +11,13 @@ machinery again.
 from __future__ import annotations
 
 import importlib.util
-import os
 from pathlib import Path
 
 import pytest
 
 from app.main import app
 from domain.settings import Settings
+from tests.source_tree import source_files
 
 BACKEND = Path(__file__).resolve().parents[2]
 
@@ -38,33 +38,16 @@ FORBIDDEN = (
     "exclude_" + "annotated",
 )
 
-# the table stays (its V1 rows kept, unread): its migrations, its scope entry and the cutover's
-# keep entry name it
+# the table stays (its V1 rows kept, unread): its migrations and its scope entry name it
 ALLOWED = (
     "db/migrations/",
     "domain/scopes.py",
-    "pipeline/v2_cutover.py",
-    "pipeline/v2_reset.py",  # W10a: the cutover keeps the table's rows (archived and counted, never deleted)
-    "pipeline/v2_verify.py",  # W10b: verify (read-only) proves none of its rows was lost
-    "tests/pipeline/test_v2_verify.py",
-    # tests of the kept pieces that list the table among the tables they cover
-    "tests/pipeline/test_v2_cutover_plan.py",
-    "tests/pipeline/test_v2_reset.py",
+    # a test that lists the table among the tables it covers
     "tests/db/test_0078_founding_workspace.py",
     "tests/app/test_v1_annotation_gone.py",
 )
 
-# build output, caches, the virtualenv and local data are not source
-SKIP_DIRS = {
-    ".venv",
-    "__pycache__",
-    "alphadeck_backend.egg-info",
-    ".ruff_cache",
-    ".pytest_cache",
-    ".mypy_cache",
-    "data",
-}
-TEXT_SUFFIXES = {
+TEXT_SUFFIXES = (
     ".py",
     ".sql",
     ".json",
@@ -76,7 +59,7 @@ TEXT_SUFFIXES = {
     ".cfg",
     ".ini",
     ".csv",
-}
+)
 
 
 @pytest.mark.parametrize("module", GONE_MODULES)
@@ -112,13 +95,10 @@ def test_the_setting_is_gone() -> None:
 
 def test_nothing_outside_the_allowed_files_names_the_old_machinery() -> None:
     hits: list[str] = []
-    for root, dirs, names in os.walk(BACKEND):
-        dirs[:] = [d for d in dirs if d not in SKIP_DIRS]
-        for name in names:
-            p = Path(root) / name
-            rel = p.relative_to(BACKEND).as_posix()
-            if p.suffix not in TEXT_SUFFIXES or any(rel.startswith(a) for a in ALLOWED):
-                continue
-            text = p.read_text(encoding="utf-8", errors="ignore")
-            hits += [f"{rel}: {w}" for w in FORBIDDEN if w in text]
+    for p in source_files(BACKEND, *TEXT_SUFFIXES):
+        rel = p.relative_to(BACKEND).as_posix()
+        if any(rel.startswith(a) for a in ALLOWED):
+            continue
+        text = p.read_text(encoding="utf-8", errors="ignore")
+        hits += [f"{rel}: {w}" for w in FORBIDDEN if w in text]
     assert not hits, "\n".join(hits)

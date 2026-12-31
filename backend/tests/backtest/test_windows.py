@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import threading
 from datetime import date, datetime, timezone
+from functools import partial
 
 import pytest
 
@@ -157,7 +158,7 @@ def test_concurrent_registrations_do_not_drop_each_others_rows(tmp_path):
     assert not (tmp_path / store.INDEX_LOCK_NAME).exists()
 
 
-def test_an_abandoned_lock_does_not_wedge_the_store(tmp_path):
+def test_an_abandoned_lock_does_not_wedge_the_store(tmp_path, monkeypatch):
     """A run that died holding the lock must not stop every future one. Breaking a stale lock is the right
     trade: the worst case is the lost-row race we already had with no lock at all."""
     lock = tmp_path / store.INDEX_LOCK_NAME
@@ -168,6 +169,8 @@ def test_an_abandoned_lock_does_not_wedge_the_store(tmp_path):
 
     old = time.time() - 3600
     os.utime(lock, (old, old))
+    # the same wait, then break, without sitting out the 30 s a real run waits
+    monkeypatch.setattr(store, "_index_lock", partial(store._index_lock, timeout_s=0.2))
     store.register_run(_summary("run-01"), tmp_path)  # would hang forever without the break
     assert [r.run_id for r in store.list_runs(tmp_path)] == ["run-01"]
 

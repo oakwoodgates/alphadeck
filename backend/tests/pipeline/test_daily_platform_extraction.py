@@ -39,6 +39,7 @@ from pipeline import cron_run_log, daily
 from platform_values import extraction as ex
 from repositories import calls_repo
 from repositories import platform_extraction_repo as attempts_repo
+from tests.db_reset import reset_tables
 from tests.pipeline.test_daily import _prime_pass, _Silent
 from tests.platform_values.test_extraction_run import (
     _card,
@@ -215,12 +216,16 @@ def test_the_recorded_calls_and_the_exit_status_are_those_of_the_pass_without_th
 
     def reset() -> None:
         db.rollback()
-        with db.cursor() as cur:
-            cur.execute(
-                "TRUNCATE calls, fact_shares_outstanding, fact_cash_burn, extraction_candidate, "
-                "platform_extraction_attempt CASCADE"
-            )
-        db.commit()
+        reset_tables(
+            db,
+            (
+                "calls",
+                "fact_shares_outstanding",
+                "fact_cash_burn",
+                "extraction_candidate",
+                "platform_extraction_attempt",
+            ),
+        )
         _seed_backfill(db, world)
         for p in world["runs"].glob("*.json"):
             p.unlink()

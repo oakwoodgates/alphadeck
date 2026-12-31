@@ -32,6 +32,7 @@ from app.session_cookie import SlidingSessionCookie
 from domain.scopes import FOUNDING_WORKSPACE_ID
 from domain.settings import get_settings
 from tests.auth_fixtures import sign_out
+from tests.db_reset import reset_users
 
 OPEN = {("GET", "/health"), ("POST", "/auth/login")}
 PASSWORD = "correct horse battery"
@@ -50,11 +51,7 @@ def anon(db, monkeypatch):
     """A client with NO signed-in override, over the test's connection, on https (so the Secure cookie flows)."""
     sign_out(app)
     app.dependency_overrides[get_conn] = lambda: db
-    with db.cursor() as cur:
-        cur.execute(
-            "TRUNCATE app_user CASCADE"
-        )  # the auth tables are not in the shared fixture's truncate
-    db.commit()
+    reset_users(db)  # the auth tables are not in the shared fixture's reset
     auth.reset_throttle()
     monkeypatch.delenv("ALPHADECK_SYSTEM_TOKEN", raising=False)
     monkeypatch.delenv("ALPHADECK_COOKIE_SECURE", raising=False)

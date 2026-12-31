@@ -32,6 +32,7 @@ from domain.scopes import DATA_TENANT_ID
 from domain.settings import get_settings
 from repositories import platform_value_repo
 from tests.auth_fixtures import sign_out
+from tests.db_reset import reset_users
 from tests.workspaces import new_workspace
 
 PASSWORD = "correct horse battery"
@@ -64,9 +65,8 @@ def _client(email: str) -> TestClient:
 def world(db, pinned_today, monkeypatch):
     sign_out(app)
     app.dependency_overrides[get_conn] = lambda: db
-    with db.cursor() as cur:
-        # the shared truncate of security_master cascades to every decision log; the auth tables are not in it
-        cur.execute("TRUNCATE app_user CASCADE")
+    # the shared reset of security_master reaches every decision log; the auth tables are not in it
+    reset_users(db)
     auth.reset_throttle()
     monkeypatch.delenv("ALPHADECK_SYSTEM_TOKEN", raising=False)
     monkeypatch.delenv("ALPHADECK_COOKIE_SECURE", raising=False)
