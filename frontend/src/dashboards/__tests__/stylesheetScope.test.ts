@@ -78,7 +78,8 @@ for (const f of cssFiles) {
   perSheet.set(f, new Set(sels.flatMap(classesOf)));
 }
 
-const codeText = codeFiles.map((f) => ({ f, text: readFileSync(f, "utf8") }));
+// the folder is worked out once per file: `relative` per class and file took most of this test's time
+const codeText = codeFiles.map((f) => ({ f, folder: folderOf(f), text: readFileSync(f, "utf8") }));
 const wordCache = new Map<string, Set<string>>();
 function wordsOf(f: string, text: string): Set<string> {
   let w = wordCache.get(f);
@@ -89,13 +90,19 @@ function wordsOf(f: string, text: string): Set<string> {
   return w;
 }
 
-/** Where else (other stylesheets, other code) the class is used, for page `page` whose sheet is `own`. */
+/** Where else (other stylesheets, other code) the class is used, for page `page` whose sheet is `own`. Remembered
+ *  per sheet and class: a page's root class sits in most of its selectors. */
+const clashCache = new Map<string, string[]>();
 function clashes(cls: string, own: string, page: string): string[] {
+  const key = `${own} ${cls}`;
+  const known = clashCache.get(key);
+  if (known) return known;
   const where: string[] = [];
+  clashCache.set(key, where);
   for (const [f, set] of perSheet) if (f !== own && set.has(cls)) where.push(rel(f));
   if (cls.includes("-")) {
-    for (const { f, text } of codeText) {
-      if (folderOf(f) === page) continue; // the page's own code
+    for (const { f, folder, text } of codeText) {
+      if (folder === page) continue; // the page's own code
       if (wordsOf(f, text).has(cls)) where.push(rel(f));
     }
   }

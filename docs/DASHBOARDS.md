@@ -233,7 +233,7 @@ registry finds it like the entry, so it leaves with the folder; the build keeps 
 shape, never its data: the repo is public and a drawing cannot carry a card name, it never goes stale, and the
 index makes no requests.
 
-`frontend/src/dashboards/__tests__/thumbnails.test.ts` enforces rules 1 to 7 (its constants hold the numbers):
+`frontend/src/dashboards/__tests__/thumbnails.test.tsx` enforces rules 1 to 7 (its constants hold the numbers):
 
 1. Every dashboard folder has one (`buildRegistry` refuses a folder without one).
 2. The root is the `ROOT_VIEWBOX` svg, background transparent.

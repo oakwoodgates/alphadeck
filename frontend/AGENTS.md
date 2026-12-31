@@ -25,3 +25,5 @@ Rules for the user-facing editor, separate from the invariants. Invariants prote
 ## Commands
 
 From `frontend/`: `npm ci` (first time), `npm run dev` (Vite on :5173, proxies `/api` to 127.0.0.1:8000), `npm test` (vitest), `npm run build` (typecheck, then bundle), `npm run gen:api`.
+
+A test's file name picks its environment: `*.test.ts` runs in Node with no DOM and fails if it touches one; a test that renders or needs `document` is `*.test.tsx`.

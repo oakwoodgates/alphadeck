@@ -1,7 +1,7 @@
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { render, screen, within } from "@testing-library/react";
-import userEvent from "@testing-library/user-event";
+import userEvent from "../../../test/userEvent";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import { ChartPanel } from "../LookupSections";
