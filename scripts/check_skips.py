@@ -2,7 +2,7 @@
 
 A site is a ``continue``, or an ``except`` handler some path leaves without raising. It passes when it is
 counted or carries a trailing ``# quiet: <reason>``; ``counts()`` defines counted. A log line is not a count.
-Not checked: comprehension filters, ``return`` outside a handler, ``contextlib.suppress``.
+Not checked: comprehension filters, ``return`` outside a handler, ``contextlib.suppress``, files git ignores.
 
 - default / ``--check``: fail when a file has more sites than ``scripts/skips_baseline.json`` allows (a file
   not in it is allowed none).
@@ -20,6 +20,7 @@ import ast
 import io
 import json
 import re
+import subprocess
 import sys
 import tokenize
 from collections import Counter
@@ -250,15 +251,39 @@ def findings(src: str) -> list[tuple[int, str, str]]:
     return sorted(_Module(src).found)
 
 
+def git_ignored(root: Path, rels: list[str]) -> set[str]:
+    """The paths among ``rels`` that git ignores.
+
+    A tracked file is never one, whatever pattern it matches. Empty outside a git repository or without git,
+    so every file is then read.
+    """
+    try:
+        run = subprocess.run(
+            ["git", "check-ignore", "-z", "--stdin"],
+            cwd=root,
+            input="".join(f"{rel}\0" for rel in rels).encode("utf-8"),
+            capture_output=True,
+        )
+    except OSError:
+        return set()
+    return set(run.stdout.decode("utf-8").split("\0")) - {""}
+
+
 def scan(root: Path) -> dict[str, list[tuple[int, str, str]]]:
     backend = root / "backend"
+    paths = {
+        path.relative_to(root).as_posix(): path
+        for path in sorted(backend.rglob("*.py"))
+        if not SKIP_DIRS.intersection(path.relative_to(backend).parts)
+    }
+    ignored = git_ignored(root, list(paths))
     out = {}
-    for path in sorted(backend.rglob("*.py")):
-        if SKIP_DIRS.intersection(path.relative_to(backend).parts):
-            continue
+    for rel, path in paths.items():
+        if rel in ignored:
+            continue  # quiet: a file git ignores is not the repo's source
         sites = findings(path.read_text(encoding="utf-8"))
         if sites:
-            out[path.relative_to(root).as_posix()] = sites
+            out[rel] = sites
     return out
 
 

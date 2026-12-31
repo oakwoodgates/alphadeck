@@ -219,6 +219,8 @@ def test_stale_generated_files_stay_until_explicit_prune(sa, tmp_path, capsys):
     assert sa.main(["--root", str(root), "--write"]) == 1
     err = capsys.readouterr().err
     assert "WARN: stale file left in place: .agents/agents/scout.md" in err
+    assert ".agents/skills/<name>/" in err
+    assert ".agents/roles/<name>.md" in err
     assert (root / ".agents" / "agents" / "scout.md").exists()
     assert (root / ".claude" / "agents" / "scout.md").exists()
     assert stale_index.exists()
@@ -274,3 +276,33 @@ def test_bad_role_front_matter_fails(sa, tmp_path, capsys, front, problem):
 
 def test_the_repo_adapters_are_current(sa):
     assert sa.main(["--check"]) == 0
+
+
+def test_check_offers_both_ways_out_of_a_stale_file(sa, tmp_path, capsys):
+    root = _tree(tmp_path)
+    assert sa.main(["--write", "--root", str(root)]) == 0
+    (root / sa.CLAUDE_SKILLS_DIR / "alpha" / "extra.md").write_text("mine\n", encoding="utf-8")
+    capsys.readouterr()
+
+    assert sa.main(["--check", "--root", str(root)]) == 1
+    fail = capsys.readouterr().err.splitlines()[-1]
+    assert ".agents/skills/<name>/" in fail
+    assert ".agents/roles/<name>.md" in fail
+    assert "--write --prune" in fail
+
+
+def test_write_names_each_file_it_creates_or_rewrites(sa, tmp_path, capsys):
+    root = _tree(tmp_path)
+    mirror = (sa.CLAUDE_SKILLS_DIR / "alpha" / "SKILL.md").as_posix()
+
+    assert sa.main(["--write", "--root", str(root)]) == 0
+    assert f"CREATED: {mirror}" in capsys.readouterr().out.splitlines()
+
+    assert sa.main(["--write", "--root", str(root)]) == 0
+    out = capsys.readouterr().out
+    assert "CREATED:" not in out and "UPDATED:" not in out
+
+    (root / mirror).write_text("edited by hand\n", encoding="utf-8")
+    assert sa.main(["--write", "--root", str(root)]) == 0
+    lines = capsys.readouterr().out.splitlines()
+    assert [line for line in lines if not line.startswith("OK:")] == [f"UPDATED: {mirror}"]

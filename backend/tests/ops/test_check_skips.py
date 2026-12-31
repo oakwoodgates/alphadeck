@@ -1,12 +1,14 @@
 """``scripts/check_skips.py``: what it flags, what it accepts, and a baseline that only shrinks.
 
-Run in-process on source strings and throwaway trees. No subprocess, no database, no network.
+Run in-process on source strings, throwaway trees and this checkout. No database, no network. Scanning a tree
+starts git, whether or not the tree is a repository.
 """
 
 from __future__ import annotations
 
 import importlib.util
 import json
+import subprocess
 import sys
 from pathlib import Path
 from textwrap import dedent, indent
@@ -206,3 +208,20 @@ def test_tests_and_migrations_are_out_of_scope(cs, tmp_path):
 
 def test_the_repo_is_within_its_baseline(cs):
     assert cs.main(["--check"]) == 0
+
+
+def test_a_file_git_ignores_is_not_read(tmp_path, cs):
+    bad = "for a in b:\n    continue\n"
+    for rel in ("backend/build/copy.py", "backend/build/tracked.py", "backend/new.py"):
+        (tmp_path / rel).parent.mkdir(parents=True, exist_ok=True)
+        (tmp_path / rel).write_text(bad, encoding="utf-8")
+    (tmp_path / ".gitignore").write_text("build/\n", encoding="utf-8")
+    assert sorted(cs.scan(tmp_path)) == [
+        "backend/build/copy.py",
+        "backend/build/tracked.py",
+        "backend/new.py",
+    ]
+
+    for args in (["init", "-q"], ["add", "-f", "backend/build/tracked.py"]):
+        subprocess.run(["git", *args], cwd=tmp_path, check=True)
+    assert sorted(cs.scan(tmp_path)) == ["backend/build/tracked.py", "backend/new.py"]

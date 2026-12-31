@@ -12,7 +12,8 @@ and canonical roles live in ``.agents/roles/<name>.md`` with harness-neutral fro
   links rewritten to ``../../agents/``).
 
 ``python scripts/sync_agents.py --check``          exit 1 when any source is invalid or any generated file drifts
-``python scripts/sync_agents.py --write``          regenerate every adapter and index (warns on stale files)
+``python scripts/sync_agents.py --write``          regenerate every adapter and index, printing each file it
+                                                   creates or rewrites (warns on stale files)
 ``python scripts/sync_agents.py --write --prune``  regenerate and delete stale generated files, printing each path
 """
 
@@ -407,16 +408,19 @@ def main(argv: list[str] | None = None) -> int:
             target = root / rel
             if _matches(target, content):
                 continue
+            verb = "UPDATED" if target.is_file() else "CREATED"
             target.parent.mkdir(parents=True, exist_ok=True)
             if isinstance(content, bytes):
                 target.write_bytes(content)
             else:
                 target.write_text(content, encoding="utf-8", newline="\n")
+            print(f"{verb}: {rel.as_posix()}")
         if stale and not args.prune:
             for rel in stale:
                 print(
                     f"WARN: stale file left in place: {rel.as_posix()} "
-                    "(move it to .agents/ or pass --write --prune to remove)",
+                    "(move a skill's file to .agents/skills/<name>/ or a role to .agents/roles/<name>.md, "
+                    "or pass --write --prune to remove)",
                     file=sys.stderr,
                 )
             print(
@@ -454,13 +458,15 @@ def main(argv: list[str] | None = None) -> int:
             )
             print("\n".join(diff))
     if drifted:
-        hint = (
-            "python scripts/sync_agents.py --write --prune"
-            if stale
-            else "python scripts/sync_agents.py --write"
-        )
+        command = "python scripts/sync_agents.py --write"
+        hint = f"Run: {command}"
+        if stale:
+            hint = (
+                "Move each STALE file to its source (a skill's file to .agents/skills/<name>/, a role to "
+                f".agents/roles/<name>.md) and run {command}, or delete it: {command} --prune"
+            )
         print(
-            f"FAIL: generated agent adapters or index are out of date. Run: {hint}",
+            f"FAIL: generated agent adapters or index are out of date. {hint}",
             file=sys.stderr,
         )
         return 1
