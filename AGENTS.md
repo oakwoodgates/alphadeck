@@ -97,7 +97,7 @@ Stdlib venv and pip, no `uv`. From `backend/`, run every tool through this check
 ```bash
 bash scripts/ensure-venv.sh                      # once per checkout (PowerShell: .\scripts\ensure-venv.ps1)
 python -m pytest tests/<area> -n 6 -m "not slow"  # scoped; the full suite and when to run it: backend/AGENTS.md
-python -m pytest -n 6                             # the full suite
+python -m pytest -n 6 --dist worksteal            # the full suite
 python -m ruff check . ; python -m black --check .
 python -m app.openapi_export                      # then, from frontend/: npm run gen:api
 python -m agent_tools.skill_sync --check          # after touching the alphadeck-agent skill or the MCP prompts
