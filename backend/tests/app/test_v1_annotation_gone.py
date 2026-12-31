@@ -1,6 +1,6 @@
 """V2 W8b: V1's call-annotation machinery is GONE (the table stays: its V1 rows are kept, unread).
 
-The cutover keeps V1's calls log and ``call_annotation`` (operator decision 2026-11-19, "keep the history"), but
+V1's calls log and ``call_annotation`` are kept (operator decision 2026-11-19, "keep the history"), but
 nothing on V2 reads, writes or sets aside by an annotation any more (the Scoreboard counts what the system said;
 operator decision K5). These tests pin the end state: the three CLIs and the repository cannot be imported, the Scoreboard
 and Track Record have no annotated reading (no ``include_annotated`` parameter, no ``annotated_policy`` /
@@ -38,18 +38,11 @@ FORBIDDEN = (
     "exclude_" + "annotated",
 )
 
-# the table stays (its V1 rows kept, unread): its migrations, its scope entry and the cutover's
-# keep entry name it
+# the table stays (its V1 rows kept, unread): its migrations and its scope entry name it
 ALLOWED = (
     "db/migrations/",
     "domain/scopes.py",
-    "pipeline/v2_cutover.py",
-    "pipeline/v2_reset.py",  # W10a: the cutover keeps the table's rows (archived and counted, never deleted)
-    "pipeline/v2_verify.py",  # W10b: verify (read-only) proves none of its rows was lost
-    "tests/pipeline/test_v2_verify.py",
-    # tests of the kept pieces that list the table among the tables they cover
-    "tests/pipeline/test_v2_cutover_plan.py",
-    "tests/pipeline/test_v2_reset.py",
+    # a test that lists the table among the tables it covers
     "tests/db/test_0078_founding_workspace.py",
     "tests/app/test_v1_annotation_gone.py",
 )

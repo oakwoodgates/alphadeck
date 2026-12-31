@@ -3,7 +3,7 @@
 Who set a platform value is one of: ``auto`` (the machine applied a clean filing value), ``operator`` (a V1 row
 carried over), a steward's email, or NULL (a legacy row). Any other text is refused on every NEW row. The check is
 added NOT VALID, so the rows already stored are not judged: a database holding V1 rows (``auto`` / ``operator``,
-or anything a shell once typed) migrates cleanly, and W10 validates the constraint after the cutover dry run.
+or anything a shell once typed) migrates cleanly.
 
 DB-backed (the shared ``db`` fixture; skips when Postgres is unreachable). Every write is rolled back.
 """

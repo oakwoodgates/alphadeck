@@ -74,7 +74,7 @@
  "backend/app/schemas_api.py": {
   "date": 10,
   "measured": 1,
-  "plan-id": 137,
+  "plan-id": 136,
   "pr-ref": 6
  },
  "backend/backtest/manifest.py": {
@@ -224,15 +224,6 @@
  },
  "backend/pipeline/split_repair.py": {
   "plan-id": 2
- },
- "backend/pipeline/v2_cutover.py": {
-  "plan-id": 24
- },
- "backend/pipeline/v2_reset.py": {
-  "plan-id": 15
- },
- "backend/pipeline/v2_verify.py": {
-  "plan-id": 13
  },
  "backend/repositories/calls_repo.py": {
   "plan-id": 1
@@ -567,7 +558,7 @@
   "pr-ref": 2
  },
  "backend/tests/app/test_v1_annotation_gone.py": {
-  "plan-id": 4
+  "plan-id": 2
  },
  "backend/tests/app/test_value_flag_api.py": {
   "plan-id": 1
@@ -828,7 +819,7 @@
   "plan-id": 12
  },
  "backend/tests/db/test_ratified_by_vocabulary.py": {
-  "plan-id": 2
+  "plan-id": 1
  },
  "backend/tests/db/test_scopes.py": {
   "plan-id": 10,
@@ -1148,7 +1139,7 @@
   "plan-id": 1
  },
  "backend/tests/ingest/test_platform_value_writers.py": {
-  "plan-id": 5
+  "plan-id": 3
  },
  "backend/tests/ingest/test_platform_write_tenant.py": {
   "plan-id": 1
@@ -1561,20 +1552,6 @@
   "plan-id": 4,
   "pr-ref": 1
  },
- "backend/tests/pipeline/test_v2_cutover_plan.py": {
-  "plan-id": 14,
-  "pr-ref": 4
- },
- "backend/tests/pipeline/test_v2_move.py": {
-  "plan-id": 3,
-  "pr-ref": 2
- },
- "backend/tests/pipeline/test_v2_reset.py": {
-  "plan-id": 7
- },
- "backend/tests/pipeline/test_v2_verify.py": {
-  "plan-id": 5
- },
  "backend/tests/pipeline/test_vendor_share_filing_search.py": {
   "plan-id": 2
  },
@@ -1958,7 +1935,7 @@
  },
  "frontend/src/admin/Admin.tsx": {
   "date": 5,
-  "plan-id": 41,
+  "plan-id": 40,
   "pr-ref": 1
  },
  "frontend/src/admin/AuditRun.tsx": {

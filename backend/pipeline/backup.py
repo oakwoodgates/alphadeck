@@ -37,7 +37,7 @@ _TS = "%Y%m%dT%H%M%S"
 _log = logging.getLogger("alphadeck.backup")
 
 # The line plain-text ``pg_dump`` writes at the very end of a COMPLETE dump (pg_backup_archiver.c; newer releases
-# follow it with an unrestrict line, still inside the tail read here). ``pipeline.v2_reset`` re-exports both.
+# follow it with an unrestrict line, still inside the tail read here).
 DUMP_COMPLETE_MARKER = "-- PostgreSQL database dump complete"
 TAIL_BYTES = 4096
 # a dump smaller than this fraction of the median of the complete dumps before it is not complete.
@@ -173,20 +173,14 @@ def _redact(text: str, secrets: list[str]) -> str:
     return _DSN_PASSWORD.sub(r"\1***", text)
 
 
-def _pg_dump_argv(url: str, dest: Path, *, tables: Sequence[str] | None = None) -> list[str]:
+def _pg_dump_argv(url: str, dest: Path) -> list[str]:
     """The ``pg_dump`` command line (PURE). ``url`` must already be the password-free string
-    ``_dump_target`` returns. ``tables`` adds one ``--table`` per name, so only those tables are
-    dumped; ``None`` dumps the whole database.
+    ``_dump_target`` returns. It dumps the whole database.
     """
-    argv = ["pg_dump", "--no-owner", "--dbname", url, "--file", str(dest)]
-    for t in tables or ():
-        argv += ["--table", t]
-    return argv
+    return ["pg_dump", "--no-owner", "--dbname", url, "--file", str(dest)]
 
 
-def _pg_dump(
-    url: str, dest: Path, *, timeout_s: float, tables: Sequence[str] | None = None
-) -> None:
+def _pg_dump(url: str, dest: Path, *, timeout_s: float) -> None:
     """Run a read-only ``pg_dump`` (``--no-owner``, plain SQL); the only seam that shells it.
 
     A missing binary, a non-zero exit or ``timeout_s`` raises ``RuntimeError``. The password goes in
@@ -198,7 +192,7 @@ def _pg_dump(
     env = {**os.environ, "PGPASSWORD": password} if password else None
     try:
         subprocess.run(
-            _pg_dump_argv(safe_url, dest, tables=tables),
+            _pg_dump_argv(safe_url, dest),
             check=True,
             capture_output=True,
             text=True,
@@ -224,13 +218,12 @@ def run_backup(
     keep: int | None = None,
     now: datetime | None = None,
     dump_runner: Callable[..., None] | None = None,
-    tables: Sequence[str] | None = None,
 ) -> BackupResult:
     """Create one snapshot: dump to a staged ``.tmp``, rename it, publish it, then prune.
 
     Prune runs only after the publish succeeds. ``dump_runner`` defaults to ``_pg_dump`` resolved at
     call time, so a monkeypatch takes effect. A raising runner deletes only this run's ``.tmp`` and
-    re-raises; nothing is published or pruned. ``tables`` dumps only those tables.
+    re-raises; nothing is published or pruned.
     """
     now = now or datetime.now(timezone.utc)  # ONE timestamp: names the file AND is created_at
     settings = get_settings()
@@ -246,8 +239,7 @@ def run_backup(
     tmp = stage / f"{name}.tmp"
 
     try:
-        extra = {"tables": list(tables)} if tables else {}
-        runner(database_url or _database_url(), tmp, timeout_s=settings.backup_timeout_s, **extra)
+        runner(database_url or _database_url(), tmp, timeout_s=settings.backup_timeout_s)
     except BaseException:
         # a failed dump (timeout, pg_dump error) leaves a half-written file that prune never touches (it lists
         # only finished ``*.sql``): remove THIS run's ``.tmp`` and nothing else (a concurrent backup may be

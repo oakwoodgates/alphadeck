@@ -69,7 +69,7 @@ window.FLOWCHART_STAMPS = {
   },
   "nightly-pass": {
     "state": "verified",
-    "date": "2026-12-29",
+    "date": "2026-12-31",
     "count": 59,
     "changed": []
   },

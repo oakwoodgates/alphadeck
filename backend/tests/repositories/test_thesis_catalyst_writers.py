@@ -48,9 +48,6 @@ _GENERIC_WRITERS: dict[str, str] = {
     # ``append_fact`` (the definition): the table name appears only in the as-of whitelist ``_FACT_IDENTITY``;
     # rule (2) forbids every call of it on this table
     "db/bitemporal.py": "the generic append_fact (the definition)",
-    # (``pipeline/v2_reset.py`` is no longer listed: since the cutover keeps V1's history (operator decision
-    # 2026-11-19) it deletes no table wholesale, so it builds no write against a computed table. It still names
-    # this table in ``_CHILD_TABLES``, which it only COUNTS for the recall baseline.)
 }
 
 
