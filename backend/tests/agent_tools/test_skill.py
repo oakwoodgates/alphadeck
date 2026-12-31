@@ -1,4 +1,4 @@
-"""The Claude Code skill (``.claude/skills/alphadeck-agent/SKILL.md``) carries the READ recipes verbatim (the seven the
+"""The ``alphadeck-agent`` skill (``.agents/skills/alphadeck-agent/SKILL.md``) carries the READ recipes verbatim (the seven the
 plain user holds; a steward's are served by ``get_recipe`` only, so no block names one): the sync check runs in-process
 (the same check ``python -m agent_tools.skill_sync --check`` runs), the size and frontmatter bars hold, and the tracked
 skill names no live card, company or ticker.

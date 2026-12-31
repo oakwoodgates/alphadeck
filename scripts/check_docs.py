@@ -7,8 +7,9 @@ repo root instead of asking git: it skips ``.git``, every path the ``.gitignore`
 see the same files.
 
 Scope (the Markdown checks): ``README.md``, ``AGENTS.md`` and every nested ``AGENTS.md``, ``docs/**/*.md``,
-``.claude/skills/**/SKILL.md``, ``.claude/agents/*.md`` and ``backend/securities/business_type/README.md``.
-Prompt templates and test-fixture READMEs are out of scope, and generated recipe blocks (between
+``.agents/skills/**/SKILL.md``, ``.agents/roles/*.md`` and ``backend/securities/business_type/README.md``.
+Prompt templates, test-fixture READMEs and generated harness adapters (``.agents/agents/``, ``.claude/skills/``,
+``.claude/agents/``) are out of scope, and generated recipe blocks (between
 ``<!-- recipe:NAME -->`` and ``<!-- /recipe -->``) are skipped.
 
 Checks and severities:
@@ -463,9 +464,9 @@ def in_scope_markdown(rel: str) -> bool:
         return True
     if rel.startswith("docs/"):
         return True
-    if rel.startswith(".claude/skills/") and rel.endswith("/SKILL.md"):
+    if rel.startswith(".agents/skills/") and rel.endswith("/SKILL.md"):
         return True
-    if re.fullmatch(r"\.claude/agents/[^/]+\.md", rel):
+    if re.fullmatch(r"\.agents/roles/[^/]+\.md", rel):
         return True
     return rel == "backend/securities/business_type/README.md"
 
@@ -924,8 +925,8 @@ def check_banned(rel: str, lines: list[MdLine]) -> list[Finding]:
 
 
 def check_front_matter(rel: str, text: str) -> list[Finding]:
-    """Findings for a skill or agent file."""
-    if rel.startswith(".claude/agents/"):
+    """Findings for a skill or role file."""
+    if rel.startswith(".agents/roles/"):
         owner, what = posixpath.splitext(posixpath.basename(rel))[0], "file name"
     else:
         owner, what = posixpath.basename(posixpath.dirname(rel)), "folder"
@@ -1026,7 +1027,7 @@ def run_checks(root: Path, skip: frozenset[str] = frozenset()) -> list[Finding]:
         findings.extend(check_links(repo, rel, lines))
         findings.extend(check_doc_pointers(repo, rel, lines))
         findings.extend(check_banned(rel, lines))
-        if rel.startswith((".claude/skills/", ".claude/agents/")):
+        if rel.startswith((".agents/skills/", ".agents/roles/")):
             findings.extend(check_front_matter(rel, text))
     findings.extend(check_parity(repo))
     findings.extend(check_stubs(repo))

@@ -178,11 +178,13 @@ most 8 string values; a missing required argument, one the recipe does not take 
 is `invalid_arguments` with the rule's sentence. A new prompt joins the index with no edit to the tool. A recipe is
 read from the package's files: the tool makes no API request and is undated (`asof` is a recipe argument).
 
-**The Claude Code skill.** The skill `.claude/skills/alphadeck-agent/SKILL.md` is the generated Claude Code copy of
+**The `alphadeck-agent` skill.** The skill `.agents/skills/alphadeck-agent/SKILL.md` (mirrored to `.claude/skills/`
+by `scripts/sync_agents.py`) holds the generated copy of
 the READ recipes: each block between `<!-- recipe:<name> -->` markers is the prompt file verbatim. A steward's
 recipes are in no copy, because a file cannot hold a scope: they come from `get_recipe`, which the server gates (the
 skill's setup names them).
-Edit the prompt file, never the block, then run `python -m agent_tools.skill_sync --write` (from `backend/`);
+Edit the prompt file, never the block, then run `python -m agent_tools.skill_sync --write` (from `backend/`) and
+`python scripts/sync_agents.py --write` (from the repo root);
 `--check` exits 1 with a diff when a block differs, a read prompt has no block, a block names a steward prompt or
 a block names no prompt, and `tests/agent_tools/test_skill.py` runs the same check plus the skill's size and
 frontmatter bars. The server's `INSTRUCTIONS` name the prompts and `get_recipe`, never a harness.
@@ -247,8 +249,8 @@ The SDK (`mcp`) is a base dependency (the API image mounts the hosted server); t
 ### Claude Code
 
 `claude mcp add --transport http <name> <url> --header "Authorization: Bearer <token>"` adds the hosted URL.
-`.claude/agents/builder.md` denies builder agents the name `alphadeck-prod`, so a hosted entry for prod takes that
-name; an entry with another name is not covered by the deny.
+`.agents/roles/builder.md` sets `mcp: none` (compiled into `.claude/agents/builder.md` as a deny on
+`alphadeck-prod`), so a hosted entry for prod takes that name; an entry with another name is not covered by the deny.
 
 ### OpenAI Codex CLI and Gemini CLI
 
@@ -347,7 +349,7 @@ decided carries `needs_attention` when newer evidence goes against it ([ADMIN](A
 | The 19 `read` tools (`get_recipe` included) and 7 prompts | anyone signed in (session, token or OAuth app), on their own workspace | the API gate; `server.SCOPES` |
 | The 6 steward tools, the 7 steward prompts and their recipes | the steward, or an app the steward granted `steward` | the registry (`SCOPES`, `prompt_held`), the OAuth role cap, `require_super_admin` |
 | Mint an MCP token (read-only) | the user (Settings > Agents) or the operator (CLI) | `/account/tokens`; `pipeline.users` |
-| Read prod from a builder agent | nobody | `.claude/agents/builder.md` |
+| Read prod from a builder agent | nobody | `.agents/roles/builder.md` (compiled to `.agents/agents/builder.md` and `.claude/agents/builder.md`) |
 
 ## Settings
 
@@ -381,4 +383,4 @@ steward, the 401 shapes, the RFC 9728 document, interleaved calls, no redirect).
 ## Related
 
 [CONNECTORS](CONNECTORS.md) (OAuth), [AUTH](AUTH.md) (tokens, the gate), [SECURITY](SECURITY.md) (TLS),
-[PLATFORM_VALUES](PLATFORM_VALUES.md) (shared values), `.claude/skills/alphadeck-agent/SKILL.md`.
+[PLATFORM_VALUES](PLATFORM_VALUES.md) (shared values), `.agents/skills/alphadeck-agent/SKILL.md`.

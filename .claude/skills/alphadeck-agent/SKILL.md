@@ -23,7 +23,7 @@ from the tool only.
 
 1. **Which server.** `alphadeck-prod` reads the operator's record (API :8000). `alphadeck-dev` reads the dev stack
    (:8001; builds and checks; its record ends at the last prod-to-dev refresh). The `builder` agent is denied prod
-   (`.claude/agents/builder.md`): never point a builder at :8000 or :5544.
+   (`.agents/roles/builder.md`): never point a builder at :8000 or :5544.
 2. **Load the tools first.** A harness may list only tool names at session start. Load all seventeen before the
    first read (dev: `alphadeck-dev` for `alphadeck-prod`). Claude Code only: one `ToolSearch` call, with this line:
 

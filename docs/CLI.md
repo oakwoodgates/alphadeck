@@ -85,13 +85,13 @@ doc. Run from `backend/` with the checkout's own venv (`bash scripts/ensure-venv
 | `backtest.pair` | pairs two passes' episodes: timing versus selection | developer | no | [BACKTEST](BACKTEST.md) |
 | `backtest.slice_nulls` | per-family null draws on a finished run | developer | an optional JSON file | [BACKTEST](BACKTEST.md) |
 
-The backtest skill runs the five `backtest.*` tools ([backtest](../.claude/skills/backtest/SKILL.md)).
+The backtest skill runs the five `backtest.*` tools ([backtest](../.agents/skills/backtest/SKILL.md)).
 
 ## Repair and backfill
 
 Operator only; an agent runs none without the operator's go. They share one contract (dry run by default, a repair
 lock, a `data_repair` journal, back up first) and the skill holds it with each tool's kind, journal and checks:
-[data-repair](../.claude/skills/data-repair/SKILL.md). "On apply" and "on execute" name the write option; the rest
+[data-repair](../.agents/skills/data-repair/SKILL.md). "On apply" and "on execute" name the write option; the rest
 differ as the skill says.
 
 | Module | Repairs | Writes |
@@ -129,12 +129,12 @@ differ as the skill says.
 
 | Module | Does | Run by | Writes | Owner |
 |---|---|---|---|---|
-| `app.openapi_export` | writes `backend/openapi.json` from the app | developer | that file | [contract-sync](../.claude/skills/contract-sync/SKILL.md) |
+| `app.openapi_export` | writes `backend/openapi.json` from the app | developer | that file | [contract-sync](../.agents/skills/contract-sync/SKILL.md) |
 | `agent_tools` | the read-only MCP server over stdio (the package's `__main__`) | the agent's MCP client | no | [AGENT_TOOLS](AGENT_TOOLS.md) |
 | `agent_tools.server` | the same server, started by module | the agent's MCP client | no | [AGENT_TOOLS](AGENT_TOOLS.md) |
 | `agent_tools.skill_sync` | checks or rewrites the `alphadeck-agent` skill's recipe blocks | developer | the skill file, on write | [AGENT_TOOLS](AGENT_TOOLS.md) |
 | `llm.qualify` | live-checks one model on one LLM seam with the seam's real prompt and tool (the research seam: the real tail-sweep, passing when text comes back), before its model dial moves; every run is a paid API call | operator or developer, with the provider's key | no (no database connection) | [DATA_FLOW](DATA_FLOW.md#the-model-api) |
-| `db.drop_test_dbs` | drops every idle per-worktree test database (`alphadeck_test_<8 hex>`, live worktrees' included); never another name | developer, opt-in | drops test databases | [test-verify](../.claude/skills/test-verify/SKILL.md) |
+| `db.drop_test_dbs` | drops every idle per-worktree test database (`alphadeck_test_<8 hex>`, live worktrees' included); never another name | developer, opt-in | drops test databases | [test-verify](../.agents/skills/test-verify/SKILL.md) |
 | `pipeline.v2_cutover` | the V2 cutover: `plan` and `verify` read only; `move-platform-facts` and `run` write on apply | operator | DB on apply | [OPERATIONS](OPERATIONS.md#migrations-and-restore) |
 
 ## Known limits
@@ -147,5 +147,5 @@ differ as the skill says.
 ## Related
 
 [OPERATIONS](OPERATIONS.md), [CRON_SIDECAR](CRON_SIDECAR.md), [FEED_LOOP](FEED_LOOP.md),
-[data-repair](../.claude/skills/data-repair/SKILL.md), [DOCS_STANDARD](DOCS_STANDARD.md) (rule 14: a doc lists a CLI
+[data-repair](../.agents/skills/data-repair/SKILL.md), [DOCS_STANDARD](DOCS_STANDARD.md) (rule 14: a doc lists a CLI
 once, in one line).

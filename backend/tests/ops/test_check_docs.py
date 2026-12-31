@@ -338,7 +338,7 @@ def test_unauthenticated_curl_to_app_routes_fails(cd, tmp_path):
         '  -H "Authorization: Bearer $TOKEN"\n'
         "```\n\nOr `curl -X POST http://localhost:8001/workbench/x`.\n"
     )
-    keys = _banned(cd, tmp_path, text, ".claude/skills/s/SKILL.md")
+    keys = _banned(cd, tmp_path, text, ".agents/skills/s/SKILL.md")
     assert _ids(keys) == ["curl-noauth", "curl-noauth"]
 
 
@@ -348,7 +348,7 @@ def test_recipe_blocks_are_excluded(cd, tmp_path):
         "<!-- recipe:morning-brief -->\nPR #123 is load-bearing.\n<!-- /recipe -->\n\n"
         "Hand-written: PR #456.\n"
     )
-    path = ".claude/skills/alphadeck-agent/SKILL.md"
+    path = ".agents/skills/alphadeck-agent/SKILL.md"
     assert _ids(_banned(cd, tmp_path, text, path)) == ["pr-ref"]
 
 
@@ -394,16 +394,16 @@ def test_board_without_its_doc_fails(cd, tmp_path):
 
 def test_skill_front_matter(cd, tmp_path):
     files = {
-        ".claude/skills/good/SKILL.md": "---\nname: good\ndescription: >-\n  Use when testing.\n---\n# G\n",
-        ".claude/skills/wrong/SKILL.md": "---\nname: other\ndescription: Use when testing.\n---\n# W\n",
-        ".claude/skills/bare/SKILL.md": "# No front matter\n",
-        ".claude/agents/builder.md": "---\nname: builder\ndescription: Builds.\n---\n# B\n",
+        ".agents/skills/good/SKILL.md": "---\nname: good\ndescription: >-\n  Use when testing.\n---\n# G\n",
+        ".agents/skills/wrong/SKILL.md": "---\nname: other\ndescription: Use when testing.\n---\n# W\n",
+        ".agents/skills/bare/SKILL.md": "# No front matter\n",
+        ".agents/roles/builder.md": "---\nname: builder\ndescription: Builds.\n---\n# B\n",
     }
     findings = _found(_run(cd, tmp_path, files), "frontmatter")
     got = sorted((f.file, f.key) for f in findings)
     assert got == [
-        (".claude/skills/bare/SKILL.md", "missing front matter"),
-        (".claude/skills/wrong/SKILL.md", "name 'other' is not the folder 'wrong'"),
+        (".agents/skills/bare/SKILL.md", "missing front matter"),
+        (".agents/skills/wrong/SKILL.md", "name 'other' is not the folder 'wrong'"),
     ]
     assert {f.key: f.severity for f in findings} == {
         "missing front matter": "fail",

@@ -5,6 +5,8 @@ model: sonnet
 disallowedTools: Agent, Edit, Write, NotebookEdit, mcp__alphadeck-prod__*, mcp__alphadeck-steward__*
 ---
 
+<!-- Generated from .agents/roles/janitor.md by scripts/sync_agents.py; do not edit by hand. -->
+
 You clean up after finished work in the Alpha Deck repo: worktrees, local branches and per-worktree test
 databases. You survey first and change nothing, then remove only what is safe by the tests below, and hand
 everything else back. You decide from what Git and the database server show, never from what a name suggests.
@@ -28,8 +30,8 @@ You run on the standard tier.
   `.claude/worktrees/`; a database whose name does not fit.
 - Never `--force`, never `git branch -D`, never `DROP DATABASE ... WITH (FORCE)`, never a branch on the remote,
   never `python -m db.drop_test_dbs` (the operator's), never the main checkout or the worktree you run in.
-- No edit to any file, no commit, no push, no stack command. (In Claude Code the front matter blocks the edit
-  tools and the prod servers; any other harness keeps to it by rule.)
+- No edit to any file, no commit, no push, no stack command. (In Claude Code and Antigravity the generated agent
+  front matter blocks the edit tools and the prod servers; any other harness keeps to it by rule.)
 - Start no other agent.
 
 ## Steps

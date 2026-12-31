@@ -66,7 +66,7 @@ not the measure (rule 8). A passage passes when the answer to all three question
 3. **Its own.** Does it leave to the code what the code already says: a value, a string, the steps of the body?
 
 A passage that fails one is rewritten or deleted. The checkers catch what a pattern can decide; a
-[reviewer](../.claude/agents/reviewer.md) reads the rest, on the prose a diff adds or changes (the
+[reviewer](../.agents/roles/reviewer.md) reads the rest, on the prose a diff adds or changes (the
 `invariant-review` skill, "Checks").
 
 ### How it goes wrong
@@ -207,14 +207,16 @@ A settings table never copies the default.
 `As-of behavior`, `Rules not visible in code` (a rule and its why, one line each) and `Known limits`. No
 status banner, sign-off line or timings. The Board's doc is `docs/BOARD.md`.
 
-**Skill:** front matter `name` equals the folder. Body headings: `Guardrails`, `Steps`, `Checks`,
-`Stop and ask when`, `Model` (one link to the owning doc).
+**Skill:** in `.agents/skills/<name>/SKILL.md`; front matter `name` equals the folder. Body headings:
+`Guardrails`, `Steps`, `Checks`, `Stop and ask when`, `Model` (one link to the owning doc).
 
-**Agent file:** one role, in `.claude/agents/`; front matter `name` equals the file name. A skill says how to do
-one job; a role says who does it: what the agent may touch, what it is handed and what it returns. Body headings:
-`Guardrails`, `Steps`, `Report`, `Stop and ask when`, `Model`. A skill names its role with a link, so the link
-check fails on a missing role. The body names the role's tier, and front matter `model` is this harness's model
-for that tier; the `oversee-build` skill says what each tier is for.
+**Role file:** one role, in `.agents/roles/`; front matter `name` equals the file name and declares
+`tier`, `capabilities` and `mcp`. A skill says how to do one job; a role says who does it: what the agent may
+touch, what it is handed and what it returns. Body headings: `Guardrails`, `Steps`, `Report`,
+`Stop and ask when`, `Model`. A skill names its role with a link, so the link check fails on a missing role.
+`python scripts/sync_agents.py --write` compiles each role and skill into `.agents/INDEX.md` and the
+harness-specific adapters (`.agents/agents/`, `.claude/agents/`, `.claude/skills/`); edit the canonical file
+under `.agents/skills/` or `.agents/roles/`, never a generated copy.
 
 **Archive record:** `What ran` (what, when, by whom), `Artifacts` (where they are), `Decisions`,
 `Follow-ups` (links to ROADMAP), `Full runbook` (a git ref such as `git show <commit>:docs/<NAME>.md`).
@@ -243,7 +245,8 @@ Standard library only: no database, no network. It reads the files git would tra
 cited heading or DASHBOARDS rule number matches; report only where noted below), `banned`,
 `parity` (dashboard `entry.ts` files and their docs), `frontmatter` and `archive`.
 
-`python scripts/skills_index.py --write` regenerates `.claude/skills/INDEX.md`, the list of skills and roles; CI
+`python scripts/sync_agents.py --write` regenerates `.agents/INDEX.md` and the harness adapters
+(`.agents/agents/`, `.claude/agents/`, `.claude/skills/`) from `.agents/skills/` and `.agents/roles/`; CI
 runs its `--check`.
 `python scripts/flowcharts.py --write` regenerates each `docs/flowcharts/<slug>.md` from the data block of its
 `.html`; CI runs its `--check`, which also fails when a chart names a backend module or symbol that does not exist

@@ -1,6 +1,6 @@
-"""Keep the Claude Code skill equal to the prompts: ``python -m agent_tools.skill_sync``.
+"""Keep the ``alphadeck-agent`` skill equal to the prompts: ``python -m agent_tools.skill_sync``.
 
-A Claude Code session cannot run an MCP prompt, so the ``alphadeck-agent`` skill carries each read
+A client that cannot run an MCP prompt uses the ``alphadeck-agent`` skill, which carries each read
 recipe verbatim from ``prompts/<name>.md`` between ``<!-- recipe:<name> -->`` and
 ``<!-- /recipe -->`` markers. A steward recipe never enters the skill; the server serves it through
 ``get_recipe``. ``--check`` exits 1 with a diff when a block is missing, stale or names a wrong
@@ -21,7 +21,7 @@ PROMPTS_DIR = Path(__file__).resolve().parent / "prompts"
 # the recipes the skill embeds: the read ones. The steward's are served by ``get_recipe`` only.
 SKILL_PROMPTS = tuple(p.name for p in PROMPTS if p.scope == "read")
 SKILL_PATH = (
-    Path(__file__).resolve().parents[2] / ".claude" / "skills" / "alphadeck-agent" / "SKILL.md"
+    Path(__file__).resolve().parents[2] / ".agents" / "skills" / "alphadeck-agent" / "SKILL.md"
 )
 _BLOCK = re.compile(
     r"(<!-- recipe:(?P<name>[\w-]+) -->\n)(?P<body>.*?)(\n<!-- /recipe -->)", re.DOTALL
