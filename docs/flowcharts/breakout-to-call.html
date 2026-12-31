@@ -12,12 +12,13 @@
 <script>
 window.FLOWCHART_DATA = {
   verified: {
-    date: "2026-12-30",
-    fingerprint: "5e103b4e563ff4a0",
+    date: "2026-12-31",
+    fingerprint: "0c8ac276524f9e80",
     files: {
-      "backend/calls/assembler.py": "0441e63c69da",
+      "backend/calls/assembler.py": "0dd535b35ec0",
       "backend/calls/confidence.py": "6e01537aeed2",
       "backend/calls/counter_case.py": "9ed7c5d2e304",
+      "backend/calls/flip_copy.py": "d9a230139cc3",
       "backend/calls/grading.py": "17a3577a5abb",
       "backend/db/public_clock.py": "22085a0e1daf",
       "backend/domain/call.py": "7b82a2a3bbed",
@@ -36,19 +37,19 @@ window.FLOWCHART_DATA = {
       "backend/signals/breakdown.py": "770ed0b119de",
       "backend/signals/breakout_52w.py": "6e5560b7c8e9",
       "backend/signals/catalyst_conviction.py": "94fe34d39979",
-      "backend/signals/common.py": "3791dab9f4ab",
+      "backend/signals/common.py": "8b502cf9943c",
       "backend/signals/corporate_catalyst.py": "a9aca158e510",
       "backend/signals/corporate_risk.py": "ff523c66ec36",
       "backend/signals/dilution_clock.py": "81dbc6755475",
       "backend/signals/insider_conviction.py": "23c8d6f73636",
       "backend/signals/insider_sell.py": "650d295aa53c",
-      "backend/signals/laggard.py": "f89d24e68e5b",
+      "backend/signals/laggard.py": "ac1bf81409e7",
       "backend/signals/revenue_acceleration.py": "f25300c5fd04",
       "backend/signals/share_creep.py": "ee823492d10f",
       "backend/signals/split_hold.py": "95f5e849306d",
       "backend/signals/theme_conviction.py": "bb7c16ee650d",
       "backend/signals/thesis_catalyst.py": "22b42ad4f643",
-      "backend/signals/volume_breakout.py": "432e3557ab6d",
+      "backend/signals/volume_breakout.py": "42d14c611960",
     }
   },
   meta: {
@@ -187,7 +188,8 @@ window.FLOWCHART_DATA = {
         "The leader set is any `technical_breakout` event, so a 52-week breakout leads too; the code comment and `docs/DETECTORS.md` say `volume_breakout`.",
         "The median is over every member with a readable 30-bar return, leaders included. A member with too few bars for the return or the SMA is not fired on. Only returns that end on one session are compared: the session most members' last prices are on (the newer on a tie); a member whose last price is for another day is left out of the median and cannot be named a laggard that night, and the nightly lists it on Admin's Skipped filings card.",
         "Score `min(0.45 + gap, 0.7)`. The window is 15 calendar days from the leader's breakout date, so once the leader's breakout is older than that no laggard is named, even while a 52-week breakout keeps the leader live.",
-        "A leader is never its own laggard. A laggard with no conviction of its own lands in the watch tier."
+        "A leader is never its own laggard. A laggard with no conviction of its own lands in the watch tier.",
+        "The confirmation carries the reason `no_breakout` (`flip_reason`). A member whose own breakout has left its window can be a laggard: only a breakout live tonight makes a member a leader."
       ],
       invariants: ["#3 Deterministic triggers", "#9 Recall is sacred"],
       code: ["backend/signals/laggard.py::detect", "backend/signals/laggard.py::align", "backend/signals/laggard.py::_score", "backend/signals/common.py::laggard_window", "backend/pipeline/laggard_sessions.py::laggard_left_out"]
@@ -208,10 +210,11 @@ window.FLOWCHART_DATA = {
       kicker: "KEY 2 FIRED · FLIP", title: "Momentum-Only or Weak-Close Breakout", sub: "technical_breakout · flip · 10-day window",
       summary: "The same event shape graded flip: still a confirmation that arms, but the member's entry grade becomes flip, so the call is a starter or flip-only with setup strength capped at 0.55 and a caveat in the counter-case that says why it is flip.",
       details: [
-        "The trigger carries its reason (`flip_reason`): `light_volume`, or `weak_close` when the volume was there. The card's confirmation detail, caveat and core-conviction expression are worded by it (`calls/flip_copy.py`)."
+        "The trigger carries its reason (`flip_reason`): `light_volume`, or `weak_close` when the volume was there. The card's confirmation detail, caveat and core-conviction expression are worded by it (`calls/flip_copy.py`).",
+        "The reason is wording only: no state, verdict, grade, setup strength or clock reads it. With more than one flip reason in scope the one nearest core speaks: a weak close, then light volume, then a laggard's `no_breakout`."
       ],
       invariants: ["#4 Timing, not thesis", "#7 Inverse loudness"],
-      code: ["backend/signals/volume_breakout.py::score", "backend/calls/assembler.py::assemble_call"]
+      code: ["backend/signals/volume_breakout.py::score", "backend/calls/assembler.py::assemble_call", "backend/calls/flip_copy.py::flip_copy"]
     },
 
     // STAGE 3
@@ -370,7 +373,7 @@ window.FLOWCHART_DATA = {
       kicker: "DECISION · CARD STATE (IN ORDER)", title: "Managing, Armed, Warming or Incubating?", sub: "_state(thesis, live_entry, asof, can_arm, risk_blocked)",
       summary: "Checked in order: an open position as of tonight -> Managing; some member actionable -> Armed; at least one live entry trigger anywhere -> Warming; else Incubating.",
       details: [
-        "Grades, `exit_by` and `arm_until` on the card are scoped to the headline member when Armed, else to every live trigger on the card, so a Warming card still shows a core conviction.",
+        "Grades, `exit_by` and `arm_until` on the card are scoped to the top-ranked actionable member (on a Managing card too), else to every live trigger on the card, so a Warming card still shows a core conviction. The flip wording reads the same scope.",
         "The key states (`key_conviction.turned`, `key_confirmation.turned`) are basket-wide."
       ],
       invariants: ["#4 Timing, not thesis", "#13 Pure assembler"],

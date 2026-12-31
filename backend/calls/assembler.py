@@ -197,8 +197,9 @@ def assemble_call(
     state = _state(thesis, live_entry, asof, can_arm, risk_blocked, cfg)
 
     # Graded confirmation (§3): a flip confirmation still arms, with capped confidence, a counter-case
-    # caveat and, on a core conviction, a cautious expression. ``flip_text`` words all three by the reason
-    # the triggers carry; None unless a confirmation is in scope and none is core.
+    # caveat and, on a core conviction, a cautious expression. ``flip_text`` words the key's detail, that
+    # caveat and that expression by the reason the triggers carry; None unless a confirmation is in scope
+    # and none is core.
     flip_text = (
         flip_copy(confirmation_events)
         if confirmation_events and confirmation_grade != Grade.CORE
