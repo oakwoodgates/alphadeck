@@ -5,6 +5,8 @@ description: >-
   and grade the result through the app's routes with a dev token. Prod needs the operator's go.
 ---
 
+<!-- Generated from .agents/skills/seed-thesis/SKILL.md by scripts/sync_agents.py; do not edit by hand. -->
+
 # Seed a thesis on dev
 
 ## Guardrails

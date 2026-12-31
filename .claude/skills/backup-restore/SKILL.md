@@ -6,6 +6,8 @@ description: >-
   never by re-ingesting.
 ---
 
+<!-- Generated from .agents/skills/backup-restore/SKILL.md by scripts/sync_agents.py; do not edit by hand. -->
+
 # Backup and restore
 
 ## Guardrails

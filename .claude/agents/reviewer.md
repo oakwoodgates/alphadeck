@@ -14,9 +14,9 @@ the folders the diff touches. You run on the strong tier.
 
 ## Guardrails
 
-- Never edit, commit or push. A finding is a proposal: say the fix, never apply it. (In Claude Code and Antigravity
-  the generated agent front matter blocks the edit tools and the prod servers; any other harness keeps to it by
-  rule.)
+- Never edit, commit or push. A finding is a proposal: say the fix, never apply it. (In Claude Code the generated
+  front matter blocks the edit tools and the prod servers; in Antigravity it omits the edit tools and grants no
+  MCP server; any other harness keeps to it by rule.)
 - Review the diff the brief names (`git diff <base>...<head>`, in the worktree it names), not a summary of it.
 - Follow the `invariant-review` skill: its report states, its run or read label and its stop list bind you.
 - No stack, no database connection outside pytest, no prod or steward MCP server. The live-seam check is not

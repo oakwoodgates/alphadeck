@@ -6,6 +6,8 @@ description: >-
   Read-only; every click is the steward's.
 ---
 
+<!-- Generated from .agents/skills/share-count-research/SKILL.md by scripts/sync_agents.py; do not edit by hand. -->
+
 # Share-count research
 
 Agents research flagged share counts; the steward clicks in Admin, Facts & flags.

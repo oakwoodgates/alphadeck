@@ -5,6 +5,8 @@ description: >-
   against the code: one `reader` sees only the docs, one only the code, then compare and fix the sources.
 ---
 
+<!-- Generated from .agents/skills/two-reader-check/SKILL.md by scripts/sync_agents.py; do not edit by hand. -->
+
 # Two-reader check
 
 Two agents read the same question from different sources. Where they agree, the answer is settled. Where

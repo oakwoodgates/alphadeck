@@ -5,6 +5,8 @@ description: >-
   Provisions this checkout's venv, runs the suite on the per-worktree test database and reports real counts.
 ---
 
+<!-- Generated from .agents/skills/test-verify/SKILL.md by scripts/sync_agents.py; do not edit by hand. -->
+
 # Test verify
 
 A "tests pass" claim is honest only when the database-backed tests ran. They skip without Postgres, and a large

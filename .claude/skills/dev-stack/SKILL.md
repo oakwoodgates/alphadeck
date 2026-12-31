@@ -6,6 +6,8 @@ description: >-
   from prod's dumps.
 ---
 
+<!-- Generated from .agents/skills/dev-stack/SKILL.md by scripts/sync_agents.py; do not edit by hand. -->
+
 # Dev stack
 
 Dev is a second Compose project beside prod with its own database and volumes. Its backend mounts `./backend`
