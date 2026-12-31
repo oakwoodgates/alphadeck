@@ -454,13 +454,12 @@ def main(argv: list[str] | None = None) -> int:
             )
             print("\n".join(diff))
     if drifted:
-        hint = (
-            "python scripts/sync_agents.py --write --prune"
-            if stale
-            else "python scripts/sync_agents.py --write"
-        )
+        command = "python scripts/sync_agents.py --write"
+        hint = f"Run: {command}"
+        if stale:
+            hint = f"Move each STALE file into .agents/ and run {command}, or delete it: {command} --prune"
         print(
-            f"FAIL: generated agent adapters or index are out of date. Run: {hint}",
+            f"FAIL: generated agent adapters or index are out of date. {hint}",
             file=sys.stderr,
         )
         return 1

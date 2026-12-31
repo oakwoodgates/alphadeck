@@ -274,3 +274,15 @@ def test_bad_role_front_matter_fails(sa, tmp_path, capsys, front, problem):
 
 def test_the_repo_adapters_are_current(sa):
     assert sa.main(["--check"]) == 0
+
+
+def test_check_offers_both_ways_out_of_a_stale_file(sa, tmp_path, capsys):
+    root = _tree(tmp_path)
+    assert sa.main(["--write", "--root", str(root)]) == 0
+    (root / sa.CLAUDE_SKILLS_DIR / "alpha" / "extra.md").write_text("mine\n", encoding="utf-8")
+    capsys.readouterr()
+
+    assert sa.main(["--check", "--root", str(root)]) == 1
+    fail = capsys.readouterr().err.splitlines()[-1]
+    assert "Move each STALE file into .agents/" in fail
+    assert "--write --prune" in fail
