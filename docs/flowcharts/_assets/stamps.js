@@ -2,28 +2,22 @@
 // cites. Never edit by hand. CI runs `--check`.
 window.FLOWCHART_STAMPS = {
   "breakout-to-call": {
-    "state": "stale",
+    "state": "verified",
     "date": "2026-12-31",
     "count": 35,
-    "changed": [
-      "backend/domain/thesis.py"
-    ]
+    "changed": []
   },
   "call-assembly": {
-    "state": "stale",
+    "state": "verified",
     "date": "2026-12-31",
     "count": 36,
-    "changed": [
-      "backend/domain/thesis.py"
-    ]
+    "changed": []
   },
   "companyfacts-xbrl": {
-    "state": "stale",
+    "state": "verified",
     "date": "2026-12-31",
     "count": 54,
-    "changed": [
-      "backend/ingest/edgar/extract.py"
-    ]
+    "changed": []
   },
   "daily-index": {
     "state": "verified",
@@ -32,23 +26,16 @@ window.FLOWCHART_STAMPS = {
     "changed": []
   },
   "discovery-to-basket": {
-    "state": "stale",
-    "date": "2026-12-29",
+    "state": "verified",
+    "date": "2026-12-31",
     "count": 28,
-    "changed": [
-      "backend/domain/thesis.py",
-      "backend/ingest/edgar/extract.py",
-      "backend/ingest/edgar/fulltext.py",
-      "backend/securities/master.py"
-    ]
+    "changed": []
   },
   "editions": {
-    "state": "stale",
+    "state": "verified",
     "date": "2026-12-31",
     "count": 20,
-    "changed": [
-      "backend/scoreboard/diff.py"
-    ]
+    "changed": []
   },
   "form-25-and-15": {
     "state": "verified",
@@ -57,30 +44,22 @@ window.FLOWCHART_STAMPS = {
     "changed": []
   },
   "form-4-and-4a": {
-    "state": "stale",
+    "state": "verified",
     "date": "2026-12-31",
     "count": 66,
-    "changed": [
-      "backend/domain/insider_amendments.py"
-    ]
+    "changed": []
   },
   "form-8k": {
-    "state": "stale",
+    "state": "verified",
     "date": "2026-12-31",
     "count": 59,
-    "changed": [
-      "backend/ingest/edgar/converts.py"
-    ]
+    "changed": []
   },
   "form-nport": {
-    "state": "stale",
-    "date": "2026-12-29",
+    "state": "verified",
+    "date": "2026-12-31",
     "count": 16,
-    "changed": [
-      "backend/domain/thesis.py",
-      "backend/ingest/edgar/nport.py",
-      "backend/securities/master.py"
-    ]
+    "changed": []
   },
   "monitors-to-admin": {
     "state": "verified",
@@ -89,12 +68,10 @@ window.FLOWCHART_STAMPS = {
     "changed": []
   },
   "nightly-pass": {
-    "state": "stale",
+    "state": "verified",
     "date": "2026-12-31",
     "count": 59,
-    "changed": [
-      "backend/repositories/thesis_repo.py"
-    ]
+    "changed": []
   },
   "onboarding": {
     "state": "verified",
@@ -103,28 +80,22 @@ window.FLOWCHART_STAMPS = {
     "changed": []
   },
   "periodic-filings": {
-    "state": "stale",
-    "date": "2026-12-29",
+    "state": "verified",
+    "date": "2026-12-31",
     "count": 57,
-    "changed": [
-      "backend/ingest/edgar/extract.py"
-    ]
+    "changed": []
   },
   "platform-values": {
-    "state": "stale",
-    "date": "2026-12-29",
+    "state": "verified",
+    "date": "2026-12-31",
     "count": 42,
-    "changed": [
-      "backend/ingest/edgar/extract.py"
-    ]
+    "changed": []
   },
   "price-data": {
-    "state": "stale",
-    "date": "2026-12-29",
+    "state": "verified",
+    "date": "2026-12-31",
     "count": 58,
-    "changed": [
-      "backend/securities/master.py"
-    ]
+    "changed": []
   },
   "product-map": {
     "state": "verified",
@@ -145,29 +116,22 @@ window.FLOWCHART_STAMPS = {
     "changed": []
   },
   "scoreboard": {
-    "state": "stale",
-    "date": "2026-12-29",
+    "state": "verified",
+    "date": "2026-12-31",
     "count": 23,
-    "changed": [
-      "backend/repositories/thesis_repo.py"
-    ]
+    "changed": []
   },
   "sec-efts": {
-    "state": "stale",
-    "date": "2026-12-29",
+    "state": "verified",
+    "date": "2026-12-31",
     "count": 35,
-    "changed": [
-      "backend/ingest/edgar/fulltext.py",
-      "backend/tests/pipeline/test_vendor_share_schedule.py"
-    ]
+    "changed": []
   },
   "sec-ticker-files": {
-    "state": "stale",
-    "date": "2026-12-29",
+    "state": "verified",
+    "date": "2026-12-31",
     "count": 34,
-    "changed": [
-      "backend/securities/master.py"
-    ]
+    "changed": []
   },
   "side-flows": {
     "state": "verified",
@@ -176,27 +140,21 @@ window.FLOWCHART_STAMPS = {
     "changed": []
   },
   "sign-in-and-workspaces": {
-    "state": "stale",
-    "date": "2026-12-29",
+    "state": "verified",
+    "date": "2026-12-31",
     "count": 24,
-    "changed": [
-      "backend/repositories/thesis_repo.py"
-    ]
+    "changed": []
   },
   "submissions-json": {
-    "state": "stale",
-    "date": "2026-12-29",
+    "state": "verified",
+    "date": "2026-12-31",
     "count": 40,
-    "changed": [
-      "backend/ingest/edgar/extract.py"
-    ]
+    "changed": []
   },
   "views-and-decisions": {
-    "state": "stale",
-    "date": "2026-12-29",
+    "state": "verified",
+    "date": "2026-12-31",
     "count": 28,
-    "changed": [
-      "backend/repositories/thesis_repo.py"
-    ]
+    "changed": []
   }
 };
