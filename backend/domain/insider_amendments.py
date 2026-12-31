@@ -232,22 +232,6 @@ def auto_resolves(disposition: str, signal_effect: bool) -> bool:
     return system_basis(disposition, signal_effect) is not None
 
 
-def within_review_horizon(
-    changed: Iterable[Mapping[str, Any]], asof: date, days: int | None
-) -> bool:
-    """Does any changed signal row sit inside a flat review horizon at ``asof`` (dated on/after
-    ``asof - days``; ``None`` = unbounded)? A row dated after ``asof`` is inside; an empty
-    ``changed`` is outside.
-    """
-    rows = [r for r in changed if _row_date(r) is not None]
-    if not rows:
-        return False
-    if days is None:
-        return True
-    edge = asof - timedelta(days=days)
-    return any(_row_date(r) >= edge for r in rows)  # type: ignore[operator]
-
-
 @dataclass(frozen=True)
 class ReviewLine:
     """Where an unresolvable Form 4/A stops being owed the operator: when no changed buy/sell row

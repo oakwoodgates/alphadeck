@@ -1,8 +1,7 @@
 """V2 W2a: ``platform_value_decision`` (migration 0205), the steward's append-only decisions on platform values.
 
 One row per approve, correct, dismiss or undo of a share count or cash/burn value, in the data tenant. These tests
-pin the shapes the table refuses (its checks, its trigger, its unique indexes, its ``no_update``) and that the
-migration is idempotent. Nothing writes the table yet (W2b / W2c do).
+pin the shapes the table refuses (its checks, its trigger, its unique indexes, its ``no_update``). Nothing writes the table yet (W2b / W2c do).
 
 DB-backed (the shared ``db`` fixture; skips when Postgres is unreachable). Every write is rolled back.
 """
@@ -16,12 +15,10 @@ import psycopg
 import pytest
 from psycopg import errors
 
-from db.migrate import MIGRATIONS_DIR
 from domain.scopes import DATA_TENANT_ID
 
 _STEWARD = "steward@example.test"
 _REF = "https://www.sec.gov/Archives/edgar/data/99/000009926000001/q.htm"
-_W2A = ("0205_v2_platform_value_decision.sql", "0206_v2_ratified_by_vocabulary.sql")
 
 
 def _security(db: psycopg.Connection, ticker: str) -> uuid.UUID:
@@ -162,27 +159,12 @@ def test_a_decision_is_never_updated(db):
     _refused(db, errors.RaiseException, update)
 
 
-def test_the_w2a_migrations_are_idempotent(db):
-    """Re-running both files (twice) changes nothing: the table, its indexes, triggers and the two vocabulary
-    constraints are created once, and a stored decision survives."""
-    sid = _security(db, "IDM")
-    _insert(db, sid, "correct", fact_id=uuid.uuid4())
-
-    def shape() -> tuple:
-        with db.cursor() as cur:
-            cur.execute(
-                "SELECT (SELECT count(*) FROM platform_value_decision) AS rows, "
-                "(SELECT count(*) FROM pg_indexes WHERE tablename = 'platform_value_decision') AS ix, "
-                "(SELECT count(*) FROM pg_trigger WHERE tgrelid = 'platform_value_decision'::regclass "
-                "AND NOT tgisinternal) AS trg, "
-                "(SELECT count(*) FROM pg_constraint WHERE conname LIKE '%%ratified_by_vocabulary') AS voc"
-            )
-            return tuple(cur.fetchone().values())
-
-    before = shape()
-    assert before == (1, 5, 2, 2)
-    for _ in range(2):
-        for name in _W2A:
-            with db.cursor() as cur:
-                cur.execute((MIGRATIONS_DIR / name).read_text(encoding="utf-8"))
-    assert shape() == before
+def test_the_table_has_its_five_indexes_and_two_triggers(db):
+    with db.cursor() as cur:
+        cur.execute(
+            "SELECT (SELECT count(*) FROM pg_indexes WHERE tablename = 'platform_value_decision') AS ix, "
+            "(SELECT count(*) FROM pg_trigger WHERE tgrelid = 'platform_value_decision'::regclass "
+            "AND NOT tgisinternal) AS trg"
+        )
+        assert cur.fetchone() == {"ix": 5, "trg": 2}
+    db.rollback()

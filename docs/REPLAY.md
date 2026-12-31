@@ -23,7 +23,6 @@ Paths are under `backend/`.
 | Snapshot, episode and outcome models | `replay/schema.py` (`CallSnapshot`, `Episode`, `Outcome`) |
 | Which key-1 detector turned an arm | `replay/key1.py` |
 | Bare engine CLI | `replay/run.py` |
-| A dial-variant comparer | `replay/compare.py`, imported only by `tests/replay/test_compare.py` |
 
 Consumers: `scoreboard/record.py`, `scoreboard/assemble.py`, `scoreboard/diff.py`; `editions/engine.py`,
 `editions/nightly.py`, `editions/preview.py`; `backtest/`. The engine needs the `.[replay]` extra (duckdb,

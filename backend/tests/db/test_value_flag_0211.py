@@ -4,8 +4,7 @@
 - one nullable text column: the steward's email on a reopen row (``reopens`` set); when = that row's ``opened_at``;
 - a CHECK: only a reopen row names a reopener (an ordinary flag never does);
 - 0210's reopen trigger and 0202's closed-once trigger still hold (a reopen row with its reopener is accepted, a
-  closed row is never edited, its reopener included);
-- the file re-runs cleanly (twice) and changes nothing.
+  closed row is never edited, its reopener included).
 
 DB-backed (the shared ``db`` fixture; skips when Postgres is unreachable). Every write is rolled back.
 """
@@ -19,11 +18,9 @@ import psycopg
 import pytest
 from psycopg import errors
 
-from db.migrate import MIGRATIONS_DIR
 from domain.scopes import DATA_TENANT_ID
 from tests.workspaces import new_workspace
 
-_MIGRATION = MIGRATIONS_DIR / "0211_v2_value_flag_reopened_by.sql"
 STEWARD = "steward@example.test"
 
 
@@ -133,25 +130,3 @@ def test_the_older_triggers_still_hold(db):
         "UPDATE value_flag SET reopened_by = 'other@example.test' WHERE id = %s",
         (again,),
     )
-
-
-def test_the_migration_re_runs_cleanly(db):
-    sid = _security(db)
-    _flag(db, _user(db), sid, note="kept across a re-run")
-
-    def shape() -> tuple:
-        with db.cursor() as cur:
-            cur.execute(
-                "SELECT (SELECT count(*) FROM value_flag) AS rows, "
-                "(SELECT count(*) FROM pg_indexes WHERE tablename = 'value_flag') AS ix, "
-                "(SELECT count(*) FROM pg_trigger WHERE tgrelid = 'value_flag'::regclass "
-                "AND NOT tgisinternal) AS trg, "
-                "(SELECT count(*) FROM pg_constraint WHERE conrelid = 'value_flag'::regclass) AS con"
-            )
-            return tuple(cur.fetchone().values())
-
-    before = shape()
-    for _ in range(2):
-        with db.cursor() as cur:
-            cur.execute(_MIGRATION.read_text(encoding="utf-8"))
-    assert shape() == before

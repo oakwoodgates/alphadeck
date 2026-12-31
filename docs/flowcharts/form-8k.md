@@ -1,6 +1,6 @@
 # Form 8-K family processing flowchart
 
-> **Verified against code, 2026-12-31.** The 59 backend files this chart cites are unchanged since that check (docstrings, comments and whitespace aside).
+> **Code changed since last check** (verified 2026-12-31). Changed since then: `backend/ingest/edgar/converts.py`. Re-check this chart against the code before trusting it (`docs/flowcharts/README.md`, "Re-verify a chart").
 
 End-to-end processing of the SEC Form 8-K family (`8-K`, `8-K/A`, `8-K12B`, `8-K12B/A`, `8-K12G3`, `8-K12G3/A`, `8-K15D5`, `8-K15D5/A`) across all four platform pipelines: the zero-fetch item-code tape (`fact_corporate_event`) feeding `corporate_risk` and `corporate_catalyst`, nightly succession and predecessor-link scans (`security_predecessor`), full-submission stock-split extraction and call-off guards (`security_split`), and convertible-note term parsing (`fact_dilution` and `dilution_clock`). The machine runs the item-tape leg, stop-facts reads, succession scan, and split detection on the nightly pass and onboarding jobs; stewards ratify predecessor links and split reviews on Admin; the operator runs repair and backfill CLIs; users see results on calls, filings dashboards, Ticker Lookup, and the Scoreboard drawer. Read this companion alongside the interactive visual flowchart in [form-8k.html](./form-8k.html) and the owning docs (`docs/FILINGS.md`, `docs/DETECTORS.md`, `docs/DATA_SOURCES.md`, `docs/CALL_LOGIC.md`).
 
@@ -105,7 +105,7 @@ Current reports (`8-K`, `8-K/A`) and successor-issuer reports (`8-K12B`, `8-K12G
 | Succession reader, predecessor scan & Admin routes | `backend/ingest/edgar/succession.py, pipeline/successor_cik.py, app/routers/admin_price_feed.py` | `succession_filings, succession_context, run_successor_scan, security_predecessor (0225)` | `D_REL` |
 | Split extractor, SGML submission splitter, call-off reader & matcher | `backend/ingest/edgar/split_filing.py, submission.py, split_calloff.py, domain/splits.py, domain/split_calloffs.py` | `extract_split_screened, submission_documents, FilingDocument, read_sentence, decide, with_tape, refuse_called_off` | `SP_EXT` |
 | Nightly split detector, backfill & Admin Splits | `backend/pipeline/detect_splits.py, backfill_splits.py, split_history.py, app/routers/admin_splits.py` | `detect_security, plan_against, SPLIT_8K_ITEMS, security_split (0052/0061/0236)` | `SP_DEC` |
-| Convertible-note parser & dilution detector | `backend/ingest/edgar/converts.py, signals/dilution_clock.py` | `parse_convert_terms, discover_convert_issuance, ingest_convert_terms, overhang_pct, score` | `CONV_SCAN` |
+| Convertible-note parser & dilution detector | `backend/ingest/edgar/converts.py, signals/dilution_clock.py` | `parse_convert_terms, ingest_convert_terms, overhang_pct, score` | `CONV_SCAN` |
 | Display readers, replay Key-1, mirror export & SPAC radar | `backend/dashboards/filings.py, scoreboard/overlays.py, replay/key1.py, replay/export.py, radar/spac.py` | `rows_from_corporate_events, episode_corporate_events, trigger_source, FACT_TABLES` | `DIRECT` |
 | Operator repair & predecessor backfill CLIs | `backend/pipeline/` | `repair_filing_dates, backfill_predecessor_filings, backfill_splits, detect_splits` | `REPAIR` |
 
@@ -138,7 +138,7 @@ Current reports (`8-K`, `8-K/A`) and successor-issuer reports (`8-K12B`, `8-K12G
 - `corporate_catalyst` stays parked off by default and covers Item `5.02` only; Item `1.01` is stored on `fact_corporate_event` for recall and display but fires nothing because many `1.01` filings are financing agreements rather than bullish commercial deals.
 - `fact_corporate_event` stores item codes only, never located document passages; readers link to the EDGAR filing-index URL for human inspection.
 - An `8-K/A` is stored as its own accession row; current existence-based detectors do not double-count it, so any future cadence-counting reader over `fact_corporate_event` must deduplicate amendments and read through `event_facts()`.
-- Convertible-note 8-K parsing (`ingest/edgar/converts.py`) is not wired into any nightly, onboarding or repair path; only the demo seed (`pipeline/seed.py`) writes `fact_dilution`, so `dilution_clock` fires only for a seeded name. `discover_convert_issuance` has no caller outside its tests.
+- Convertible-note 8-K parsing (`ingest/edgar/converts.py`) is not wired into any nightly, onboarding or repair path; only the demo seed (`pipeline/seed.py`) writes `fact_dilution`, so `dilution_clock` fires only for a seeded name.
 - The split reader's tape path admits a stored succession report carrying a split item and reads it with no restatement screen (`screen_of` returns `SCREEN_NONE` for a form outside `8-K`/`8-K/A`/`6-K`).
 - The Thesis Gardener's lifecycle read walks every 8-K-family form, succession reports included, so a successor's own report carrying Item `5.01` raises a `merger_close_8k` alert (display only).
 - Split call-off detection ignores postponements and adjournments by design, and requires a split mention near the cue in the same sentence.

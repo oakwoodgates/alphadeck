@@ -753,28 +753,7 @@
  "backend/tests/dashboards/test_what_changed.py": {
   "plan-id": 1
  },
- "backend/tests/db/test_0078_founding_workspace.py": {
-  "pr-ref": 1
- },
- "backend/tests/db/test_0213_theme_fold.py": {
-  "plan-id": 3
- },
- "backend/tests/db/test_0215_security_split_steward_values.py": {
-  "plan-id": 2
- },
- "backend/tests/db/test_0216_security_split_polygon_label.py": {
-  "plan-id": 1
- },
- "backend/tests/db/test_0217_price_bar_fill.py": {
-  "plan-id": 1
- },
- "backend/tests/db/test_0218_split_filing_dismissal.py": {
-  "plan-id": 1
- },
  "backend/tests/db/test_0219_security_split_add.py": {
-  "plan-id": 2
- },
- "backend/tests/db/test_0222_ads_ratio_exact.py": {
   "plan-id": 1
  },
  "backend/tests/db/test_as_of_many.py": {
@@ -802,12 +781,6 @@
  },
  "backend/tests/db/test_insider_holds_peers_db.py": {
   "plan-id": 2
- },
- "backend/tests/db/test_migration_0035_reset.py": {
-  "plan-id": 1
- },
- "backend/tests/db/test_migration_0042_reconstructed.py": {
-  "plan-id": 4
  },
  "backend/tests/db/test_night_end_cap.py": {
   "plan-id": 2
@@ -1524,7 +1497,7 @@
   "plan-id": 4
  },
  "backend/tests/pipeline/test_split_history.py": {
-  "plan-id": 5
+  "plan-id": 3
  },
  "backend/tests/pipeline/test_split_jumps.py": {
   "plan-id": 1
@@ -1725,7 +1698,7 @@
   "plan-id": 5
  },
  "backend/tests/repositories/test_thesis_repo.py": {
-  "plan-id": 11
+  "plan-id": 10
  },
  "backend/tests/scoreboard/helpers.py": {
   "plan-id": 4
@@ -1734,9 +1707,6 @@
   "plan-id": 1
  },
  "backend/tests/scoreboard/test_edition_diff_causes.py": {
-  "plan-id": 1
- },
- "backend/tests/scoreboard/test_edition_diff_reads.py": {
   "plan-id": 1
  },
  "backend/tests/scoreboard/test_excursions.py": {
@@ -1788,7 +1758,7 @@
   "plan-id": 1
  },
  "backend/tests/securities/test_master.py": {
-  "plan-id": 8,
+  "plan-id": 7,
   "pr-ref": 2
  },
  "backend/tests/securities/test_master_refresh.py": {

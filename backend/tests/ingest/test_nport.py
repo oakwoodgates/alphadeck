@@ -7,8 +7,8 @@ import pytest
 
 from ingest.edgar.nport import (
     fetch_nport,
-    latest_nport_accession,
     latest_nport_holdings,
+    listed_nports,
     nport_doc_url,
     parse_nport_holdings,
 )
@@ -48,8 +48,7 @@ def test_locator_picks_the_same_day_amendment_over_its_original():
     """The REAL LIT shape: NPORT-P 0002048251-26-005515 and NPORT-P/A …-005686 both filed 2026-06-29,
     both covering period 2026-04-30 (verified live) — the /A is the CORRECTION, so it wins the tie.
     """
-    ref = latest_nport_accession(_FakeClient(), "S000029441")  # type: ignore[arg-type]
-    assert ref is not None
+    ref = listed_nports(_FakeClient(), "S000029441")[0]  # type: ignore[arg-type]
     assert ref.accession == "0002048251-26-005686"
     assert ref.is_amendment is True
     assert ref.filed == date(2026, 6, 29)
@@ -60,19 +59,18 @@ def test_locator_picks_the_same_day_amendment_over_its_original():
 def test_locator_asof_keeps_only_filings_knowable_then():
     """#1 no-lookahead: ``asof`` admits only ``filed <= asof`` (the filing EXISTED at the simulated
     time — the ATOM carries no report period; filed ≤ asof implies the period predates asof too)."""
-    ref = latest_nport_accession(_FakeClient(), "S000029441", asof=date(2026, 1, 15))  # type: ignore[arg-type]
-    assert ref is not None
+    ref = listed_nports(_FakeClient(), "S000029441", asof=date(2026, 1, 15))[0]  # type: ignore[arg-type]
     assert ref.accession == "0002048251-25-003776"
     assert ref.filed == date(2025, 12, 29)
     # asof ON the filing date is knowable (<=, not <)
-    on_day = latest_nport_accession(_FakeClient(), "S000029441", asof=date(2025, 12, 29))  # type: ignore[arg-type]
-    assert on_day is not None and on_day.accession == "0002048251-25-003776"
+    on_day = listed_nports(_FakeClient(), "S000029441", asof=date(2025, 12, 29))[0]  # type: ignore[arg-type]
+    assert on_day.accession == "0002048251-25-003776"
 
 
-def test_locator_asof_before_any_filing_is_none():
+def test_locator_asof_before_any_filing_is_empty():
     assert (
-        latest_nport_accession(_FakeClient(), "S000029441", asof=date(2020, 1, 1))  # type: ignore[arg-type]
-        is None
+        listed_nports(_FakeClient(), "S000029441", asof=date(2020, 1, 1))  # type: ignore[arg-type]
+        == []
     )
 
 
@@ -81,7 +79,7 @@ def test_locator_cache_key_is_mutable_class_not_forms():
     immutable ``forms/`` prefix, so the 12h default-refresh TTL applies (the #196 freshness model).
     """
     client = _FakeClient()
-    latest_nport_accession(client, "S000029441")  # type: ignore[arg-type]
+    listed_nports(client, "S000029441")  # type: ignore[arg-type]
     [(url, key)] = client.calls
     assert key == "browse-nport/S000029441.atom"
     assert not key.startswith("forms/")
@@ -90,7 +88,7 @@ def test_locator_cache_key_is_mutable_class_not_forms():
 
 def test_locator_tolerates_an_empty_or_alien_atom():
     empty = '<?xml version="1.0"?><feed xmlns="http://www.w3.org/2005/Atom"></feed>'
-    assert latest_nport_accession(_FakeClient(empty), "S000029441") is None  # type: ignore[arg-type]
+    assert listed_nports(_FakeClient(empty), "S000029441") == []  # type: ignore[arg-type]
 
 
 # --- the doc fetch -----------------------------------------------------------------------------------
@@ -208,16 +206,15 @@ def test_parse_sparse_holding_and_malformed_numbers_are_none_never_a_crash():
 
 def test_a_filing_with_no_readable_date_is_no_candidate_and_is_reported():
     """The newest entries' dates are blanked in the recorded feed: an older filing is still served."""
-    whole = latest_nport_accession(_FakeClient(), "S000029441")  # type: ignore[arg-type]
-    assert whole is not None
+    whole = listed_nports(_FakeClient(), "S000029441")[0]  # type: ignore[arg-type]
     day = whole.filed.isoformat()
     tally: SkipTally[Skip] = SkipTally()
-    ref = latest_nport_accession(
+    ref = listed_nports(
         _FakeClient(_LIT_ATOM.replace(f"<filing-date>{day}<", "<filing-date>soon<")),  # type: ignore[arg-type]
         "S000029441",
         skips=tally.reporter(security_id=None, ticker="LIT"),
-    )
-    assert ref is not None and ref.filed < whole.filed
+    )[0]
+    assert ref.filed < whole.filed
     assert whole.accession in {s.accession for s in tally}
 
 

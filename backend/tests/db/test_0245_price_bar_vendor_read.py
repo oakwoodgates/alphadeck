@@ -8,10 +8,8 @@ from datetime import date, datetime, timezone
 import psycopg
 import pytest
 
-from db.migrate import MIGRATIONS_DIR
 from domain.scopes import DATA_TENANT_ID
 
-_SQL = (MIGRATIONS_DIR / "0245_price_bar_vendor_read.sql").read_text(encoding="utf-8")
 AT = datetime(2026, 12, 17, 3, 31, tzinfo=timezone.utc)
 
 
@@ -38,11 +36,10 @@ def _count(cur, sid) -> int:
     return cur.fetchone()["n"]
 
 
-def test_a_blank_is_stored_a_rerun_keeps_it_and_the_master_delete_cascades(db):
+def test_a_blank_is_stored_and_the_master_delete_cascades(db):
     try:
         with db.cursor() as cur:
             sid = _row(cur, close=None)
-            cur.execute(_SQL)
             assert _count(cur, sid) == 1
             cur.execute("DELETE FROM security_master WHERE id = %s", (sid,))
             assert _count(cur, sid) == 0

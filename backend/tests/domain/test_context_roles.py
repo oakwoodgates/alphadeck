@@ -2,8 +2,8 @@
 
 A role says what part a company plays on THIS card. It is per company per card (stored on every row of a company),
 operator-authored, and display metadata only. These pin the enum's closed set, the model field (NULL = unset, an
-unknown value refused), and the two pure helpers the promote route applies after the identity passes: the conflict
-finder (two different non-null roles on one company) and the inheritance fill (a NULL row beside a set role).
+unknown value refused), and the conflict finder the promote applies (two different non-null roles on one
+company).
 """
 
 from __future__ import annotations
@@ -17,7 +17,6 @@ from domain.enums import ContextRole
 from domain.thesis import (
     BasketMember,
     context_role_conflicts,
-    with_inherited_context_roles,
 )
 
 A, B = uuid.UUID(int=0xA), uuid.UUID(int=0xB)
@@ -91,7 +90,7 @@ def test_the_same_role_on_every_row_is_no_conflict():
 
 
 def test_a_null_row_beside_a_set_role_is_no_conflict():
-    """A NULL row inherits (``with_inherited_context_roles``); it is never a second role."""
+    """A NULL row is an unset role; it is never a second role."""
     rows = [_m("ACME", A, ContextRole.PAYER, "L1"), _m("ACME", A, None, "L2")]
     assert context_role_conflicts(rows) == []
 
@@ -145,77 +144,3 @@ def test_two_listings_that_share_one_security_id_are_one_company():
     keys on it, so a different role on each listing's row is a conflict."""
     rows = [_m("ASML", A, ContextRole.PAYER, "L1"), _m("ASML", A, ContextRole.BENCHMARK, "L2")]
     assert len(context_role_conflicts(rows)) == 1
-
-
-# --- with_inherited_context_roles ---------------------------------------------------------------------
-
-
-def test_a_null_row_beside_a_set_role_inherits_it():
-    rows = [_m("ACME", A, ContextRole.PAYER, "L1"), _m("ACME", A, None, "L2")]
-    out = with_inherited_context_roles(rows)
-    assert [m.context_role for m in out] == [ContextRole.PAYER, ContextRole.PAYER]
-    assert [m.segment for m in out] == ["L1", "L2"]  # nothing else about the row moves
-
-
-def test_inheritance_works_whichever_row_comes_first():
-    rows = [_m("ACME", A, None, "L1"), _m("ACME", A, ContextRole.BENCHMARK, "L2")]
-    assert [m.context_role for m in with_inherited_context_roles(rows)] == [
-        ContextRole.BENCHMARK,
-        ContextRole.BENCHMARK,
-    ]
-
-
-def test_an_all_null_company_stays_null_never_defaulted():
-    rows = [_m("ACME", A, None, "L1"), _m("ACME", A, None, "L2")]
-    assert [m.context_role for m in with_inherited_context_roles(rows)] == [None, None]
-
-
-def test_inheritance_never_crosses_companies():
-    rows = [_m("ACME", A, ContextRole.PAYER), _m("OTHER", B, None)]
-    out = with_inherited_context_roles(rows)
-    assert [m.context_role for m in out] == [ContextRole.PAYER, None]
-
-
-def test_rows_with_no_security_id_never_inherit_and_never_donate():
-    rows = [
-        _m("ACME", None, ContextRole.PAYER, "L1"),
-        _m("ACME", None, None, "L2"),
-        _m("ACME", A, None, "L3"),
-    ]
-    out = with_inherited_context_roles(rows)
-    assert [m.context_role for m in out] == [ContextRole.PAYER, None, None]
-
-
-def test_a_conflicted_company_is_left_exactly_as_sent():
-    """Two different roles is the case the caller already refused; the helper guesses nothing — the NULL row
-    stays NULL rather than taking either."""
-    rows = [
-        _m("ACME", A, ContextRole.PAYER, "L1"),
-        _m("ACME", A, ContextRole.FINANCIER, "L2"),
-        _m("ACME", A, None, "L3"),
-    ]
-    assert [m.context_role for m in with_inherited_context_roles(rows)] == [
-        ContextRole.PAYER,
-        ContextRole.FINANCIER,
-        None,
-    ]
-
-
-def test_an_unchanged_row_is_the_same_object_and_the_argument_is_untouched():
-    set_row, null_row, other = (
-        _m("ACME", A, ContextRole.PAYER, "L1"),
-        _m("ACME", A, None, "L2"),
-        _m("Z", B),
-    )
-    rows = [set_row, null_row, other]
-    out = with_inherited_context_roles(rows)
-    assert out[0] is set_row and out[2] is other
-    assert out[1] is not null_row and out[1].context_role is ContextRole.PAYER
-    assert null_row.context_role is None and rows == [set_row, null_row, other]
-
-
-def test_clearing_is_null_on_every_row_and_stays_cleared():
-    """The operator clears a company's role by sending NULL on EVERY row; inheritance has nothing to give."""
-    cleared = [_m("ACME", A, None, "L1"), _m("ACME", A, None, "L2")]
-    assert context_role_conflicts(cleared) == []
-    assert [m.context_role for m in with_inherited_context_roles(cleared)] == [None, None]

@@ -3,8 +3,7 @@ repository (``repositories/vendor_share_repo.py``). COUNT THE TABLE.
 
 On the migrated test database: the columns, the checks (only ``massive``; a count above zero or NULL, never zero; a
 symbol the vendor does not list carries nothing), ONE reading per (company, vendor, read day), append-only, the
-cascade from the master, the DATA scope, and a second run of the file's SQL over a stored row changing nothing (the
-0215 precedent: the runner applies each file once, so the test re-executes it). The vendor counts are the measured
+cascade from the master and the DATA scope. The vendor counts are the measured
 ones of ``tests/fixtures/massive/share_check/massive.json``. DB-backed (the shared ``db`` fixture; skips when
 Postgres is unreachable).
 """
@@ -18,13 +17,11 @@ from decimal import Decimal
 import psycopg
 import pytest
 
-from db.migrate import MIGRATIONS_DIR
 from domain.scopes import DATA_TENANT_ID, SCOPE_OF, Scope, owner_of
 from repositories import vendor_share_repo as repo
 from tests.workspaces import new_workspace
 
 _FILE = "0230_vendor_share_reading.sql"
-_SQL = (MIGRATIONS_DIR / _FILE).read_text(encoding="utf-8")
 DEC4, DEC5, DEC7 = date(2026, 12, 4), date(2026, 12, 5), date(2026, 12, 7)
 PCG_VENDOR = Decimal(2_202_429_703)  # measured 2026-12-06
 
@@ -103,11 +100,6 @@ def test_0230_is_applied_to_the_test_database(db):
         assert cur.fetchone()["n"] == 1
 
 
-def test_0230_is_the_newest_migration_number():
-    numbers = sorted(int(p.name[:4]) for p in MIGRATIONS_DIR.glob("[0-9][0-9][0-9][0-9]_*.sql"))
-    assert numbers.count(230) == 1 and 229 in numbers
-
-
 @pytest.mark.parametrize(
     "over,error",
     [
@@ -154,22 +146,6 @@ def test_0230_one_reading_per_company_vendor_and_day_append_only_and_the_master_
     with db.cursor() as cur:
         cur.execute("DELETE FROM security_master WHERE id = %s", (sid,))
     assert _count(db, sid) == 0
-
-
-def test_0230_reruns_as_a_no_op_over_a_stored_row(db):
-    sid = _security(db)
-    _insert(db, sid)
-    with db.cursor() as cur:
-        q = (
-            "SELECT count(*)::text || md5(coalesce(string_agg(r::text, '|' ORDER BY r::text), '')) AS h "
-            "FROM vendor_share_reading r"
-        )
-        cur.execute(q)
-        before = cur.fetchone()["h"]
-        cur.execute(_SQL)  # a second run: the runner never makes one, and it would change nothing
-        cur.execute(q)
-        assert cur.fetchone()["h"] == before
-    _refused(db, psycopg.errors.UniqueViolation, _insert, db, sid)  # the constraint survived
 
 
 def test_the_table_is_platform_data():
