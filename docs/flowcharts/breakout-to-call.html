@@ -206,9 +206,9 @@ window.FLOWCHART_DATA = {
     {
       id: "VB_FLIP", stage: "S2", kind: "event", x: 560, y: 600, w: 380, h: 90,
       kicker: "KEY 2 FIRED · FLIP", title: "Momentum-Only or Weak-Close Breakout", sub: "technical_breakout · flip · 10-day window",
-      summary: "The same event shape graded flip: still a confirmation that arms, but the member's entry grade becomes flip, so the call is a starter or flip-only with setup strength capped at 0.55 and a momentum-only caveat in the counter-case.",
+      summary: "The same event shape graded flip: still a confirmation that arms, but the member's entry grade becomes flip, so the call is a starter or flip-only with setup strength capped at 0.55 and a caveat in the counter-case that says why it is flip.",
       details: [
-        "The card's confirmation detail reads \"Momentum-only, not yet volume-confirmed.\" whenever the confirmation grade is not core."
+        "The trigger carries its reason (`flip_reason`): `light_volume`, or `weak_close` when the volume was there. The card's confirmation detail, caveat and core-conviction expression are worded by it (`calls/flip_copy.py`)."
       ],
       invariants: ["#4 Timing, not thesis", "#7 Inverse loudness"],
       code: ["backend/signals/volume_breakout.py::score", "backend/calls/assembler.py::assemble_call"]
@@ -389,7 +389,7 @@ window.FLOWCHART_DATA = {
     {
       id: "CARD_ARMED", stage: "S6", kind: "event", x: 560, y: 2290, w: 380, h: 90,
       kicker: "ARMED CARD", title: "Armed: Headline plus Menu", sub: "armed_security_id · armed_members · watch_members",
-      summary: "The card carries the headline member's grades, verdict, clocks and setup strength, the ranked armed menu, the watch tier, the members a risk withholds, the counter-case (a momentum-only caveat first when Key 2 is flip) and every live trigger with its provenance.",
+      summary: "The card carries the headline member's grades, verdict, clocks and setup strength, the ranked armed menu, the watch tier, the members a risk withholds, the counter-case (a caveat saying why first when Key 2 is flip) and every live trigger with its provenance.",
       details: [],
       invariants: ["#6 Explainability", "#7 Inverse loudness"],
       code: ["backend/domain/call.py::CallCard", "backend/domain/call.py::MemberCall", "backend/calls/counter_case.py::deterministic_counter_case"]

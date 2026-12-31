@@ -1,6 +1,8 @@
 import { describe, expect, it } from "vitest";
 
 import {
+  CONFIRMATION_GRADE_HINT,
+  SLICE_COLUMNS,
   excessColumns,
   fmtN,
   fmtPct,
@@ -18,6 +20,17 @@ import {
 // and a slice below the gate is marked rather than dropped.
 
 const stat = (n: number, median: number | null) => ({ n, median, mean: median });
+
+describe("the confirmation grade's hint", () => {
+  it("names every cause of a flip grade, and the slice column carries it", () => {
+    for (const cause of ["light volume", "weak close", "laggard"]) {
+      expect(CONFIRMATION_GRADE_HINT).toContain(cause);
+    }
+    expect(CONFIRMATION_GRADE_HINT).not.toContain("momentum-only");
+    const column = SLICE_COLUMNS.find((c) => c.id === "confirmation_grade");
+    expect(column?.title).toContain(CONFIRMATION_GRADE_HINT);
+  });
+});
 
 describe("fmtStat / statTone", () => {
   it("formats a median as a signed percentage", () => {

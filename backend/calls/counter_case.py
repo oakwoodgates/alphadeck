@@ -12,7 +12,7 @@ def deterministic_counter_case(
 ) -> str:
     """Deterministic fallback counter-case (CALL_LOGIC §8).
 
-    Assembled from assembler caveats (e.g. a momentum-only confirmation), active risk signals, the
+    Assembled from assembler caveats (why a confirmation is flip grade), active risk signals, the
     thesis kill criteria, and the missing triggers. The LLM path (M4b) replaces this via the
     assembler's ``counter_case_fn`` hook; this is the guaranteed fallback and never alters
     state/verdict/grade/triggers.

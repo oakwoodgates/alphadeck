@@ -104,6 +104,10 @@ export function metricColumns(m: PooledMetric, headline = "mean"): MetricColumn[
   ];
 }
 
+/** What each confirmation grade means at the arm; the slice column and the grade mix both show it. */
+export const CONFIRMATION_GRADE_HINT =
+  "core (a volume-backed breakout) vs flip (light volume, a weak close or a laggard), at the arm";
+
 /** The slice table's key columns, in a fixed order so every row reads down the same lanes. The names
  *  are ALGORITHM dimensions by construction — there is no thesis column here and never will be (see
  *  the pooled report's own docstring: slicing outcomes by thesis tests the idea, not the timing). */
@@ -116,7 +120,7 @@ export const SLICE_COLUMNS: readonly { id: string; label: string; title: string 
   {
     id: "confirmation_grade",
     label: "Confirmation",
-    title: "the confirmation grade at the arm — volume-backed core vs momentum-only flip",
+    title: `the confirmation grade: ${CONFIRMATION_GRADE_HINT}`,
   },
   {
     id: "co_arm_bucket",

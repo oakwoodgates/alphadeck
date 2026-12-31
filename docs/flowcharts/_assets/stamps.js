@@ -2,22 +2,35 @@
 // cites. Never edit by hand. CI runs `--check`.
 window.FLOWCHART_STAMPS = {
   "breakout-to-call": {
-    "state": "verified",
+    "state": "stale",
     "date": "2026-12-30",
     "count": 34,
-    "changed": []
+    "changed": [
+      "backend/calls/assembler.py",
+      "backend/signals/common.py",
+      "backend/signals/laggard.py",
+      "backend/signals/volume_breakout.py"
+    ]
   },
   "call-assembly": {
-    "state": "verified",
+    "state": "stale",
     "date": "2026-12-30",
     "count": 35,
-    "changed": []
+    "changed": [
+      "backend/calls/assembler.py",
+      "backend/signals/common.py",
+      "backend/signals/laggard.py",
+      "backend/signals/volume_breakout.py"
+    ]
   },
   "companyfacts-xbrl": {
-    "state": "verified",
+    "state": "stale",
     "date": "2026-12-30",
     "count": 54,
-    "changed": []
+    "changed": [
+      "backend/calls/assembler.py",
+      "backend/domain/enums.py"
+    ]
   },
   "daily-index": {
     "state": "verified",
@@ -32,10 +45,12 @@ window.FLOWCHART_STAMPS = {
     "changed": []
   },
   "editions": {
-    "state": "verified",
+    "state": "stale",
     "date": "2026-12-30",
     "count": 20,
-    "changed": []
+    "changed": [
+      "backend/domain/rule_log.py"
+    ]
   },
   "form-25-and-15": {
     "state": "verified",
@@ -44,16 +59,22 @@ window.FLOWCHART_STAMPS = {
     "changed": []
   },
   "form-4-and-4a": {
-    "state": "verified",
+    "state": "stale",
     "date": "2026-12-30",
     "count": 66,
-    "changed": []
+    "changed": [
+      "backend/calls/assembler.py"
+    ]
   },
   "form-8k": {
-    "state": "verified",
+    "state": "stale",
     "date": "2026-12-30",
     "count": 59,
-    "changed": []
+    "changed": [
+      "backend/calls/assembler.py",
+      "backend/domain/enums.py",
+      "backend/signals/common.py"
+    ]
   },
   "form-nport": {
     "state": "verified",
@@ -98,10 +119,12 @@ window.FLOWCHART_STAMPS = {
     "changed": []
   },
   "product-map": {
-    "state": "verified",
+    "state": "stale",
     "date": "2026-12-30",
     "count": 40,
-    "changed": []
+    "changed": [
+      "backend/calls/assembler.py"
+    ]
   },
   "record-and-push": {
     "state": "verified",
@@ -110,10 +133,14 @@ window.FLOWCHART_STAMPS = {
     "changed": []
   },
   "schedule-13d-13g": {
-    "state": "verified",
+    "state": "stale",
     "date": "2026-12-30",
     "count": 35,
-    "changed": []
+    "changed": [
+      "backend/calls/assembler.py",
+      "backend/domain/enums.py",
+      "backend/signals/common.py"
+    ]
   },
   "scoreboard": {
     "state": "verified",

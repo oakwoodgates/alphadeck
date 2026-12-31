@@ -1,6 +1,6 @@
 # Volume breakout to call flowchart
 
-> **Verified against code, 2026-12-30.** The 34 backend files this chart cites are unchanged since that check (docstrings, comments and whitespace aside).
+> **Code changed since last check** (verified 2026-12-30). Changed since then: `backend/calls/assembler.py`, `backend/signals/common.py`, `backend/signals/laggard.py`, `backend/signals/volume_breakout.py`. Re-check this chart against the code before trusting it (`docs/flowcharts/README.md`, "Re-verify a chart").
 
 How a volume breakout on one basket member becomes a call, traced from the code: the settled end-of-day bars a detector reads, the three detectors that supply the confirmation key, the convictions it needs on the same name, the risks that withhold or de-arm it, the member call and the card it rolls into, and the record and the push. Read this companion beside the interactive chart, [breakout-to-call.html](./breakout-to-call.html); the owning docs are `docs/CALL_LOGIC.md` and `docs/DETECTORS.md`.
 
@@ -36,7 +36,7 @@ How a volume breakout on one basket member becomes (or does not become) an Armed
   - `VB_GRADE` Volume-Backed and a Strong Close?: Volume grades the confirmation. `vol_ratio` = the breakout bar's volume over the mean volume of the 8 base bars (volumeless bars dropped).
   - `LAG` Rotation: a Lagging Co-Member: Runs after the per-member loop.
   - `VB_CORE` Volume-Backed Breakout: A fired entry trigger dated at the breakout bar, `alpha_liveness_days` 10 (calendar).
-  - `VB_FLIP` Momentum-Only or Weak-Close Breakout: The same event shape graded flip: still a confirmation that arms, but the member's entry grade becomes flip, so the call is a starter or flip-only with setup strength capped at 0.55 and a momentum-only caveat in the counter-case.
+  - `VB_FLIP` Momentum-Only or Weak-Close Breakout: The same event shape graded flip: still a confirmation that arms, but the member's entry grade becomes flip, so the call is a starter or flip-only with setup strength capped at 0.55 and a caveat in the counter-case that says why it is flip.
 - **3. Key 1: the Conviction a Breakout Needs** (signals/insider_conviction.py · catalyst_conviction.py · revenue_acceleration.py · activist_stake.py · theme_conviction.py)
   - `K1` Own Convictions on the Member: The first key.
   - `THEME` The Card's Theme Conviction, Broadcast: After the per-member loop, the card's live whole-card catalyst entry is broadcast as a flip `theme_conviction` onto each voting member that has a live core confirmation and no live own conviction.
@@ -56,7 +56,7 @@ How a volume breakout on one basket member becomes (or does not become) an Armed
 - **6. Card State, Record and Push** (calls/assembler.py::_state · repositories/calls_repo.py · pipeline/push_policy.py · notify/policy.py)
   - `D_STATE` Managing, Armed, Warming or Incubating?: Checked in order: an open position as of tonight -> Managing; some member actionable -> Armed; at least one live entry trigger anywhere -> Warming; else Incubating.
   - `CARD_WARM` Warming or Incubating Card: Warming: `not_yet`, or `flip_only` for a short-window flip conviction.
-  - `CARD_ARMED` Armed: Headline plus Menu: The card carries the headline member's grades, verdict, clocks and setup strength, the ranked armed menu, the watch tier, the members a risk withholds, the counter-case (a momentum-only caveat first when Key 2 is flip) and every live trigger with its provenance.
+  - `CARD_ARMED` Armed: Headline plus Menu: The card carries the headline member's grades, verdict, clocks and setup strength, the ranked armed menu, the watch tier, the members a risk withholds, the counter-case (a caveat saying why first when Key 2 is flip) and every live trigger with its provenance.
   - `MANAGING` Managing: An open position overrides the triggers.
   - `RECORD` Nightly Record if Changed: The nightly pass assembles the card without writing, then appends it to `calls` when no row exists for that as-of yet, or when it differs in substance from that as-of's row (a re-run).
   - `NOTIFY` Loud Only for a Real Arm: A state or verdict move against the prior record, a name newly armed on a card Armed on both, or an Armed first call builds a `TransitionEvent`, sent only after the record commits.

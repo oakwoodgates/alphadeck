@@ -4,8 +4,9 @@ import itertools
 import re
 
 from calls.assembler import _expression
+from calls.flip_copy import FLIP_COPY
 from domain.config import DEFAULT_CONFIG
-from domain.enums import Grade, State
+from domain.enums import FlipReason, Grade, State
 
 # Invariant #4/#5 (CLAUDE.md, docs/INVARIANTS.md): the expression is advisory research context —
 # setup class + timing + signal-validity — and must NEVER read as a position-size,
@@ -53,7 +54,7 @@ def _forbidden_hits(expression: str) -> list[str]:
 
 def test_expression_never_prescribes_size_instrument_or_orders():
     """Exhaustively call `_expression` over every (state, conviction_grade, entry_grade,
-    risk_blocked, dearmed, momentum_only, conviction_on, confirmation_on, conviction_holdable)
+    risk_blocked, dearmed, flip_text, conviction_on, confirmation_on, conviction_holdable)
     combination and assert none of the returned strings smuggles in a position-size,
     instrument-selection, or order instruction. `_expression` is display-only prose attached to
     an already-computed call; it must never be read as trading advice on size or instrument.
@@ -61,6 +62,7 @@ def test_expression_never_prescribes_size_instrument_or_orders():
     states = list(State)
     grades: list[Grade | None] = [None, Grade.FLIP, Grade.CORE]
     bools = (False, True)
+    flip_texts = (None, *FLIP_COPY.values())
     # Q12: the de-arm copy is chosen by which breakdowns de-armed — every set, incl. the empty one
     dearm_sets = [
         frozenset(),
@@ -71,7 +73,7 @@ def test_expression_never_prescribes_size_instrument_or_orders():
 
     violations: list[str] = []
     for combo in itertools.product(
-        states, grades, grades, bools, bools, bools, bools, bools, bools, dearm_sets
+        states, grades, grades, bools, bools, flip_texts, bools, bools, bools, dearm_sets
     ):
         (
             state,
@@ -79,7 +81,7 @@ def test_expression_never_prescribes_size_instrument_or_orders():
             entry_grade,
             risk_blocked,
             dearmed,
-            momentum_only,
+            flip_text,
             conviction_on,
             confirmation_on,
             conviction_holdable,
@@ -91,7 +93,7 @@ def test_expression_never_prescribes_size_instrument_or_orders():
             entry_grade,
             risk_blocked,
             dearmed,
-            momentum_only,
+            flip_text,
             conviction_on,
             confirmation_on,
             conviction_holdable,
@@ -110,34 +112,42 @@ def test_approved_expression_copy_is_the_expected_text():
     """Pins the six reworded branches to the operator-approved copy (verbatim), so a future edit
     is a deliberate, reviewable change to this test — not a silent drift. Pairs with the
     exhaustive boundary test above (which guards the invariant); this one guards the wording."""
-    assert _expression(State.ARMED, Grade.FLIP, None, False, False, False, True, True, False) == (
+    assert _expression(State.ARMED, Grade.FLIP, None, False, False, None, True, True, False) == (
         "FLIP setup — a fast, attention-driven trigger with a short-lived edge that decays at "
         "the catalyst; not a structural, holdable base. Validity is brief (to the exit-by)."
     )
-    assert _expression(State.ARMED, Grade.FLIP, None, False, False, False, True, True, True) == (
+    assert _expression(State.ARMED, Grade.FLIP, None, False, False, None, True, True, True) == (
         "Provisional conviction — real but not yet binding, and the market is confirming. An "
         "early read, not a settled one; the setup firms as the case hardens (a binding deal, "
         "more catalysts)."
     )
     assert _expression(
-        State.ARMED, Grade.CORE, Grade.FLIP, False, False, True, True, True, True
+        State.ARMED,
+        Grade.CORE,
+        Grade.FLIP,
+        False,
+        False,
+        FLIP_COPY[FlipReason.LIGHT_VOLUME],
+        True,
+        True,
+        True,
     ) == (
         "Core (structural) thesis, but the breakout is momentum-only — volume hasn't confirmed. "
         "It completes into a confirmed core setup only when a real volume breakout lands."
     )
     assert _expression(
-        State.ARMED, Grade.CORE, Grade.CORE, False, False, False, True, True, True
+        State.ARMED, Grade.CORE, Grade.CORE, False, False, None, True, True, True
     ) == (
         "CORE setup — a structural, volume-confirmed trigger with a durable edge through the "
         "exit-by. The signal is strongest among the basket's leaders (see the per-name tape)."
     )
     assert _expression(
-        State.MANAGING, Grade.CORE, Grade.CORE, False, False, False, True, True, True
+        State.MANAGING, Grade.CORE, Grade.CORE, False, False, None, True, True, True
     ) == (
         "Position open (you logged the entry) — Alpha Deck is monitoring the thesis through "
         "the exit-by validity horizon; the counter-case flags a break."
     )
-    assert _expression(State.WARMING, Grade.FLIP, None, False, False, False, True, True, False) == (
+    assert _expression(State.WARMING, Grade.FLIP, None, False, False, None, True, True, False) == (
         "FLIP setup only — a fast, short-lived trigger; the structural core setup isn't "
         "confirmed yet."
     )
@@ -150,7 +160,7 @@ def _dearmed(grades: frozenset[Grade]) -> str:
         Grade.CORE,
         True,
         True,
-        False,
+        None,
         True,
         True,
         True,

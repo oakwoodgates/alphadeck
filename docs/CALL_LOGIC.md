@@ -166,6 +166,14 @@ every live trigger on the card, so a Warming card still shows a core conviction.
 class. It never sets size, instrument or expression, and it never sets liveness: the horizon does, and the two
 coincide only for insider buys.
 
+**Why a confirmation is flip.** The detector that grades a confirmation flip states the reason on the trigger
+(`SignalEvent.flip_reason`), and the card's words key on it, never on the kind: light volume (whatever the
+close), volume with a weak close, or no breakout of its own (a laggard). `calls/flip_copy.py` holds the text of
+the Confirmation key, the Armed caveat and the core-conviction expression for each, plus a neutral row for a
+trigger that gives none. With several flip confirmations in scope the reason nearest to core speaks: weak
+close, then light volume, then laggard, then none given. Words only: no state, verdict, grade, clock or setup
+strength reads the reason. Rule `2026-12-flip-confirmation-reason`; tests: `tests/calls/test_flip_copy.py`.
+
 How each detector grades is in [DETECTORS](DETECTORS.md). Which Form 4 rows the insider detectors see (4/A
 resolution, held rows, joint reports, internal transfers) is in [FILINGS](FILINGS.md), "Form 4/A: stored
 apart, resolved at read". Firing and grade always come from a deterministic parse or a person's entry, never
@@ -286,8 +294,8 @@ display safeguard, not evidence ([SCOREBOARD](SCOREBOARD.md), "Setup strength an
 
 ### 8. Counter-case
 
-`counter_case` is the deterministic template (`calls/counter_case.deterministic_counter_case`): the caveats (a
-momentum-only confirmation), the active risks, the kill criteria and `missing[]`. It never alters state,
+`counter_case` is the deterministic template (`calls/counter_case.deterministic_counter_case`): the caveats (why
+an Armed card's confirmation is flip grade, §3), the active risks, the kill criteria and `missing[]`. It never alters state,
 verdict, grade or triggers, and no model supplies any part of it. The `counter_case_fn` hook for model prose is
 not wired. The call card shows a count of the risk and still-missing rows instead of the text, which restates
 them ([BOARD](BOARD.md)); the field stays on the recorded card.

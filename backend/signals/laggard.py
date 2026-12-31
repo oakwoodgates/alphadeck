@@ -17,7 +17,7 @@ from typing import NamedTuple
 from uuid import UUID
 
 from domain.config import DEFAULT_CONFIG, CallConfig
-from domain.enums import Grade, Kind, Role
+from domain.enums import FlipReason, Grade, Kind, Role
 from domain.signal import SignalEvent
 from domain.thesis import Thesis
 from domain.trading_days import is_scheduled_day
@@ -170,6 +170,7 @@ def _event(
         role=Role.ENTRY_TRIGGER,
         kind=Kind.LAGGARD,
         grade=Grade.FLIP,  # a fast sympathy confirmation — never a core
+        flip_reason=FlipReason.NO_BREAKOUT,
         score=_score(ret, med, cfg),
         label=(
             f"Laggard rotation: {ret * 100:.0f}% over {cfg.laggard_return_days}d trails the basket "

@@ -28,6 +28,15 @@ class Grade(StrEnum):
     CORE = "core"  # structural; build the position
 
 
+class FlipReason(StrEnum):
+    """Why a confirmation is flip grade and not core, set by the detector that graded it. The card's words
+    key on this, never on the signal's kind (invariant 14)."""
+
+    LIGHT_VOLUME = "light_volume"  # a breakout without the volume, however it closed
+    WEAK_CLOSE = "weak_close"  # a breakout on volume that closed weak
+    NO_BREAKOUT = "no_breakout"  # not a breakout of the name's own
+
+
 class Role(StrEnum):
     """Only entry triggers can turn the two keys; risk signals feed counter-case/confidence."""
 

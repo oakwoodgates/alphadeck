@@ -7,7 +7,7 @@ import pytest
 
 from calls.assembler import assemble_call
 from domain.config import DEFAULT_CONFIG
-from domain.enums import Grade, Kind, Role, State
+from domain.enums import FlipReason, Grade, Kind, Role, State
 from domain.split_hold import Hold, SplitStep
 from domain.thesis import BasketMember, Thesis
 from domain.trading_days import is_scheduled_day
@@ -107,6 +107,7 @@ def test_laggard_fires_for_the_lagging_uptrend_member():
     ev = out[0]
     assert ev.kind is Kind.LAGGARD and ev.role is Role.ENTRY_TRIGGER
     assert ev.grade is Grade.FLIP  # a flip sympathy confirmation, never a core (R4)
+    assert ev.flip_reason is FlipReason.NO_BREAKOUT
     assert ev.asof == _ASOF  # fire-dated at the leader's breakout bar, not the query asof
     assert ev.alpha_liveness_days == DEFAULT_CONFIG.laggard_alpha_liveness_days
     d = ev.provenance[0].detail

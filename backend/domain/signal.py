@@ -7,7 +7,7 @@ from uuid import UUID
 from pydantic import Field, model_validator
 
 from domain.base import DomainModel
-from domain.enums import CatalystType, Grade, Kind, Role
+from domain.enums import CatalystType, FlipReason, Grade, Kind, Role
 
 
 class Provenance(DomainModel):
@@ -40,6 +40,9 @@ class SignalEvent(DomainModel):
     # though the validator allows it on any risk signal. It is not the signal's own strength: a risk
     # carries no ``grade``.
     dearm_grade: Grade | None = None
+    # Why a flip-grade confirmation is not core. Card words only: no state, grade or score reads it. None
+    # on every other event, and on a flip trigger that gives no reason.
+    flip_reason: FlipReason | None = None
     score: float = Field(ge=0.0, le=1.0)
     fired: bool
     label: str
@@ -63,6 +66,10 @@ class SignalEvent(DomainModel):
             raise ValueError(
                 "dearm_grade is a risk-signal de-arm target, not valid on an entry trigger"
             )
+        if self.flip_reason is not None and (
+            self.role != Role.ENTRY_TRIGGER or self.grade != Grade.FLIP
+        ):
+            raise ValueError("flip_reason is valid only on a flip-grade entry trigger")
         if self.fired and not self.provenance:
             raise ValueError("a fired signal must carry provenance")
         return self

@@ -456,7 +456,7 @@ window.FLOWCHART_DATA = {
     {
       id: "MISSING_CC", stage: "S5", kind: "process", x: 1020, y: 2390, w: 440, h: 84,
       kicker: "WHAT IS ABSENT, AND THE CASE AGAINST", title: "missing[] and the Counter-Case", sub: "_missing · deterministic_counter_case",
-      summary: "`missing[]`: the absent key (\"Conviction trigger\", \"Volume-confirmed breakout\"), a \"Risk must clear before arming <TICKER>\" line per withholding or de-arming risk when no member can arm (none on a card with an actionable member), then the held lines. The counter-case joins the momentum-only caveat (Armed with a flip confirmation), every active risk on the card, the kill criteria and `missing[]`.",
+      summary: "`missing[]`: the absent key (\"Conviction trigger\", \"Volume-confirmed breakout\"), a \"Risk must clear before arming <TICKER>\" line per withholding or de-arming risk when no member can arm (none on a card with an actionable member), then the held lines. The counter-case joins the caveat that says why a confirmation is flip (Armed with a flip confirmation), every active risk on the card, the kill criteria and `missing[]`.",
       details: [
         "The counter-case never alters state, verdict, grade or triggers, and no model writes it.",
         "Its risk list is the whole card's, not only the headline member's."
@@ -467,7 +467,7 @@ window.FLOWCHART_DATA = {
     {
       id: "EXPR", stage: "S5", kind: "process", x: 560, y: 2530, w: 380, h: 84,
       kicker: "ADVISORY CONTEXT", title: "The Expression and Key Details", sub: "_expression · confirmation detail",
-      summary: "One recorded sentence picked by state, conviction grade, holdability, momentum-only, withheld and de-armed: why the setup is fast or structural and what would firm it, never a size or an order. The confirmation key's detail says \"volume-backed\" only when the confirmation grade is core.",
+      summary: "One recorded sentence picked by state, conviction grade, holdability, why the confirmation is flip, withheld and de-armed: why the setup is fast or structural and what would firm it, never a size or an order. The confirmation key's detail says why when the grade is flip (`flip_reason`): light volume, volume with a weak close, or no breakout of its own.",
       details: [],
       invariants: ["#5 Advisory only", "#4 Timing, not thesis"],
       code: ["backend/calls/assembler.py::_expression", "backend/calls/assembler.py::_dearm_expression"]
