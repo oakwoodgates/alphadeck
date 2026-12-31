@@ -13717,7 +13717,7 @@ export interface components {
         };
         /**
          * DataFlagSplitOut
-         * @description One split on the list as the NamePanel and the chart label it: announced (``sec_filed``), confirmed
+         * @description One split on the list as the company drawer and the price charts label it: announced (``sec_filed``), confirmed
          *     (``confirmed_by``), took effect (``took_effect``), history corrected (``corrected_on`` — only when Alpha
          *     Deck re-scaled the vendor's bars before it). ``factor`` = prices before ``effective_date`` x factor.
          *     ``bars_ago`` = how many bars the first bar at the new price sits before the view's newest bar.
@@ -18336,20 +18336,20 @@ export interface components {
          *     was public, and ``ingested`` stays bookkeeping.
          *
          *     ``character`` is the buy's server-side classification (deterministic field predicates — #3, the same
-         *     predicates the NamePanel's open-market screen composes): ``open_market`` means "passed the available
+         *     predicates the open-market insider flow in the company drawer uses): ``open_market`` means "passed the available
          *     screens", NEVER "proven discretionary" — a buy with no day-low price context stays ``open_market``;
-         *     ``self_filing`` = the issuer filing a Form 4 on its own stock (labeled, still counted in the panel's
+         *     ``self_filing`` = the issuer filing a Form 4 on its own stock (labeled, still counted in the drawer's
          *     90d net-flow — that re-base is deferred); ``primary_market`` (an offer-price IPO/PIPE/placement
-         *     subscription) and ``implausible`` (bad source data) are SET-ASIDE rows the panel's open-market figure
+         *     subscription) and ``implausible`` (bad source data) are SET-ASIDE rows the drawer's open-market figure
          *     excludes — surfaced grayed + labeled instead of hidden (WB #2), so the ledger shows why a buy did or
-         *     didn't count (#6). The chart's non-set-aside dots reconcile with the panel's net-flow.
+         *     didn't count (#6). The chart's non-set-aside dots reconcile with the drawer's net-flow.
          *     ``internal_transfer`` = a buy matched to a sale between LINKED filers (``domain.insider_internal_transfers``
          *     — James Kim's AMKR shares moved to his children's partnership): set aside like the call sets it aside;
          *     ``transfer_with`` names the counterparties. ``other_security`` = the row's own title names a non-common
          *     security of the issuer (preferred, notes, warrants, rights; ``domain.insider_instrument``) and
          *     ``above_high`` = priced more than the dial above the day's own high: both set aside, as the call sets them
          *     aside. ``foreign_ordinary`` = a home-market ordinary line on a US ADR's tape: labeled, still counted in the
-         *     panel's flow (the call screens it), like ``self_filing``.
+         *     drawer's flow (the call screens it), like ``self_filing``.
          *
          *     ``private_passage`` / ``private_counterparty`` — a buy the filer's OWN footnote says was a private purchase
          *     (``domain.insider_private_purchases``: a deterministic phrase list, the passage located verbatim — never a
@@ -20241,8 +20241,8 @@ export interface components {
         };
         /**
          * MemberPanelResponse
-         * @description Single-member read for the dashboard company overlay (mirrors the Cockpit's ``NamePanel`` without
-         *     computing display signals, scores, or data flags for the rest of a large basket).
+         * @description Single-member read for the company drawer, which the dashboards and the Cockpit both open: one name's
+         *     call, display signals, score and data flags, without computing them for the rest of a large basket.
          */
         MemberPanelResponse: {
             /**
