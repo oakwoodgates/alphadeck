@@ -88,7 +88,7 @@ WINDOW_TO=2250
 WAIT_S="${DEPLOY_WAIT_S:-240}"
 POLL_S="${DEPLOY_POLL_S:-5}"
 RETRY_S="${DEPLOY_RETRY_S:-1}"
-RECOVERY="see the stack-recovery skill (.claude/skills/stack-recovery/SKILL.md); the by-hand steps are the deploy skill (.claude/skills/deploy/SKILL.md)"
+RECOVERY="see the stack-recovery skill (.agents/skills/stack-recovery/SKILL.md); the by-hand steps are the deploy skill (.agents/skills/deploy/SKILL.md)"
 
 # GIT_SHA is a provenance claim stamped on every call-of-record row: it comes from `git rev-parse HEAD`
 # below and nowhere else, so a stale value exported in the caller's shell must not leak into a build.

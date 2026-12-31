@@ -61,7 +61,7 @@ Rules for the user-facing editor, separate from the invariants: invariants prote
 - **American English everywhere:** UI copy, comments, docstrings, docs (`favorable`, `color`, `gray`, `analyze`, `canceled`). Nothing lints it, so check every string a person reads. Never respell an identifier or a value that crosses a boundary (a wire or enum key, a DB column, a CSS class) or quoted external content (SEC fixtures, vendor field names). A repo-wide spelling sweep is its own change.
 - **Write the vendor as Massive.com** in copy, comments, docs, errors and CLI output; the key is `MASSIVE_API_KEY`. Keep legacy identifiers (`polygon_*`, `ingest/polygon_splits.py`, `'polygon'`, `ALPHADECK_POLYGON_BASE`), cache paths, recorded fixtures and applied migrations. Repoint the `api.polygon.io` host only after a live check. A change to recorded CallCard wording in `domain/split_hold._sources` moves the editions fingerprint and belongs in the rule log.
 - **LLM calls go through `backend/llm` only.** Prompts and structured-output schemas live with that module, responses carry citations, and a model never sources a number. Embeddings are exempt (`corpus/embedder.py` calls its endpoints directly).
-- **The OpenAPI contract is generated; regenerate it in the same PR** as anything FastAPI emits into it (a route, a model, a status code, a route docstring): `python -m app.openapi_export`, then `npm run gen:api`. CI diffs both files (`contract-sync` skill). Edit generated files at their source: never hand-edit `backend/openapi.json`, `frontend/src/api/types.gen.ts` or the recipe blocks of the `alphadeck-agent` skill (change `backend/agent_tools/prompts/`, then `python -m agent_tools.skill_sync --write`).
+- **The OpenAPI contract is generated; regenerate it in the same PR** as anything FastAPI emits into it (a route, a model, a status code, a route docstring): `python -m app.openapi_export`, then `npm run gen:api`. CI diffs both files (`contract-sync` skill). Edit generated files at their source: never hand-edit `backend/openapi.json`, `frontend/src/api/types.gen.ts`, the recipe blocks of the `alphadeck-agent` skill (change `backend/agent_tools/prompts/`, then `python -m agent_tools.skill_sync --write` and `python scripts/sync_agents.py --write`), or the generated harness adapters in `.agents/agents/`, `.agents/INDEX.md`, `.claude/skills/` and `.claude/agents/` (edit `.agents/skills/` or `.agents/roles/`, then `python scripts/sync_agents.py --write`).
 - **Bitemporal writes append.** Never `UPDATE` a fact that has temporal meaning; insert a new version (`valid_from`, `valid_to`, `recorded_at`). `recorded_at` is stamped now, never backdated.
 - **Idempotency tests count the table, not the read.** The as-of read dedups, so a duplicate append hides behind a correct read: assert `count(*)` or the `list_*` length before and after a re-run.
 - **Event-outcome reports are sliced by MARKET-CAP TIER; a pooled number never stands alone.**
@@ -103,6 +103,7 @@ python -m app.openapi_export                      # then, from frontend/: npm ru
 python -m agent_tools.skill_sync --check          # after touching the alphadeck-agent skill or the MCP prompts
 npm test ; npm run build                          # from frontend/
 python scripts/check_docs.py                      # from the repo root, after any Markdown edit
+python scripts/sync_agents.py --check             # after touching .agents/skills/ or .agents/roles/
 ```
 
 Every `python -m` CLI, who runs it and whether it writes: `docs/CLI.md`. Flags: `python -m <module> --help`. Repair and backfill tools: the `data-repair` skill.
@@ -131,5 +132,6 @@ Ports (app / API / Postgres): prod 8080 / 8000 / 5544 with the cron on; dev 8081
 
 True of one harness only; the rules above bind every agent.
 
-- **Claude Code** loads `backend/AGENTS.md` and `frontend/AGENTS.md` on demand, lists the skills in `.claude/skills/` automatically, and names the prod MCP server's tools `mcp__alphadeck-prod__*`.
-- **Any harness that does not load skills:** read `.claude/skills/INDEX.md` to find the skill or role for a task, then its file.
+- **Antigravity** loads `.agents/skills/` and `.agents/agents/` natively.
+- **Claude Code** loads `backend/AGENTS.md` and `frontend/AGENTS.md` on demand, lists the mirrored skills in `.claude/skills/` and `.claude/agents/` automatically, and names the prod MCP server's tools `mcp__alphadeck-prod__*`.
+- **Any harness that does not load skills or roles:** read `.agents/INDEX.md` to find the skill or role for a task, then its file.

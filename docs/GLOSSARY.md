@@ -111,7 +111,7 @@ Each domain term: what it means, its owning module, and the doc with the rules. 
 - **Context role**: a per-company, per-card label (payer, benchmark); display only. `domain/enums.py`;
   [WORKBENCH](WORKBENCH.md#context-roles).
 - **Recall**: discovery over-includes; no real name may drop silently. Skill
-  [recall-rescore](../.claude/skills/recall-rescore/SKILL.md); [INVARIANTS](INVARIANTS.md#9-recall-is-sacred).
+  [recall-rescore](../.agents/skills/recall-rescore/SKILL.md); [INVARIANTS](INVARIANTS.md#9-recall-is-sacred).
 - **Cold name**: a company never loaded; its history loads in the onboarding job, outside the nightly.
   `pipeline/onboarding.py`; [INGEST](INGEST.md#cold-names-onboarding).
 

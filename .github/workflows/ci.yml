@@ -93,9 +93,10 @@ jobs:
       # Blocking (docs/DOCS_STANDARD.md): any fail-severity finding fails the job. There is no baseline.
       - name: Docs checker
         run: python scripts/check_docs.py
-      # The skills index (.claude/skills/INDEX.md) is generated from each skill's and role's front matter.
-      - name: Skills index
-        run: python scripts/skills_index.py --check
+      # Generated harness adapters (.agents/agents/, .claude/agents/, .claude/skills/) and .agents/INDEX.md
+      # are built from canonical .agents/skills/ and .agents/roles/.
+      - name: Agent adapters and index
+        run: python scripts/sync_agents.py --check
       # Each flowchart's .md is generated from the data block of its .html; the check also looks up every module
       # and symbol a chart names (known misses: scripts/flowchart_symbol_baseline.json) and fails when a chart's
       # shown stamp state (verified, or code changed since the check) is not true of the code it cites.
