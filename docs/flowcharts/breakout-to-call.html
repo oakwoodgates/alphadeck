@@ -389,7 +389,7 @@ window.FLOWCHART_DATA = {
     {
       id: "CARD_ARMED", stage: "S6", kind: "event", x: 560, y: 2290, w: 380, h: 90,
       kicker: "ARMED CARD", title: "Armed: Headline plus Menu", sub: "armed_security_id · armed_members · watch_members",
-      summary: "The card carries the headline member's grades, verdict, clocks and setup strength, the ranked armed menu, the watch tier, the members a risk withholds, the counter-case (a caveat saying why first when Key 2 is flip) and every live trigger with its provenance.",
+      summary: "The card carries the headline member's grades, verdict, clocks and setup strength, the ranked armed menu, the watch tier, the members a risk withholds, the counter-case and every live trigger with its provenance. When Key 2 is flip, the counter-case opens with the reason.",
       details: [],
       invariants: ["#6 Explainability", "#7 Inverse loudness"],
       code: ["backend/domain/call.py::CallCard", "backend/domain/call.py::MemberCall", "backend/calls/counter_case.py::deterministic_counter_case"]

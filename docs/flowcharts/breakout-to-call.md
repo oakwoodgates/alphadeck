@@ -56,7 +56,7 @@ How a volume breakout on one basket member becomes (or does not become) an Armed
 - **6. Card State, Record and Push** (calls/assembler.py::_state · repositories/calls_repo.py · pipeline/push_policy.py · notify/policy.py)
   - `D_STATE` Managing, Armed, Warming or Incubating?: Checked in order: an open position as of tonight -> Managing; some member actionable -> Armed; at least one live entry trigger anywhere -> Warming; else Incubating.
   - `CARD_WARM` Warming or Incubating Card: Warming: `not_yet`, or `flip_only` for a short-window flip conviction.
-  - `CARD_ARMED` Armed: Headline plus Menu: The card carries the headline member's grades, verdict, clocks and setup strength, the ranked armed menu, the watch tier, the members a risk withholds, the counter-case (a caveat saying why first when Key 2 is flip) and every live trigger with its provenance.
+  - `CARD_ARMED` Armed: Headline plus Menu: The card carries the headline member's grades, verdict, clocks and setup strength, the ranked armed menu, the watch tier, the members a risk withholds, the counter-case and every live trigger with its provenance.
   - `MANAGING` Managing: An open position overrides the triggers.
   - `RECORD` Nightly Record if Changed: The nightly pass assembles the card without writing, then appends it to `calls` when no row exists for that as-of yet, or when it differs in substance from that as-of's row (a re-run).
   - `NOTIFY` Loud Only for a Real Arm: A state or verdict move against the prior record, a name newly armed on a card Armed on both, or an Armed first call builds a `TransitionEvent`, sent only after the record commits.

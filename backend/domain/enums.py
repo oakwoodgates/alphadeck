@@ -34,7 +34,7 @@ class FlipReason(StrEnum):
 
     LIGHT_VOLUME = "light_volume"  # a breakout without the volume, however it closed
     WEAK_CLOSE = "weak_close"  # a breakout on volume that closed weak
-    NO_BREAKOUT = "no_breakout"  # not a breakout of the name's own
+    NO_BREAKOUT = "no_breakout"  # a laggard: no live breakout of the name's own
 
 
 class Role(StrEnum):

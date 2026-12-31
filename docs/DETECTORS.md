@@ -114,7 +114,7 @@ high and up at least `breakout_min_return` over `breakout_return_days` sessions,
 on through a consolidation and re-anchors on a fresher breakout. **Reads** `fact_price_eod` for
 `breakout_lookback_days`. **Grade**: core when volume is at least `breakout_volume_mult` times the base average,
 else flip; a volume-backed breakout that closes weak (`breakout_close_strength_min`) grades down to flip under
-`breakout_weak_close_grade_down`. A flip says which (`flip_reason`: `light_volume` or `weak_close`). A weak close and a failed next-day hold also cut the score
+`breakout_weak_close_grade_down`. A flip breakout carries its cause in `flip_reason`, `light_volume` or `weak_close`. A weak close and a failed next-day hold also cut the score
 (`breakout_weak_close_penalty`, `breakout_failed_hold_penalty`). **Window**: `breakout_alpha_liveness_days`. A price-path trigger, held on a
 split night. Tests: `tests/signals/test_volume_breakout.py`.
 

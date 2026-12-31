@@ -12,7 +12,7 @@ from domain.split_hold import Hold, SplitStep
 from domain.thesis import BasketMember, Thesis
 from domain.trading_days import is_scheduled_day
 from pipeline import core
-from signals import laggard, split_hold
+from signals import breakout_52w, laggard, split_hold, volume_breakout
 from tests.calls.factories import breakout_event, insider_event
 
 _LEADER = uuid.UUID(int=0x1EAD)
@@ -296,3 +296,27 @@ def test_an_expired_laggard_never_changed_a_card():
     # the same laggard while live does arm, so the comparison can tell the two apart
     armed = assemble_call(_thesis(), [*member, live], _ASOF, DEFAULT_CONFIG)
     assert armed.state is State.ARMED
+
+
+def test_a_laggard_whose_own_breakout_lapsed_is_never_said_to_have_none():
+    """A member that broke out itself, long enough ago that the window is over, is a laggard like any
+    other. The card may say only that it has no LIVE breakout."""
+    closes = _ramp([(165, 60.0, 140.0), (5, 145.0, 170.0), (40, 169.0, 160.0)])
+    days = _days_to(_ASOF, len(closes))
+    bars = [{"d": d, "close": c, "volume": 1000.0} for d, c in zip(days, closes)]
+    broke_out = 169  # the last bar of the jump
+    then = volume_breakout.score(bars[: broke_out + 1], _B, days[broke_out], DEFAULT_CONFIG)
+    assert then is not None and then.fired
+    for detector in (volume_breakout, breakout_52w):
+        assert detector.score(bars, _B, _ASOF, DEFAULT_CONFIG) is None  # nothing live tonight
+
+    pit = _FakePit({_LEADER: _LEADER_UP, _B: closes, _C: _C_UP})
+    member = [_leader_breakout(), insider_event(security_id=_B)]
+    lagging = laggard.detect(pit, _thesis(), member, _ASOF, DEFAULT_CONFIG)
+    assert [e.security_id for e in lagging] == [_B]
+
+    card = assemble_call(_thesis(), member + lagging, _ASOF, DEFAULT_CONFIG)
+    assert card.armed_security_id == _B
+    for text in (card.key_confirmation.detail, card.counter_case, card.expression):
+        assert "no live breakout of its own" in text
+        assert "no breakout" not in text and "of its own yet" not in text

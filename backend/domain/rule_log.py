@@ -428,7 +428,7 @@ RULE_LOG: tuple[RuleEntry, ...] = (
         label="a card says why a confirmation is flip grade",
         description=(
             "A flip-grade confirmation is now worded by its cause: a breakout on light volume, a breakout on "
-            "volume that closed weak, or a laggard with no breakout of its own. Every one used to read as "
+            "volume that closed weak, or a laggard with no live breakout of its own. Every one used to read as "
             "momentum-only with volume missing. No state, verdict, grade, date, setup strength or member list "
             "changes."
         ),

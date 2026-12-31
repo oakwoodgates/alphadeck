@@ -168,7 +168,7 @@ coincide only for insider buys.
 
 **Why a confirmation is flip.** The detector that grades a confirmation flip states the reason on the trigger
 (`SignalEvent.flip_reason`), and the card's words key on it, never on the kind: light volume (whatever the
-close), volume with a weak close, or no breakout of its own (a laggard). `calls/flip_copy.py` holds the text of
+close), volume with a weak close, or no live breakout of its own (a laggard). `calls/flip_copy.py` holds the text of
 the Confirmation key, the Armed caveat and the core-conviction expression for each, plus a neutral row for a
 trigger that gives none. With several flip confirmations in scope the reason nearest to core speaks: weak
 close, then light volume, then laggard, then none given. Words only: no state, verdict, grade, clock or setup

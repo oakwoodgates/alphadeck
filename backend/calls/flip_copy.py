@@ -26,9 +26,7 @@ class FlipCopy:
 # In tie order, nearest to core first (``flip_copy``). ``None`` is a trigger that gives no reason.
 FLIP_COPY: dict[FlipReason | None, FlipCopy] = {
     FlipReason.WEAK_CLOSE: FlipCopy(
-        detail=(
-            "Volume-backed, but the breakout closed weak — a quick trade, not a structural hold."
-        ),
+        detail="Volume-backed, but the breakout closed weak.",
         caveat=(
             "Confirmation is volume-backed, but the breakout closed weak — the price did not hold "
             "near the day's high."
@@ -52,14 +50,14 @@ FLIP_COPY: dict[FlipReason | None, FlipCopy] = {
         ),
     ),
     FlipReason.NO_BREAKOUT: FlipCopy(
-        detail="Laggard — it trails the basket and has no breakout of its own yet.",
+        detail="Laggard — it trails the basket and has no live breakout of its own.",
         caveat=(
             "Confirmation is a laggard signal, not a breakout — this name trails the basket and has "
-            "no breakout of its own."
+            "no live breakout of its own."
         ),
         expression=(
             "Core (structural) thesis, but the confirmation is a laggard signal — the name has no "
-            "breakout of its own yet. It completes into a confirmed core setup only when a "
+            "live breakout of its own. It completes into a confirmed core setup only when a "
             "core-grade breakout of its own lands."
         ),
     ),
@@ -77,6 +75,7 @@ FLIP_COPY: dict[FlipReason | None, FlipCopy] = {
 def flip_copy(confirmations: Iterable[SignalEvent]) -> FlipCopy:
     """The text for a non-empty set of confirmations that grades flip. With several reasons the one
     nearest to core speaks, as the strongest confirmation sets the grade, so the text never says volume is
-    missing beside a volume-backed trigger."""
+    missing when one of ``confirmations`` is volume-backed. The card can still list another member's
+    volume-backed trigger that is not among them."""
     reasons = {e.flip_reason for e in confirmations}
     return next(copy for reason, copy in FLIP_COPY.items() if reason in reasons)
