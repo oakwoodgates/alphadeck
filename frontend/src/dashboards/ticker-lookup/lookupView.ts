@@ -285,36 +285,6 @@ export function figureTitle(f: LookupFigure): string {
   return bits.join(" · ");
 }
 
-export type SparkPaths = { stock: string; iwm: string };
-
-/** The sparkline as two SVG paths on one shared scale (the company and IWM, both indexed to 100): x by session,
- *  a missing bar breaks the line and is never interpolated, a lone point draws nothing. */
-export function sparkPaths(s: LookupSparkline, width: number, height: number, pad = 2): SparkPaths {
-  const all = [...s.stock, ...s.iwm].filter((v): v is number => v != null);
-  if (all.length === 0) return { stock: "", iwm: "" };
-  const lo = Math.min(...all);
-  const hi = Math.max(...all);
-  const span = hi - lo || 1;
-  const n = Math.max(s.stock.length - 1, 1);
-  const x = (i: number) => pad + (i / n) * (width - 2 * pad);
-  const y = (v: number) => height - pad - ((v - lo) / span) * (height - 2 * pad);
-  const path = (series: readonly (number | null)[]) => {
-    const segments: string[] = [];
-    let run: string[] = [];
-    const flush = () => {
-      if (run.length > 1) segments.push(run.join(" "));
-      run = [];
-    };
-    series.forEach((v, i) => {
-      if (v == null) flush();
-      else run.push(`${run.length === 0 ? "M" : "L"}${x(i).toFixed(1)} ${y(v).toFixed(1)}`);
-    });
-    flush();
-    return segments.join(" ");
-  };
-  return { stock: path(s.stock), iwm: path(s.iwm) };
-}
-
 export type SparkChartGeo = {
   lo: number;
   hi: number;

@@ -96,7 +96,7 @@ export function UnreadChecks({ unread }: { unread: readonly DataFlagUnreadOut[] 
   );
 }
 
-/** The NamePanel's "Data · this name" section: every flag on the name (the full reason, the evidence,
+/** The CompanyDrawer's "Data · this name" section: every flag on the name (the full reason, the evidence,
  *  since when, what clears it, the cells it touches — or that it touches none), the company's split
  *  rows with their events, the checks that could not be read, and last, quietest, its markers (a short price
  *  history). Renders nothing for a name with none of them (the common case). */

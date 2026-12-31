@@ -438,7 +438,7 @@ function CockpitRoute() {
   const { asof, asofParam, setAsof } = useAsof();
   const thesesQ = useTheses();
   const theses = thesesQ.data ?? [];
-  // The NamePanel's selection rides ?name= so a scoreboard row / shared link lands with the
+  // The CompanyDrawer's selection rides ?name= so a scoreboard row / shared link lands with the
   // panel open. Opening/closing/switching a name REPLACES (a selection, not a navigation — Back
   // still walks pages, and browsing names never spams history).
   const [searchParams, setSearchParams] = useSearchParams();

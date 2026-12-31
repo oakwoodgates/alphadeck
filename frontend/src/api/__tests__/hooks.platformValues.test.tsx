@@ -12,7 +12,6 @@ vi.mock("../client", () => ({ api: { GET: h.get, POST: h.post } }));
 
 import {
   useLogout,
-  useMyFlags,
   useRaiseFlag,
   useUserCompanyValues,
   useUserThesisValues,
@@ -110,14 +109,6 @@ describe("the flag routes", () => {
     expect(h.post).toHaveBeenCalledWith("/value-flags/{flag_id}/withdraw", {
       params: { path: { flag_id: "f-9" } },
     });
-  });
-
-  it("useMyFlags reads GET /value-flags (paged)", async () => {
-    h.get.mockResolvedValue({ data: { items: [], total: 0 }, error: undefined });
-    const { wrapper } = setup();
-    const { result } = renderHook(() => useMyFlags(25, 50), { wrapper });
-    await waitFor(() => expect(result.current.isSuccess).toBe(true));
-    expect(h.get).toHaveBeenCalledWith("/value-flags", { params: { query: { limit: 25, offset: 50 } } });
   });
 });
 

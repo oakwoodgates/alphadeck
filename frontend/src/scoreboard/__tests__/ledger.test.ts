@@ -1,19 +1,17 @@
 import { describe, expect, it } from "vitest";
 
 import type {
-  DisplaySignal,
   EpisodeOperatorOut,
   InsiderBuyOut,
-  MemberDisplaySignalsOut,
   ScoredMemberOut,
   TriggerRefOut,
 } from "../../api/hooks";
-import { identityCells, ledgerRow, signalHeadlines, transitionLines } from "../ledger";
+import { identityCells, ledgerRow, transitionLines } from "../ledger";
 import type { OverlayEvent } from "../overlay";
 
 // The ledger's pure formatters — the jsdom-testable strings behind the table + Cockpit strip. The numbering
 // itself is overlay.test.ts's guarantee (the ledger inherits it by sharing the ONE `events` array); here we
-// test the per-family row detail, the identity "—" discipline, and the present-only registry-ordered headlines.
+// test the per-family row detail and the identity "—" discipline.
 
 function buy(over: Partial<InsiderBuyOut> = {}): InsiderBuyOut {
   return {
@@ -323,78 +321,6 @@ describe("identityCells — the Cockpit identity line, honest '—' for a missin
     // the exception: an OTC name priced under a different vendor symbol surfaces the cell, loudly
     const otc = { ...scored, price_symbol: "FDCTD" } as unknown as ScoredMemberOut;
     expect(identityCells(otc).at(-1)).toEqual({ label: "priced under", value: "FDCTD" });
-  });
-});
-
-describe("signalHeadlines — present-only, in the display registry order (#7)", () => {
-  function sig(kind: string, hasHeadline: boolean): DisplaySignal {
-    return {
-      kind,
-      label: kind,
-      headline: hasHeadline
-        ? { key: `${kind}.key`, label: `${kind} headline`, glyph: "up", detail: null }
-        : null,
-      metrics: [],
-      events: [],
-      basis: { source: "test", params: {} },
-    } as unknown as DisplaySignal;
-  }
-
-  it("keeps only signals that carry a headline, sorted into registry order (regardless of wire order)", () => {
-    const member = {
-      security_id: "s1",
-      ticker: "X",
-      signals: [
-        sig("volume_regime", true),
-        sig("sma_position", true),
-        sig("insider_flow_90d", false), // no headline → silence, not a blank row
-        sig("range_52w", true),
-      ],
-    } as unknown as MemberDisplaySignalsOut;
-    expect(signalHeadlines(member).map((s) => s.kind)).toEqual([
-      "sma_position",
-      "range_52w",
-      "volume_regime",
-    ]);
-  });
-
-  // A1 chore: the order mirrors backend/signals/display/__init__.py's import (= registration) order.
-  it("orders the FULL registry — the four newer members sort into place, not to the tail", () => {
-    const member = {
-      signals: [
-        "vcp",
-        "etf_flow",
-        "insider_flow_90d",
-        "relative_strength",
-        "rvol",
-        "volume_regime",
-        "range_52w",
-        "trailing_returns",
-        "sma_position",
-      ].map((k) => sig(k, true)), // deliberately reversed on the wire
-    } as unknown as MemberDisplaySignalsOut;
-    expect(signalHeadlines(member).map((s) => s.kind)).toEqual([
-      "sma_position",
-      "trailing_returns",
-      "range_52w",
-      "volume_regime",
-      "rvol",
-      "relative_strength",
-      "insider_flow_90d",
-      "etf_flow",
-      "vcp",
-    ]);
-  });
-
-  it("an unregistered new kind still renders — sorted last (zero-FE-change framework)", () => {
-    const member = {
-      signals: [sig("brand_new", true), sig("sma_position", true)],
-    } as unknown as MemberDisplaySignalsOut;
-    expect(signalHeadlines(member).map((s) => s.kind)).toEqual(["sma_position", "brand_new"]);
-  });
-
-  it("a null member → no headlines", () => {
-    expect(signalHeadlines(null)).toEqual([]);
   });
 });
 

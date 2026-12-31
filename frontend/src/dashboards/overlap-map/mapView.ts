@@ -132,12 +132,6 @@ export function sharedDots(d: OverlapMapOut): Dot[] {
   return out;
 }
 
-/** Does the card's name fit on its bubble (about 5.6 units a character at the map's type size)? Otherwise it
- *  shows on hover or focus. */
-export function nameFits(name: string, r: number): boolean {
-  return name.length * 5.6 <= 2 * r * 0.88;
-}
-
 export const LINE_HEIGHT = 1.15;
 const CHAR_W = 0.56; // an average glyph's width, in font sizes
 export const LABEL_MAX_FONT = 13;

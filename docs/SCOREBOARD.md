@@ -264,7 +264,7 @@ A row click opens the drill-down drawer (`components/Drawer.tsx`); the row's arr
 - The chart (`GET /scoreboard/price-window`, loaded on demand) draws closes with SMA 50 and 200 context and
   numbered event chips: insider buys and sales, the arm's triggers, the lifecycle moments. Each insider trade
   carries a server-classified `character`; a set-aside one is grayed and labeled, never hidden, and the
-  counted chips reconcile with the NamePanel's net flow. A counted buy that the phrase list locates as a
+  counted chips reconcile with the company drawer's net flow. A counted buy that the phrase list locates as a
   private purchase gets one quiet line, never grayed (`domain/insider_private_purchases.py`). The event floor
   (`scoreboard/overlays.py`) bounds off-story events, never recall.
 - No lookahead on either axis: bars are capped at the as-of, and an insider trade is placed on its

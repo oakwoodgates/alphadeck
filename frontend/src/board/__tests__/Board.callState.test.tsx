@@ -34,7 +34,6 @@ const boardEl = (onSelect: (id: string, name?: string) => void = noop) => (
     asof="2026-07-21"
     onAsofChange={noop}
     onSelect={onSelect}
-    onOpenWorkbench={noop}
     onOpenScoreboard={noop}
     onOpenAdmin={noop}
   />

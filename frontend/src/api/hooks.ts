@@ -583,7 +583,7 @@ export type DataFlagSplitOut = components["schemas"]["DataFlagSplitOut"];
 export type DataNoteOut = components["schemas"]["DataNoteOut"];
 export type DataFlagUnreadOut = components["schemas"]["DataFlagUnreadOut"];
 
-/** One thesis's flags at `asof` (the Cockpit table, the NamePanel, the Scoreboard drawer chart). The same
+/** One thesis's flags at `asof` (the Cockpit table, the CompanyDrawer, the Scoreboard drawer chart). The same
  *  policy as the display read: cached for the window, keep the previous marks up through a scrub. */
 export function useThesisDataFlags(thesisId: string, asof: string) {
   return useQuery({
@@ -802,9 +802,8 @@ export function useDecisions(thesisId: string, enabled = true) {
   });
 }
 
-// Single-member company overlay read for dashboards (mirrors the Cockpit's NamePanel without
-// computing display signals, scores, or data flags for the rest of a large basket). Prefixed with
-// `dashboard-` so `invalidateDashboards` refreshes it automatically after any write.
+// Single-member read for the CompanyDrawer: one name's display signals, scores and data flags, never computed
+// for the rest of a large basket. Prefixed with `dashboard-` so `invalidateDashboards` refreshes it after any write.
 export type MemberCardRefOut = components["schemas"]["MemberCardRefOut"];
 export type MemberPanelResponse = components["schemas"]["MemberPanelResponse"];
 
@@ -1884,18 +1883,6 @@ export function useUserThesisValues(thesisId: string | undefined) {
       const { data, error } = await api.GET("/platform-values/theses/{thesis_id}", {
         params: { path: { thesis_id: thesisId as string } },
       });
-      if (error) throw error;
-      return data;
-    },
-  });
-}
-
-/** The user's own flags, open first then the newest closed, paged (limit 1-100, offset 0-100,000). */
-export function useMyFlags(limit = 50, offset = 0) {
-  return useQuery({
-    queryKey: [VALUE_FLAGS_KEY, limit, offset] as const,
-    queryFn: async () => {
-      const { data, error } = await api.GET("/value-flags", { params: { query: { limit, offset } } });
       if (error) throw error;
       return data;
     },

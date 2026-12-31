@@ -615,27 +615,3 @@ export function sparkGeometry(
     firstVal != null && lastVal != null ? (lastVal > firstVal ? "pos" : lastVal < firstVal ? "neg" : "") : "";
   return { d, endX, endY, armX, tone };
 }
-
-/** An SVG path for the last-90-closes sparkline in a w x h box, broken on a blank slot (never interpolated across
- *  it). `null` when there are fewer than two real closes (a point is not a path). */
-export function sparkPath(values: ReadonlyArray<number | null>, w: number, h: number): string | null {
-  const real = values.filter((v): v is number => v !== null);
-  if (real.length < 2) return null;
-  const lo = Math.min(...real);
-  const hi = Math.max(...real);
-  const span = hi - lo || 1;
-  const n = values.length;
-  const x = (i: number) => (n === 1 ? 0 : (i / (n - 1)) * w);
-  const y = (v: number) => h - ((v - lo) / span) * (h - 2) - 1;
-  let d = "";
-  let pen = false;
-  values.forEach((v, i) => {
-    if (v === null) {
-      pen = false;
-      return;
-    }
-    d += `${pen ? "L" : "M"}${x(i).toFixed(1)} ${y(v).toFixed(1)}`;
-    pen = true;
-  });
-  return d;
-}

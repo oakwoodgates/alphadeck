@@ -68,11 +68,8 @@ vi.mock("../../api/hooks", () => ({
   useResolveSecurities: () => ({ data: undefined, isFetching: false, isError: false, error: null }),
   useRecentCompanyWrites: () => h.recent,
   useApproveCandidate: h.writes,
-  useCorrectCompanyValue: h.writes,
   useDismissCandidate: h.writes,
   useUndoDecision: h.writes,
-  usePinCompany: h.writes,
-  useUnpinCompany: h.writes,
 }));
 
 const ID = (n: number) => `00000000-0000-4000-8000-${String(n).padStart(12, "0")}`;
@@ -228,7 +225,6 @@ describe("SharedFacts: nothing waiting", () => {
     expect(screen.queryByTestId("sf-section-cash-burn")).toBeNull();
     expect(screen.queryByTestId("sf-queue")).toBeNull();
     expect(screen.queryByTestId("sf-pen-toggle")).toBeNull();
-    expect(screen.queryByTestId("sf-other")).toBeNull();
   });
 
   it("asks for the non-pen queue only, and fires no write", () => {
@@ -276,7 +272,6 @@ describe("SharedFacts: separate section cards, 5-column table, and cleaned-up co
     expect(cashCard.tagName).toBe("SECTION");
     expect(cashCard.className).toContain("adm-card");
     expect(screen.queryByTestId("sf-section-user-flags")).toBeNull();
-    expect(screen.queryByTestId("sf-other")).toBeNull();
 
     // Order: search above Share count card, Share count card before Cash and burn card
     expect(search.compareDocumentPosition(sharesCard) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
@@ -888,7 +883,6 @@ describe("SharedFacts: independent paging per section card, in the URL", () => {
     renderCard();
     expect(screen.queryByRole("button", { name: "Next page" })).toBeNull();
     expect(screen.queryByTestId("sf-range")).toBeNull();
-    expect(screen.queryByTestId("sf-more")).toBeNull();
   });
 
   it("the head read keeps the default page size, so it shares its cache entry with the tab's owed counts", () => {

@@ -60,7 +60,7 @@ const BUSINESS_TYPE_LABEL: Record<string, string> = {
   other: "other",
 };
 
-/** Business-type LEAF → its display label (the cockpit Type chip / the NamePanel identity cell).
+/** Business-type LEAF → its display label (the cockpit Type chip / the CompanyDrawer identity cell).
  *  Derived server-side from the SIC maps (`securities/business_type/`); display identity, never a
  *  call input. Null/undefined = unclassified (un-enriched) → render sites guard and show "—". */
 export function businessTypeLabel(businessType: string | null | undefined): string {

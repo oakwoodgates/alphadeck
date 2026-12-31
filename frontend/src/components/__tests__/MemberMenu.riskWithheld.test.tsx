@@ -2,13 +2,16 @@ import { fireEvent, render } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 
 import type { CallCardResponse } from "../../api/hooks";
-import { NamePanel } from "../../cockpit/NamePanel";
 import { bucketDef } from "../../cockpit/buckets";
+import { CompanyDrawer } from "../../dashboards/CompanyDrawer";
 import { MemberMenu } from "../MemberMenu";
 
 vi.mock("../../api/hooks", () => ({
   useDecisions: () => ({ data: [], isLoading: false, error: null }),
+  useMemberPanel: () => ({ data: undefined, isLoading: false, isPending: false, isError: false, isPlaceholderData: false }),
+  useEpisodePriceWindow: () => ({ data: undefined, isLoading: false, isError: false }),
 }));
+vi.mock("../../scoreboard/PriceSparkline", () => ({ PriceSparkline: () => null }));
 
 const FAST =
   "Fast breakdown: close 10.50 fell back below the 8-day breakout base 12.89 — the flip entry signal is no " +
@@ -92,24 +95,27 @@ describe("MemberMenu: the members a risk withholds", () => {
   });
 });
 
-describe("NamePanel: a withheld company", () => {
+describe("CompanyDrawer: a withheld company", () => {
   it("says both keys are in, never that it awaits confirmation", () => {
     const { container } = render(
-      <NamePanel
-        row={{
-          member: { ticker: "QZAA", role: "core", security_id: "s-a" } as never,
-          ordinal: 0,
-          call: null,
-          scored: null,
-          bucket: "risk_withheld",
-        }}
-        def={bucketDef("risk_withheld")}
-        card={card()}
-        thesisId="t"
-        position={null}
-        display={null}
+      <CompanyDrawer
+        selection={{ thesisId: "t", nameKey: "s-a" }}
         asof="2026-03-06"
+        nonModal
         onClose={() => {}}
+        onSwitchCard={() => {}}
+        preload={{
+          thesisName: "A card",
+          row: {
+            member: { ticker: "QZAA", role: "core", security_id: "s-a" } as never,
+            ordinal: 0,
+            call: null,
+            scored: null,
+            bucket: "risk_withheld",
+          },
+          def: bucketDef("risk_withheld"),
+          card: card(),
+        }}
       />,
     );
     expect(container.querySelector(".np-stateline")?.textContent).toBe(

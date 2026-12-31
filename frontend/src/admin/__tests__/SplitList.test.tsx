@@ -1700,12 +1700,6 @@ describe("SplitList: split filings not placed (F1-5)", () => {
       expect(html).toContain("adm-splits-review");
     });
 
-    it("renders nothing for an older server's empty list", () => {
-      serve({ needs_review: [], announced: [], confirmed: [], set_aside: [], total: 0 });
-      const { container } = render(<SplitList />);
-      expect(container).toBeEmptyDOMElement();
-    });
-
     it("keeps today's decisions working (a Dismiss on a jump is still the jump's)", async () => {
       serve(OLD);
       render(<SplitList />);

@@ -54,7 +54,7 @@ export function counterCaseSummary(risks: TriggerLike[], missing: string[]): str
 // `foreignFiler` (a single-name thesis whose sole member is a §16-exempt 20-F/40-F filer) scopes a
 // sub-note under the conviction "still missing" line — the insider ingredient is structurally
 // unavailable, but the key is NOT dead (a structural/theme catalyst still arms). Absent → the card is
-// byte-identical (the optional-thesisId pattern); a multi-name basket never sets it (the NamePanel carries
+// byte-identical (the optional-thesisId pattern); a multi-name basket never sets it (the CompanyDrawer carries
 // the per-name N/A instead).
 export function CallCard({
   card,

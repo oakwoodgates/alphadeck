@@ -1,9 +1,8 @@
 import { useEffect, useId, useRef, useState, type ReactNode } from "react";
 
 // A generic, content-agnostic slide-out overlay — a reusable spine (the Scoreboard episode
-// scorecard is its first tenant; a future full-screen chart mounts into the same shell). Modeled
-// on the Cockpit NamePanel's sibling-overlay idiom, but MODAL: a dimming backdrop + a right-side
-// panel that slides in. Reversible by construction (workbench principle #1): the ✕, the backdrop,
+// scorecard and the CompanyDrawer mount into it). A sibling overlay, MODAL unless `nonModal`: a dimming
+// backdrop + a right-side panel that slides in. Reversible by construction (workbench principle #1): the ✕, the backdrop,
 // and Escape all close, and closing never touches what's underneath — the caller owns the content
 // and its state, the Drawer only frames it.
 

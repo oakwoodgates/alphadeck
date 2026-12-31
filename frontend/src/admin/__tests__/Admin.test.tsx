@@ -1946,7 +1946,6 @@ describe("Admin — the Shared facts card (V2 W4c)", () => {
     };
     renderAdmin("facts-flags");
     expect(screen.getByTestId("sf-section-shares-count")).toHaveTextContent("1 owed");
-    expect(screen.queryByTestId("sf-other")).toBeNull();
   });
 
   it("is not shown while the status is unavailable", () => {

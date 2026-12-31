@@ -18,7 +18,7 @@ this file ([DASHBOARDS](DASHBOARDS.md), "The Board is the home dashboard").
 | Cockpit page and basket table | `frontend/src/cockpit/Cockpit.tsx` |
 | Buckets, lenses, the Entry-by gate | `cockpit/buckets.ts` |
 | Sorting; moving line; data flags; tape marks | `cockpit/sortBasket.ts`; `groupAggregate.ts`; `dataFlags.ts`; `tapeMarks.ts` |
-| Per-name panel | `cockpit/NamePanel.tsx` |
+| Per-name panel (the company drawer) | `dashboards/CompanyDrawer.tsx` |
 | Calendar editors; the counting switch | `cockpit/SpineListEditors.tsx`; `cockpit/CatalystCounting.tsx` |
 | Call card, member menu, decision capture | `frontend/src/components/CallCard.tsx`, `MemberMenu.tsx`, `DecisionActions.tsx` |
 | Routes | `backend/app/routers/theses.py`, `clock.py`, `data_flags.py`, `fund_radar.py`, `account.py` |
