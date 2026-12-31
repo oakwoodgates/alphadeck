@@ -168,8 +168,10 @@ def test_it_truncates_when_an_old_snapshot_keeps_a_table_from_emptying(db, other
     assert reset_tables(db, RESET_ROOTS) == NOT_EMPTY
     assert _files(db)["security_master"] != before and _heaps(db)["security_master"] == 0
     assert db_reset.outcomes[NOT_EMPTY] == 1
-    (line,) = db_reset.truncated  # the run's summary names this test
-    assert line.startswith(NOT_EMPTY) and "test_it_truncates_when_an_old_snapshot" in line
+    (line,) = db_reset.truncated
+    assert line.startswith(f"{NOT_EMPTY}: security_master; sessions with a snapshot: ")
+    assert f"client backend pid {other.info.backend_pid}, idle in transaction" in line
+    assert "test_it_truncates_when_an_old_snapshot" in line
 
 
 def test_it_truncates_and_waits_when_another_session_holds_a_lock(db, other):
@@ -194,6 +196,38 @@ def test_a_lock_is_reported_as_the_reason(db, other, monkeypatch):
     monkeypatch.setattr(db_reset, "_truncate", lambda conn, roots, why: ran.append(roots) or why)
     assert reset_tables(db, RESET_ROOTS) == LOCKED
     assert ran == [RESET_ROOTS]
+
+
+def test_a_lock_line_says_which_session_held_what(db, other, monkeypatch):
+    """The holder is read with the lock: the session is gone by the time the line is written."""
+    other.execute("SELECT count(*) FROM thesis")
+    pid = other.info.backend_pid
+    monkeypatch.setattr(db_reset, "_truncate", lambda conn, roots, why: other.close() or why)
+    assert reset_tables(db, RESET_ROOTS) == LOCKED
+    (line,) = db_reset.truncated
+    assert f"thesis: AccessShareLock held by client backend pid {pid}, idle in transaction" in line
+    assert "SELECT count(*) FROM thesis" in line
+
+
+def test_a_table_with_only_out_of_line_data_left_is_emptied(db):
+    """The heap is at zero bytes and its toast is not, as when only the heap was vacuumed."""
+    toast = "SELECT pg_relation_size(reltoastrelid) AS n FROM pg_class WHERE oid = 'security_master'::regclass"
+    _security(db, "".join(uuid.uuid4().hex for _ in range(1_000)))
+    db.execute("DELETE FROM security_master")
+    db.commit()
+    db.autocommit = True
+    db.execute("VACUUM (PROCESS_TOAST OFF, TRUNCATE ON) security_master")
+    heap = db.execute("SELECT pg_relation_size('security_master') AS n").fetchone()["n"]
+    assert heap == 0 and db.execute(toast).fetchone()["n"] > 0
+    assert reset_tables(db, RESET_ROOTS) == FAST
+    assert db.execute(toast).fetchone()["n"] == 0
+
+
+def test_the_users_reset_keeps_what_the_caller_had_open(db):
+    _security(db)
+    db_reset.reset_users(db)
+    db.rollback()
+    assert _rows(db) == 1
 
 
 def test_a_role_that_cannot_switch_triggers_off_truncates(db, monkeypatch):
@@ -246,6 +280,9 @@ class _OnDatabase:
     def fetchone(self):
         return {"current_database": self.name}
 
+    def commit(self):
+        self.statements.append("COMMIT")
+
     def rollback(self):
         pass
 
@@ -256,3 +293,11 @@ def test_it_refuses_a_database_that_is_not_a_test_database(name):
     with pytest.raises(RuntimeError, match="not a alphadeck_test"):
         reset_tables(conn, RESET_ROOTS)
     assert conn.statements == ["SELECT current_database()"]
+
+
+@pytest.mark.parametrize("name", ["alphadeck", "alphadeck_dev", "postgres"])
+def test_the_users_reset_commits_nothing_on_a_database_that_is_not_a_test_database(name):
+    conn = _OnDatabase(name)
+    with pytest.raises(RuntimeError, match="not a alphadeck_test"):
+        db_reset.reset_users(conn)
+    assert conn.statements == ["SELECT current_database()"]  # and no commit

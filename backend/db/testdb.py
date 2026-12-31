@@ -115,15 +115,14 @@ def test_db_url() -> str:
     return url
 
 
-def assert_test_database(conn: psycopg.Connection) -> str:
+def refuse_real_database(conn: psycopg.Connection) -> str:
     """Ask the SERVER which database ``conn`` is on and raise unless its name starts with the test prefix.
     The last line before anything destructive: the name guard and the URL check reason about text, this
-    reads where the session actually landed. Ends the transaction its read opened. Returns the name.
+    reads where the session actually landed. Leaves the caller's transaction as it is. Returns the name.
     """
     with conn.cursor() as cur:
         cur.execute("SELECT current_database()")
         row = cur.fetchone()
-    conn.rollback()
     current = row["current_database"] if isinstance(row, dict) else row[0]
     if not str(current).startswith(TEST_DB_PREFIX):
         raise RuntimeError(
@@ -131,6 +130,14 @@ def assert_test_database(conn: psycopg.Connection) -> str:
             "database. Nothing was migrated or truncated."
         )
     return str(current)
+
+
+def assert_test_database(conn: psycopg.Connection) -> str:
+    """``refuse_real_database``, then end the transaction (its read opened one), whichever way it went."""
+    try:
+        return refuse_real_database(conn)
+    finally:
+        conn.rollback()
 
 
 def with_connect_timeout(url: str, seconds: int = TEST_CONNECT_TIMEOUT_S) -> str:

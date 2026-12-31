@@ -57,8 +57,8 @@ jobs:
           POSTGRES_DB: alphadeck
         ports:
           - 5544:5432
-        # The data directory lives in memory (tmpfs): every DB test opens with a reset that deletes and
-        # vacuums, which is disk-sync heavy, and this database is thrown away with the job.
+        # The data directory lives in memory (tmpfs): on a disk, every commit a test makes, and the
+        # delete and vacuum that clear its rows, would wait for a sync, and this database is thrown away with the job.
         options: >-
           --tmpfs /var/lib/postgresql/data
           --health-cmd "pg_isready -U alphadeck"
