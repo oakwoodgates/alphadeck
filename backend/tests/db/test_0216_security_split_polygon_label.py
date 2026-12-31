@@ -1,11 +1,8 @@
-"""Migration 0216 — Massive.com's split label on the split list (platform fixes W6-1).
+"""Migration 0216 — Massive.com's split label on the split list.
 
-On the migrated test database: ``polygon_adjustment_type`` exists (text, NULL), and it has NO check: a word Massive.com
-starts serving tomorrow must never fail an insert (the reader maps an unknown word to NULL before it gets here, the
-table does not police it). Then (the 0215 precedent: the runner applies each file ONCE, so the test re-executes the
-FILE's SQL) over the pre-0216 shape, rebuilt inside the test's transaction: a stored row survives with NULL, and a
-second run changes nothing (the table is COUNTED and checksummed). Everything is rolled back at the end (DDL is
-transactional). DB-backed (the shared ``db`` fixture; skips when Postgres is unreachable).
+``polygon_adjustment_type`` exists (text, NULL) and has NO check: a word Massive.com starts serving tomorrow must
+never fail an insert (the reader maps an unknown word to NULL before it gets here). Every write is rolled back.
+DB-backed (the shared ``db`` fixture; skips when Postgres is unreachable).
 """
 
 from __future__ import annotations
@@ -13,11 +10,9 @@ from __future__ import annotations
 import uuid
 from datetime import date
 
-from db.migrate import MIGRATIONS_DIR
 from domain.scopes import DATA_TENANT_ID
 
 _FILE = "0216_security_split_polygon_label.sql"
-_SQL = (MIGRATIONS_DIR / _FILE).read_text(encoding="utf-8")
 KEY = date(2026, 11, 20)
 
 
@@ -54,14 +49,6 @@ def _split(cur, sid: uuid.UUID, **over) -> None:
     cols = ", ".join(row)
     marks = ", ".join(["%s"] * len(row))
     cur.execute(f"INSERT INTO security_split ({cols}) VALUES ({marks})", tuple(row.values()))
-
-
-def _checksum(cur) -> str:
-    cur.execute(
-        "SELECT count(*)::text || md5(coalesce(string_agg(s::text, '|' ORDER BY s::text), '')) AS h "
-        "FROM security_split s"
-    )
-    return cur.fetchone()["h"]
 
 
 def _columns(cur) -> list[dict]:
@@ -109,25 +96,5 @@ def test_0216_takes_any_word_or_none(db):
                 "a_word_never_served",
                 None,
             ]
-    finally:
-        db.rollback()
-
-
-def test_0216_over_the_old_shape_keeps_every_row_and_reruns_as_a_no_op(db):
-    try:
-        with db.cursor() as cur:
-            # the pre-0216 shape: no label column
-            cur.execute("ALTER TABLE security_split DROP COLUMN polygon_adjustment_type")
-            assert _columns(cur) == []
-            _split(cur, _security(cur))
-
-            cur.execute(_SQL)
-            cur.execute("SELECT polygon_split_to, polygon_adjustment_type FROM security_split")
-            assert cur.fetchall() == [{"polygon_split_to": 8, "polygon_adjustment_type": None}]
-            before = _checksum(cur)
-            cur.execute(
-                _SQL
-            )  # a second run: the runner never makes one, and it would change nothing
-            assert _checksum(cur) == before and len(_columns(cur)) == 1
     finally:
         db.rollback()

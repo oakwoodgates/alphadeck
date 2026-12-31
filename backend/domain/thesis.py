@@ -199,25 +199,6 @@ def context_role_conflicts(basket: list[BasketMember]) -> list[str]:
     ]
 
 
-def with_inherited_context_roles(basket: list[BasketMember]) -> list[BasketMember]:
-    """The basket with each NULL-role row filled with the one role its company carries on another
-    row, so adding a company to a second link keeps its role. Keyed by ``security_id``; a company
-    with no role, or with two different roles (``context_role_conflicts``), is left as is. A new
-    list; unchanged rows are the same objects."""
-    roles: dict[UUID, set[ContextRole]] = {}
-    for m in basket:
-        if m.security_id is not None and m.context_role is not None:
-            roles.setdefault(m.security_id, set()).add(m.context_role)
-    out: list[BasketMember] = []
-    for m in basket:
-        held = roles.get(m.security_id) if m.security_id is not None else None
-        if m.context_role is None and held is not None and len(held) == 1:
-            out.append(m.model_copy(update={"context_role": next(iter(held))}))
-        else:
-            out.append(m)
-    return out
-
-
 def voting_thesis(thesis: Thesis) -> Thesis:
     """The same thesis with every silent row (Context / ETFs / Bench) removed: the only roster the
     call reads. A meta index card (``thesis.meta_index``) returns an empty basket, so its call is
@@ -270,8 +251,8 @@ class BasketMember(DomainModel):
     context_role: ContextRole | None = None  # this COMPANY's part on this card; NULL = unset
     # The operator's own word for what a company is to THIS card (payer / counter_case / direct_read /
     # participant / benchmark / financier). PER COMPANY PER CARD: stored on EVERY row of a company (a company
-    # in N links is N rows, all carrying the same role) — the promote refuses two different ones and fills a
-    # NULL row beside a set role (``context_role_conflicts`` / ``with_inherited_context_roles`` above).
+    # in N links is N rows, all carrying the same role) — the promote writes one role to all of them
+    # and refuses two different ones (``context_role_conflicts`` above).
     # Allowed on any row, silent links and Discovered included. DISPLAY metadata only: it never feeds the
     # call, a recorded field or a score (#4), and no LLM path writes it (#3) — the chain drafter, discovery
     # and the reconciler leave it NULL.

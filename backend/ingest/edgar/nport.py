@@ -144,20 +144,6 @@ def listed_nports(
     return sorted(refs, key=lambda r: (r.filed, r.is_amendment, r.accession), reverse=True)
 
 
-def latest_nport_accession(
-    client: EdgarClient,
-    series_id: str,
-    *,
-    asof: date | None = None,
-    skips: SkipReporter | None = None,
-    dropped: list[str] | None = None,
-) -> NportFilingRef | None:
-    """The newest filed of ``listed_nports``, or ``None``. It may report an older period than another
-    filing: ``latest_nport_holdings`` picks the holdings in force."""
-    refs = listed_nports(client, series_id, asof=asof, skips=skips, dropped=dropped)
-    return refs[0] if refs else None
-
-
 def latest_nport_holdings(
     client: EdgarClient,
     series_id: str,

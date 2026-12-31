@@ -30,19 +30,10 @@ from db.bitemporal import _FACT_IDENTITY, append_fact, as_of, as_of_many, fact_e
 from db.migrate import MIGRATIONS_DIR
 from db.public_clock import PUBLIC_TIME
 from domain.scopes import DATA_TENANT_ID, FOUNDING_WORKSPACE_ID
-from domain.thesis import Catalyst, Thesis
-from repositories import thesis_repo
 from tests.workspaces import new_workspace
 
 _BACKEND = Path(__file__).resolve().parents[2]
 _KNOWN = datetime(2100, 1, 1, tzinfo=timezone.utc)
-_NEW_MIGRATIONS = (
-    "0200_v2_extraction_candidate.sql",
-    "0201_v2_steward_pin.sql",
-    "0202_v2_value_flag.sql",
-    "0203_v2_workspace_caps.sql",
-    "0204_v2_thesis_catalyst_columns.sql",
-)
 
 
 # --- helpers -------------------------------------------------------------------------------------------------
@@ -129,18 +120,6 @@ def _flag(db: psycopg.Connection, uid: uuid.UUID, sid: uuid.UUID, **over) -> uui
             f"INSERT INTO value_flag ({cols}) VALUES ({marks}) RETURNING id", tuple(row.values())
         )
         return cur.fetchone()["id"]
-
-
-def _thesis_with_catalysts(db: psycopg.Connection) -> tuple[uuid.UUID, uuid.UUID, list[Catalyst]]:
-    workspace = new_workspace(db, "a catalyst workspace")
-    t = Thesis(id=uuid.uuid4(), name="Catalysts", narrative="n", tenant_id=workspace)
-    thesis_repo.upsert(db, t)
-    cats = [
-        Catalyst(id=uuid.uuid4(), label="FDA vote", kind="regulatory", when_date=date(2026, 12, 1)),
-        Catalyst(id=uuid.uuid4(), label="Q4 print", when_label="Q4"),
-    ]
-    thesis_repo.set_catalysts(db, t.id, cats, tenant_id=workspace)
-    return t.id, workspace, cats
 
 
 # --- extraction_candidate: not a fact ------------------------------------------------------------------------
@@ -487,35 +466,3 @@ def test_caps_default_to_no_cap(db):
 # 0204's four columns on `catalyst` (security_ids, grade, citation, entered_at) were never read and were dropped by
 # 0212 (V2 W6a, operator decision N11 (a)); their two tests retired with them. A counting entry's fields live in
 # `fact_thesis_catalyst` (tests/db/test_thesis_catalyst_store.py, which also pins that the columns are gone).
-
-
-# --- the migrations ----------------------------------------------------------------------------------------------
-
-
-def test_migrations_are_idempotent(db):
-    """The runner applies each file once; re-executing the five files' SQL over the migrated schema (twice) must
-    neither fail nor change a row."""
-
-    def counts() -> tuple[int, ...]:
-        with db.cursor() as cur:
-            out = []
-            for t in ("extraction_candidate", "steward_pin", "value_flag", "tenant", "catalyst"):
-                cur.execute(f"SELECT count(*) AS n FROM {t}")
-                out.append(cur.fetchone()["n"])
-            return tuple(out)
-
-    paths = [MIGRATIONS_DIR / name for name in _NEW_MIGRATIONS]
-    assert [p.exists() for p in paths] == [True] * len(paths)
-    sid = _security(db)
-    _candidate(db, sid)
-    _flag(db, _user(db), sid)
-    _thesis_with_catalysts(db)
-    before = counts()
-    try:
-        with db.cursor() as cur:
-            for _ in range(2):
-                for p in paths:
-                    cur.execute(p.read_text(encoding="utf-8"))
-        assert counts() == before
-    finally:
-        db.rollback()

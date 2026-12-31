@@ -138,7 +138,8 @@ tenant as a workspace) are [invariant 12](INVARIANTS.md#12-two-tenant-scopes-eve
   each scope's reads ignore rows stored under the other, through the memo and the replay mirror too.
 - `tests/db/test_tenant_isolation.py`: the poison-row proof on both axes, through the call path and every DATA read
   surface.
-- `tests/db/test_0078_founding_workspace.py`: the founding move and the `app_user` trigger.
+- `tests/db/test_0078_founding_workspace.py`: the `app_user` trigger, `no_update` on every
+  append-only table the founding move touched, and the deferrable edition keys.
 - `tests/app/test_workspace_isolation.py`: two real users on three workspaces. Every `{thesis_id}` operation answers
   404 for another workspace's id, no list or dashboard leaks across, and the grep guards hold: `WORKSPACE_ANY`
   never under `app/`, `dashboards/` or the route-facing radar modules, `DEFAULT_TENANT_ID` nowhere under `app/`,

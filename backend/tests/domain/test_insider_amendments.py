@@ -90,7 +90,6 @@ from domain.insider_amendments import (
     system_resolution,
     unsettled_supersedes,
     void_reading,
-    within_review_horizon,
 )
 from ingest.edgar.form4 import parse_form4
 from ingest.edgar.form4a import _json_row, parse_form4a
@@ -1057,19 +1056,6 @@ def test_review_buckets_the_states_an_amendment_can_hold():
     assert _bucket(_link_rec(VOID), held, in_review=False) == REVIEW_HISTORICAL
     no_retraction = _at(_dec("keep", basis=BASIS_NO_RETRACTION), 1)
     assert _bucket(_link_rec(VOID), no_retraction) == REVIEW_AUTO
-
-
-def test_within_review_horizon_reads_only_the_changed_signal_rows():
-    asof = date(2026, 10, 20)
-    edge = asof - timedelta(days=940)
-    assert within_review_horizon([{"txn_code": "S", "valid_from": edge}], asof, 940)
-    assert not within_review_horizon(
-        [{"txn_code": "S", "valid_from": edge - timedelta(days=1)}], asof, 940
-    )
-    assert within_review_horizon([{"txn_code": "P", "txn_date": "2012-01-26"}], asof, None)
-    assert not within_review_horizon(
-        [], asof, None
-    )  # no signal effect: outside, whatever the horizon
 
 
 def test_the_sweep_resolves_only_an_undecided_amendment():

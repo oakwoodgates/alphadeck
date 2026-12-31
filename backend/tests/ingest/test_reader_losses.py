@@ -535,7 +535,8 @@ def test_a_holdings_entry_with_no_accession_or_trust_link_is_collected():
             return self.text
 
     def run(text: str, dropped: list[str] | None = None):
-        return nport.latest_nport_accession(_Client(text), "S000029441", dropped=dropped)  # type: ignore[arg-type]
+        refs = nport.listed_nports(_Client(text), "S000029441", dropped=dropped)  # type: ignore[arg-type]
+        return refs[0] if refs else None
 
     none: list[str] = []
     whole = run(atom, none)

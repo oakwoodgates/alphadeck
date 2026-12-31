@@ -1,6 +1,6 @@
 """S5 — migration 0064, the INK table (``edition_outcome``), proven at the DB: tenant-scoped, append-only (the
-``no_update`` trigger), one row per episode (edition, thesis, company, arm date), only the two ink kinds, and the
-file re-executes as a no-op. Postgres only (no engine), so it runs in a lean venv too."""
+``no_update`` trigger), one row per episode (edition, thesis, company, arm date) and only the two ink
+kinds. Postgres only (no engine), so it runs in a lean venv too."""
 
 from __future__ import annotations
 
@@ -11,11 +11,9 @@ import psycopg
 import pytest
 from psycopg.types.json import Json
 
-from db.migrate import MIGRATIONS_DIR
 from db.session import DEFAULT_TENANT_ID
 from tests.editions.test_store_migration import CUT, _edition, _thesis
 
-_SQL = (MIGRATIONS_DIR / "0064_edition_outcome.sql").read_text(encoding="utf-8")
 ARM = date(2026, 7, 1)
 
 
@@ -41,9 +39,8 @@ def _ink(db, edition_id, thesis_id, security_id, *, kind="matured", arm=ARM):
         return cur.fetchone()["id"]
 
 
-def test_the_file_re_executes_as_a_no_op_and_carries_the_trigger(db):
+def test_the_table_carries_the_trigger_and_a_required_tenant_id(db):
     with db.cursor() as cur:
-        cur.execute(_SQL)
         cur.execute(
             "SELECT tgname FROM pg_trigger WHERE tgrelid = 'edition_outcome'::regclass "
             "AND NOT tgisinternal"

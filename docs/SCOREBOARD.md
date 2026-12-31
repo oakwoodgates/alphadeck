@@ -70,7 +70,7 @@ basket, because the roster on that night is unknowable.
   prior-row report, the freshness reads, the decision log's stance.
 
 Pinned by `tests/scoreboard/test_record.py`, `tests/repositories/test_calls_repo.py` and
-`tests/db/test_migration_0042_reconstructed.py`.
+`tests/db/test_migration_0044_run_identity.py` (the column's default).
 
 ### Late-recorded rows
 

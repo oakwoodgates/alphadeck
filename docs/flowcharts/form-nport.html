@@ -165,7 +165,7 @@ window.FLOWCHART_DATA = {
       details: [
         "No-lookahead (#1): when a caller sets `asof`, discards entries with `filed > asof` (Net 3 sets none). Filtering on `filed` is stronger than report-period date (`repPdDate`) because a period ends ~60 days before filing. `filed` is the entry's `filing-date`; the `updated` timestamp beside it is not read.",
         "Tie-breaking: newest `filed` first; on a same-day tie, `NPORT-P/A` (`is_amendment=True`) wins over `NPORT-P` (it amends the same period); `accession` breaks any remaining tie.",
-        "`listed_nports` returns the `NportFilingRef(accession, filed, trust_cik, is_amendment, index_url)` list in that order; `latest_nport_accession` is its first entry."
+        "`listed_nports` returns the `NportFilingRef(accession, filed, trust_cik, is_amendment, index_url)` list in that order."
       ],
       invariants: ["#1 No lookahead", "#3 Deterministic triggers"],
       code: ["backend/ingest/edgar/nport.py::listed_nports", "backend/ingest/edgar/nport.py::latest_nport_holdings", "backend/ingest/edgar/nport.py::NportFilingRef"]

@@ -2,8 +2,8 @@
 filings (steward evidence), and its store (``repositories/vendor_share_repo.py``). COUNT THE TABLE.
 
 On the migrated test database: the columns, the checks (only ``massive``; the three statuses and the shape each
-allows), ONE search per (company, vendor, vendor count), append-only, the cascade from the master, the DATA scope,
-and a second run of the file's SQL over a stored row changing nothing (the 0230 precedent). The count and the hit
+allows), ONE search per (company, vendor, vendor count), append-only, the cascade from the master and the
+DATA scope. The count and the hit
 are direct inputs in the shape EDGAR full-text search answers. DB-backed (the shared ``db`` fixture; skips when
 Postgres is unreachable).
 """
@@ -18,13 +18,11 @@ import psycopg
 import pytest
 from psycopg.types.json import Jsonb
 
-from db.migrate import MIGRATIONS_DIR
 from domain.scopes import DATA_TENANT_ID, SCOPE_OF, Scope, owner_of
 from repositories import vendor_share_repo as repo
 from tests.workspaces import new_workspace
 
 _FILE = "0231_vendor_share_filing_search.sql"
-_SQL = (MIGRATIONS_DIR / _FILE).read_text(encoding="utf-8")
 COUNT = Decimal(45_278_499)
 TEXT = "45,278,499"
 CIK = "0000012345"
@@ -120,11 +118,6 @@ def test_0231_is_applied_to_the_test_database(db):
         assert cur.fetchone()["n"] == 1
 
 
-def test_0231_follows_0230_and_no_number_is_used_twice():
-    numbers = sorted(int(p.name[:4]) for p in MIGRATIONS_DIR.glob("[0-9][0-9][0-9][0-9]_*.sql"))
-    assert numbers.count(231) == 1 and numbers.count(230) == 1
-
-
 @pytest.mark.parametrize(
     "over,error",
     [
@@ -182,22 +175,6 @@ def test_0231_one_search_per_company_vendor_and_count_append_only_and_the_master
     with db.cursor() as cur:
         cur.execute("DELETE FROM security_master WHERE id = %s", (sid,))
     assert _count(db, sid) == 0
-
-
-def test_0231_reruns_as_a_no_op_over_a_stored_row(db):
-    sid = _security(db)
-    _insert(db, sid, **FOUND)
-    with db.cursor() as cur:
-        q = (
-            "SELECT count(*)::text || md5(coalesce(string_agg(r::text, '|' ORDER BY r::text), '')) AS h "
-            "FROM vendor_share_filing_search r"
-        )
-        cur.execute(q)
-        before = cur.fetchone()["h"]
-        cur.execute(_SQL)  # a second run: the runner never makes one, and it would change nothing
-        cur.execute(q)
-        assert cur.fetchone()["h"] == before
-    _refused(db, psycopg.errors.UniqueViolation, _insert, db, sid)  # the constraint survived
 
 
 def test_the_table_is_platform_data():

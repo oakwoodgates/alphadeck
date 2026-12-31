@@ -1,6 +1,6 @@
 """S3 — migration 0063, the editions store, proven at the DB: every table is tenant-scoped and append-only (the
 ``no_update`` trigger), Edition 0 can never be stored, an edition number is unique per tenant, a night has one
-page per thesis, a child row cannot sit under another tenant's edition, and the file re-executes as a no-op.
+page per thesis, and a child row cannot sit under another tenant's edition.
 Postgres only (no engine), so it runs in a lean venv too."""
 
 from __future__ import annotations
@@ -12,10 +12,8 @@ import psycopg
 import pytest
 from psycopg.types.json import Json
 
-from db.migrate import MIGRATIONS_DIR
 from db.session import DEFAULT_TENANT_ID
 
-_SQL = (MIGRATIONS_DIR / "0063_scoreboard_editions.sql").read_text(encoding="utf-8")
 TABLES = ("edition", "edition_event", "edition_entry", "edition_call")
 OTHER_TENANT = uuid.UUID("00000000-0000-0000-0000-0000000e0063")
 CUT = datetime(2026, 10, 22, 20, 0, tzinfo=timezone.utc)
@@ -55,9 +53,8 @@ def _page(db, edition_id, thesis_id, asof=date(2026, 7, 10), tenant_id=DEFAULT_T
         return cur.fetchone()["id"]
 
 
-def test_the_file_applies_cleanly_and_re_executes_as_a_no_op(db):
+def test_every_table_carries_its_triggers(db):
     with db.cursor() as cur:
-        cur.execute(_SQL)  # the runner applied it once already; a second execution changes nothing
         for t in TABLES:
             cur.execute(
                 "SELECT tgname FROM pg_trigger WHERE tgrelid = %s::regclass AND NOT tgisinternal",

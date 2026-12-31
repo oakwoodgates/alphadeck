@@ -732,31 +732,6 @@ def search(
         return [_row_to_security(row) for row in cur.fetchall()]
 
 
-def exact_name_matches(
-    conn: psycopg.Connection,
-    name: str,
-    *,
-    tenant_id: UUID = DEFAULT_TENANT_ID,
-) -> list[Security]:
-    """Every master row whose current name equals ``name`` (case- and edge-whitespace-insensitive),
-    latest row per ticker, by ticker. Uncapped on purpose: the chain drafter decides a placement
-    only when exactly one row comes back, so it must see every exact row (invariant #9,
-    invariant #11). A blank ``name`` returns ``[]``."""
-    q = name.strip()
-    if not q:
-        return []
-    with conn.cursor() as cur:
-        cur.execute(
-            "SELECT * FROM (SELECT DISTINCT ON (ticker) * FROM security_master "
-            "WHERE tenant_id = %s AND ticker IN (SELECT ticker FROM security_master "
-            "WHERE tenant_id = %s AND UPPER(BTRIM(name)) = UPPER(%s)) "
-            "ORDER BY ticker, recorded_at DESC) latest "
-            "WHERE UPPER(BTRIM(name)) = UPPER(%s) ORDER BY ticker",
-            (tenant_id, tenant_id, q, q),
-        )
-        return [_row_to_security(row) for row in cur.fetchall()]
-
-
 _POSIX_REGEX_SPECIAL = frozenset(r"\.^$*+?()[]{}|")
 
 
