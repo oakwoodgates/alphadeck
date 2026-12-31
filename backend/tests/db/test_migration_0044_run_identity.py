@@ -80,7 +80,7 @@ def test_the_run_kind_CHECK_exists_and_pins_the_value_set(db):
 
 
 def test_a_row_is_not_reconstructed_unless_its_writer_says_so(db):
-    """The column default: a writer that leaves ``reconstructed`` out records an honest night."""
+    """The column default: a row whose writer leaves ``reconstructed`` out is a night recorded when it ran."""
     tid = _thesis(db)
     with db.cursor() as cur:
         cur.execute(

@@ -1,7 +1,7 @@
 """V2 W2a: ``platform_value_decision`` (migration 0205), the steward's append-only decisions on platform values.
 
 One row per approve, correct, dismiss or undo of a share count or cash/burn value, in the data tenant. These tests
-pin the shapes the table refuses (its checks, its trigger, its unique indexes, its ``no_update``). Nothing writes the table yet (W2b / W2c do).
+pin the shapes the table refuses (its checks, its trigger, its unique indexes, its ``no_update``).
 
 DB-backed (the shared ``db`` fixture; skips when Postgres is unreachable). Every write is rolled back.
 """

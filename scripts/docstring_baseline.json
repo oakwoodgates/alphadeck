@@ -789,7 +789,7 @@
   "plan-id": 1
  },
  "backend/tests/db/test_platform_value_decision.py": {
-  "plan-id": 4
+  "plan-id": 2
  },
  "backend/tests/db/test_platform_value_set_aside.py": {
   "plan-id": 2
