@@ -26,6 +26,10 @@ and the n >= 10 gate". Other docs link here and do not restate it.
   holding a catalyst trigger re-records) or give those pages the config in force each night.
   [CALL_LOGIC](CALL_LOGIC.md), section 1.
 
+- **The stored business-type re-tag.** Nothing writes `security_master.business_type`, and prod held no stored re-tag
+  on 2027-01-01. Remove the read path, the `business_type_override` field and the "your tag" label (a contract
+  change), or keep them. [Business-type taxonomy](../backend/securities/business_type/README.md).
+
 ## Known defects
 
 Call logic ([CALL_LOGIC](CALL_LOGIC.md), "Known limits"):
@@ -91,6 +95,21 @@ Indicators ([INDICATORS](INDICATORS.md), "Not built"):
 - Notes that pair a fact with a tape event, and the outcome study of indicator events.
 - A combined rating; custom numbers on cross-name pages (the Board and Cross Radar stay on defaults).
 - Detectors on the kernel: each needs `indicators` in the editions fingerprint sources first.
+
+Upkeep:
+
+- Frontend toolchain majors. On 2027-01-01 `npm audit` on main's lockfile reported three critical findings (Vite,
+  vitest, tinypool) and two high ones (jsdom, parse5) that only major upgrades clear. They are build and test tools,
+  not shipped to the browser. The upgrade changes the production bundler, so it needs a dev preview, and a check of
+  each major's Node requirement: CI and the frontend image use Node 20 ([frontend rules](../frontend/AGENTS.md)).
+- Styles of the removed company rail that look unused (`ddcard`, `dd-head`, `dd-segctl`, `dd-seg-opt`,
+  `dd-seg-silent` in `frontend/src/index.css`): check each and remove the dead ones.
+- Flowcharts owing the two-reader acceptance test, each stamped on a mechanical check only: the 18 charts
+  re-stamped by the test refactor and the four re-stamped when `set_business_type` was removed
+  ([flowcharts](flowcharts/README.md), "Re-verify a chart").
+- Decide which one-off repair CLIs are spent and can go with their tests ([CLI](CLI.md)).
+- The `stack-recovery` skill should say to wrap its probes in a timeout: when Docker's engine is wedged, a `docker`
+  command can hang for minutes instead of failing ([skill](../.agents/skills/stack-recovery/SKILL.md)).
 
 Every other doc's "Known limits" lists its own residuals. Vendors looked at and not used: FINRA short interest,
 on-chain data, Stooq and Tiingo prices, paid borrow and options data ([DATA_SOURCES](DATA_SOURCES.md)).
