@@ -55,19 +55,19 @@ def test_hooks_json_is_valid_and_points_to_agent_hooks():
 
 
 def test_claude_settings_run_the_guard_on_every_tool_it_judges_and_fail_closed(ah):
-    """One ``PreToolUse`` entry names exactly the tools the script judges, and a hook that cannot start, exits
-    with an error or times out blocks the call."""
+    """One ``PreToolUse`` entry names exactly the tools the script judges. Any failure of the command becomes
+    exit 2, the blocking error every Claude Code version honors, and ``onFailure`` blocks on a hook that cannot
+    start or times out. The command is one shell string: a version without the ``args`` form would run a bare
+    ``python`` that reads the payload as a script and exits 0."""
     entries = json.loads(_CLAUDE_SETTINGS.read_text(encoding="utf-8"))["hooks"]["PreToolUse"]
     assert len(entries) == 1
-    assert (
-        set(entries[0]["matcher"].split("|")) == ah._CLAUDE_COMMAND_TOOLS | ah._CLAUDE_WRITE_TOOLS
-    )
+    guarded = ah._CLAUDE_COMMAND_TOOLS | ah._CLAUDE_WRITE_TOOLS
+    assert set(entries[0]["matcher"].split("|")) == guarded
     (hook,) = entries[0]["hooks"]
     assert hook["type"] == "command"
-    assert hook["args"] == [
-        "${CLAUDE_PROJECT_DIR}/scripts/agent_hooks.py",
-        "claude-pre-tool-use",
-    ]
+    script = '"${CLAUDE_PROJECT_DIR}/scripts/agent_hooks.py"'
+    assert hook["command"] == f"python {script} claude-pre-tool-use || exit 2"
+    assert "args" not in hook
     assert hook["onFailure"] == "block"
     assert 0 < hook["timeout"] <= 15
 
@@ -106,10 +106,39 @@ _SERVER_WIDE_DENIED = [
     "$sql = @'\nALTER SYSTEM SET max_connections = 5\n'@\ndocker exec pg psql -c $sql",
     "cat > tests/db/test_probe.py <<'EOF'\nconn.execute('SELECT pg_terminate_backend(%s)', (pid,))\nEOF",
     "bash <<'EOF'\ngit push --force origin main\nEOF",
+    # a message command on the same line does not make another command's heredoc message text
+    "python - <<'PY' && git commit -am done\nALTER SYSTEM SET x = 1\nPY",
+    "git commit -m wip && python - <<'PY'\nALTER SYSTEM SET x = 1\nPY",
+    "gh pr view 1; docker exec -i pg python - <<'PY'\nALTER SYSTEM SET x = 1\nPY",
+    "python - <<'PY' | git commit -F -\ncur.execute('ALTER SYSTEM SET x = 1')\nPY",
+    # a statement that runs over lines
+    "python - <<'PY'\ncur.execute('UPDATE'\n  ' pg_database SET datconnlimit = 0')\nUPDATE\n  pg_database\nPY",
+    "python - <<'PY'\nDELETE FROM\n  pg_authid\nPY",
+    # other spellings of a catalog write
+    'python -c "cur.execute(\'UPDATE \\"pg_database\\" SET datconnlimit = 0\')"',
+    "python -c \"cur.execute('MERGE INTO pg_database d USING t ON true WHEN MATCHED THEN DELETE')\"",
+    "python -c \"cur.execute('COPY pg_authid FROM stdin')\"",
+    # what a search is piped into is a command
+    "grep -l foo x.sql | docker exec -i pg python -c \"cur.execute('ALTER SYSTEM SET x = 1')\"",
+    "rg x f | python -c \"cur.execute('UPDATE pg_database SET datconnlimit = -2')\"",
+    # the same acts through the programs Postgres ships
+    "docker exec alphadeck-postgres-1 dropdb -U alphadeck --force alphadeck",
+    "docker exec alphadeck-postgres-1 createdb -U alphadeck scratch",
+    "docker exec alphadeck-postgres-1 createuser -U alphadeck -s probe",
+    "docker exec alphadeck-postgres-1 pg_ctl reload",
+]
+
+# Inputs the guard refused before it read heredoc bodies, or let through by a loophole it no longer has.
+_STILL_DENIED = [
+    "grep x f & docker compose down -v",
+    "docker compose <<EOF\nx\nEOF down -v",
+    "docker exec pg @'\nx\n'@ psql",
+    "git commit -F - <<'MSG' && git push --force\nmsg\nMSG",
+    "python -c \"cur.execute('DROP DATABASE alphadeck /* alphadeck_test_ */')\"",
 ]
 
 
-@pytest.mark.parametrize("cmd", _SHELL_DENIED + _SERVER_WIDE_DENIED)
+@pytest.mark.parametrize("cmd", _SHELL_DENIED + _SERVER_WIDE_DENIED + _STILL_DENIED)
 def test_pre_tool_use_denies_dangerous_commands(ah, cmd):
     res = ah.handle_pre_tool_use(
         {"toolCall": {"name": "run_command", "args": {"CommandLine": cmd}}}
@@ -138,7 +167,12 @@ _ALLOWED = [
     "git commit -F - <<'MSG'\nRefuse UPDATE pg_database, ALTER SYSTEM and ALTER DATABASE\nMSG",
     "cd backend && git commit -F - <<'MSG'\nRefuse pg_terminate_backend(pid) from a test\nMSG",
     'gh pr create --title "Guard" \\\n  --body "$(cat <<\'EOF\'\nRefuses ALTER SYSTEM and DROP ROLE.\nEOF\n)"',
-    "$msg = @'\nRefuse CREATE DATABASE typed by hand\n'@; $msg | git commit -F -",
+    "cat <<'EOF' | git commit -F -\nRefuse CREATE DATABASE typed by hand\nEOF",
+    "GIT_AUTHOR_DATE=now git commit -F - <<'MSG'\nRefuse pg_reload_conf() from a test\nMSG",
+    # a read, a search pattern and a sentence are not statements
+    "python -c \"cur.execute('COPY pg_database TO stdout')\"",
+    'grep -E "a|ALTER SYSTEM" notes.md',
+    'git commit -m "We alter user settings and alter group order here"',
     # plain English that shares words with a statement
     'git commit -m "Create user workspace on sign-up; drop role column from the export"',
     'gh issue create --title "Update pg_dump flags and pg_hba notes"',
@@ -217,13 +251,11 @@ def test_claude_has_no_objection_to_safe_commands(ah, cmd):
 
 
 def test_claude_ignores_tools_it_does_not_guard(ah):
-    assert (
-        ah.claude_decision({"tool_name": "Read", "tool_input": {"file_path": "AGENTS.md"}}) is None
-    )
-    assert (
-        ah.claude_decision({"tool_name": "mcp__alphadeck-prod__get_clock", "tool_input": {}})
-        is None
-    )
+    for tool, tool_input in (
+        ("Read", {"file_path": "AGENTS.md"}),
+        ("mcp__alphadeck-prod__get_clock", {}),
+    ):
+        assert ah.claude_decision({"tool_name": tool, "tool_input": tool_input}) is None
 
 
 @pytest.mark.parametrize(
@@ -245,6 +277,9 @@ def test_claude_ignores_tools_it_does_not_guard(ah):
         "ALTER DATABASE alphadeck_test_ab12cd34 SET autovacuum_naptime = 1;",
         "SELECT pg_terminate_backend(pid) FROM pg_stat_activity;",
         "CREATE ROLE probe LOGIN;",
+        "alter role alphadeck with password 'x';",
+        'UPDATE\n    "pg_database" SET datconnlimit = 0',
+        "docker exec alphadeck-postgres-1 dropdb --force alphadeck",
         "drop database alphadeck_test_ab12cd34",
         "CREATE DATABASE scratch",
     ],
@@ -253,16 +288,11 @@ def test_claude_denies_a_code_file_that_spells_out_a_server_wide_statement(ah, p
     verdict, reason = ah.claude_decision(_write(path, f"# a probe\n{text}\n"))
     assert verdict == "deny"
     assert reason.startswith("Blocked:")
-    edit = {
-        "tool_name": "Edit",
-        "tool_input": {"file_path": path, "old_string": "x", "new_string": text},
-    }
-    assert ah.claude_decision(edit) == (verdict, reason)
+    edit = {"file_path": path, "old_string": "x", "new_string": text}
+    assert ah.claude_decision({"tool_name": "Edit", "tool_input": edit}) == (verdict, reason)
 
 
-def test_claude_allows_the_files_that_hold_a_statement_by_design_and_text_that_is_not_code(
-    ah,
-):
+def test_claude_allows_the_files_that_hold_a_statement_by_design_and_text_that_is_not_code(ah):
     statement = 'conn.execute(sql.SQL("CREATE DATABASE {}").format(sql.Identifier(target)))'
     for path in (
         "backend/db/testdb.py",
@@ -282,6 +312,7 @@ def test_claude_allows_code_that_reads_a_catalog_or_sets_a_table_option(ah):
         "cur.execute('SELECT 1 FROM pg_stat_activity WHERE backend_type = %s', (kind,))\n"
         "conn.execute('ALTER TABLE thesis SET (autovacuum_enabled = false)')\n"
         '"""Create user accounts, then drop role grants the test no longer needs."""\n'
+        "# We alter user settings and alter group order here\n"
     )
     assert ah.claude_decision(_write("backend/tests/db/test_reset_probe.py", text)) is None
     assert ah.check_text(text) is None
@@ -294,6 +325,13 @@ def test_claude_allows_code_that_reads_a_catalog_or_sets_a_table_option(ah):
         {"tool_name": "Bash", "tool_input": {}},
         {"tool_name": "PowerShell", "tool_input": {"command": ["git", "status"]}},
         {"tool_name": "Write", "tool_input": "backend/x.py"},
+        {"tool_name": "Write", "tool_input": {"file_path": "backend/x.py"}},
+        {
+            "tool_name": "Write",
+            "tool_input": {"file_path": "backend/x.py", "content": ["ALTER SYSTEM"]},
+        },
+        {"tool_name": "Edit", "tool_input": {"file_path": "backend/x.py", "new_string": None}},
+        {},
     ],
 )
 def test_claude_cannot_judge_a_call_with_nothing_to_read(ah, payload):
@@ -327,7 +365,7 @@ def test_claude_cli_prints_a_deny_an_ask_or_nothing(ah, monkeypatch, capsys):
     assert (code, out) == (0, "")
 
 
-@pytest.mark.parametrize("raw", ["", "not json", "[]", json.dumps({"tool_name": "Bash"})])
+@pytest.mark.parametrize("raw", ["", "not json", "[]", "{}", json.dumps({"tool_name": "Bash"})])
 def test_claude_cli_blocks_a_call_it_cannot_read(ah, monkeypatch, capsys, raw):
     """Exit 2 is the harness's blocking error: a payload the guard cannot judge does not go through."""
     code, out, err = _run_cli(ah, monkeypatch, capsys, io.StringIO(raw))
@@ -411,45 +449,59 @@ def test_cli_stdin_stdout_contract(ah, monkeypatch, capsys):
 
 
 def _tests_tree(tmp_path: Path) -> Path:
-    """A small ``tests`` folder: a shared conftest and helper, a clean test, and one that holds a statement."""
+    """A small ``tests`` folder: a shared conftest and helper, a clean test, a test that reaches a second helper
+    through a first, and a test that holds a statement."""
     root = tmp_path / "backend" / "tests"
-    (root / "db").mkdir(parents=True)
-    (root / "app").mkdir()
-    (root / "conftest.py").write_text("import pytest\n", encoding="utf-8")
-    (root / "helper.py").write_text("ROOTS = ('thesis',)\n", encoding="utf-8")
-    (root / "app" / "test_clean.py").write_text(
-        "def test_ok():\n    assert True\n", encoding="utf-8"
-    )
-    (root / "db" / "test_probe.py").write_text(
-        "SQL = \"UPDATE pg_database SET datconnlimit = -2 WHERE datname = 'x'\"\n",
-        encoding="utf-8",
-    )
+    for folder in ("db", "app", "calls"):
+        (root / folder).mkdir(parents=True)
+    files = {
+        "conftest.py": "import pytest\n",
+        "helper.py": "ROOTS = ('thesis',)\n",
+        "app/test_clean.py": "def test_ok():\n    assert True\n",
+        "app/test_uses_helper.py": "from tests.app import helpers\n\n\ndef test_ok():\n    assert helpers\n",
+        "app/helpers.py": "from tests.calls.factories import (\n    make,\n)\n",
+        "calls/factories.py": "def make():\n    return 1\n",
+        "db/test_probe.py": "SQL = \"UPDATE pg_database SET datconnlimit = -2 WHERE datname = 'x'\"\n",
+    }
+    for name, text in files.items():
+        (root / name).write_text(text, encoding="utf-8")
     return root.resolve()
 
 
-def test_start_check_reads_the_files_a_run_names_and_what_every_run_loads(tmp_path):
+def test_start_check_reads_the_files_a_run_names_and_what_they_import(tmp_path):
     root = _tests_tree(tmp_path)
     backend = root.parent
 
     def names(args: list[str]) -> set[str]:
-        return {
-            p.relative_to(root).as_posix()
-            for p in server_wide_guard.files_of_run(args, backend, root)
-        }
+        found = server_wide_guard.files_of_run(args, backend, root)
+        return {path.relative_to(root).as_posix() for path in found}
 
     shared = {"conftest.py", "helper.py"}
-    everything = shared | {"app/test_clean.py", "db/test_probe.py"}
+    helpers = {"app/helpers.py", "calls/factories.py"}
+    tests = {"app/test_clean.py", "app/test_uses_helper.py", "db/test_probe.py"}
     assert names(["tests/app/test_clean.py::test_ok"]) == shared | {"app/test_clean.py"}
     assert names(["tests/db"]) == shared | {"db/test_probe.py"}
+    # the modules a named test imports, and the ones those import
+    assert names(["tests/app/test_uses_helper.py"]) == shared | helpers | {
+        "app/test_uses_helper.py"
+    }
     # the whole suite, named as its folder, as the folder above it, or by a name that is not a path
-    assert names(["tests"]) == everything
-    assert names(["."]) == everything
-    assert names(["tests.app.test_clean"]) == everything
+    assert names(["tests"]) == shared | helpers | tests
+    assert names(["."]) == shared | helpers | tests
+    assert names(["tests.app.test_clean"]) == shared | helpers | tests
 
 
-def test_start_check_stops_a_run_that_names_a_file_with_a_server_wide_statement(
-    tmp_path,
-):
+def test_start_check_reads_a_named_file_outside_the_tests_folder(tmp_path):
+    root = _tests_tree(tmp_path)
+    outside = root.parent / "probe_outside.py"
+    outside.write_text("SQL = 'ALTER SYSTEM SET x = 1'\n", encoding="utf-8")
+    args = ["probe_outside.py", "tests.app.test_clean"]
+    assert outside in server_wide_guard.files_of_run(args, root.parent, root)
+    with pytest.raises(pytest.UsageError, match="probe_outside.py"):
+        server_wide_guard.refuse_server_wide_statements(args, root.parent, root)
+
+
+def test_start_check_stops_a_run_that_names_a_file_with_a_server_wide_statement(tmp_path):
     root = _tests_tree(tmp_path)
     backend = root.parent
     server_wide_guard.refuse_server_wide_statements(
@@ -465,14 +517,23 @@ def test_start_check_stops_a_run_that_names_a_file_with_a_server_wide_statement(
         server_wide_guard.refuse_server_wide_statements(["tests"], backend, root)
 
 
+def test_start_check_stops_a_run_whose_test_imports_a_helper_with_a_statement(tmp_path):
+    root = _tests_tree(tmp_path)
+    (root / "calls" / "factories.py").write_text(
+        "SQL = 'ALTER SYSTEM SET x = 1'\n", encoding="utf-8"
+    )
+    args = ["tests/app/test_uses_helper.py"]
+    with pytest.raises(pytest.UsageError, match="factories.py"):
+        server_wide_guard.refuse_server_wide_statements(args, root.parent, root)
+    server_wide_guard.refuse_server_wide_statements(["tests/app/test_clean.py"], root.parent, root)
+
+
 def test_start_check_stops_the_run_when_the_guard_script_is_missing(tmp_path):
     root = _tests_tree(tmp_path)
+    missing = tmp_path / "scripts" / "agent_hooks.py"
     with pytest.raises(pytest.UsageError, match="could not run"):
         server_wide_guard.refuse_server_wide_statements(
-            ["tests/app"],
-            root.parent,
-            root,
-            script=tmp_path / "scripts" / "agent_hooks.py",
+            ["tests/app"], root.parent, root, script=missing
         )
 
 
@@ -484,10 +545,16 @@ def test_start_check_runs_once_per_run_not_once_per_xdist_worker(tmp_path, monke
         lambda args, invocation_dir: calls.append((args, invocation_dir)),
     )
     params = SimpleNamespace(dir=tmp_path)
-    worker = SimpleNamespace(
-        args=["tests"], invocation_params=params, workerinput={"workerid": "gw0"}
-    )
+    workerinput = {"workerid": "gw0"}
+    server_wide_guard.mark_checked(workerinput)  # what the starting process does for each worker
+    worker = SimpleNamespace(args=["tests"], invocation_params=params, workerinput=workerinput)
     server_wide_guard.check_at_start(worker)
     assert calls == []
     server_wide_guard.check_at_start(SimpleNamespace(args=["tests"], invocation_params=params))
     assert calls == [(["tests"], tmp_path)]
+    # a worker whose starting process never made the check makes it itself
+    unmarked = SimpleNamespace(
+        args=["a"], invocation_params=params, workerinput={"workerid": "gw1"}
+    )
+    server_wide_guard.check_at_start(unmarked)
+    assert calls == [(["tests"], tmp_path), (["a"], tmp_path)]

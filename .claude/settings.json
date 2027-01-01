@@ -9,8 +9,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "python",
-            "args": ["${CLAUDE_PROJECT_DIR}/scripts/agent_hooks.py", "claude-pre-tool-use"],
+            "command": "python \"${CLAUDE_PROJECT_DIR}/scripts/agent_hooks.py\" claude-pre-tool-use || exit 2",
             "timeout": 10,
             "onFailure": "block"
           }

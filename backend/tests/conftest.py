@@ -35,7 +35,7 @@ def pytest_configure(config):
 
     Before any of that, the process that starts the run reads the files it names for a statement that reaches
     past a test database (``tests/server_wide_guard.py``) and stops the run on one. An xdist worker skips the
-    read: the process that started it has done it.
+    read when that process says it has made it (``pytest_configure_node``).
     """
     from tests.server_wide_guard import check_at_start
 
@@ -75,6 +75,15 @@ def pytest_configure(config):
         ensure_test_db(url)  # create the per-worktree DB if absent (idempotent, race-tolerant)
     except psycopg.OperationalError:
         pass  # Postgres down -> the _migrated fixture SKIPs cleanly (unchanged)
+
+
+@pytest.hookimpl(optionalhook=True)
+def pytest_configure_node(node):
+    """Each xdist worker learns that this process, which starts the run, has read the test files for a
+    server-wide statement, so the worker does not read them again."""
+    from tests.server_wide_guard import mark_checked
+
+    mark_checked(node.workerinput)
 
 
 def pytest_sessionfinish(session):

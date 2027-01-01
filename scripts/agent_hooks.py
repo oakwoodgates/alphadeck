@@ -4,14 +4,15 @@
 
 Stdlib only: no project imports, no database, no network. It reads a JSON payload on ``stdin`` and judges text:
 a shell command line, or the text an edit tool is about to write. It cannot see SQL a program sends when it
-runs, so the rules in ``AGENTS.md`` bind where it is blind.
+runs, a file another program writes, or a statement put together over several edits, so the rules in
+``AGENTS.md`` bind where it is blind.
 
 - ``pre-tool-use`` (Antigravity): refuses a ``run_command`` that breaks a rule. Prints a protojson-compatible
   result and always exits 0, so Antigravity honors the explicit decision instead of failing open on a process
   error.
 - ``claude-pre-tool-use`` (Claude Code): refuses a shell command or a file write that breaks a rule, and hands a
   command some skill runs on the operator's go to the operator's permission prompt. It prints nothing when it has
-  no objection and never approves a call, so the harness's own permission flow still decides. A payload it
+  no objection and never approves a call, so the harness's own permission flow still decides. A call it
   cannot read exits 2, which blocks the call.
 - ``stop`` (Antigravity): when ``.agents/skills/`` or ``.agents/roles/`` has uncommitted edits, runs
   ``scripts/sync_agents.py --check`` once and asks the agent to regenerate adapters if drifted.
@@ -46,22 +47,24 @@ class Rule(NamedTuple):
     needs: tuple[str, ...] = ()
 
 
-_HEREDOC_PATTERNS = (
-    # PowerShell single- and double-quoted here-strings (@' ... '@, @" ... "@)
+# PowerShell single- and double-quoted here-strings (@' ... '@, @" ... "@)
+_HERE_STRINGS = (
     re.compile(r"@'\r?\n.*?\r?\n'@", re.DOTALL),
     re.compile(r'@"\r?\n.*?\r?\n"@', re.DOTALL),
-    # POSIX heredocs (<<'TAG' ... TAG, <<"TAG" ... TAG, <<TAG ... TAG)
-    re.compile(
-        r"<<-?\s*(['\"]?)(?P<tag>[A-Za-z_][A-Za-z0-9_]*)\1[^\n]*\r?\n.*?\r?\n(?P=tag)\b", re.DOTALL
-    ),
 )
+# POSIX heredocs (<<'TAG' ... TAG, <<"TAG" ... TAG, <<TAG ... TAG); `rest` is what follows the tag on its line
+_HEREDOC = re.compile(
+    r"<<-?\s*(['\"]?)(?P<tag>[A-Za-z_][A-Za-z0-9_]*)\1(?P<rest>[^\n]*)\r?\n.*?\r?\n(?P=tag)\b",
+    re.DOTALL,
+)
+_HEREDOC_PATTERNS = (*_HERE_STRINGS, _HEREDOC)
 
-# A heredoc that feeds one of these is message text: `git commit`, `git tag`, `git merge`, `git notes` or `gh`,
-# named where a command starts. Every other heredoc is code or SQL on its way to an interpreter or a file.
-_MESSAGE_SINK = re.compile(
-    r"(?:^|[;&|(])\s*(?:[A-Za-z_]\w*=\S*\s+)*(?:git\b[^;&|]*\b(?:commit|tag|merge|notes)\b|gh\b)",
-    re.IGNORECASE,
-)
+# A heredoc is message text only when the command that owns it is `git commit`, `git tag`, `git merge`,
+# `git notes` or `gh`, or when it is piped straight into one. Every other heredoc is code or SQL on its way to an
+# interpreter or a file.
+_SINK = r"(?:git\b[^;&|]*\b(?:commit|tag|merge|notes)\b|gh\b)"
+_SINK_COMMAND = re.compile(r"\s*(?:[A-Za-z_]\w*=\S*\s+)*" + _SINK, re.IGNORECASE)
+_PIPED_TO_SINK = re.compile(r"\s*\|\s*" + _SINK, re.IGNORECASE)
 # A line that ends with one of these runs on into the next (POSIX shells, PowerShell).
 _CONTINUED = ("\\", "`")
 
@@ -74,18 +77,35 @@ _SHARED = (
     "; the Postgres server is shared with prod, so ask the operator first (AGENTS.md safety rule)."
 )
 _ROLE_REASON = "Blocked: a role statement changes a login every database shares" + _SHARED
+_PROGRAM_REASON = (
+    "Blocked: `dropdb`, `createdb`, `dropuser`, `createuser`, `pg_ctl` and `pg_resetwal` act on the whole "
+    "Postgres server" + _SHARED
+)
+# A system catalog by name, bare or quoted, with or without its schema; the programs that share the prefix are
+# not catalogs.
+_CATALOG = r"(?:pg_catalog\s*\.\s*)?[\\\"'`]*pg_(?!dump|restore|ctl|isready|basebackup|upgrade|hba|ident)[a-z]\w*"
+# What follows the name in an `ALTER ROLE`: it tells the statement from the same words in a plain sentence.
+_ROLE_OPTIONS = (
+    r"(?:with|set|reset|rename|in|add|drop|password|encrypted|connection|valid"
+    r"|(?:no)?(?:superuser|createdb|createrole|inherit|login|replication|bypassrls))"
+)
 
 # Statements that reach past one test database: the server's catalogs, settings, logins and other sessions.
 # Refused on a command line and in the text of a code file, in both harnesses.
 _SERVER_WIDE_RULES: tuple[Rule, ...] = (
     Rule(
         re.compile(
-            r"\b(?:update|delete\s+from|insert\s+into|truncate(?:\s+table)?)\s+(?:only\s+)?"
-            r"(?:pg_catalog\s*\.\s*)?pg_(?!dump|restore|ctl|isready|basebackup|upgrade|hba|ident)[a-z]\w*",
+            r"\b(?:update|delete\s+from|insert\s+into|merge\s+into|truncate(?:\s+table)?)\s+(?:only\s+)?"
+            + _CATALOG,
             re.IGNORECASE,
         ),
         "Blocked: a write to a system catalog" + _SHARED,
         needs=("pg_",),
+    ),
+    Rule(
+        re.compile(r"\bcopy\s+" + _CATALOG + r"[\\\"'`]*(?:\s*\([^)]*\))?\s+from\b", re.IGNORECASE),
+        "Blocked: a write to a system catalog" + _SHARED,
+        needs=("pg_", "copy"),
     ),
     Rule(
         re.compile(r"\balter\s+system\b", re.IGNORECASE),
@@ -108,21 +128,28 @@ _SERVER_WIDE_RULES: tuple[Rule, ...] = (
         "Blocked: canceling or terminating a session reaches other databases' sessions" + _SHARED,
         needs=("_backend",),
     ),
+    # In any letter case an `ALTER ROLE` counts only with an option after the name; the bare forms count in upper
+    # case only. "alter user settings", "create user" and "drop role" are also plain English.
     Rule(
-        re.compile(r"\balter\s+(?:role|user|group)\b(?!\s+mapping)", re.IGNORECASE),
+        re.compile(
+            r"\balter\s+(?:role|user|group)\s+(?!mapping\b)\S+\s+" + _ROLE_OPTIONS + r"\b",
+            re.IGNORECASE,
+        ),
         _ROLE_REASON,
         needs=("alter",),
     ),
-    # upper case only: "create user" and "drop role" are also plain English in comments and messages
-    Rule(
-        re.compile(r"\bCREATE\s+(?:ROLE|USER|GROUP)\b(?!\s+MAPPING)"),
-        _ROLE_REASON,
-        needs=("CREATE",),
+    *(
+        Rule(
+            re.compile(rf"\b{verb}\s+(?:ROLE|USER|GROUP)\b(?!\s+MAPPING)"),
+            _ROLE_REASON,
+            needs=(verb,),
+        )
+        for verb in ("CREATE", "ALTER", "DROP")
     ),
-    Rule(
-        re.compile(r"\bDROP\s+(?:ROLE|USER|GROUP)\b(?!\s+MAPPING)"),
-        _ROLE_REASON,
-        needs=("DROP",),
+    # the same acts through the programs Postgres ships
+    *(
+        Rule(re.compile(rf"\b{program}\b", re.IGNORECASE), _PROGRAM_REASON, needs=(program,))
+        for program in ("dropdb", "createdb", "dropuser", "createuser", "pg_ctl", "pg_resetwal")
     ),
 )
 
@@ -135,7 +162,10 @@ _COMMAND_RULES: tuple[Rule, ...] = (
         "Blocked: `docker compose down -v` deletes database volumes (AGENTS.md safety rule).",
     ),
     Rule(
-        re.compile(r"\bdrop\s+database\b(?![^\n;|&]*\balphadeck_test_)", re.IGNORECASE),
+        # a test database, named right after the statement, is the one exception
+        re.compile(
+            r"\bdrop\s+database\b(?!\s+(?:if\s+exists\s+)?[\\\"'`]*alphadeck_test_)", re.IGNORECASE
+        ),
         "Blocked: `DROP DATABASE` against a non-test database is forbidden (AGENTS.md safety rule).",
         "The command guard stopped a `DROP DATABASE` of a database that is not a test database."
         + _ASK,
@@ -202,8 +232,8 @@ _TEXT_RULES: tuple[Rule, ...] = (
 _CODE_SUFFIXES = (".py", ".sql", ".sh", ".bash", ".ps1", ".psm1", ".ipynb")
 
 # The files that hold one of these statements by design: the suite's helpers, the operator's stack scripts, and
-# this guard with its tests. `backend/tests/ops/test_agent_hooks.py` fails when a tracked file outside this list
-# holds one.
+# this guard with its tests. `backend/tests/ops/test_agent_hooks.py` fails when another code file under
+# `backend/` (outside `tests/`), `scripts/` or `infra/` holds one; a test run reads the files under `tests/`.
 _TEXT_EXEMPT = (
     "backend/db/testdb.py",
     "backend/db/drop_test_dbs.py",
@@ -215,43 +245,103 @@ _TEXT_EXEMPT = (
     "scripts/refresh-sig.sh",
 )
 
-# The Claude Code tools the hook entry in `.claude/settings.json` names in its matcher. A command the Monitor
-# tool starts reaches the hook as a Bash call.
+# The Claude Code tools the hook entry in `.claude/settings.json` names in its matcher. Claude Code passes a
+# command the Monitor tool starts to a hook whose matcher names Bash, as a Bash call.
 _CLAUDE_COMMAND_TOOLS = frozenset({"Bash", "PowerShell", "mcp__terminal__run_in_terminal"})
 _CLAUDE_WRITE_TOOLS = frozenset({"Write", "Edit", "NotebookEdit"})
 
 
+def _split_outside_quotes(text: str, separators: str) -> tuple[list[str], bool]:
+    """``text`` cut at each of ``separators`` that is outside single and double quotes, and whether every quote
+    in it closed."""
+    parts: list[str] = []
+    start, quote, skip = 0, "", False
+    for index, char in enumerate(text):
+        if skip:
+            skip = False
+        elif char == "\\" and quote != "'":
+            skip = True
+        elif quote:
+            quote = "" if char == quote else quote
+        elif char in "'\"":
+            quote = char
+        elif char in separators:
+            parts.append(text[start:index])
+            start = index + 1
+    parts.append(text[start:])
+    return parts, not quote
+
+
+def _is_message(text: str, match: re.Match[str]) -> bool:
+    """True when the heredoc or here-string at ``match`` is commit, tag or GitHub message text: the command that
+    owns it is a message command, or it is piped straight into one."""
+    line_start = text.rfind("\n", 0, match.start()) + 1
+    while line_start > 0 and text[: line_start - 1].rstrip(" \t\r").endswith(_CONTINUED):
+        line_start = text.rfind("\n", 0, line_start - 1) + 1
+    owner = _split_outside_quotes(text[line_start : match.start()], ";|&")[0][-1]
+    if _SINK_COMMAND.match(owner):
+        return True
+    if "rest" in match.groupdict():  # a POSIX heredoc: `cat <<'EOF' | git commit -F -`
+        return owner.strip() == "cat" and bool(_PIPED_TO_SINK.match(match.group("rest")))
+    line_end = text.find("\n", match.end())
+    after = text[match.end() : len(text) if line_end == -1 else line_end]
+    return not owner.strip() and bool(_PIPED_TO_SINK.match(after))  # @'...'@ | git commit -F -
+
+
 def _strip_message_heredocs(command: str) -> str:
     """``command`` without the heredoc and here-string bodies that are commit, tag or GitHub message text. A body
-    that feeds anything else stays, so it is judged like the rest of the command."""
+    that feeds anything else stays, so it is judged like the rest of the command. What follows a heredoc's tag on
+    its own line stays too."""
     cleaned = command
     for pattern in _HEREDOC_PATTERNS:
 
         def _replace(match: re.Match[str], text: str = cleaned) -> str:
-            line_start = text.rfind("\n", 0, match.start()) + 1
-            while line_start > 0 and text[: line_start - 1].rstrip(" \t\r").endswith(_CONTINUED):
-                line_start = text.rfind("\n", 0, line_start - 1) + 1
-            line_end = text.find("\n", match.end())
-            line_end = len(text) if line_end == -1 else line_end
-            opener = match.group(0).split("\n", 1)[0]
-            owner = text[line_start : match.start()] + opener + text[match.end() : line_end]
-            return "" if _MESSAGE_SINK.search(owner) else match.group(0)
+            if not _is_message(text, match):
+                return match.group(0)
+            return match.groupdict().get("rest") or ""
 
         cleaned = pattern.sub(_replace, cleaned)
     return cleaned
 
 
+def _strip_heredocs(command: str) -> str:
+    """``command`` without any heredoc or here-string."""
+    cleaned = command
+    for pattern in _HEREDOC_PATTERNS:
+        cleaned = pattern.sub("", cleaned)
+    return cleaned
+
+
+def _without_searches(segment: str) -> str:
+    """``segment`` without the search commands in its pipeline (``grep``, ``rg``, ``git grep``,
+    ``Select-String``): a pattern being searched for is not a command. What a search is piped into stays. A
+    segment whose quotes do not close is returned whole."""
+    parts, closed = _split_outside_quotes(segment, "|&")
+    if not closed:
+        return segment
+    return " | ".join(part for part in parts if not _SEARCH_PREFIX.match(part))
+
+
+def _scan(text: str) -> list[Rule]:
+    """Every rule the shell text breaks: each command on its own, then all of them together, which is where a
+    statement that runs over several lines shows."""
+    kept = [_without_searches(segment).strip() for segment in re.split(r"[;\n]|&&|\|\|", text)]
+    kept = [segment for segment in kept if segment]
+    found = [rule for segment in kept for rule in _COMMAND_RULES if rule.pattern.search(segment)]
+    joined = "\n".join(kept)
+    found.extend(rule for rule in _COMMAND_RULES if rule.pattern.search(joined))
+    return found
+
+
 def _violations(command: str) -> list[Rule]:
-    """Every rule ``command`` breaks, in the order found."""
-    stripped = _strip_message_heredocs(command).strip()
-    if not stripped:
-        return []
-    segments = [seg.strip() for seg in re.split(r"[;\n]|&&|\|\|", stripped) if seg.strip()]
+    """Every rule ``command`` breaks, in the order found. It is judged twice: with the heredoc bodies that are not
+    message text left in, and with every heredoc taken out, which joins what stood on either side of one.
+    """
     found: list[Rule] = []
-    for segment in segments:
-        if _SEARCH_PREFIX.match(segment):
-            continue
-        found.extend(rule for rule in _COMMAND_RULES if rule.pattern.search(segment))
+    for text in (_strip_message_heredocs(command), _strip_heredocs(command)):
+        for rule in _scan(text):
+            if not any(rule is seen for seen in found):
+                found.append(rule)
     return found
 
 
@@ -296,21 +386,26 @@ def handle_pre_tool_use(payload: dict) -> dict[str, str]:
     return {"decision": "allow"}
 
 
-def _written_text(tool_input: dict) -> str:
-    """The text an edit tool is about to put in a file, whichever of its fields carries it."""
+def _written_text(tool_input: dict) -> str | None:
+    """The text an edit tool is about to put in a file, whichever of its fields carries it; ``None`` when no
+    field holds text."""
     parts = [tool_input.get(key) for key in ("content", "new_string", "new_source")]
     edits = tool_input.get("edits")
     if isinstance(edits, list):
         parts.extend(edit.get("new_string") for edit in edits if isinstance(edit, dict))
-    return "\n".join(part for part in parts if isinstance(part, str))
+    texts = [part for part in parts if isinstance(part, str)]
+    return "\n".join(texts) if texts else None
 
 
 def claude_decision(payload: dict) -> tuple[str, str] | None:
     """Judge a Claude Code ``PreToolUse`` payload: ``("deny", reason)``, ``("ask", prompt text)``, or ``None``
-    when the guard has no objection. Raises ``ValueError`` when a tool it guards sent nothing it can read.
+    when the guard has no objection. Raises ``ValueError`` when the payload names no tool, or a tool it guards
+    sent no command or no text to read. An edit is judged on the text it adds, not on the file it leaves.
     """
     tool = payload.get("tool_name")
     tool_input = payload.get("tool_input")
+    if not isinstance(tool, str):
+        raise ValueError("the payload names no tool")
     if tool not in _CLAUDE_COMMAND_TOOLS and tool not in _CLAUDE_WRITE_TOOLS:
         return None
     if not isinstance(tool_input, dict):
@@ -327,7 +422,10 @@ def claude_decision(payload: dict) -> tuple[str, str] | None:
     path = tool_input.get("file_path") or tool_input.get("notebook_path")
     if isinstance(path, str) and text_exempt(path):
         return None
-    reason = check_text(_written_text(tool_input))
+    text = _written_text(tool_input)
+    if text is None:
+        raise ValueError(f"the {tool} call carries no text")
+    reason = check_text(text)
     return ("deny", reason) if reason else None
 
 
