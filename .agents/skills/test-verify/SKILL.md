@@ -26,7 +26,10 @@ agent adds only its own wait rules.
   every worker shares one database and wipes the others' rows. CI leaves it unset.
 - Each checkout has its own venv. Never borrow a sibling's or the main checkout's: its editable install points at
   the other tree, and the sibling can be pruned mid-run.
-- Never two pytest runs at once in one worktree: they derive the same databases and collide.
+- One pytest run at a time in a worktree, since every run there empties the same databases. A second one stops before
+  it connects, with exit code 4 and `refusing to start the test run: another pytest run is in flight`, and names the
+  holder's pid, start time and command (`db/run_lock.py`). A pinned `ALPHADECK_TEST_DB` changes nothing. A
+  `--collect-only` run is exempt: it empties no table.
 - An idempotency test counts the table, not the read. The as-of read dedups, so a duplicate append hides behind a
   correct read; assert `count(*)` or the `list_*` length before and after a re-run.
 
@@ -54,8 +57,9 @@ agent adds only its own wait rules.
    foreground with an explicit 600000 ms timeout instead, because nothing can wake it.
 6. pytest-timeout is the only hang guard (`timeout` and `timeout_method = "thread"` in `backend/pyproject.toml`;
    the `slow` tests override it). A `+++ Timeout +++` stack dump is a hang: report it verbatim.
-7. Before a re-run after a killed or piped run, check `tasklist | findstr python`. An orphaned `python.exe` keeps
-   writing to the database.
+7. A refused run: wait for the holder to end, or stop it if you started it, then run again. A killed or crashed run
+   holds nothing. Before a re-run after a killed run, check `tasklist | findstr python`: an orphaned `python.exe`
+   keeps writing to the database.
 8. Read the summary line, not the exit code alone: passed, failed, skipped.
 9. Lint, from `backend/`: `ruff check .` then `black --check .`.
 
@@ -71,6 +75,9 @@ agent adds only its own wait rules.
 - The name guard raises `refusing to run the DB suite against ...`.
 - pytest ends `refusing to start the test run: a test file holds a statement that reaches past its own test
   database` (`tests/server_wide_guard.py`): that statement needs the operator's go. Do not reword it to pass.
+- pytest ends `refusing to start the test run: another pytest run is in flight` and the holder is not yours: another
+  session is testing in this worktree.
+- pytest ends `refusing to start the test run: its lock file cannot be used` and the restore it names does not help.
 - Stale test databases pile up: dropping them is the operator's (the `prune-stale` skill;
   `python -m db.drop_test_dbs --dry-run` lists them).
 

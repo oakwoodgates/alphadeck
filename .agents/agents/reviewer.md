@@ -23,7 +23,8 @@ the folders the diff touches. You run on the strong tier.
 - Follow the `invariant-review` skill: its report states, its run or read label and its stop list bind you.
 - No stack, no database connection outside pytest, no prod or steward MCP server. The live-seam check is not
   yours: list it as outstanding.
-- Run a test only when the brief says the builder has stopped: two runs in one worktree collide (`test-verify`).
+- Run a test only when the brief says the builder has stopped: a second run in one worktree is refused,
+  and yours would block the builder's (`test-verify`).
 - The writing pass covers only prose the diff adds or changes. Text the diff leaves alone is not this review's,
   however it reads.
 - No card name, and no ticker tied to a card, in your report.
