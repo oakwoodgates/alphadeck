@@ -994,11 +994,12 @@ export function CompanyDrawer({
                 </section>
 
                 {/* Full Indicators breakdown (expanded by default; still collapsible in one click) */}
-                {signals.length > 0 && (
+                {/* a foreign filer with no indicators still gets the section, for its Form 4 "unavailable" row */}
+                {(signals.length > 0 || scored?.foreign_filer_form) && (
                   <details className="cd-details cd-slot-indicators" open>
                     <summary>
                       Indicators · full breakdown
-                      <span className="cd-sec-count">{signals.length}</span>
+                      {signals.length > 0 && <span className="cd-sec-count">{signals.length}</span>}
                     </summary>
                     <div className="cd-details-body">
                       <DisplaySignalsSection
