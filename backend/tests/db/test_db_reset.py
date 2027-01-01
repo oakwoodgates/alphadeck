@@ -3,6 +3,7 @@ tables, and never runs on anything but a test database."""
 
 from __future__ import annotations
 
+import time
 import uuid
 
 import psycopg
@@ -10,6 +11,7 @@ import pytest
 from psycopg.pq import TransactionStatus
 
 from db.session import DEFAULT_TENANT_ID, connect
+from db.testdb import assert_test_database
 from tests import db_reset
 from tests.conftest import RESET_ROOTS
 from tests.db_reset import CLEAN, FAST, LOCKED, NOT_EMPTY, NOT_SUPERUSER, reset_tables
@@ -19,6 +21,60 @@ _FILES = """SELECT relname, relfilenode::bigint AS file FROM pg_class
 _HEAPS = """SELECT c.relname, pg_relation_size(c.oid) + CASE WHEN c.reltoastrelid = 0 THEN 0
                        ELSE pg_relation_size(c.reltoastrelid) END AS bytes
             FROM pg_class c WHERE c.relkind = 'r' AND c.relnamespace = 'public'::regnamespace"""
+
+
+def _no_autovacuum_worker(conn) -> None:
+    """Return once no autovacuum worker is in this database."""
+    deadline = time.monotonic() + 60
+    while conn.execute(
+        "SELECT 1 FROM pg_stat_activity WHERE backend_type = 'autovacuum worker' AND datname = current_database()"
+    ).fetchone():
+        assert time.monotonic() < deadline, "an autovacuum worker stayed in the test database"
+        time.sleep(0.02)
+
+
+@pytest.fixture(scope="module")
+def _autovacuum_off(_migrated):
+    """These tests assert which way a reset went, and a worker that locks one of the tables or holds a snapshot
+    changes that. So autovacuum is off on this database's tables while this file runs. No migration sets the
+    option, so taking it away is the way back, also after a run that was killed here."""
+    conn = connect()
+    assert_test_database(conn)
+    conn.autocommit = True
+    tables = [
+        r["t"]
+        for r in conn.execute(
+            "SELECT oid::regclass::text AS t FROM pg_class "
+            "WHERE relkind = 'r' AND relnamespace = 'public'::regnamespace"
+        )
+    ]
+
+    def alter(change: str) -> None:
+        conn.execute("; ".join(f"ALTER TABLE {t} {change}" for t in tables))
+
+    try:
+        alter("SET (autovacuum_enabled = false)")
+        _no_autovacuum_worker(conn)  # one that read the options before the change
+        yield
+    finally:
+        alter("RESET (autovacuum_enabled)")
+        conn.close()
+
+
+@pytest.fixture
+def db(_autovacuum_off, db, monkeypatch):
+    """The suite's connection, whose VACUUM starts with no worker in the database: one still visits the system
+    catalogs, and its snapshot would keep the rows just deleted."""
+    execute = db.execute
+
+    def when_no_worker(query, *args, **kwargs):
+        text = query if isinstance(query, str) else query.as_string(db)
+        if text.startswith("VACUUM"):
+            _no_autovacuum_worker(db)
+        return execute(query, *args, **kwargs)
+
+    monkeypatch.setattr(db, "execute", when_no_worker)
+    return db
 
 
 @pytest.fixture(autouse=True)
@@ -169,8 +225,12 @@ def test_it_truncates_when_an_old_snapshot_keeps_a_table_from_emptying(db, other
     assert _files(db)["security_master"] != before and _heaps(db)["security_master"] == 0
     assert db_reset.outcomes[NOT_EMPTY] == 1
     (line,) = db_reset.truncated
-    assert line.startswith(f"{NOT_EMPTY}: security_master; sessions with a snapshot: ")
-    assert f"client backend pid {other.info.backend_pid}, idle in transaction" in line
+    holder = f"client backend pid {other.info.backend_pid}, idle in transaction"
+    assert line.startswith(
+        f"{NOT_EMPTY}: security_master; sessions with a snapshot before the delete: "
+    )
+    before, after = line.split("; after the vacuum: ")
+    assert holder in before and holder in after
     assert "test_it_truncates_when_an_old_snapshot" in line
 
 
