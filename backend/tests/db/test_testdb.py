@@ -16,6 +16,8 @@ import asyncio
 import hashlib
 import os
 import re
+import subprocess
+import sys
 from types import SimpleNamespace
 
 import psycopg
@@ -23,6 +25,7 @@ import pytest
 
 from db import testdb
 from db.session import DEFAULT_DATABASE_URL
+from tests.source_tree import REPO
 
 # ---- resolve_test_db_name: auto-derive (no env, faked root) ----
 
@@ -281,6 +284,55 @@ def test_the_suites_own_url_and_create_are_refused_on_a_real_port(monkeypatch, n
     assert no_network == []
 
 
+# ---- a run from outside tests/, which never loads tests/conftest.py ----
+
+# Dials nowhere: the stub stands where psycopg would reach the network, so a guard that failed shows as a dial.
+_OUTSIDE = """
+import os
+import psycopg
+import pytest
+
+def dial(cls, conninfo, **kw):
+    raise AssertionError("DIALED " + conninfo)
+
+psycopg.Connection._connect_attempt = classmethod(dial)
+AT_IMPORT = os.environ.get("DATABASE_URL", "")
+
+def test_it_is_on_the_test_server():
+    assert ":5599/alphadeck_test_" in AT_IMPORT
+
+def test_the_default_url_is_refused(monkeypatch):
+    from db.session import connect
+    monkeypatch.delenv("DATABASE_URL", raising=False)
+    with pytest.raises(RuntimeError, match="port 5544 belongs to a real stack"):
+        connect()
+"""
+
+
+@pytest.mark.parametrize("inside_backend", [True, False])
+@pytest.mark.parametrize("plugin", [True, False])
+def test_a_run_outside_the_tests_folder_cannot_reach_a_real_stack(tmp_path, inside_backend, plugin):
+    """Run for real in a child pytest, from ``backend/`` and from the file's own folder. With the plugin switched
+    off the same file does dial the default, so the pass is the plugin's doing."""
+    (tmp_path / "test_outside.py").write_text(_OUTSIDE, encoding="utf-8")
+    env = {k: v for k, v in os.environ.items() if k not in ("DATABASE_URL", "PYTEST_ADDOPTS")}
+    off = [] if plugin else ["-p", "no:alphadeck_db_guard"]
+    r = subprocess.run(
+        [sys.executable, "-m", "pytest", "-p", "no:cacheprovider", *off, str(tmp_path)],
+        cwd=REPO / "backend" if inside_backend else tmp_path,
+        env=env,
+        capture_output=True,
+        text=True,
+        timeout=60,
+    )
+    if plugin:
+        assert (
+            "2 passed" in r.stdout
+        ), f"is this venv current? run: bash scripts/ensure-venv.sh\n{r.stdout}"
+    else:
+        assert "2 failed" in r.stdout and "DIALED" in r.stdout, r.stdout
+
+
 # ---- the server is down: an error that names the fix, never a skip ----
 
 
@@ -307,11 +359,11 @@ def test_an_unreachable_server_fails_the_database_tests_and_names_the_fix(monkey
 
 
 def test_the_error_from_creating_the_database_is_shown_with_the_one_it_caused(monkeypatch):
-    create = psycopg.errors.InsufficientPrivilege("permission denied to create database")
+    create = psycopg.errors.InsufficientPrivilege("permission denied")
     with pytest.raises(pytest.fail.Exception) as exc:
         _migrated_with(monkeypatch, create, psycopg.OperationalError("database does not exist"))
     said = str(exc.value)
-    assert said.index("permission denied to create") < said.index("database does not exist")
+    assert said.index("permission denied") < said.index("database does not exist")
 
 
 # ---- assert_test_database: where the session actually landed ----

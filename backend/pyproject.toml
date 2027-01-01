@@ -63,6 +63,10 @@ replay = [
 [project.scripts]
 alphadeck-mcp = "agent_tools.server:main"
 
+# Loaded by pytest itself for every run with this venv, so a test file outside tests/ cannot reach a real database.
+[project.entry-points.pytest11]
+alphadeck_db_guard = "db.pytest_guard"
+
 # Flat layout: list the packages explicitly (no auto-discovery, so the venv/data dirs are never scanned).
 [tool.setuptools]
 packages = [

@@ -21,8 +21,7 @@ from psycopg import sql
 from psycopg.conninfo import conninfo_to_dict
 
 TEST_DB_PREFIX = "alphadeck_test"  # the ONLY prefix the hard guard permits; defined once, here
-# The one test server. ``scripts/test-db.sh`` and the service in ``.github/workflows/ci.yml`` carry the same values
-# (``tests/ops/test_test_db_script.py`` reads these lines as text, so each stays a plain literal).
+# The one test server. ``scripts/test-db.sh`` makes it with the same values, so change both together.
 TEST_HOST = "localhost"
 TEST_PORT = 5599
 TEST_USER = "alphadeck_test"
@@ -158,8 +157,10 @@ def refuse_real_server(conninfo: str = "", **kwargs) -> None:
 def guard_connects() -> None:
     """Put ``refuse_real_server`` in front of every psycopg connect of this process, for its lifetime: code under
     test that falls back to ``db.session``'s default would otherwise reach prod. A pool connects through the same
-    two classes. A child process is not covered; it inherits the suite's ``DATABASE_URL``. Called once, by the
-    test configuration."""
+    two classes. A child process is not covered; it inherits the suite's ``DATABASE_URL``. A second call does
+    nothing."""
+    if getattr(psycopg.Connection.connect, "refuses_real_servers", False):
+        return
     for cls in (psycopg.Connection, psycopg.AsyncConnection):
         cls.connect = classmethod(_guarded(cls.connect.__func__))
     psycopg.connect = psycopg.Connection.connect
@@ -170,6 +171,7 @@ def _guarded(connect):
         refuse_real_server(conninfo, **kwargs)
         return connect(cls, conninfo, **kwargs)
 
+    guarded.refuses_real_servers = True
     return guarded
 
 
@@ -181,6 +183,16 @@ def test_db_url() -> str:
     url = _with_dbname(TEST_SERVER_URL, name)
     _refuse_db_override(url, name)
     refuse_real_server(url)
+    return url
+
+
+def pin_process() -> str:
+    """Put this process on its test database: ``DATABASE_URL`` becomes the test URL (child processes inherit it) and
+    every connect refuses a real stack. Raises before it changes anything when a guard refuses the name or the URL.
+    Opens no connection and creates no database. Returns the URL."""
+    url = with_connect_timeout(test_db_url())
+    os.environ["DATABASE_URL"] = url
+    guard_connects()
     return url
 
 
@@ -228,7 +240,6 @@ def ensure_test_db(url: str) -> None:
     to ``TEST_MAINTENANCE_DB`` (``CREATE DATABASE`` cannot run in a transaction); a
     ``DuplicateDatabase`` from a racing worker is swallowed. Any other error (the server is down, or refuses the
     login) propagates to the caller."""
-    refuse_real_server(url)
     maint = _with_dbname(url, TEST_MAINTENANCE_DB)
     target = urlsplit(url).path.lstrip("/")
     with psycopg.connect(maint, autocommit=True) as conn:

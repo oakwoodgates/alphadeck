@@ -37,12 +37,10 @@ def pytest_configure(config):
     ``_migrated`` to report: the tests that need no database still run.
     """
     _keep_compiled_tests()
-    from db.testdb import ensure_test_db, guard_connects, test_db_url, with_connect_timeout
+    from db.testdb import ensure_test_db, pin_process
 
-    # resolves + HARD GUARD (a bad name raises HERE, before os.environ), then bounds every test connect
-    url = with_connect_timeout(test_db_url())
-    os.environ["DATABASE_URL"] = url  # both the db fixture and the app-under-test read this late
-    guard_connects()
+    # The installed plugin (db/pytest_guard.py) has done this already, unless the venv predates it.
+    url = pin_process()
     # X1 — the staged onboarding job's NIGHTLY WINDOW (21:30-23:30 ET by default) is a wall-clock rule: a
     # promote inside it queues instead of taking the fast lane. Off for the suite by default, so no test's
     # outcome depends on the hour it happens to run; the window's own tests set it (and a clock) explicitly.

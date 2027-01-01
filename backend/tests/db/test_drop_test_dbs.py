@@ -109,7 +109,7 @@ class _FakeServer:
 
     def execute(self, query, params=None):
         if params is None:
-            name = query.as_string(None).removeprefix('DROP DATABASE "').removesuffix('"')
+            name = query.as_string(None).split('"')[1]
             if name in self.in_use:
                 raise psycopg.errors.ObjectInUse("is being accessed by other users")
             self.dropped.append(name)

@@ -21,7 +21,8 @@ its own wait rules.
   unset: `db/session.py` defaults to prod (`localhost:5544/alphadeck`). Only pytest is safe. The
   `pytest_configure` hook in `tests/conftest.py` swaps in `alphadeck_test_<hash>` per worktree on the
   tests' own server, and `db/testdb.py` raises on any name that does not start with `alphadeck_test` and on any
-  connection to a real stack's port (5544 to 5553). Work with it, never around it.
+  connection to a real stack's port (5544 to 5553). A test file outside `backend/tests` gets the same from a pytest
+  plugin installed in the venv (`db/pytest_guard.py`), so re-run `ensure-venv.sh` after a merge. Work with it, never around it.
 - `ALPHADECK_TEST_DB` pins one name for a serial run only, never with `-n`: a pin skips the per-worker suffix, so
   every worker shares one database and wipes the others' rows. CI leaves it unset.
 - Each checkout has its own venv. Never borrow a sibling's or the main checkout's: its editable install points at

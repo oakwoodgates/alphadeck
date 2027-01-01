@@ -12,9 +12,8 @@
 #   scripts/test-db.sh reset    Delete it WITH every test database, then create it again. Refused while a session is
 #                               connected. The suite makes its databases again on the next run.
 #
-# The port, login and maintenance database are the constants of `backend/db/testdb.py` and the service in
-# `.github/workflows/ci.yml` (`backend/tests/ops/test_test_db_script.py` holds the three together). The image applies
-# them only to an empty volume, so changing one takes a `reset`.
+# The port, login and maintenance database are the constants of `backend/db/testdb.py`; change both together. The
+# image applies them only to an empty volume, so a change takes a `reset`.
 #
 # Agent-legible: non-interactive, idempotent, greppable (--> progress, then a last OK: or FAIL: line).
 
