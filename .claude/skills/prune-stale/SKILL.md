@@ -63,11 +63,23 @@ Remove:
    - `--prod-server` does the same on prod's server and exists only to clear the databases made there before the
      tests had their own. A worktree on an older commit still makes them there, so wait until every live branch has
      main.
-5. Worktrees: `git worktree remove <path>` (needs a clean tree), then `git worktree prune -v`. A permission prompt
-   on it goes to the operator. On Windows a "filename too long" error can stop the file deletion while git still
-   deregisters the worktree; the leftover files are harmless and can be deleted by hand.
+5. Worktrees:
+   - First `git -C <path> status --porcelain --ignored`. The removal deletes gitignored files without asking, so
+     a `!!` line that is not a build or cache folder (a note, a data file) may be the only copy: move it out or
+     ask before going on.
+   - `git worktree remove <path>` (needs a clean tree), then `git worktree prune -v`. A permission prompt on it
+     goes to the operator.
+   - On Windows a "filename too long" error can stop the file deletion while git still deregisters the worktree.
+     Nothing in the folder left behind is the only copy: its tracked files are in git, and the first check read
+     its ignored ones. Delete it with a call that takes long paths:
+     ```
+     python -c 'import shutil, sys; shutil.rmtree("\\\\?\\" + sys.argv[1])' '<absolute Windows path of the folder>'
+     ```
 6. Branches: `git branch -d` for merged ones, `git branch -D` for superseded ones once read. Merged leftovers on
-   the remote: `git push origin --delete <branch>`.
+   the remote: `git push origin --delete <branch>`. The main checkout's `main` trails `origin/main` until the
+   operator pulls, so there `git branch -d` refuses a branch that is merged only into `origin/main`. Have git
+   check against `origin/main` instead, and never reach for `-D`:
+   `git branch --set-upstream-to=origin/main <branch>`, then `git branch -d <branch>`.
 
 ## Checks
 
