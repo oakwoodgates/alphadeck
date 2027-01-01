@@ -1,7 +1,7 @@
 """The check a test run makes before it opens a connection: no test file it is about to run spells out a
 statement that reaches past its own test database.
 
-Prod and every worktree's test databases share one Postgres server, and the test login is a superuser on it. An
+Every worktree's test databases share the tests' one Postgres server, and the test login is a superuser on it. An
 agent's command guard reads command lines, so SQL inside a test file is invisible to it. This check reads the
 text of the files the run names, and of the modules under ``tests/`` they import, and stops the run when one
 holds such a statement. The statements, and the files allowed to hold them, are defined once in
@@ -142,6 +142,6 @@ def refuse_server_wide_statements(
     if found:
         raise pytest.UsageError(
             "refusing to start the test run: a test file holds a statement that reaches past its own test "
-            "database. The Postgres server is shared with prod; ask the operator before running it.\n  "
+            "database. Every worktree's tests share that server; ask the operator before running it.\n  "
             + "\n  ".join(found)
         )

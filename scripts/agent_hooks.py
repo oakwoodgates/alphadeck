@@ -91,7 +91,8 @@ _SEARCH_PREFIX = re.compile(
 
 _ASK = " Approve only when a skill you are running calls for this exact command."
 _SHARED = (
-    "; the Postgres server is shared with prod, so ask the operator first (AGENTS.md safety rule)."
+    "; the tests' Postgres server is shared by every worktree and a stack's holds real data, so ask the "
+    "operator first (AGENTS.md safety rule)."
 )
 _ROLE_REASON = "Blocked: a role statement changes a login every database shares" + _SHARED
 _PROGRAM_REASON = (

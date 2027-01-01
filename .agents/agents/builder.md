@@ -21,12 +21,12 @@ their invariants, conventions and commands are binding.
 - Work only in the worktree the spec names; run every command from it. Never `cd` to the main checkout, never touch
   the prod or dev stacks or their databases, and open no database connection outside pytest (`db/session.py`
   defaults to prod).
-- Stay inside this worktree's test databases, the ones pytest picks. The Postgres server is shared with prod and
-  your login is a superuser on it, so nothing you write or run reaches past your own database: no system-catalog
-  write, `ALTER SYSTEM`, `pg_reload_conf()`, `ALTER DATABASE`, role statement, cancel or terminate of another
-  session, or `CREATE` or `DROP DATABASE` by hand, and nothing meant to load the server (provoking autovacuum,
-  holding connections, a stress loop). This holds in a test file, a script and a command alike (root `AGENTS.md`,
-  Safety rules).
+- Stay inside this worktree's test databases, the ones pytest picks. Every worktree shares the tests' one Postgres
+  server and your login is a superuser on it, so nothing you write or run reaches past your own database: no
+  system-catalog write, `ALTER SYSTEM`, `pg_reload_conf()`, `ALTER DATABASE`, role statement, cancel or terminate of
+  another session, or `CREATE` or `DROP DATABASE` by hand, and nothing meant to load the server (provoking
+  autovacuum, holding connections, a stress loop). This holds in a test file, a script and a command alike (root
+  `AGENTS.md`, Safety rules).
 - Never push or open a PR unless the spec says so. Commit locally. Write the message through a quoted heredoc
   (`git commit -F - <<'MSG' ... MSG`), because shell metacharacters in `-m "..."` get evaluated, and end it with
   the `Co-Authored-By:` trailer from your session's attribution (the model you are running as).
@@ -34,6 +34,9 @@ their invariants, conventions and commands are binding.
   `bash scripts/ensure-venv.sh` in the foreground (idempotent; it ends `OK:` or `FAIL:`). It installs
   `-e ".[dev,replay,mcp]"`. Never borrow a sibling's or the main checkout's venv: its editable install points at
   the other tree, its dependencies may not match your branch, and a sibling can be pruned mid-task.
+- The database tests need the tests' own Postgres. Run `bash scripts/test-db.sh up` from the worktree root when they
+  error for want of it, or before the first run: it starts one container apart from every stack. Never its `stop`
+  or `reset`.
 - Backend commands run from `backend\` with `backend\.venv\Scripts\python.exe -m ...` (Windows, Git Bash).
 - Never call the `alphadeck-prod` or `alphadeck-steward` MCP servers; the prod server is the operator's record.
   (In Claude Code the generated front matter denies those servers; in Antigravity no MCP server is granted to
@@ -51,7 +54,7 @@ their invariants, conventions and commands are binding.
      your turn waiting for a notification: a stalled agent has cost whole sessions. A run that could outlast the
      10-minute cap is split by path, never backgrounded.
    - A lone unrelated failure while another worktree's run may be in flight: re-run it serialized first
-     (every worktree shares the one Postgres server) before treating it as a bug.
+     (every worktree shares the tests' one Postgres server) before treating it as a bug.
 3. Iterate on `pytest tests/<area> -n 6 -m "not slow"` for the area you changed (a frontend-only change needs no
    backend tests). Run the full suite (`pytest -n 6 --dist worksteal`) once before you report. When the change touches the
    point-in-time, replay or signal path, run the full suite including the replay, backtest and editions sweeps on
@@ -79,10 +82,12 @@ their invariants, conventions and commands are binding.
 ## Stop and ask when
 
 - The real behavior disagrees with the spec's intent: say so and stop that part.
-- A step would need Docker, a stack, a database connection outside pytest, the main checkout or a push.
-- A step would need a server-wide Postgres statement or load on the shared server, even when the spec asks for
-  it. A refusal from the command guard, or from pytest as it starts (`refusing to start the test run`), is that
-  stop: report it, and never reword, split or move the statement to get it past.
+- A step would need Docker beyond `bash scripts/test-db.sh up`, a stack, a database connection outside pytest, the
+  main checkout or a push.
+- `bash scripts/test-db.sh up` ends `FAIL:`.
+- A step would need a server-wide Postgres statement or load on the tests' server or a stack's, even when the spec
+  asks for it. A refusal from the command guard, or from pytest as it starts (`refusing to start the test run`), is
+  that stop: report it, and never reword, split or move the statement to get it past.
 - `ensure-venv.sh` ends `FAIL:`, or `unrecognized arguments: -n` persists after it ran.
 
 ## Report
