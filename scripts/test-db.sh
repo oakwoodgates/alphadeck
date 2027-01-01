@@ -81,7 +81,7 @@ made_with() {
 # Anything but a clear "no sessions" refuses, a server that does not answer included: a run may be waiting on it.
 refuse_while_in_use() {
   local n
-  n="$(sessions)" || fail "could not count the sessions on $CONTAINER, so it may be in use; nothing was changed"
+  n="$(sessions)" || fail "could not count the sessions on $CONTAINER, so it may be in use; nothing was changed. Once you know no test run is on it, stop it by hand (docker stop $CONTAINER), then run this again"
   [ "$n" = "0" ] || fail "$n session(s) connected to $CONTAINER: a test run is using it; nothing was changed"
 }
 
