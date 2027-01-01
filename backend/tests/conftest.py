@@ -36,10 +36,14 @@ def pytest_configure(config):
     guards every connect of the process, and creates the per-worktree DB if absent. An error there is kept for
     ``_migrated`` to report: the tests that need no database still run.
 
-    Before any of that, the process that starts the run reads the files it names for a statement that reaches
-    past a test database (``tests/server_wide_guard.py``) and stops the run on one. An xdist worker skips the
-    read when that process says it has made it (``pytest_configure_node``).
+    Before any of that, the run takes the checkout's run lock (``db/run_lock.py``) or stops, unless the installed
+    plugin has taken it already. Then the process that starts the run reads the files it names for a statement that
+    reaches past a test database (``tests/server_wide_guard.py``) and stops the run on one. An xdist worker skips
+    the read when that process says it has made it (``pytest_configure_node``).
     """
+    from db.run_lock import claim
+
+    claim(config)
     from tests.server_wide_guard import check_at_start
 
     check_at_start(config)

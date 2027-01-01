@@ -30,7 +30,7 @@ checks their own work.
   autovacuum, using up connections): every worktree's tests run on that server (root `AGENTS.md`, Safety rules).
   An experiment that needs one goes to the operator first.
 - One pytest run per worktree at a time, yours included: run a suite in a builder's worktree only after the
-  builder has stopped.
+  builder has stopped. pytest refuses a second run (`test-verify`), so one of yours would block the builder's.
 - A part of the build that runs in a session of its own, not as a dispatched builder, takes approvals from the
   operator only: one you pass along does not count there. The operator answers in that session, or the part runs
   from this session with a builder. Its diff gets the same review before you push.
@@ -95,8 +95,8 @@ checks their own work.
   make that change yourself and do not hand it to another agent: give the operator the exact change, and carry on
   with what does not depend on it.
 - The work needs a call-logic rule `docs/CALL_LOGIC.md` does not state.
-- A builder goes quiet twice. First check that its pytest is not still running, since a nudge that starts a
-  second run orphans the first; then take its commits and verify them yourself.
+- A builder goes quiet twice. First check that its pytest is not still running, since a run a nudge starts
+  beside it is refused; then take its commits and verify them yourself.
 
 ## Model
 

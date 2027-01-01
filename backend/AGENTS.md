@@ -10,7 +10,7 @@ Run from `backend/` with this checkout's venv (`bash scripts/ensure-venv.sh` fro
 
 - Database tests need the tests' own Postgres: `bash scripts/test-db.sh up` from the repo root. While it is down they error and name that command.
 - Scoped: `python -m pytest tests/<area> -n 6 -m "not slow"`. Full: `python -m pytest -n 6 --dist worksteal` (CI runs `-n 4`). Run the full suite, `slow` included, on every iteration for a change under `db/bitemporal.py`, `db/public_clock.py`, `signals/`, `calls/`, `replay/`, `backtest/`, `editions/` or `pipeline/core.py`: the `slow` sweeps are the only day-by-day, zero-forward-knowledge runs of the real pipeline. Every other change runs it once before the merge, and the PR's CI run is that run: open the PR as a draft, never merge on red, and run scoped tests locally.
-- Never two pytest runs at once in one worktree: they derive the same databases and collide. After a killed or piped run, look for an orphaned `python.exe` before re-running.
+- One pytest run at a time in a worktree: a second one is refused and names the run that is in flight. Wait for that run, or stop it if it is yours. After a killed run, the next is refused while one of its workers is still alive.
 - pytest-timeout (120 s, `thread` method) is the only hang guard; `slow` tests carry 300 s. A `+++ Timeout +++` dump is a hang: report it verbatim. A dispatched agent runs the suite in the foreground with an explicit 600000 ms timeout and splits the run by path if it could outlast it.
 - Bash-subprocess tests can fail on Windows hosts; CI is the check. Report the summary line as it printed, failures included.
 - Tests are point-in-time: a signal or backtest test fixes a timestamp and asserts no future leakage. Lookahead in a test is a failing test.
