@@ -9,6 +9,7 @@ from backtest import manifest as mf
 from backtest import store
 from backtest.windows import DEFAULT_WINDOW_DAYS, default_concurrency, tile
 from domain.config import DEFAULT_CONFIG
+from tests.pit_fixtures import PIN
 from tests.thread_support import BARRIER_TIMEOUT_S, join_all
 
 # S1 -- THE WINDOW IS THE UNIT OF WORK.
@@ -227,7 +228,7 @@ def test_a_point_pools_its_windows_and_splits_them_again_for_the_deltas(fake_run
         db,
         grid={"insider_core_alpha_liveness_days": [180, 90]},
         windows=[w1, w2],
-        pin=datetime(2027, 1, 1, tzinfo=timezone.utc),
+        pin=PIN,
         hypothesis="H5",
         decision_rule="plateau, not argmax",
         root=root,
@@ -263,7 +264,7 @@ def test_a_point_that_flips_between_windows_does_not_agree(fake_runs, db):
         db,
         grid={"insider_core_alpha_liveness_days": [180, 90]},
         windows=[w1, w2],
-        pin=datetime(2027, 1, 1, tzinfo=timezone.utc),
+        pin=PIN,
         hypothesis="H5",
         decision_rule="plateau, not argmax",
         root=root,
@@ -287,7 +288,7 @@ def test_a_single_window_pass_reports_NO_agreement_rather_than_a_vacuous_yes(fak
         db,
         grid={"insider_core_alpha_liveness_days": [180, 90]},
         windows=[w1],
-        pin=datetime(2027, 1, 1, tzinfo=timezone.utc),
+        pin=PIN,
         hypothesis="H5",
         decision_rule="plateau, not argmax",
         root=root,
@@ -319,7 +320,7 @@ def test_the_baseline_runs_ONCE_PER_WINDOW_and_says_it_is_shared(fake_runs, db):
         # the default appears TWICE in the ladder: as itself and as the baseline every ladder contains
         grid={"insider_core_alpha_liveness_days": [default, 90, default]},
         windows=[w1],
-        pin=datetime(2027, 1, 1, tzinfo=timezone.utc),
+        pin=PIN,
         hypothesis="H5",
         decision_rule="plateau, not argmax",
         root=root,
@@ -368,7 +369,7 @@ def test_the_baseline_reports_the_point_it_ACTUALLY_used(fake_runs, db):
         # neither value is the production default: the ladder brackets it
         grid={"insider_core_alpha_liveness_days": [default - 30, default + 30]},
         windows=[w1],
-        pin=datetime(2027, 1, 1, tzinfo=timezone.utc),
+        pin=PIN,
         hypothesis="H5",
         decision_rule="plateau, not argmax",
         root=root,
@@ -393,7 +394,7 @@ def test_a_grid_containing_the_default_reports_a_default_baseline(fake_runs, db)
         db,
         grid={"insider_core_alpha_liveness_days": [default, 90]},
         windows=[w1],
-        pin=datetime(2027, 1, 1, tzinfo=timezone.utc),
+        pin=PIN,
         hypothesis="H5",
         decision_rule="plateau, not argmax",
         root=root,

@@ -19,6 +19,7 @@ from replay.export import (
 from replay.pit import ReplayPointInTimeData, connect_mirror
 from replay.scoring import RealizedPrices
 from signals.base import PointInTimeData
+from tests.pit_fixtures import PIN as _PIN
 
 # B2 — the PUBLIC clock. The backtest asks "what would the algorithm have called on the information
 # available?", and the system clock cannot answer it: the filing tables' recorded_at begins 2026-06, so a
@@ -32,8 +33,6 @@ from signals.base import PointInTimeData
 # every version onto one recorded_at hands that decision to the `id DESC` tiebreak, and `id` is a random
 # uuid. The version tests below run with SHUFFLED ids for exactly that reason: a random tiebreak passes
 # a single-ordering test roughly half the time.
-
-_PIN = datetime(2027, 1, 1, tzinfo=timezone.utc)
 
 
 def _insider(sid, *, accession, valid_from, usd, recorded_at, accepted=None, seq=0, role="CEO"):

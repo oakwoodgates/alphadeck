@@ -21,8 +21,8 @@ from replay.pit import ReplayPointInTimeData, connect_mirror
 from signals import activist_stake
 from signals.base import PointInTimeData
 from signals.horizons import call_bounds
+from tests.pit_fixtures import PIN as _PIN
 
-_PIN = datetime(2027, 1, 1, tzinfo=timezone.utc)
 _INGESTED = datetime(
     2026, 9, 1, tzinfo=timezone.utc
 )  # stored late — public long before (the public clock)

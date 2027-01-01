@@ -11,7 +11,7 @@ equality cannot be a fixture that never moves anything.
 from __future__ import annotations
 
 import uuid
-from datetime import date, datetime, timedelta, timezone
+from datetime import date, timedelta
 from typing import Any
 from uuid import UUID
 
@@ -24,9 +24,9 @@ from domain.enums import Kind, State
 from domain.thesis import BasketMember, Segment, Thesis
 from pipeline.core import assemble_from_pit
 from signals.base import window_prices
+from tests.pit_fixtures import PIN as _KNOWN
 
 _END = date(2026, 6, 2)
-_KNOWN = datetime(2027, 1, 1, tzinfo=timezone.utc)
 _N = 261  # 260 base sessions + the asof bar
 
 
