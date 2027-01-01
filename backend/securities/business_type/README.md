@@ -21,10 +21,9 @@ list stands apart from this order: it keys on the SIC string or ticker, never th
 
 ## The re-tag and the screens
 
-The maps recommend; the steward decides (invariant 10). The derived leaf shows at once, marked "from SIC". A re-tag
-is master-level and stored in `security_master.business_type` (migration 0033) only when it differs from the derived
-leaf; `null` clears it. `master.set_business_type` writes it; no route calls it now, so the Workbench rail that did
-is gone with the old editor. A standing re-tag reads "your tag" on the Cockpit. The read rides `ScoredMemberOut`
+The derived leaf shows at once, marked "from SIC". A re-tag is master-level, in `security_master.business_type`
+(migration 0033). Nothing writes one: to change a classification, edit the data files above by pull request. A
+stored re-tag still wins over the maps and reads "your tag" on the Cockpit. The read rides `ScoredMemberOut`
 (`business_type`, `business_supersector`, `royalty`, `business_type_override`, `instrument_kind`). A fund is
 `instrument_kind='etf'`, not a leaf.
 

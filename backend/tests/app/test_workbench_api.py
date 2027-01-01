@@ -12,7 +12,6 @@ from domain.thesis import BasketMember, Segment, Thesis
 from ingest.cash_burn import ingest_cash_burn
 from ingest.revenue_mix import ingest_revenue_mix
 from repositories import thesis_repo
-from securities import master
 from signals.base import PointInTimeData
 from tests.auth_fixtures import TEST_STEWARD
 
@@ -951,7 +950,7 @@ def test_explanation_has_no_path_into_a_ratified_fact():
         assert forbidden.isdisjoint(model.model_fields)
 
 
-# --- the change stamp: the ratified facts and the re-tag reach the dashboards' cache ---------------------------
+# --- the change stamp: the ratified facts reach the dashboards' cache ---------------------------
 
 
 def _stamp(db, sid):
@@ -962,33 +961,30 @@ def _stamp(db, sid):
     return got
 
 
-def test_ratify_and_the_retag_each_move_the_companys_change_stamp(client, db):
-    """``POST /workbench/facts`` and the master's business-type re-tag write a company's stored data outside the
-    company write lock, so each moves its change stamp, committed with the write (``db.change_stamp``: the
-    dashboards' cache drops that company's pieces). (The machine writer's own stamp is tested in
-    ``tests/platform_values``.)
+def test_each_ratify_moves_the_companys_change_stamp(client, db):
+    """``POST /workbench/facts`` writes a company's stored data outside the company write lock, so each write moves
+    its change stamp, committed with the write (``db.change_stamp``: the dashboards' cache drops that company's
+    pieces). (The machine writer's own stamp is tested in ``tests/platform_values``.)
     """
     sid = _insert_security(db, "NNE", name="Nano Nuclear Energy", cik="0001923891")
     assert _stamp(db, sid) is None
     seen: list = []
-    r = client.post(
-        "/workbench/facts",
-        json={
-            "fact_type": "cash_burn",
-            "note": "10-Q cover states the value; second source agrees",
-            "security_id": str(sid),
-            "source": "10-q",
-            "source_ref": "https://www.sec.gov/nne-10q.htm",
-            "event_date": "2026-03-31",
-            "cash_usd": 1_000_000_000,
-            "quarterly_burn_usd": 50_000_000,
-        },
-    )
-    assert r.status_code == 200
-    seen.append(_stamp(db, sid))
-    assert master.set_business_type(db, sid, "biotech_pharma", basis="operator:retag")
-    db.commit()
-    seen.append(_stamp(db, sid))
+    for quarter_end, cash in (("2026-03-31", 1_000_000_000), ("2026-06-30", 900_000_000)):
+        r = client.post(
+            "/workbench/facts",
+            json={
+                "fact_type": "cash_burn",
+                "note": "10-Q cover states the value; second source agrees",
+                "security_id": str(sid),
+                "source": "10-q",
+                "source_ref": "https://www.sec.gov/nne-10q.htm",
+                "event_date": quarter_end,
+                "cash_usd": cash,
+                "quarterly_burn_usd": 50_000_000,
+            },
+        )
+        assert r.status_code == 200
+        seen.append(_stamp(db, sid))
     assert None not in seen and seen == sorted(set(seen))  # each write drew a new, later seq
 
 

@@ -27,7 +27,7 @@ window.FLOWCHART_STAMPS = {
   },
   "discovery-to-basket": {
     "state": "verified",
-    "date": "2026-12-31",
+    "date": "2027-01-01",
     "count": 28,
     "changed": []
   },
@@ -57,7 +57,7 @@ window.FLOWCHART_STAMPS = {
   },
   "form-nport": {
     "state": "verified",
-    "date": "2026-12-31",
+    "date": "2027-01-01",
     "count": 16,
     "changed": []
   },
@@ -93,7 +93,7 @@ window.FLOWCHART_STAMPS = {
   },
   "price-data": {
     "state": "verified",
-    "date": "2026-12-31",
+    "date": "2027-01-01",
     "count": 58,
     "changed": []
   },
@@ -129,7 +129,7 @@ window.FLOWCHART_STAMPS = {
   },
   "sec-ticker-files": {
     "state": "verified",
-    "date": "2026-12-31",
+    "date": "2027-01-01",
     "count": 34,
     "changed": []
   },

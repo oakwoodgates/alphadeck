@@ -1,5 +1,5 @@
 """The SCORED wire carries the two-level business-type read (the surface every card view joins), off the
-master identity. The master's re-tag writer is tested in ``tests/securities/test_business_type_master.py``.
+master identity.
 """
 
 from __future__ import annotations

@@ -51,4 +51,3 @@ there is none). Business type and sector are always today's master. No countdown
 
 - Equal weight is not how anyone sizes a basket; groups use the basket as of the as-of, not as it stood each day.
 - Lagging by construction: y turns before x.
-- A business-type re-tag shows at the next cache clear.

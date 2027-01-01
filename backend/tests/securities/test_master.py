@@ -772,9 +772,6 @@ _IDENTITY_WRITERS = {
     "restore_cik_identity": lambda db, sid: master.restore_cik_identity(
         db, sid, {c: None for c in master.CIK_IDENTITY_COLUMNS} | {"cik": "0001234567"}
     ),
-    "set_business_type": lambda db, sid: master.set_business_type(
-        db, sid, BusinessType.BIOTECH_PHARMA.value, basis="operator:retag"
-    ),
 }
 
 

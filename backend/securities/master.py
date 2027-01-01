@@ -9,7 +9,7 @@ import psycopg
 
 from db.change_stamp import mark_changed
 from db.session import DEFAULT_TENANT_ID
-from domain.enums import BusinessType, InstrumentKind
+from domain.enums import InstrumentKind
 from domain.market_time import market_today
 from domain.security import Security, SecurityIdentity
 from securities import figi, sec_tickers
@@ -407,38 +407,6 @@ def restore_ticker_identity(
             "UPDATE security_master SET ticker = %(ticker)s, name = %(name)s, exchange = %(exchange)s, "
             "is_primary = %(is_primary)s, recorded_at = now() WHERE tenant_id = %(tenant)s AND id = %(sid)s",
             params,
-        )
-        return _stamped(conn, security_id, cur.rowcount)
-
-
-def set_business_type(
-    conn: psycopg.Connection,
-    security_id: UUID,
-    business_type: str | None,
-    *,
-    basis: str,
-    tenant_id: UUID = DEFAULT_TENANT_ID,
-) -> bool:
-    """Stamp one master row's business-type re-tag in place. ``business_type`` must be a
-    ``BusinessType`` value (``ValueError`` otherwise); ``None`` clears the re-tag. A re-tag equal to
-    what the maps derive for the row is stored as NULL, so the column marks only the exception.
-    Returns whether a row was updated (an unknown or foreign id writes nothing). The caller commits.
-    """
-    stored: str | None = None
-    if business_type is not None:
-        leaf = BusinessType(business_type)  # unknown leaf -> ValueError, loud, before any write
-        row = get(conn, security_id, tenant_id=tenant_id)
-        if row is None:
-            return False  # unknown/foreign id: write nothing (fail-closed, matching the UPDATE's 0)
-        derived = resolve_business_type(
-            sector=row.sector, name=row.name, ticker=row.ticker, override=None
-        ).business_type
-        stored = None if leaf is derived else leaf.value
-    with conn.cursor() as cur:
-        cur.execute(
-            "UPDATE security_master SET business_type = %s, business_type_basis = %s "
-            "WHERE tenant_id = %s AND id = %s",
-            (stored, basis, tenant_id, security_id),
         )
         return _stamped(conn, security_id, cur.rowcount)
 

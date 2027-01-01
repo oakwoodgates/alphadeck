@@ -6,7 +6,7 @@
 #   kind=sic     ->  re-rule a WHOLE SIC description string (key = the string, matched
 #                    whitespace-collapsed + case-insensitive) without editing sic_map.csv — e.g. to
 #                    re-rule coal / patent-owners / motor-vehicles wholesale later.
-# Precedence: the operator's per-security DB re-tag (the UI) > ticker row > sic row > sic_map.csv.
+# Precedence: the stored per-security re-tag > ticker row > sic row > sic_map.csv.
 # business_type must be a valid BusinessType (domain/enums.py); note is free text for humans.
 #
 # columns:
