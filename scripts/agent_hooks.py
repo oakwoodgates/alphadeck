@@ -67,17 +67,20 @@ _HEREDOC_PATTERNS = (*_HERE_STRINGS, _HEREDOC)
 # A heredoc is message text only when the command that owns it is `git commit`, `git tag`, `git merge`,
 # `git notes` or `gh`, or when it is piped straight into one. Every other heredoc is code or SQL on its way to an
 # interpreter or a file. The git word counts only as the subcommand, after git's own options.
+_VALUE = r"(?:[^\s\"']|\"[^\"\n]*\"|'[^'\n]*')+"  # an option's value, which may hold a quoted space
 _SINK = (
-    r"(?:git(?:\s+-[cC]\s+\S+|\s+--?[A-Za-z][\w-]*(?:=\S+)?)*\s+(?:commit|tag|merge|notes)\b|gh\b)"
+    r"(?:git(?:\s+-[cC]\s+" + _VALUE + r"|\s+--?[A-Za-z][\w-]*(?:=" + _VALUE + r")?)*"
+    r"\s+(?:commit|tag|merge|notes)\b|gh\b)"
 )
 _SINK_COMMAND = re.compile(
     r"\s*(?:(?:[({!]|then\b|do\b|else\b|time\b)\s*)*(?:[A-Za-z_]\w*=\S*\s+)*" + _SINK,
     re.IGNORECASE,
 )
 _PIPED_TO_SINK = re.compile(r"\s*\|\s*" + _SINK, re.IGNORECASE)
-# A line that ends with one of these runs on into the next (POSIX shells, PowerShell).
-_CONTINUED = ("\\", "`")
-_CONTINUATION = re.compile(r"[\\`]\r?\n")
+# A line that runs on into the next: a backslash right before the line break (POSIX shells), or a backtick after
+# a space (PowerShell). A backtick that closes a word, as in Markdown, is not one.
+_CONTINUATION = re.compile(r"\\\r?\n|(?<=\s)`\r?\n")
+_CONTINUED = re.compile(r"(?:\\|(?<=\s)`)\r?\n\Z")
 # Where a command starts another inside itself: a command or process substitution.
 _SUBSTITUTION = re.compile(r"\$\(|`|[<>]\(")
 
@@ -96,23 +99,26 @@ _PROGRAM_REASON = (
     "Postgres server" + _SHARED
 )
 _PROGRAMS = ("dropdb", "createdb", "dropuser", "createuser", "pg_ctl", "pg_resetwal")
+# What a command may stand behind: shell keywords right before it, a program that runs another with that
+# program's own options between, and variables set for it.
+_KEYWORDS = r"(?:(?:if|while|until|then|do|else|time|exec|nohup|!)\s+)*"
+_RUNNERS = r"\b(?:sudo|su|env|exec|timeout|nice|xargs|wsl|ssh|docker)\b[^\n;|&]*\s"
+_ASSIGNMENTS = r"(?:[A-Za-z_]\w*=\S*\s+)*"
 
 
 def _program(name: str) -> re.Pattern[str]:
     """``name`` where it is run, not where it is only mentioned: as a command (first on a line, after a separator,
-    or after a wrapper such as ``sudo`` or ``docker exec``), or as a quoted word of its own, which is how code
-    hands a program to run. ``pg_ctl status`` only reads."""
+    a shell keyword, or a program that runs another, such as ``sudo`` or ``docker exec``), or first inside quotes,
+    which is how a command line and code hand a command to a shell. ``pg_ctl status`` only reads."""
     word = r"(?:[\w.:/\\-]*[/\\])?" + name + r"(?:\.exe)?"
-    reads = r"(?!\s+status\b)" if name == "pg_ctl" else ""
+    if name == "pg_ctl":
+        word += r"(?!\s+status\b)"
+    command = (
+        r"(?:(?:^|[;&|({])\s*" + _KEYWORDS + "|" + _RUNNERS + ")" + _ASSIGNMENTS + "[\"']?" + word
+    )
+    quoted = "[\"']" + _ASSIGNMENTS + word
     return re.compile(
-        r"(?:^|[;&|({]|\b(?:sudo|exec|env|time|nohup|xargs|then|do|else)\s|\bdocker\b[^\n;|&]*\s)"
-        r"\s*(?:[A-Za-z_]\w*=\S*\s+)*[\"']?"
-        + word
-        + r"(?=\s|$|[\"';&|)])(?!\s*=)"
-        + reads
-        + r"|[\"']"
-        + word
-        + r"[\"']",
+        command + r"(?=\s|$|[\"';&|)])(?!\s*=)|" + quoted + r"(?=\s|[\"'])",
         re.IGNORECASE | re.MULTILINE,
     )
 
@@ -203,7 +209,9 @@ _SERVER_WIDE_RULES: tuple[Rule, ...] = (
     ),
 )
 
-_COMMAND_RULES: tuple[Rule, ...] = (
+# Rules that read a whole command, a search's pattern included: `git log | grep "DROP DATABASE"` is refused. A
+# command that starts with a search is the one exception. Loosening one of these is the operator's decision.
+_WHOLE_COMMAND_RULES: tuple[Rule, ...] = (
     Rule(
         re.compile(
             r"\bdocker(?:\s+compose|-compose)\b[^\n;|&]*\bdown\b[^\n;|&]*(?:\s-[a-zA-Z]*v\b|--volumes\b)",
@@ -260,6 +268,17 @@ _COMMAND_RULES: tuple[Rule, ...] = (
         "Blocked: pointing `DATABASE_URL` at prod (:5544) or dev (:5545) is forbidden (AGENTS.md).",
         gate=re.compile(r":(?:5544|5545)\b"),
     ),
+)
+
+# Rules that read a command without its searches: a pattern being searched for is not a statement.
+_STATEMENT_RULES: tuple[Rule, ...] = (
+    Rule(
+        # `psql` wherever it is run: behind a password, a path, `sudo` or a quoted shell command
+        _program("psql"),
+        'Blocked: direct `psql` is forbidden; use `bash scripts/prod-sql.sh "SELECT ..."` (AGENTS.md).',
+        "The command guard stopped a direct `psql` on a stack's Postgres server." + _ASK,
+        gate=re.compile(r"psql", re.IGNORECASE),
+    ),
     Rule(
         re.compile(r"\bcreate\s+database\b", re.IGNORECASE),
         "Blocked: `CREATE DATABASE` by hand; the test suite makes its own databases (`db/testdb.py`)"
@@ -275,6 +294,8 @@ _COMMAND_RULES: tuple[Rule, ...] = (
     ),
     *_SERVER_WIDE_RULES,
 )
+
+_COMMAND_RULES: tuple[Rule, ...] = (*_WHOLE_COMMAND_RULES, *_STATEMENT_RULES)
 
 # In a code or script file no database is made or dropped outside the files `_TEXT_EXEMPT` lists, whatever its
 # name.
@@ -360,9 +381,9 @@ def _is_message(text: str, match: re.Match[str]) -> bool:
     elif not groups["quote"] and _SUBSTITUTION.search(body):
         return False
     line_start = text.rfind("\n", 0, match.start()) + 1
-    while line_start > 0 and text[: line_start - 1].rstrip(" \t\r").endswith(_CONTINUED):
+    while line_start > 0 and _CONTINUED.search(text[max(0, line_start - 4) : line_start]):
         line_start = text.rfind("\n", 0, line_start - 1) + 1
-    before = _CONTINUATION.sub(" ", text[line_start : match.start()])
+    before = _CONTINUATION.sub(" ", text[line_start : match.start()]).rsplit("\n", 1)[-1]
     owner = _split_outside_quotes(before, ";|&")[0][-1]
     reader, nested = _reader(owner)
     if nested:
@@ -401,24 +422,44 @@ def _strip_heredocs(command: str) -> str:
 
 
 def _run_by_search(part: str) -> str:
-    """What a search command runs besides searching: its text from the first substitution or unquoted
-    parenthesis on. Empty when it runs nothing."""
-    starts = [found.start() for found in (_SUBSTITUTION.search(part),) if found]
-    outside, _ = _split_outside_quotes(part, "(")
-    if len(outside) > 1:
-        starts.append(len(outside[0]))
-    return part[min(starts) :] if starts else ""
+    """What a search command runs besides searching: the commands inside its substitutions and its unquoted
+    parentheses, each as a command of its own. Empty when it runs none. Single quotes hide all of them; double
+    quotes hide only a bare parenthesis."""
+    runs: list[str] = []
+    index, quote = 0, ""
+    while index < len(part):
+        char = part[index]
+        if quote == "'":
+            quote = "" if char == "'" else quote
+        elif char == "\\":
+            index += 1
+        elif char == "'" and not quote:
+            quote = "'"
+        elif char == '"':
+            quote = "" if quote else '"'
+        elif char == "`":
+            end = part.find("`", index + 1)
+            end = len(part) if end == -1 else end
+            runs.append(part[index + 1 : end])
+            index = end
+        elif char == "(" and (not quote or part[index - 1 : index] == "$"):
+            depth, end = 1, index + 1
+            while end < len(part) and depth:
+                depth += {"(": 1, ")": -1}.get(part[end], 0)
+                end += 1
+            runs.append(part[index + 1 : end if depth else end - 1])
+            index = end - 1
+        index += 1
+    return " ; ".join(f"( {run} )" for run in runs)
 
 
 def _without_searches(segment: str) -> str:
-    """``segment`` as it is judged. One that starts with a search command (``grep``, ``rg``, ``git grep``,
-    ``Select-String``) loses the searches in its pipeline, because a pattern being searched for is not a command;
-    what a search itself runs and what the searches are piped into stay. Any other segment is judged whole, and so
-    is one whose quotes do not close."""
-    if not _SEARCH_PREFIX.match(segment):
-        return segment
+    """``segment`` without the search commands in its pipeline (``grep``, ``rg``, ``git grep``,
+    ``Select-String``): a pattern being searched for is not a command. What a search itself runs and what the
+    searches are piped into stay. A segment with no search, or one whose quotes do not close, comes back whole.
+    """
     parts, closed = _split_outside_quotes(segment, "|&")
-    if not closed:
+    if not closed or not any(_SEARCH_PREFIX.match(part) for part in parts):
         return segment
     return " | ".join(
         _run_by_search(part) if _SEARCH_PREFIX.match(part) else part for part in parts
@@ -427,20 +468,28 @@ def _without_searches(segment: str) -> str:
 
 def _scan(text: str) -> list[Rule]:
     """Every rule the shell text breaks: each command on its own, then all of them together, which is where a
-    statement that runs over several lines shows."""
-    kept = [_without_searches(segment).strip() for segment in re.split(r"[;\n]|&&|\|\|", text)]
-    kept = [segment for segment in kept if segment]
-    found = [
-        rule
-        for segment in kept
-        for rule in _COMMAND_RULES
-        if (rule.gate is None or rule.gate.search(segment)) and rule.pattern.search(segment)
-    ]
-    if len(kept) > 1:
-        joined = "\n".join(kept)
+    statement that runs over several lines shows. The statement rules read a command without its searches; the
+    whole-command rules read all of it unless it starts with a search."""
+    whole: list[str] = []
+    bare: list[str] = []
+    for segment in re.split(r"[;\n]|&&|\|\|", text):
+        without = _without_searches(segment).strip()
+        whole.append(without if _SEARCH_PREFIX.match(segment) else segment.strip())
+        bare.append(without)
+    found: list[Rule] = []
+    for rules, segments in ((_WHOLE_COMMAND_RULES, whole), (_STATEMENT_RULES, bare)):
+        segments = [segment for segment in segments if segment]
         found.extend(
-            rule for rule in _COMMAND_RULES if rule.gate is None and rule.pattern.search(joined)
+            rule
+            for segment in segments
+            for rule in rules
+            if (rule.gate is None or rule.gate.search(segment)) and rule.pattern.search(segment)
         )
+        if len(segments) > 1:
+            joined = "\n".join(segments)
+            found.extend(
+                rule for rule in rules if rule.gate is None and rule.pattern.search(joined)
+            )
     return found
 
 

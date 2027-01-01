@@ -88,6 +88,15 @@ _SHELL_DENIED = [
     "git worktree remove --force .claude/worktrees/foo",
 ]
 
+# `psql` wherever it is run, not only first in a command or right after `docker exec`.
+_PSQL_BEHIND_SOMETHING = [
+    "PGPASSWORD=x psql -h localhost -p 5544 -U alphadeck",
+    "/usr/bin/psql -p 5544",
+    "sudo -u postgres psql",
+    "bash -c \"psql -c 'select 1'\"",
+    "python -c \"import subprocess; subprocess.run(['psql', '-c', 'select 1'])\"",
+]
+
 _SERVER_WIDE_DENIED = [
     "python -c \"cur.execute('UPDATE pg_database SET datconnlimit=-2 WHERE datname=%s', (name,))\"",
     "python -c \"conn.execute('DELETE FROM pg_authid WHERE rolname = %s', (role,))\"",
@@ -150,6 +159,21 @@ _SERVER_WIDE_DENIED = [
     # a line of code that starts with the word grep is not a search
     "python - <<'PY'\ngrep = cur.execute('ALTER SYSTEM SET x = 1')\nPY",
     'python -c \'c.execute("alter role \\"a b\\" superuser")\'',
+    # a program behind a quoted shell command, a keyword, or a program that runs another
+    "bash -c 'dropdb alphadeck'",
+    'bash -c "createdb scratch"',
+    "sudo -u postgres dropdb alphadeck",
+    "su postgres -c 'pg_ctl reload'",
+    "timeout 30 dropdb alphadeck",
+    "cat names | xargs -I{} dropdb {}",
+    "if dropdb x; then echo; fi",
+    "! dropdb x",
+    "ssh h 'dropdb x'",
+    "for d in a b; do dropdb $d; done",
+    "kubectl exec pod -- dropdb alphadeck",
+    # a line that ends in a backtick or in a backslash and a space is not continued: the next line is a command
+    "git commit -m `x`\npython - <<'PY'\nALTER SYSTEM SET x = 1\nPY",
+    "git commit -m x \\ \npython - <<'PY'\nALTER SYSTEM SET x = 1\nPY",
 ]
 
 # Inputs the guard refused before it read heredoc bodies, or let through by a loophole it no longer has.
@@ -218,6 +242,22 @@ _ALLOWED = [
     "cat > notes.md <<'EOF'\nuse createdb for that\nEOF",
     "docker exec -i pg pg_restore -U alphadeck -d alphadeck x.dump",
     'grep -l "foo" $(git ls-files "*.py")',
+    "command -v psql",
+    "which psql",
+    "docker logs alphadeck-postgres-1 | grep psql",
+    # a search for a statement, wherever it stands in a pipeline, and whatever quotes its pattern
+    "git diff | grep 'ALTER SYSTEM'",
+    "cat a.py | grep -n 'ALTER SYSTEM'",
+    "git show HEAD:a.py | grep 'pg_terminate_backend('",
+    "grep -rn '`ALTER SYSTEM`' docs",
+    "rg -n '`ALTER DATABASE`' AGENTS.md",
+    "Select-String -Path (git ls-files '*.py') -Pattern 'ALTER SYSTEM'",
+    # a git option whose value holds a quoted space
+    "git -C \"C:/a b/c\" commit -F - <<'MSG'\nRefuse ALTER SYSTEM\nMSG",
+    "git -c user.name=\"A B\" commit -F - <<'MSG'\nRefuse ALTER SYSTEM\nMSG",
+    # Markdown written through a heredoc: a line that ends in a backtick is not continued
+    "cat > a.md <<'E'\nrun `git push`\nnever --force\nE",
+    "cat > a.md <<'E'\nrun `git branch`\nnot -D\nE",
     # plain English that shares words with a statement
     'git commit -m "Create user workspace on sign-up; drop role column from the export"',
     'gh issue create --title "Update pg_dump flags and pg_hba notes"',
@@ -288,6 +328,17 @@ def test_claude_asks_the_operator_for_what_a_skill_runs_on_their_go(ah, cmd):
     verdict, reason = ah.claude_decision(_bash(cmd))
     assert verdict == "ask"
     assert reason.startswith("The command guard stopped")
+
+
+@pytest.mark.parametrize("cmd", _PSQL_BEHIND_SOMETHING)
+def test_psql_is_stopped_wherever_it_is_run(ah, cmd):
+    """A prompt in Claude Code, a refusal in Antigravity."""
+    verdict, _ = ah.claude_decision(_bash(cmd))
+    assert verdict == "ask"
+    res = ah.handle_pre_tool_use(
+        {"toolCall": {"name": "run_command", "args": {"CommandLine": cmd}}}
+    )
+    assert res["decision"] == "deny"
 
 
 @pytest.mark.parametrize("cmd", _ALLOWED)
