@@ -35,7 +35,14 @@ def pytest_configure(config):
     touched. Then it overrides ``DATABASE_URL`` (which BOTH the ``db`` fixture AND the app-under-test read late),
     guards every connect of the process, and creates the per-worktree DB if absent. An error there is kept for
     ``_migrated`` to report: the tests that need no database still run.
+
+    Before any of that, the process that starts the run reads the files it names for a statement that reaches
+    past a test database (``tests/server_wide_guard.py``) and stops the run on one. An xdist worker skips the
+    read when that process says it has made it (``pytest_configure_node``).
     """
+    from tests.server_wide_guard import check_at_start
+
+    check_at_start(config)
     _keep_compiled_tests()
     from db.testdb import ensure_test_db, pin_process
 
@@ -70,6 +77,15 @@ def pytest_configure(config):
         ensure_test_db(url)  # create the per-worktree DB if absent (idempotent, race-tolerant)
     except psycopg.Error as exc:
         config.stash[CREATE_DB_ERROR] = exc  # quiet: every database test reports it (_migrated)
+
+
+@pytest.hookimpl(optionalhook=True)
+def pytest_configure_node(node):
+    """Each xdist worker learns that this process, which starts the run, has read the test files for a
+    server-wide statement, so the worker does not read them again."""
+    from tests.server_wide_guard import mark_checked
+
+    mark_checked(node.workerinput)
 
 
 def pytest_sessionfinish(session):

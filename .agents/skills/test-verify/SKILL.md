@@ -69,6 +69,8 @@ agent adds only its own wait rules.
 
 - `scripts/test-db.sh up` ends `FAIL:`, or the database tests error or skip and you cannot make them run.
 - The name guard raises `refusing to run the DB suite against ...`.
+- pytest ends `refusing to start the test run: a test file holds a statement that reaches past its own test
+  database` (`tests/server_wide_guard.py`): that statement needs the operator's go. Do not reword it to pass.
 - Stale test databases pile up: dropping them is the operator's (the `prune-stale` skill;
   `python -m db.drop_test_dbs --dry-run` lists them).
 
