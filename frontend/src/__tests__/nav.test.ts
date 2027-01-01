@@ -16,7 +16,6 @@ import {
   thesisTabFrom,
   upgradeThesisPath,
   validAsof,
-  workbenchPath,
 } from "../nav";
 
 describe("settingsPath", () => {
@@ -50,7 +49,6 @@ describe("path builders", () => {
   it("omit params that are absent", () => {
     expect(homePath(null)).toBe("/");
     expect(scoreboardPath(null)).toBe("/scoreboard");
-    expect(workbenchPath(null)).toBe("/workbench");
     expect(adminPath(null)).toBe("/admin");
     expect(adminTabPath("insiders", null)).toBe("/admin/insiders");
     expect(thesisPath("t-1")).toBe("/thesis/t-1");

@@ -13,7 +13,7 @@ const SRC = join(dirname(fileURLToPath(import.meta.url)), "..", "..");
 // file (relative to src/, forward slashes) -> the exact href expressions allowed there, each with its reason
 const ALLOWED: Record<string, string[]> = {
   "admin/Admin.tsx": ["scoreboardPath(null)"], // a static internal route
-  "admin/PriceFeedRepairs.tsx": ["workbenchPath(null)"], // a static internal route
+  "admin/PriceFeedRepairs.tsx": ["buildPath(null)"], // a static internal route
   "util/exportNames.ts": ["url", "url"], // the two same-origin blob: downloads (URL.createObjectURL)
 };
 
