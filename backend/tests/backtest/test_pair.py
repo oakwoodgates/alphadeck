@@ -8,6 +8,7 @@ import pytest
 
 from backtest import store
 from backtest.pair import Split, _split, main, pair_point
+from tests.pit_fixtures import PIN
 
 # C — SEPARATING TIMING FROM COMPOSITION.
 #
@@ -324,7 +325,7 @@ def test_the_curve_carries_the_paired_fields_through_run_pass(tmp_path, monkeypa
             Ladder([dial], [{dial: default}, {dial: 90}], "H", "D"),
         ],
         windows=[w1, w2],
-        pin=datetime(2027, 1, 1, tzinfo=timezone.utc),
+        pin=PIN,
         clock="public",
         hypothesis="H",
         decision_rule="D",

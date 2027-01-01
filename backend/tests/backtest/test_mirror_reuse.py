@@ -21,7 +21,7 @@ is refused: a record sweep and a public sweep are two experiments and are never 
 from __future__ import annotations
 
 import json
-from datetime import date, datetime, timezone
+from datetime import date
 from pathlib import Path
 
 import pytest
@@ -29,9 +29,9 @@ import pytest
 from backtest import manifest as mf
 from backtest import store
 from backtest.sweep import MirrorExists, MirrorReuseError
+from tests.pit_fixtures import PIN as _PIN
 
 _W = (date(2026, 1, 1), date(2026, 2, 11))
-_PIN = datetime(2027, 1, 1, tzinfo=timezone.utc)
 _DIAL = "insider_core_alpha_liveness_days"
 
 

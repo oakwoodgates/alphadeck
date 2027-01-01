@@ -10,7 +10,7 @@
 from __future__ import annotations
 
 import json
-from datetime import date, datetime, timezone
+from datetime import date
 from uuid import UUID
 
 import psycopg
@@ -31,8 +31,7 @@ from ingest.fundamentals import (
 )
 from skips.kinds import REVENUE_Q4_REJECTED, SHARE_ROW_UNREAD
 from skips.tally import SkipTally
-
-_PIN = datetime(2027, 1, 1, tzinfo=timezone.utc)
+from tests.pit_fixtures import PIN as _PIN
 
 
 def _rev_row(start: str, end: str, val: float, filed: str, accn: str, fy: int, fp: str) -> dict:

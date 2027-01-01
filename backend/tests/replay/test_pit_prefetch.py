@@ -22,7 +22,6 @@ from signals.horizons import call_bounds
 # prefetch serves empty lists, and the run is 35x "faster" while reading nothing. A set comparison of
 # the rows that DID come back passes that bug; comparing COUNTS per security catches it immediately.
 
-_PIN = datetime(2027, 1, 1, tzinfo=timezone.utc)
 _KNOWN = datetime(2026, 12, 31, tzinfo=timezone.utc)
 
 

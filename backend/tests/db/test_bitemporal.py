@@ -8,6 +8,7 @@ import pytest
 
 from db.bitemporal import append_fact, as_of, as_of_thesis, fact_exists
 from db.session import DEFAULT_TENANT_ID
+from tests.pit_fixtures import PIN
 
 
 def _insider(security_id, *, accession, insider_name, valid_from, usd, recorded_at, accepted=None):
@@ -448,8 +449,8 @@ def test_fact_exists_is_version_and_time_agnostic(db, security_id):
             "label": "an award",
             "source": "ratified",
             "source_ref": "cat-1",
-            "valid_from": date(2030, 1, 1),  # far-future event time
-            "recorded_at": datetime(2030, 1, 1, tzinfo=timezone.utc),  # and far-future ingest time
+            "valid_from": PIN.date(),  # far-future event time
+            "recorded_at": PIN,  # and far-future ingest time
         },
     )
     db.commit()
