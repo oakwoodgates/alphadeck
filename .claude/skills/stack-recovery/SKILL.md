@@ -23,7 +23,8 @@ Desktop restart; the database is never part of the fix.
 
 Prod is app 8080 and API 8000; dev is 8081 and 8001; a fork is 808N and 800N.
 
-1. Containers: `docker ps -a --format '{{.Names}}\t{{.Status}}' | grep alphadeck`. Backend and postgres read
+1. Containers: `docker ps -a --format '{{.Names}}\t{{.Status}}' | grep alphadeck`. Leave
+   `alphadeck-test-postgres` out: it is the tests' server, no part of a stack. Backend and postgres read
    `(healthy)`; frontend and cron read `Up`. A container `Exited` after a Docker or machine restart had a stop or
    restart in flight when Docker went down, so `unless-stopped` leaves it stopped. Frontend or cron: `docker start`
    it (a stopped cron misses the nightly). Backend or postgres: stop and ask.

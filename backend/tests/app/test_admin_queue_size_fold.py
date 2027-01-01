@@ -11,7 +11,7 @@
   (nano, micro, small and every unknown cap) or ``rest`` (mid and large); ``size_counts`` counts both groups of the
   section, pens left out. The statement count does not depend on the size parameters or the number of rows.
 
-DB-backed (the shared ``db`` fixture; skips when Postgres is unreachable).
+DB-backed (the shared ``db`` fixture; needs the tests' Postgres).
 """
 
 from __future__ import annotations

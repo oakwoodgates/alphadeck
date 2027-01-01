@@ -13,7 +13,7 @@ workspace here is ``…0001``.
 - ``fact_exists`` honors the same lists;
 - the replay mirror (export + reader) applies the same map.
 
-DB-backed (the shared ``db`` fixture; skips when Postgres is unreachable).
+DB-backed (the shared ``db`` fixture; needs the tests' Postgres).
 """
 
 from __future__ import annotations

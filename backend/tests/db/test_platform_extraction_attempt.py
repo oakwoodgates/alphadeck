@@ -5,7 +5,7 @@ keyed on the filings the extractor read (``inputs_key``). The gate (``platform_v
 the runner writes it. These tests pin the shapes the table refuses, that it is never updated and that it is
 platform data.
 
-DB-backed (the shared ``db`` fixture; skips when Postgres is unreachable). Every write is rolled back.
+DB-backed (the shared ``db`` fixture; needs the tests' Postgres). Every write is rolled back.
 """
 
 from __future__ import annotations

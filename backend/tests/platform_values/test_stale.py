@@ -6,7 +6,7 @@ nothing; the steward's keep, withhold and successor each have a reopen that rest
 decision applies only to the count it was made on, so a newer count ends it with no timer; a decision closes a
 stale-only audit finding and leaves any other open. Every write is counted on the TABLE, not only the read.
 
-DB-backed (the shared ``db`` fixture; skips when Postgres is unreachable). A steward action commits on its own
+DB-backed (the shared ``db`` fixture; needs the tests' Postgres). A steward action commits on its own
 connection and must start with no open transaction, so every seed is committed first.
 """
 

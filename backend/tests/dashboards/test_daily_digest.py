@@ -1191,7 +1191,7 @@ def test_the_router_requires_an_asof_and_takes_no_other_parameter(client):
 
 
 # ---------------------------------------------------------------------------------------------------------
-# DB-backed: the real calls log, Form 4 tape, price tape and decision log (skips without Postgres)
+# DB-backed: the real calls log, Form 4 tape, price tape and decision log (needs the tests' Postgres)
 # ---------------------------------------------------------------------------------------------------------
 
 INGESTED = datetime(

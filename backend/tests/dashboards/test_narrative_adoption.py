@@ -835,7 +835,7 @@ def test_the_picker_list_is_cached(stub_client):
 
 
 # ---------------------------------------------------------------------------------------------------------
-# DB-backed: the counts and the prices are as of the past view (skips without Postgres)
+# DB-backed: the counts and the prices are as of the past view (needs the tests' Postgres)
 # ---------------------------------------------------------------------------------------------------------
 
 STORED = datetime(2026, 10, 5, tzinfo=UTC)  # our own ingest instant: the public clock must not care

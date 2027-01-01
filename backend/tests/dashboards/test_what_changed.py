@@ -802,7 +802,7 @@ def test_a_since_that_is_not_one_of_the_choices_is_a_422(stub_client):
 
 
 # ---------------------------------------------------------------------------------------------------------
-# DB-backed: the real calls log and the real list_all (skips without Postgres)
+# DB-backed: the real calls log and the real list_all (needs the tests' Postgres)
 # ---------------------------------------------------------------------------------------------------------
 
 

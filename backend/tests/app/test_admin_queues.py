@@ -10,7 +10,7 @@ append-only decision log with a chosen stamp, so every count is checked against 
 - a queue that cannot be counted honestly carries ``countable: false``, its reason and no numbers;
 - a plain user gets 403, and the read writes nothing (the tables are counted before and after).
 
-DB-backed (the shared ``db`` fixture; skips when Postgres is unreachable).
+DB-backed (the shared ``db`` fixture; needs the tests' Postgres).
 """
 
 from __future__ import annotations

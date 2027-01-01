@@ -8,7 +8,7 @@ stored exactly as the dev copy of prod holds it (2026-10-29): 52,990,947 shares 
 The later-filing case is the same shape the dry run found on 28 dev facts (AIR, AVAV, BR, ...): a genuine count of
 a later filing stored under an earlier filing's URL. Here it is ASLE's real 2026-06-30 10-Q count stored under its
 real 2026-03-31 10-Q URL — the shape the old reader writes when it cites one 10-Q and takes a later filing's
-cover. DB-backed tests skip without Postgres.
+cover. DB-backed tests need the tests' Postgres.
 """
 
 from __future__ import annotations

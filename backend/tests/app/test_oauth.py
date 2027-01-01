@@ -7,7 +7,7 @@ the hosted ``/mcp`` routes sit on throwaway Starlette apps whose upstream is the
 cookies from ``POST /auth/login`` (no signed-in override). Two plain users A and B on their own workspaces with one
 card each, and a steward S.
 
-DB-backed (the shared ``db`` fixture; SKIPS when Postgres is unreachable, which is not a pass).
+DB-backed (the shared ``db`` fixture; needs the tests' Postgres).
 """
 
 from __future__ import annotations

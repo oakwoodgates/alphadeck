@@ -3,7 +3,7 @@
 - The column exists, has NO default (every writer names it) and a CHECK keeps it to ``user`` / ``audit``.
 - 0210's reopen trigger now keeps the origin: a reopen that changes it is refused.
 
-DB-backed (the shared ``db`` fixture; skips when Postgres is unreachable). Every write is rolled back.
+DB-backed (the shared ``db`` fixture; needs the tests' Postgres). Every write is rolled back.
 """
 
 from __future__ import annotations

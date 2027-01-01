@@ -1153,7 +1153,7 @@ def test_the_router_requires_an_asof(stub_client):
 
 
 # ---------------------------------------------------------------------------------------------------------
-# DB-backed: a fact published after a past as-of never reaches a cell (skips without Postgres)
+# DB-backed: a fact published after a past as-of never reaches a cell (needs the tests' Postgres)
 # ---------------------------------------------------------------------------------------------------------
 
 PAST = date(2026, 6, 5)  # a past as-of (a Friday)

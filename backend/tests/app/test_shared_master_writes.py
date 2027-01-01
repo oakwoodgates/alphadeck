@@ -13,7 +13,7 @@ super admin, each on their own workspace, signed in through ``POST /auth/login``
   (file, function) site, each steward-gated or inside a steward branch; and ONE HOP further, a master writer under
   ``backend/workbench/`` is reached from a router only behind a steward check (security hardening PR 1b).
 
-DB-backed (the shared ``db`` fixture; skips when Postgres is unreachable), except the guard.
+DB-backed (the shared ``db`` fixture; needs the tests' Postgres), except the guard.
 """
 
 from __future__ import annotations

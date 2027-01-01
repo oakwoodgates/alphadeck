@@ -14,7 +14,7 @@ none of them the data tenant.
 - the read is current: an ``asof`` query parameter changes nothing; the static ``theses`` path is matched before
   the dynamic ``{security_id}``.
 
-DB-backed (the shared ``db`` fixture; skips when Postgres is unreachable).
+DB-backed (the shared ``db`` fixture; needs the tests' Postgres).
 """
 
 from __future__ import annotations

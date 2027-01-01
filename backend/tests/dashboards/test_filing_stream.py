@@ -1793,7 +1793,7 @@ def test_the_picker_list_is_cached(stub_client):
 
 
 # ---------------------------------------------------------------------------------------------------------
-# DB-backed: a fact published after a past as-of never reaches the stream (skips without Postgres)
+# DB-backed: a fact published after a past as-of never reaches the stream (needs the tests' Postgres)
 # ---------------------------------------------------------------------------------------------------------
 
 PAST = date(2026, 6, 5)  # a past as-of

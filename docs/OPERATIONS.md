@@ -32,7 +32,7 @@ compose file or a stack script, or add a setting. The procedures live in skills:
 | dev | `alphadeck_dev` | 8081 / 8001 / 5545 | off | `.env.dev` | the main checkout |
 | fork `<name>` | `alphadeck_<name>` | slot N: 808N / 800N / 554(4+N), N from 3 to 9 | off | `.env.fork` | its own worktree |
 | sig | `alphadeck_sig` | 8082 / 8002 / 5546 | off | `.env.sig` | its own worktree |
-| tests | no stack: a per-worktree database named `alphadeck_test...` (`db/testdb.py`) | none | none | none | any checkout |
+| tests | no stack: the container `alphadeck-test-postgres` (`scripts/test-db.sh`), with a database per worktree named `alphadeck_test...` (`db/testdb.py`) | none / none / 5599 | none | none | any checkout |
 
 What keeps them apart:
 
@@ -49,6 +49,11 @@ What keeps them apart:
   checkout's `.env.dev` passed explicitly.
 - **Built versus mounted.** Prod's backend and cron are built images. Dev, fork and sig mount `./backend:/app` and
   serve with `--reload`, so their backend runs whatever that checkout has checked out; their frontend is built.
+- **The tests' server is not a stack.** `scripts/test-db.sh up` makes it with plain `docker run`, so no compose command
+  reaches it, and it has its own volume (`alphadeck_test_pgdata`) and its own login, which no stack has. The suite
+  holds that server as constants, never reads `DATABASE_URL` to find it, and refuses ports 5544 to 5553. Commits
+  there do not wait for the disk: it holds nothing worth keeping. `stop` keeps the databases and `reset` deletes
+  them; both refuse while a session is connected. Like the stacks it restarts with Docker.
 - **One scheduled fetcher.** Every overlay puts `cron` in the `donotstart` profile, so only prod runs the nightly.
   All stacks share one outbound address and SEC's per-host limit ([DATA_SOURCES](DATA_SOURCES.md), "EDGAR
   etiquette"), while each stack's SEC budget counts only its own requests.

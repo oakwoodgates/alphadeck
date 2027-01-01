@@ -5,7 +5,7 @@ Pure: the read floor holds at least ``points + L`` sessions and is a Monday; the
 session calendar (a holiday Friday included, a Friday as-of without its own bar partial); the catalog route answers and is declared before the
 ``/{security_id}`` routes; no other route takes a ``spec`` query parameter.
 
-DB-backed (skips without Postgres), on made-up companies: a past as-of ignores a bar version recorded after it while
+DB-backed (needs the tests' Postgres), on made-up companies: a past as-of ignores a bar version recorded after it while
 the live read shows it, and no bar dated after the as-of is returned; a 63-point read is the tail of a 504-point
 read value for value; a spec outside the catalog is a 422 naming the range, a ninth spec a 422, an unknown id a 404;
 a flagged company carries its flag; a company with no bars answers with the "0 bars" notes; weekly bars carry the
@@ -122,7 +122,7 @@ def test_no_other_route_takes_a_spec_query_parameter():
 
 
 # ---------------------------------------------------------------------------------------------------------
-# DB-backed (skips without Postgres)
+# DB-backed (needs the tests' Postgres)
 # ---------------------------------------------------------------------------------------------------------
 
 

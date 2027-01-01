@@ -4,7 +4,7 @@ Share counts, cash/burn and company catalysts are platform data (``Scope.DATA``)
 only, so a row written under a workspace would be read by nobody — a confirm that "succeeds" and changes nothing.
 Each ingest writer therefore refuses a workspace tenant BEFORE it writes, and writes the data tenant as before.
 
-DB-backed (the shared ``db`` fixture; skips when Postgres is unreachable). The workspace is a real one, not the
+DB-backed (the shared ``db`` fixture; needs the tests' Postgres). The workspace is a real one, not the
 data tenant (``…0001``), so a missed check cannot pass by accident.
 """
 

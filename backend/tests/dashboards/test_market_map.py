@@ -777,8 +777,8 @@ def test_the_router_reads_flags_once_inside_the_cached_read_and_never_reads_a_fl
 
 
 # ---------------------------------------------------------------------------------------------------------
-# DB-backed: a bar, a cover share count and a card published after a past as-of stay invisible (skips without
-# Postgres)
+# DB-backed: a bar, a cover share count and a card published after a past as-of stay invisible (needs the
+# tests' Postgres)
 # ---------------------------------------------------------------------------------------------------------
 
 UTC = timezone.utc

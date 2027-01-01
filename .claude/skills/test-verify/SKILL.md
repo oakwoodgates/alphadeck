@@ -9,18 +9,21 @@ description: >-
 
 # Test verify
 
-A "tests pass" claim is honest only when the database-backed tests ran. They skip without Postgres, and a large
-skipped count is not a pass. This skill is the one home for the test procedure; the `builder` agent adds only
-its own wait rules.
+A "tests pass" claim is honest only when the database-backed tests ran. They error while the tests' Postgres is
+down, and a large skipped count is not a pass. This skill is the one home for the test procedure; the `builder`
+agent adds only its own wait rules.
 
 ## Guardrails
 
-- Skipped is not passed. `tests/conftest.py` (`_migrated`) skips every database-backed test when Postgres is
-  unreachable; the summary line must show them executed.
+- Skipped is not passed. `tests/conftest.py` (`_migrated`) fails every database-backed test at setup when the tests'
+  Postgres cannot be reached, and names the fix; the summary line must show them executed.
 - Never point `DATABASE_URL` at a real database to make tests run, and never run a CLI, script or REPL with it
   unset: `db/session.py` defaults to prod (`localhost:5544/alphadeck`). Only pytest is safe. The
-  `pytest_configure` hook in `tests/conftest.py` swaps in `alphadeck_test_<hash>` per worktree, and
-  `db/testdb.py` raises on any name that does not start with `alphadeck_test`. Work with it, never around it.
+  `pytest_configure` hook in `tests/conftest.py` swaps in `alphadeck_test_<hash>` per worktree on the
+  tests' own server, and `db/testdb.py` raises on any name that does not start with `alphadeck_test` and on any
+  connection to a real stack's port (5544 to 5553). A test file outside `backend/tests` gets the same from a pytest
+  plugin installed in the venv (`db/pytest_guard.py`), so re-run `ensure-venv.sh` after a merge. Work with it,
+  never around it.
 - `ALPHADECK_TEST_DB` pins one name for a serial run only, never with `-n`: a pin skips the per-worker suffix, so
   every worker shares one database and wipes the others' rows. CI leaves it unset.
 - Each checkout has its own venv. Never borrow a sibling's or the main checkout's: its editable install points at
@@ -35,9 +38,9 @@ its own wait rules.
    `make venv`). It is idempotent, creates a missing venv and installs `-e ".[dev,replay,mcp]"`, what CI installs:
    pytest-xdist, pytest-timeout, the pinned linters, and duckdb and pyarrow so the replay tests run. It ends
    `OK:` or `FAIL:`. `unrecognized arguments: -n` means a lean venv: run the helper, never drop `-n`.
-2. Postgres must answer on host port 5544; the test databases sit beside the real one. If nothing answers, the
-   operator starts a stack or `docker compose -f infra/docker-compose.yml up -d` (prod's database: same project
-   and volume).
+2. `bash scripts/test-db.sh up` from the checkout root: it creates, starts or confirms the tests' own Postgres on
+   port 5599 and returns once it answers. Any agent may run it. It is one container apart from every stack, shared
+   by all worktrees, so never `stop` or `reset` it for one run's sake (both refuse while a session is connected).
 3. Full suite, from `backend/`: `.venv/Scripts/python.exe -m pytest -n 6 --dist worksteal`. CI runs `-n 4`. The
    `--dist` lets an idle worker take tests from one still on the slow files. The `database resets:` line above the
    summary counts how the tables were emptied before each test (`tests/db_reset.py`); it names a test that needed the
@@ -66,7 +69,7 @@ its own wait rules.
 
 ## Stop and ask when
 
-- Postgres is down, or the database tests skip and you cannot make them run.
+- `scripts/test-db.sh up` ends `FAIL:`, or the database tests error or skip and you cannot make them run.
 - The name guard raises `refusing to run the DB suite against ...`.
 - pytest ends `refusing to start the test run: a test file holds a statement that reaches past its own test
   database` (`tests/server_wide_guard.py`): that statement needs the operator's go. Do not reword it to pass.

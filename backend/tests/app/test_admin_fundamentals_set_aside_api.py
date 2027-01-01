@@ -1,7 +1,7 @@
 """The Admin status's one quiet line for migration 0062: how many stored fundamentals versions are set aside.
 
 REAL data: LFMD's stored pre-#417 revenue (``tests/pipeline/test_set_aside_fundamentals.py`` explains the row),
-set aside by the CLI's own ``scan`` + ``apply``, then revoked. DB-backed (skips without Postgres).
+set aside by the CLI's own ``scan`` + ``apply``, then revoked. DB-backed (needs the tests' Postgres).
 """
 
 from __future__ import annotations

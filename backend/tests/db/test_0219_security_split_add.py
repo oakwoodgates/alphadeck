@@ -1,7 +1,7 @@
 """Migration 0219 — the split list's ``add`` verb (the steward adds a split no source lists).
 
 ``action`` admits ``add`` beside the six verbs before it and refuses anything else. Every write is rolled back.
-DB-backed (the shared ``db`` fixture; skips when Postgres is unreachable).
+DB-backed (the shared ``db`` fixture; needs the tests' Postgres).
 """
 
 from __future__ import annotations

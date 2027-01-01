@@ -620,7 +620,7 @@ def test_the_router_rejects_an_unknown_grouping(stub_client):
 
 
 # ---------------------------------------------------------------------------------------------------------
-# DB-backed: a price published after a past as-of stays invisible to it (skips without Postgres)
+# DB-backed: a price published after a past as-of stays invisible to it (needs the tests' Postgres)
 # ---------------------------------------------------------------------------------------------------------
 
 _THAW = datetime(2026, 9, 1, 18, 13, 31, tzinfo=timezone.utc)

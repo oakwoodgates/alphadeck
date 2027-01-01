@@ -9,7 +9,7 @@ helper, its ``Client(server)`` shortcut skips the HTTP layer this file is about)
 Two real users A and B on two workspaces, one card each on the same synthetic security, one personal access token
 each, plus a steward S: every reply B gets is B's workspace only, concurrently interleaved with A's calls too.
 
-DB-backed (the shared ``db`` fixture; SKIPS when Postgres is unreachable, which is not a pass).
+DB-backed (the shared ``db`` fixture; needs the tests' Postgres).
 """
 
 from __future__ import annotations

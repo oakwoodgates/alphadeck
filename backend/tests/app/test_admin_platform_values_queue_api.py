@@ -20,7 +20,7 @@ recognisable secret name.
   oldest waiting candidate and its oldest open flag; the order's keys are unchanged; a closed or withdrawn flag
   waits for nothing; the statement count is the same with 0 and 25 open flags.
 
-DB-backed (the shared ``db`` fixture; skips when Postgres is unreachable).
+DB-backed (the shared ``db`` fixture; needs the tests' Postgres).
 """
 
 from __future__ import annotations

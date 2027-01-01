@@ -8,7 +8,7 @@ token carries ``steward`` (``auth.capped_role``). A token whose scopes are NULL 
 Real users and real bearer tokens (no signed-in override): a plain user A, a steward S and a second steward K (so S
 can be demoted). The first test mints its token through the CLI's default, which is read-only.
 
-DB-backed (the shared ``db`` fixture; SKIPS when Postgres is unreachable, which is not a pass).
+DB-backed (the shared ``db`` fixture; needs the tests' Postgres).
 """
 
 from __future__ import annotations

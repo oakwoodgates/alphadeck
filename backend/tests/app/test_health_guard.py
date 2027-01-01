@@ -1,5 +1,5 @@
 """Boot-visibility guard + ``/health`` degraded-flag logic — asserted DIRECTLY on the pure functions (no
-DB, no ``TestClient``), so this runs even when Postgres is down (the DB-backed app suite otherwise SKIPs).
+DB, no ``TestClient``), so this runs even when Postgres is down (the DB-backed app suite needs the tests' own).
 See ``app/health.py`` and the ``app/main.py`` lifespan.
 """
 

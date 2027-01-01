@@ -1,6 +1,8 @@
 """Opt-in cleanup for per-worktree test DBs: drop every IDLE database the test hook derives.
 
-Operator-run only (``python -m db.drop_test_dbs``). A database in use is logged and skipped, never
+Operator-run only (``python -m db.drop_test_dbs``). It works on the tests' own server; ``--prod-server`` works on
+the server ``DATABASE_URL`` names instead (prod's when unset), and exists only to clear the test databases that
+worktrees made there before the tests had a server of their own. A database in use is logged and skipped, never
 force-terminated. It may drop only the exact form ``db.testdb.resolve_test_db_name`` derives
 (``is_derived_test_db``: ``alphadeck_test_`` + 8 hex characters, an optional ``_gw<N>`` suffix),
 checked again on the line that drops; any other name with the prefix is listed and left alone.
@@ -17,8 +19,8 @@ import psycopg
 from psycopg import sql
 from psycopg.rows import dict_row
 
-from db.session import database_url
-from db.testdb import TEST_DB_PREFIX, _with_dbname
+from db.session import database_url, host_and_db
+from db.testdb import TEST_DB_PREFIX, TEST_SERVER_URL, _with_dbname
 
 log = logging.getLogger("alphadeck.testdb")
 
@@ -55,17 +57,29 @@ def _drop(conn: psycopg.Connection, name: str) -> None:
     conn.execute(sql.SQL("DROP DATABASE {}").format(sql.Identifier(name)))
 
 
+def _maintenance_url(prod_server: bool) -> str:
+    """Where the drops are sent from. The environment picks the server only under ``--prod-server``."""
+    return _with_dbname(database_url(), "postgres") if prod_server else TEST_SERVER_URL
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(
         description="Drop every idle per-worktree test database (alphadeck_test_<8 hex>[_gw<N>]), "
         "live worktrees' included."
     )
     parser.add_argument("--dry-run", action="store_true", help="list the DBs without dropping them")
+    parser.add_argument(
+        "--prod-server",
+        action="store_true",
+        help="OPERATOR ONLY: clear the old test databases on the server DATABASE_URL names (prod's when unset), "
+        "not on the tests' own server",
+    )
     args = parser.parse_args(argv)
 
     logging.basicConfig(level=logging.INFO, format="%(message)s")
-    # CREATE/DROP DATABASE can't run in a txn -> autocommit on the 'postgres' maintenance DB (same creds).
-    maint = _with_dbname(database_url(), "postgres")
+    maint = _maintenance_url(args.prod_server)
+    log.info("server: %s", host_and_db(maint))
+    # DROP DATABASE can't run in a transaction -> autocommit
     with psycopg.connect(maint, autocommit=True, row_factory=dict_row) as conn:
         names, left_alone = split_names(_list_prefixed_dbs(conn))
         for name in left_alone:

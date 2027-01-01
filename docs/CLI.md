@@ -134,7 +134,7 @@ differ as the skill says.
 | `agent_tools.server` | the same server, started by module | the agent's MCP client | no | [AGENT_TOOLS](AGENT_TOOLS.md) |
 | `agent_tools.skill_sync` | checks or rewrites the `alphadeck-agent` skill's recipe blocks | developer | the skill file, on write | [AGENT_TOOLS](AGENT_TOOLS.md) |
 | `llm.qualify` | live-checks one model on one LLM seam with the seam's real prompt and tool (the research seam: the real tail-sweep, passing when text comes back), before its model dial moves; every run is a paid API call | operator or developer, with the provider's key | no (no database connection) | [DATA_FLOW](DATA_FLOW.md#the-model-api) |
-| `db.drop_test_dbs` | drops every idle per-worktree test database (`alphadeck_test_<8 hex>`, live worktrees' included); never another name | developer, opt-in | drops test databases | [test-verify](../.agents/skills/test-verify/SKILL.md) |
+| `db.drop_test_dbs` | drops every idle per-worktree test database (`alphadeck_test_<8 hex>`, live worktrees' included) on the tests' own server, whatever `DATABASE_URL` says; never another name. `--prod-server` exists to clear the old ones on the server `DATABASE_URL` names, prod's when unset | operator | drops test databases | [prune-stale](../.agents/skills/prune-stale/SKILL.md) |
 
 ## Known limits
 

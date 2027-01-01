@@ -3,8 +3,8 @@ the nightly could not place.
 
 The table, its columns and indexes, every CHECK (the accession's shape, the two actions, the operator author, a
 non-blank reason, the undo pairing), at most one undo per dismissal, the ``no_update`` trigger, the cascade from the
-master, and the scope registry (DATA). Every write is rolled back. DB-backed (the shared ``db`` fixture; skips when
-Postgres is unreachable).
+master, and the scope registry (DATA). Every write is rolled back. DB-backed (the shared ``db`` fixture; needs the
+tests' Postgres).
 """
 
 from __future__ import annotations

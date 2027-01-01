@@ -1546,7 +1546,7 @@ def test_the_armed_read_is_the_full_reads_armed_rows_and_its_counts_name_every_o
 
 
 # ---------------------------------------------------------------------------------------------------------
-# 9. DB-backed: the real calls log and the real price tape (skips without Postgres)
+# 9. DB-backed: the real calls log and the real price tape (needs the tests' Postgres)
 # ---------------------------------------------------------------------------------------------------------
 
 _DB_DAY0 = date(2026, 9, 1)

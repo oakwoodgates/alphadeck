@@ -5,7 +5,7 @@ carried over), a steward's email, or NULL (a legacy row). Any other text is refu
 added NOT VALID, so the rows already stored are not judged: a database holding V1 rows (``auto`` / ``operator``,
 or anything a shell once typed) migrates cleanly.
 
-DB-backed (the shared ``db`` fixture; skips when Postgres is unreachable). Every write is rolled back.
+DB-backed (the shared ``db`` fixture; needs the tests' Postgres). Every write is rolled back.
 """
 
 from __future__ import annotations

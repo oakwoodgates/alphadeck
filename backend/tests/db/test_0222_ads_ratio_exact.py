@@ -1,5 +1,5 @@
 """Migration 0222 — the exact ADS ratio and the date of a ratio change or ADR termination: the two columns exist on
-the share fact and on the candidate. DB-backed (the shared ``db`` fixture; skips when Postgres is unreachable).
+the share fact and on the candidate. DB-backed (the shared ``db`` fixture; needs the tests' Postgres).
 """
 
 from __future__ import annotations

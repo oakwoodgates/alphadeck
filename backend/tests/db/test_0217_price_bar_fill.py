@@ -2,7 +2,7 @@
 
 The table, its columns and the ``source`` CHECK (only ``massive``), the UNIQUE that ties one row to one
 ``fact_price_eod`` version, and the cascade from the master. Every write is rolled back.
-DB-backed (the shared ``db`` fixture; skips when Postgres is unreachable).
+DB-backed (the shared ``db`` fixture; needs the tests' Postgres).
 """
 
 from __future__ import annotations

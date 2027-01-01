@@ -7,7 +7,7 @@ at the Q2 row, so only the cited filing's own cover can date it (basis B). The e
 client serving the same files; the machine writer and the steward read the cache on disk. The acceptance is the end
 of the filing date in ET (2026-11-09; the fixtures carry no listed time).
 
-DB-backed (the shared ``db`` fixture; skips when Postgres is unreachable). Each steward action commits on its own,
+DB-backed (the shared ``db`` fixture; needs the tests' Postgres). Each steward action commits on its own,
 so every seed is committed first.
 """
 

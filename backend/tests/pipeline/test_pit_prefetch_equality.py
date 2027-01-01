@@ -5,7 +5,7 @@ byte-identical CallCard (``calls_repo._canonical``) and display body as the plai
 Every case runs at ``known_at = PIN`` (sees every version) AND at ``MID`` — pinned between two
 recorded versions of a HIMS bar and the Wells Form 4 (``tests/pit_fixtures.py``). The as-ofs include
 the ones where a cluster is LIVE (HIMS 2026-06-01, UNH's May-2025 cluster + the August arm), so the
-compare is over real, opinionated cards, not empties. DB-backed (skips without Postgres).
+compare is over real, opinionated cards, not empties. DB-backed (needs the tests' Postgres).
 """
 
 from __future__ import annotations

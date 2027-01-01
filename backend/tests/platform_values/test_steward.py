@@ -4,7 +4,7 @@ Every action takes the company write lock, re-reads the state under it, appends 
 company changed in the same transaction and records the steward's EMAIL. Each test counts the TABLES, not only the
 read: a refused action writes nothing in any of them.
 
-DB-backed (the shared ``db`` fixture; skips when Postgres is unreachable). A steward action commits on its own
+DB-backed (the shared ``db`` fixture; needs the tests' Postgres). A steward action commits on its own
 connection and must start with no open transaction, so every seed is committed first.
 """
 

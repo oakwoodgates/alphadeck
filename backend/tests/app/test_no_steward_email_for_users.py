@@ -14,7 +14,7 @@ can make of them answers with no ``@`` at all, and with the right words:
 - the Evidence Ledger (``GET /dashboards/evidence-ledger/{id}``): the steward's rows are class ``steward`` by
   ``steward``; A's purity stays class ``operator`` by ``you``, and the tallies count each in its own class.
 
-DB-backed (the shared ``db`` fixture; skips when Postgres is unreachable).
+DB-backed (the shared ``db`` fixture; needs the tests' Postgres).
 """
 
 from __future__ import annotations

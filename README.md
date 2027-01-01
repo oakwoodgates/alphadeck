@@ -95,7 +95,8 @@ it ([OPERATIONS](docs/OPERATIONS.md)). Longer path: [DATA_FLOW](docs/DATA_FLOW.m
 - **Backend:** `bash scripts/ensure-venv.sh` once per checkout. From `backend/`, with that venv:
   `python -m pytest tests/<area> -n 6 -m "not slow"`, `python -m ruff check .`, `python -m black --check .`. Run
   the full suite for work on the point-in-time path (`test-verify` skill). Under pytest, `db/testdb.py` selects a
-  per-worktree `alphadeck_test_*` database; DB tests skip when Postgres is unreachable.
+  per-worktree `alphadeck_test_*` database on the tests' own Postgres (port 5599, no stack): start it with
+  `bash scripts/test-db.sh up`. While it is down, the database tests error and name that command.
 - **Frontend:** from `frontend/`: `npm ci`, `npm run dev` (proxies `/api` to 127.0.0.1:8000), `npm test`,
   `npm run build`, `npm run gen:api` after a contract change.
 - **Warning:** `backend/db/session.py` defaults to the prod database (localhost:5544). A host command without an

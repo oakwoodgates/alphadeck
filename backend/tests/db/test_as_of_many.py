@@ -5,7 +5,7 @@ The batch read and the bounded, memoized view change WHERE rows are fetched from
 reader sees. Every case runs at ``known_at = PIN`` (sees every version) AND at ``MID`` — a transaction
 time pinned BETWEEN two recorded versions of one price bar and one Form 4 (``tests/pit_fixtures.py``) —
 because the latest-version pick under a past ``known_at`` is exactly where a batched ``DISTINCT ON``
-could diverge from the scoped read. DB-backed (skips without Postgres).
+could diverge from the scoped read. DB-backed (needs the tests' Postgres).
 """
 
 from __future__ import annotations

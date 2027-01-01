@@ -7,7 +7,7 @@ split_listed_at_acceptance``) is shared: the machine stores no fact and records 
 (``count-basis-open``); the steward's write is refused until the basis is named. The same cases are fed to both
 writers here, and they must agree.
 
-DB-backed (the shared ``db`` fixture; skips when Postgres is unreachable). The machine reads a count's acceptance from
+DB-backed (the shared ``db`` fixture; needs the tests' Postgres). The machine reads a count's acceptance from
 the EDGAR cache on disk; the test stands in for that read (a direct-input contract: the filing and its acceptance) so
 the acceptance can sit on either side of the split's first listing, read back from the split table.
 """

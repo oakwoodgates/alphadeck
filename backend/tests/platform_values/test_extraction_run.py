@@ -15,7 +15,7 @@ What is pinned:
 - the run loop: the count cap, the time budget, ``should_stop``, the kill switch, fail-open per company, and the
   summary (counts, ``to_json``, ``admin_line``).
 
-DB-backed (the shared ``db`` fixture; skips when Postgres is unreachable).
+DB-backed (the shared ``db`` fixture; needs the tests' Postgres).
 """
 
 from __future__ import annotations

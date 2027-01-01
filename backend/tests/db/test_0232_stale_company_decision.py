@@ -3,7 +3,7 @@
 On the migrated test database: every CHECK (the actions, the reasons, the reopen pairing, a note on a decision, a
 permanent reason on a decision, the successor's shape), the reopen trigger, at most one reopen per row, the
 ``no_update`` trigger and the scope registry (DATA). Every
-write is rolled back. DB-backed (the shared ``db`` fixture; skips when Postgres is unreachable).
+write is rolled back. DB-backed (the shared ``db`` fixture; needs the tests' Postgres).
 """
 
 from __future__ import annotations

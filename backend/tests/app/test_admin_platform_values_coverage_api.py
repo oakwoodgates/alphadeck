@@ -11,7 +11,7 @@ workspaces, written straight to the tables so each card carries a recognizable s
 - A plain user gets 403; the read writes nothing (the tables are counted before and after).
 - The number of SQL statements does not grow with the number of companies.
 
-DB-backed (the shared ``db`` fixture; skips when Postgres is unreachable).
+DB-backed (the shared ``db`` fixture; needs the tests' Postgres).
 """
 
 from __future__ import annotations

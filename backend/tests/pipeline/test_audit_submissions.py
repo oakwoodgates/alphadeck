@@ -12,7 +12,7 @@ submission of a filing a steward cited when the share-count audit cannot read it
 - A failed fetch, or a body that is not a whole submission, is counted ``failed`` with its text and nothing is
   cached; a ``--no-live`` run reads nothing and fetches nothing.
 
-DB-backed (the shared ``db`` fixture; skips when Postgres is unreachable). The client is a real ``EdgarClient``
+DB-backed (the shared ``db`` fixture; needs the tests' Postgres). The client is a real ``EdgarClient``
 whose network call is replaced (no request leaves the box).
 """
 

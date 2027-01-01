@@ -18,7 +18,7 @@ these tests pin:
   open, already reopened or user-withdrawn flag, nor over the user's newer open flag), FOR_COMPANY and
   OPEN_BY_COMPANY.
 
-DB-backed (the shared ``db`` fixture; skips when Postgres is unreachable).
+DB-backed (the shared ``db`` fixture; needs the tests' Postgres).
 """
 
 from __future__ import annotations

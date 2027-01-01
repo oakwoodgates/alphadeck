@@ -12,6 +12,9 @@ import pytest
 from db.migrate import apply_migrations
 from db.session import DEFAULT_TENANT_ID, connect
 
+# Why this run could not make its test database, for the fixture that reports it.
+CREATE_DB_ERROR: pytest.StashKey[Exception] = pytest.StashKey()
+
 
 def _keep_compiled_tests() -> None:
     """Let pytest keep the test modules it compiled when the host forbids bytecode files
@@ -26,12 +29,12 @@ def _keep_compiled_tests() -> None:
 def pytest_configure(config):
     """Point the WHOLE suite at a per-worktree, HARD-GUARDED test DB before any test/fixture/``connect()``.
 
-    Fires at session startup (the configure phase, before collection imports any test module). Resolving
-    the name (``test_db_url``) applies the fail-closed guard: a name that doesn't start with
-    ``alphadeck_test`` raises HERE — before ``os.environ`` is touched — so a forgotten or stale
-    ``DATABASE_URL`` can never truncate prod. Then it overrides ``DATABASE_URL`` (which BOTH the ``db``
-    fixture AND the app-under-test read late) and creates the per-worktree DB if absent. A Postgres-down
-    ``OperationalError`` is swallowed so the existing ``_migrated`` SKIP still fires (suite runs offline).
+    Fires at session startup (the configure phase, before collection imports any test module). The server is
+    ``db/testdb.py``'s own constant; resolving the name (``test_db_url``) applies the fail-closed guards: a name
+    that doesn't start with ``alphadeck_test``, or a real stack's port, raises HERE, before ``os.environ`` is
+    touched. Then it overrides ``DATABASE_URL`` (which BOTH the ``db`` fixture AND the app-under-test read late),
+    guards every connect of the process, and creates the per-worktree DB if absent. An error there is kept for
+    ``_migrated`` to report: the tests that need no database still run.
 
     Before any of that, the process that starts the run reads the files it names for a statement that reaches
     past a test database (``tests/server_wide_guard.py``) and stops the run on one. An xdist worker skips the
@@ -41,11 +44,10 @@ def pytest_configure(config):
 
     check_at_start(config)
     _keep_compiled_tests()
-    from db.testdb import ensure_test_db, test_db_url, with_connect_timeout
+    from db.testdb import ensure_test_db, pin_process
 
-    # resolves + HARD GUARD (a bad name raises HERE, before os.environ), then bounds every test connect
-    url = with_connect_timeout(test_db_url())
-    os.environ["DATABASE_URL"] = url  # both the db fixture and the app-under-test read this late
+    # The installed plugin (db/pytest_guard.py) has done this already, unless the venv predates it.
+    url = pin_process()
     # X1 — the staged onboarding job's NIGHTLY WINDOW (21:30-23:30 ET by default) is a wall-clock rule: a
     # promote inside it queues instead of taking the fast lane. Off for the suite by default, so no test's
     # outcome depends on the hour it happens to run; the window's own tests set it (and a clock) explicitly.
@@ -73,8 +75,8 @@ def pytest_configure(config):
         raise pytest.UsageError(str(exc)) from exc
     try:
         ensure_test_db(url)  # create the per-worktree DB if absent (idempotent, race-tolerant)
-    except psycopg.OperationalError:
-        pass  # Postgres down -> the _migrated fixture SKIPs cleanly (unchanged)
+    except psycopg.Error as exc:
+        config.stash[CREATE_DB_ERROR] = exc  # quiet: every database test reports it (_migrated)
 
 
 @pytest.hookimpl(optionalhook=True)
@@ -237,18 +239,18 @@ def unreadable_lock(monkeypatch, ops_issue_sink) -> UnreadableLock:
 
 
 @pytest.fixture(scope="session")
-def _migrated():
-    """Apply migrations once; skip every DB-backed test if Postgres isn't reachable. A connection that
-    landed on anything but a test database is a hard failure, never a skip (``db.testdb.assert_test_database``).
+def _migrated(pytestconfig):
+    """Apply migrations once. A test database that cannot be reached FAILS every test that needs it, with the
+    command that starts the server, never a skip; so does a connection that landed on anything but a test
+    database (``db.testdb.assert_test_database``).
     """
-    from db.testdb import assert_test_database
+    from db.testdb import assert_test_database, unreachable_message
 
     try:
         conn = connect()
     except psycopg.OperationalError as exc:
-        pytest.skip(
-            f"Postgres is not reachable on the configured port ({exc.__class__.__name__}), so the database "
-            "tests are SKIPPED, not passed; ask the operator."
+        pytest.fail(
+            unreachable_message(pytestconfig.stash.get(CREATE_DB_ERROR, None), exc), pytrace=False
         )
     try:
         assert_test_database(conn)  # before any migration or truncate

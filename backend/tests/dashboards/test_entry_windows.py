@@ -4,7 +4,7 @@ Managing card), a member's own arm night, sessions counted on the IWM bar calend
 count), the since-arm return per name and the median with its n (an unpriced and a flagged name counted, not
 averaged), the catalysts inside the window (hollow when passed), a card with no clock, the axis, the sparkline; the
 router off one cached read; and, DB-backed, a card armed after the as-of is not a row, a night recorded after the
-as-of is not read, and a price published after the as-of stays invisible (skips without Postgres).
+as-of is not read, and a price published after the as-of stays invisible (needs the tests' Postgres).
 """
 
 from __future__ import annotations
@@ -899,7 +899,7 @@ def test_the_router_needs_an_asof(stub_client):
 
 
 # ---------------------------------------------------------------------------------------------------------
-# DB-backed: the real calls log, cards and tape (skips without Postgres)
+# DB-backed: the real calls log, cards and tape (needs the tests' Postgres)
 # ---------------------------------------------------------------------------------------------------------
 
 

@@ -10,7 +10,7 @@ label, unscreened, the pre-0057 stamp). Its one stored bad row is the one prod h
 prod, 2026-10-22: LFMD Q4-2017 = 98,213 from the 2019-04-01 10-K, an FY-restated derived Q4 against a
 3,681,827 year; the original 10-K's 1,471,092 from 2018-04-02 is the version before it). The same-filing
 re-parse fallback is VICR's real 2025-08-01 supersession. The no-lookahead and conflict tests state the
-matcher's contract with direct inputs; they fabricate no outcome. DB-backed tests skip without Postgres.
+matcher's contract with direct inputs; they fabricate no outcome. DB-backed tests need the tests' Postgres.
 """
 
 from __future__ import annotations

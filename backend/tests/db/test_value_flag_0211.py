@@ -6,7 +6,7 @@
 - 0210's reopen trigger and 0202's closed-once trigger still hold (a reopen row with its reopener is accepted, a
   closed row is never edited, its reopener included).
 
-DB-backed (the shared ``db`` fixture; skips when Postgres is unreachable). Every write is rolled back.
+DB-backed (the shared ``db`` fixture; needs the tests' Postgres). Every write is rolled back.
 """
 
 from __future__ import annotations

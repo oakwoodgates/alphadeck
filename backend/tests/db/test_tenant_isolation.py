@@ -20,7 +20,7 @@ structurally, the same discipline-plus-test posture as the harness's lookahead b
 scope filter reads the right rows by accident and the proof proves nothing. Isolation is discipline + this test,
 not RLS (``security_master.id`` and every ``security_id`` FK carry no tenant).
 
-DB-backed; skips when Postgres is unreachable (the shared ``db`` fixture). The two workspace ids are FIXED (the
+DB-backed; needs the tests' Postgres (the shared ``db`` fixture). The two workspace ids are FIXED (the
 ``db`` fixture keeps ``tenant`` rows; ``new_workspace`` is ON CONFLICT DO NOTHING), so re-runs never accrete.
 """
 
