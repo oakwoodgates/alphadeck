@@ -25,6 +25,7 @@ import hashlib
 import json
 import os
 import secrets
+import stat
 import subprocess
 import sys
 import tempfile
@@ -173,8 +174,13 @@ def _release(fd: int) -> None:
 
 
 def _open(path: Path) -> int:
+    """Open a lock file for reading, or stop the run. Linux also opens and locks a directory, so the kind is checked."""
     try:
-        return os.open(path, os.O_RDONLY)
+        fd = os.open(path, os.O_RDONLY)
+        if not stat.S_ISREG(os.fstat(fd).st_mode):
+            os.close(fd)
+            raise OSError(f"not a regular file: {path}")
+        return fd
     except OSError as exc:
         raise pytest.UsageError(_unusable_message(path, exc)) from exc
 
