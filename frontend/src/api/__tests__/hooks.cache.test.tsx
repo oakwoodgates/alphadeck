@@ -122,11 +122,11 @@ describe("the Scoreboard stays fresh for MONITOR_STALE_MS", () => {
 describe("C4 — the compute-heavy reads retry ONCE, not three times", () => {
   // The default retry:3 means a failing /call burns 4× the (17–25 s) compute before the Board's
   // "Calls that didn't compute" strip appears.
-  const cases = [
+  const cases: Array<[string, () => { isError: boolean }]> = [
     ["useCall", () => useCall("t1", "2026-09-02")],
     ["useDisplaySignals", () => useDisplaySignals("t1", "2026-09-02")],
     ["useWorkbenchScored", () => useWorkbenchScored("t1", "2026-09-02")],
-  ] as const;
+  ];
 
   for (const [name, hook] of cases) {
     it(`${name}: a failing transport is called exactly twice`, async () => {

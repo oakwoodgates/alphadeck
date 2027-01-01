@@ -31,6 +31,10 @@ import {
   volumeData,
 } from "../overlay";
 
+// An episode, its insider buys and its bars, as `buildOverlayEvents` takes them: for a test that spreads one set twice.
+type OverlayArgs = Parameters<typeof buildOverlayEvents>;
+type EpisodeBuysBars = [OverlayArgs[0], OverlayArgs[1], OverlayArgs[2]];
+
 // Pure overlay logic — the parts a canvas can't render in jsdom (numbering, tooltip content, legend, the
 // default visible range, close-on-date, collision-stacking). The imperative coordinate positioning +
 // pan/zoom are live-verified by eye.
@@ -236,11 +240,11 @@ describe("buildOverlayEvents — stable, unified chronological 1..N (R1)", () =>
   });
 
   it("is deterministic + unified — the numbers do not depend on any visible window (the R1 bug)", () => {
-    const args = [
+    const args: EpisodeBuysBars = [
       ep({ arm_date: "2026-06-01" }),
       [buy({ d: "2026-05-25" }), buy({ d: "2026-06-10" })],
       BARS,
-    ] as const;
+    ];
     const a = buildOverlayEvents(...args);
     const b = buildOverlayEvents(...args);
     expect(a.map((e) => e.n)).toEqual(b.map((e) => e.n)); // same universe → same numbers, always
@@ -966,7 +970,7 @@ describe("buildOverlayEvents — the tape family joins the numbering (A3)", () =
   });
 
   it("no tape argument at all → the recorded numbering is byte-identical to before A3", () => {
-    const args = [ep({ arm_date: "2026-06-01" }), [buy({ d: "2026-05-15" })], BARS] as const;
+    const args: EpisodeBuysBars = [ep({ arm_date: "2026-06-01" }), [buy({ d: "2026-05-15" })], BARS];
     expect(buildOverlayEvents(...args).map((e) => [e.n, e.family])).toEqual([
       [1, "insider"],
       [2, "lifecycle"],

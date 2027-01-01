@@ -27,3 +27,5 @@ Rules for the user-facing editor, separate from the invariants. Invariants prote
 From `frontend/`: `npm ci` (first time), `npm run dev` (Vite on :5173, proxies `/api` to 127.0.0.1:8000), `npm test` (vitest), `npm run build` (typecheck, then bundle), `npm run gen:api`.
 
 A test's file name picks its environment: `*.test.ts` runs in Node with no DOM and fails if it touches one; a test that renders or needs `document` is `*.test.tsx`.
+
+Test files, fixtures and test helpers are typechecked against the generated API types and the real props: run `npm run typecheck:tests` (`tsconfig.test.json`; CI runs it). `npm run build` checks the app only.

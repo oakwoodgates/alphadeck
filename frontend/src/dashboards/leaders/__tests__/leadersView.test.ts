@@ -54,6 +54,7 @@ const group = (key: string, over: Partial<LeadersInsiderGroupOut> = {}): Leaders
   share: 0.4,
   buys: 2,
   members: [],
+  flagged: 0,
   ...over,
 });
 

@@ -8,8 +8,11 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 // fake all-clear while a call didn't compute).
 const h = vi.hoisted(() => ({
   theses: [] as unknown[],
-  // per-thesis-id call result: { data?, isLoading?, isError? } — the useCalls result shape
-  calls: {} as Record<string, { data?: unknown; isLoading?: boolean; isError?: boolean }>,
+  // per-thesis-id call result: { data?, isLoading?, isError?, isPending?, isFetching? } — the useCalls result shape
+  calls: {} as Record<
+    string,
+    { data?: unknown; isLoading?: boolean; isError?: boolean; isPending?: boolean; isFetching?: boolean }
+  >,
   setArchived: vi.fn(),
 }));
 
@@ -30,13 +33,7 @@ import { Board } from "../Board";
 const noop = () => {};
 
 const boardEl = (onSelect: (id: string, name?: string) => void = noop) => (
-  <Board
-    asof="2026-07-21"
-    onAsofChange={noop}
-    onSelect={onSelect}
-    onOpenScoreboard={noop}
-    onOpenAdmin={noop}
-  />
+  <Board asof="2026-07-21" onSelect={onSelect} />
 );
 
 const renderBoard = (onSelect: (id: string, name?: string) => void = noop) => render(boardEl(onSelect));

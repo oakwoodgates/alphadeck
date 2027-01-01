@@ -214,7 +214,7 @@ describe("the Agents tab", () => {
   });
 
   it("Revoke asks nothing; the row stays, grayed, with 'revoked just now' in place of the button", async () => {
-    let tokens = [LIVE];
+    let tokens: Array<Omit<typeof LIVE, "revoked_at"> & { revoked_at: string | null }> = [LIVE];
     routes["GET /account/tokens"] = () => ({ status: 200, body: { tokens } });
     routes["DELETE /account/tokens/t-1"] = () => {
       tokens = [{ ...LIVE, revoked_at: "2026-11-08T15:00:00Z" }];
@@ -285,7 +285,7 @@ describe("Connected apps", () => {
   });
 
   it("Disconnect asks nothing; the row stays, grayed, with 'disconnected just now'", async () => {
-    let connections = [CLAUDE_APP];
+    let connections: Array<Omit<typeof CLAUDE_APP, "revoked_at"> & { revoked_at: string | null }> = [CLAUDE_APP];
     routes["GET /account/connections"] = () => ({ status: 200, body: { connections } });
     routes["DELETE /account/connections/g-1"] = () => {
       connections = [{ ...CLAUDE_APP, revoked_at: "2026-11-08T15:00:00Z" }];

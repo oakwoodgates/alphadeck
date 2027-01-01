@@ -35,6 +35,7 @@ const group = (key: string, pos7: number | null, s: LandingSplitOut): LandingGro
   supersector: null,
   names: 3,
   priced: 3,
+  flagged: 0,
   windows: [
     { key: "7d", range_median: pos7, range_n: 3, split: s, up_down_median: null, up_down_n: 0 },
   ],
@@ -49,6 +50,7 @@ const name = (ticker: string, pos7: number | null): LandingNameOut => ({
   not_priced: pos7 == null ? "no_tape" : null,
   last_bar: null,
   windows: [{ key: "7d", ret: null, range_pos: pos7, vol_ratio: null, quadrant: null, up_down: null }],
+  flag: null,
 });
 
 describe("landingView", () => {

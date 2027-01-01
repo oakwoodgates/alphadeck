@@ -17,7 +17,7 @@ import {
   windowWords,
   workLine,
 } from "../adoptionView";
-import { AXIS, CARDS, MONTHS, RUN, TERMS, absent, counted, counts, overlay, payload, term } from "./fixtures";
+import { AXIS, CARDS, MONTHS, RUN, TERMS, absent, counts, overlay, payload, term } from "./fixtures";
 
 // The page's pure words: neutral (what the data shows, never a verdict), every number off the payload.
 

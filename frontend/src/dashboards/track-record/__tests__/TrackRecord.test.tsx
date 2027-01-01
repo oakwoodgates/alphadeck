@@ -196,7 +196,7 @@ describe("TrackRecord — the toggles re-table the page with no request", () => 
 describe("TrackRecord — the episode list", () => {
   it("lists the counted episodes with a pinned slice, newest arm first, the unpinned in their own fold", () => {
     setup();
-    const tickers = listTickers().filter((t, i) => i < 16);
+    const tickers = listTickers().filter((_t, i) => i < 16);
     expect(listTickers()).toHaveLength(16 + 1); // 16 pinned in the main list, 1 unpinned in the fold
     expect(tickers).not.toContain("UNP");
     expect(within(screen.getByTestId("tr-unpinned")).getAllByTestId("tr-row")).toHaveLength(1);

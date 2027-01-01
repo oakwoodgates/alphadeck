@@ -39,6 +39,7 @@ const group = (link: string, over: Partial<CrossGroupOut> = {}): CrossGroupOut =
   names: 4,
   priced: 4,
   not_priced: 0,
+  flagged: 0,
   ...over,
 });
 

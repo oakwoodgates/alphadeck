@@ -138,6 +138,9 @@ jobs:
           npm run gen:api
           git diff --exit-code src/api/types.gen.ts
       - run: npm run build  # tsc -b (strict typecheck) + vite build
+      # The build checks the app only. This checks every test file, fixture and test helper against the same
+      # generated API types and component props (tsconfig.test.json), so a stale mock or fixture fails here.
+      - run: npm run typecheck:tests
       - run: npm test  # vitest: the Workbench authoring components + the grouped-render coverage
 
   docs:

@@ -35,7 +35,9 @@ and fails on any diff (`.github/workflows/ci.yml`: the backend job diffs `openap
 
 - Running steps 1 and 2 again leaves no new diff.
 - `types.gen.ts` moved with `openapi.json` (`gen:api` reads that file alone); a lone move in either is suspect.
-- `npm run build` (it typechecks) passes when `types.gen.ts` changed.
+- `npm run build` (it typechecks the app) and `npm run typecheck:tests` (the test files and fixtures) pass when
+  `types.gen.ts` changed. A new field with a default is required in the generated type, so every typed fixture
+  of that model needs it.
 
 ## Stop and ask when
 

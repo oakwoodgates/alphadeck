@@ -76,6 +76,7 @@ const row = (over: Partial<AdminMasterConflictOut>): AdminMasterConflictOut => (
   acknowledgment: null,
   renamed: null,
   rename_offer: false,
+  unreadable: 0,
   ...over,
 });
 

@@ -2428,7 +2428,8 @@ describe("SplitList: split confirmation guards (2026-12-08)", () => {
     expect(screen.getByTestId("adm-splits-confirmed")).toHaveAttribute("open");
     expect(screen.getByTestId("adm-split-needs-attention")).toHaveTextContent("Massive.com stopped listing it");
     // the Admin tab badge counts the same splits (owed.ts reads splitsNeedingAttention too)
-    expect(splitsNeedingAttention({ announced: [], confirmed: [BTOC, mine] })).toEqual([mine]);
+    type Row = { version_id: string; needs_attention?: string[] | null };
+    expect(splitsNeedingAttention<Row>({ announced: [], confirmed: [BTOC, mine] })).toEqual([mine]);
     expect(fn(h.revoke)).not.toHaveBeenCalled();
   });
 

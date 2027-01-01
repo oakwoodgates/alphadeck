@@ -23,6 +23,7 @@ const h = vi.hoisted(() => ({
   undoLimited: {} as Record<string, unknown>,
   linkPred: {} as Record<string, unknown>,
   undoPred: {} as Record<string, unknown>,
+  other: {} as Record<string, unknown>,
 }));
 
 vi.mock("../../api/hooks", () => ({
@@ -56,6 +57,7 @@ beforeEach(() => {
   h.undoLimited = m();
   h.linkPred = m();
   h.undoPred = m();
+  h.other = m();
 });
 
 const HLLK_ID = "1ab2376c-df06-4928-9d6a-868a49eb936b";

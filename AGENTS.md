@@ -101,7 +101,7 @@ python -m pytest -n 6 --dist worksteal            # the full suite
 python -m ruff check . ; python -m black --check .
 python -m app.openapi_export                      # then, from frontend/: npm run gen:api
 python -m agent_tools.skill_sync --check          # after touching the alphadeck-agent skill or the MCP prompts
-npm test ; npm run build                          # from frontend/
+npm test ; npm run build ; npm run typecheck:tests # from frontend/
 python scripts/check_docs.py                      # from the repo root, after any Markdown edit
 python scripts/sync_agents.py --check             # after touching .agents/skills/ or .agents/roles/
 ```

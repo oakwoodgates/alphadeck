@@ -345,7 +345,7 @@ describe("the words the page prints", () => {
 });
 
 describe("a recorded call that could not be read", () => {
-  const unread = card({ state: null, recorded_unreadable: true, keys: keys({ turned: null, conviction: null, timing: null }) });
+  const unread = card({ state: null, recorded_unreadable: true, keys: keys({ turned: null, conviction: null, confirmation: null }) });
 
   it("is its own state, never 'no recorded call'", () => {
     expect(stateOf(unread)).toBe("unread");

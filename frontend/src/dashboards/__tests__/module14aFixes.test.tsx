@@ -224,10 +224,13 @@ const makePlaybook = (id: string, name: string, thesisIds: string[]): PlaybookLi
     voting_count: 2,
     silent_count: 0,
     etf_count: 0,
+    unmatched_count: 0,
     inbox_count: 0,
     inbox_unseen_count: 0,
     return_1w: null,
     return_1m: null,
+    unpriced_1w_count: 0,
+    unpriced_1m_count: 0,
     armed_count: 0,
     archived: false,
   })),
@@ -340,13 +343,18 @@ describe("2. Unbounded focus/hover index guards in chain-wave and overlap-map", 
     include_silent: false,
     thin_below: 3,
     links_today: 1,
+    basket_rows: 2,
     silent_rows: 0,
     unresolved_rows: 0,
     roles_set: 0,
     roster_fallback: false,
     spy_available: true,
     session_source: "benchmarks",
+    sessions: nWeeks * 5,
+    first_session: "2026-09-01",
     last_session: "2026-10-28",
+    windows: [13, 26, 52],
+    readout_weeks: 4,
     week_columns: makeWeeks(nWeeks),
     spy: Array.from({ length: nWeeks }, () => makeCell(0)),
     rows: [
@@ -708,7 +716,9 @@ describe("7. Playbook filter consistency across market-map, overlap-map, and etf
 
 describe("8. Invisible filter traps prevented in narrative-index, trigger-log, shared-names, and what-changed", () => {
   it("NarrativeIndex ignores stale stateFilter when payload drops to <=1 state", async () => {
-    const makeNi = (states: Array<{ id: string; name: string; state: string }>): NarrativeIndexOut => ({
+    const makeNi = (
+      states: Array<{ id: string; name: string; state: "incubating" | "warming" | "armed" | "managing" }>,
+    ): NarrativeIndexOut => ({
       asof: "2026-10-28",
       window: "1y",
       include_silent: false,
@@ -838,6 +848,8 @@ describe("8. Invisible filter traps prevented in narrative-index, trigger-log, s
 
   it("WhatChanged ignores stale sectionFilter when that section has 0 items in new baseline", async () => {
     const makeWc = (withTriggers: boolean): WhatChangedOut => ({
+      since: "last_night",
+      since_date: null,
       latest: "2026-10-28",
       baseline: "2026-10-27",
       first_recorded: "2026-10-01",
@@ -877,7 +889,7 @@ describe("8. Invisible filter traps prevented in narrative-index, trigger-log, s
                 from_state: null,
                 to_state: null,
                 label: "Synthetic trigger",
-                signal_kind: "insider",
+                signal_kind: "insider" as const,
                 on: "2026-10-28",
                 previous_on: null,
                 days: null,

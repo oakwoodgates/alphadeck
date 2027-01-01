@@ -39,6 +39,7 @@ const kind = (over: Partial<AdminSkipKindOut> = {}): AdminSkipKindOut => ({
 const readout = (kinds: AdminSkipKindOut[]): AdminSkipsOut => ({
   asof: "2099-01-02",
   started_at: "2099-01-03T03:30:00Z",
+  newer_unreadable: 0,
   partial: false,
   discovery_runs: 0,
   discovery_newest: null,

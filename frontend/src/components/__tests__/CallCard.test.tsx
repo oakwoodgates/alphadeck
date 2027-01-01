@@ -204,7 +204,7 @@ describe("CallCard — the catalyst surface", () => {
   });
 
   it("sorts by date alone: equal dates keep the authoring order, an undated entry sinks", () => {
-    const e = (id: string, when_date: string | null) => ({ id, label: id, when_date }) as never;
+    const e = (id: string, when_date: string | null) => ({ id, label: id, when_date });
     const sorted = [e("u", null), e("b", "2026-07-01"), e("a", "2026-07-01"), e("z", "2026-06-01")].sort(
       byWhenDateAsc,
     );

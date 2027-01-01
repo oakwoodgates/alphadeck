@@ -13,6 +13,9 @@
     "moduleDetection": "force",
     "noEmit": true,
     "jsx": "react-jsx",
+    // No type package loads by itself: the app must not see Node globals. `@types/node` is installed for the tests,
+    // which have their own check (tsconfig.test.json).
+    "types": [],
 
     "strict": true,
     "noUnusedLocals": true,
@@ -20,5 +23,5 @@
     "noFallthroughCasesInSwitch": true
   },
   "include": ["src"],
-  "exclude": ["src/**/*.test.ts", "src/**/*.test.tsx", "src/test"]
+  "exclude": ["src/**/__tests__", "src/**/*.test.ts", "src/**/*.test.tsx", "src/test"]
 }

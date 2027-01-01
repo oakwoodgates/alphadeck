@@ -86,8 +86,15 @@ describe("what changed — which edition, and the words", () => {
   });
 
   it("a night run reads 'armed in X only', or each field earlier → later", () => {
-    const off = { page: "2026-07-13", armed: false };
-    const on = { page: "2026-07-13", armed: true, verdict: "core_entry", entry_grade: "core", exit_by: "2026-11-06" };
+    const off = { page: "2026-07-13", armed: false, watch: false };
+    const on = {
+      page: "2026-07-13",
+      armed: true,
+      watch: false,
+      verdict: "core_entry",
+      entry_grade: "core",
+      exit_by: "2026-11-06",
+    };
     expect(nightChange(["armed"], off, on, NAMES)).toBe("armed in Edition 1 only");
     expect(nightChange(["armed"], on, off, NAMES)).toBe("armed in Edition 0 only");
     const flip = { ...on, entry_grade: "flip", exit_by: "2026-11-09" };
@@ -106,6 +113,7 @@ describe("what changed — which edition, and the words", () => {
       after: side({ arm_date: "2026-07-13", forward_return: 0.03 }),
       arm_shift_days: -3,
       differs: [],
+      armed_before_window: false,
       return_delta: 0.04,
     };
     expect(episodeLine(moved, NAMES)).toBe(
@@ -113,7 +121,12 @@ describe("what changed — which edition, and the words", () => {
     );
     const midArm = { ...moved, before: side({ arm_date: "2026-07-16", began_mid_arm: true }) };
     expect(episodeLine(midArm, NAMES)).toMatch(/Edition 0 began mid-arm on Jul 16, its first night/);
-    const vanished: EditionEpisodeDiffOut = { change: "vanished", before: side({ dearm_date: null }) };
+    const vanished: EditionEpisodeDiffOut = {
+      change: "vanished",
+      before: side({ dearm_date: null }),
+      differs: [],
+      armed_before_window: false,
+    };
     expect(episodeLine(vanished, NAMES)).toBe(
       "Edition 0 armed it Jul 13 (still armed); Edition 1 does not · score +5.0%",
     );
@@ -123,6 +136,7 @@ describe("what changed — which edition, and the words", () => {
       after: side({ dearm_date: "2026-07-28", exit_by: "2026-11-09", forward_return: 0.06 }),
       arm_shift_days: 0,
       differs: ["dearm_date", "exit_by", "forward_return"],
+      armed_before_window: false,
       return_delta: 0.01,
     };
     expect(episodeLine(matched, NAMES)).toBe(
@@ -132,7 +146,12 @@ describe("what changed — which edition, and the words", () => {
     const sameScore = { ...matched, after: side({ exit_by: "2026-11-09" }), differs: ["exit_by"], return_delta: 0 };
     expect(episodeLine(sameScore, NAMES)).toBe("same arm Jul 13 · exit-by Nov 6 → Nov 9 · score unchanged at +5.0%");
     // an unpaired run that armed before the compared nights says so, with the first compared night
-    const early: EditionEpisodeDiffOut = { change: "appeared", after: side({ arm_date: "2026-07-09" }), armed_before_window: true };
+    const early: EditionEpisodeDiffOut = {
+      change: "appeared",
+      after: side({ arm_date: "2026-07-09" }),
+      differs: [],
+      armed_before_window: true,
+    };
     expect(episodeLine(early, NAMES, "2026-07-13")).toBe(
       "Edition 1 arms it Jul 9 (de-armed Jul 21); Edition 0 did not · armed before the nights both editions " +
         "cover (from Jul 13) · score +5.0%",
@@ -150,6 +169,7 @@ describe("what changed — which edition, and the words", () => {
     const t = {
       thesis_id: "t",
       name: "T",
+      archived: false,
       first_night: "2026-07-10",
       last_night: "2026-10-21",
       n_nights: 70,
@@ -181,7 +201,14 @@ describe("what changed — which edition, and the words", () => {
   });
 
   it("companies sort by ticker, never by how much they moved", () => {
-    const c = (ticker: string | null, name: string | null = null) => ({ security_id: `s-${ticker}`, ticker, company_name: name });
+    const c = (ticker: string | null, name: string | null = null) => ({
+      security_id: `s-${ticker}`,
+      ticker,
+      company_name: name,
+      nights: [],
+      runs: [],
+      episodes: [],
+    });
     expect(sortCompanies([c("ZZ"), c("aa"), c(null, "Mid Co")]).map((x) => x.ticker ?? x.company_name)).toEqual([
       "aa",
       "Mid Co",

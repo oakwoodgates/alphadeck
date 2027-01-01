@@ -113,7 +113,16 @@ function seeded(qc: QueryClient) {
   return (key: unknown[]) => qc.getQueryState(key)?.isInvalidated === true;
 }
 
-type Fire = (vars?: unknown) => Promise<unknown>;
+// A mutation with its variables erased, for the loop below. A method signature, so a hook's own variables type fits.
+type Erased = { mutateAsync(vars: unknown): Promise<unknown> };
+type Case = [string, () => Erased, unknown];
+
+/** One case: the variables are checked against the hook's own type here, then read untyped. */
+const row = <V,>(name: string, hook: () => { mutateAsync: (vars: V) => Promise<unknown> }, vars: NoInfer<V>): Case => [
+  name,
+  hook,
+  vars,
+];
 
 describe("invalidateDashboards", () => {
   it("marks every dashboard-* query stale and nothing else", () => {
@@ -128,43 +137,41 @@ describe("invalidateDashboards", () => {
 
 describe("a write that can change a dashboard marks dashboard queries stale", () => {
   // each hook, and the variables its mutation takes
-  const cases: Array<[string, () => { mutateAsync: Fire }, unknown]> = [
-    ["useSetArchived", () => useSetArchived(), { thesisId: "t1", archived: true }],
-    ["useSetMetaIndex", () => useSetMetaIndex(), { thesisId: "t1", metaIndex: true }],
-    ["useSpacAttach", () => useSpacAttach(), { thesis_id: "t9", cik: "0001" }],
-    ["useFundAttach", () => useFundAttach(), { thesis_id: "t9", symbol: "TSTX" }],
-    ["usePutCatalysts", () => usePutCatalysts("t1"), []],
-    ["useSpacCatalyst", () => useSpacCatalyst(), { thesisId: "t1", label: "L" }],
-    ["usePutKillCriteria", () => usePutKillCriteria("t1"), []],
-    ["a price-feed repair (useAdoptPriceSymbol)", () => useAdoptPriceSymbol(), { securityId: "sec-1", symbol: "TSTX" }],
-    ["an insider-amendment decision (useApplyAmendment)", () => useApplyAmendment(), { securityId: "sec-1", accession: "a-1" }],
-    ["a split action (useConfirmSplit)", () => useConfirmSplit(), { versionId: "v1", source: "sec" }],
-    [
-      "a split confirmed with cited values (useConfirmSplitValues)",
-      () => useConfirmSplitValues(),
-      {
-        versionId: "v1",
-        body: {
-          ratio_from: "10",
-          ratio_to: "3",
-          first_session: "2026-09-24",
-          cited_url: "https://example.com/notice",
-          override_tape: false,
-        },
-      },
-    ],
-    [
-      "a split added from a filing or a jump (useAddSplit)",
-      () => useAddSplit(),
-      {
-        security_id: "sec-1",
-        ratio_from: "20",
-        ratio_to: "1",
-        first_session: "2026-11-30",
+  const cases: Case[] = [
+    row("useSetArchived", () => useSetArchived(), { thesisId: "t1", archived: true }),
+    row("useSetMetaIndex", () => useSetMetaIndex(), { thesisId: "t1", metaIndex: true }),
+    row("useSpacAttach", () => useSpacAttach(), { thesis_id: "t9", cik: "0001" }),
+    row("useFundAttach", () => useFundAttach(), { thesis_id: "t9", symbol: "TSTX" }),
+    row("usePutCatalysts", () => usePutCatalysts("t1"), []),
+    row("useSpacCatalyst", () => useSpacCatalyst(), { thesisId: "t1", label: "L" }),
+    row("usePutKillCriteria", () => usePutKillCriteria("t1"), []),
+    row("a price-feed repair (useAdoptPriceSymbol)", () => useAdoptPriceSymbol(), {
+      securityId: "sec-1",
+      symbol: "TSTX",
+    }),
+    row("an insider-amendment decision (useApplyAmendment)", () => useApplyAmendment(), {
+      securityId: "sec-1",
+      accession: "a-1",
+    }),
+    row("a split action (useConfirmSplit)", () => useConfirmSplit(), { versionId: "v1", source: "sec" }),
+    row("a split confirmed with cited values (useConfirmSplitValues)", () => useConfirmSplitValues(), {
+      versionId: "v1",
+      body: {
+        ratio_from: "10",
+        ratio_to: "3",
+        first_session: "2026-09-24",
         cited_url: "https://example.com/notice",
-        from_accession: "0001493152-26-052687",
+        override_tape: false,
       },
-    ],
+    }),
+    row("a split added from a filing or a jump (useAddSplit)", () => useAddSplit(), {
+      security_id: "sec-1",
+      ratio_from: "20",
+      ratio_to: "1",
+      first_session: "2026-11-30",
+      cited_url: "https://example.com/notice",
+      from_accession: "0001493152-26-052687",
+    }),
   ];
   for (const [name, hook, vars] of cases) {
     it(`${name}: dashboards invalidated, an unrelated key untouched`, async () => {

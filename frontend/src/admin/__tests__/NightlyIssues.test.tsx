@@ -19,6 +19,8 @@ const EMPTY: AdminNightlyIssuesOut = {
   cron_at_fallback: false,
   cron_at_configured: null,
   non_session: null,
+  skipped_filings_new: [],
+  read_error: false,
 };
 
 const FULL: AdminNightlyIssuesOut = {
@@ -35,13 +37,27 @@ const FULL: AdminNightlyIssuesOut = {
   thesis_fundamentals_errors_asof: "2026-11-06",
   fundamentals_not_evaluated_since: "2026-11-05",
   refresh_failed: [
-    { security_id: "s1", ticker: "TKA", cik: "0000000001", since: "2026-11-06", error: "HTTP 503" },
+    {
+      security_id: "s1",
+      ticker: "TKA",
+      cik: "0000000001",
+      since: "2026-11-06",
+      error: "HTTP 503",
+      beyond_walk: false,
+    },
   ],
   refresh_skipped: [
-    { security_id: "s3", ticker: "RFSH", cik: "0000000003", since: "2026-11-06", error: "another writer holds it" },
+    {
+      security_id: "s3",
+      ticker: "RFSH",
+      cik: "0000000003",
+      since: "2026-11-06",
+      error: "another writer holds it",
+      beyond_walk: false,
+    },
   ],
   newly_missing: [
-    { security_id: "s2", ticker: null, cik: null, since: "2026-11-06", last_clean: "2026-11-05" },
+    { security_id: "s2", ticker: null, cik: null, since: "2026-11-06", last_clean: "2026-11-05", beyond_walk: false },
   ],
   cron_at_fallback: true,
   cron_at_configured: "25:99",

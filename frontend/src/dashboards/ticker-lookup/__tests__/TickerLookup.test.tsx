@@ -627,13 +627,13 @@ describe("TickerLookup — dossier upgrades (Price & events, Fundamentals, Catal
           thin_price_history: false,
           price_feed_limitation: null,
           instrument_kind: "equity",
+          royalty: false,
         },
         shared_values: {
           security_id: SID,
           ticker: "TLA",
           name: "Tape A Corp",
-          cik: "0000876543",
-          runway_applies: true,
+          runway_not_applicable: null,
           shares: {
             fact_type: "shares_outstanding",
             state: "verified",
