@@ -28,7 +28,8 @@ export default defineConfig({
   // Two kinds of test, told apart by the file name. `*.test.ts` is plain logic and runs in Node with no DOM: starting
   // jsdom costs most files more than their tests do. `*.test.tsx` renders and runs in jsdom with React Testing
   // Library. A `.test.ts` file that touches the DOM fails (src/test/setup.node.ts): name it `.test.tsx`. Tests sit
-  // next to the code and stay out of `tsc -b` (tsconfig.app.json).
+  // next to the code and stay out of `tsc -b` (tsconfig.app.json); `npm run typecheck:tests` checks them
+  // (tsconfig.test.json).
   test: {
     globals: true,
     // A guard that reads every source file, or a page test on a busy machine, can pass 5 s (the default) with nothing
