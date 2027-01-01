@@ -8,9 +8,10 @@
 # Usage:
 #   scripts/test-db.sh up       Create it, start it, or confirm it is up; returns once it answers. Safe to re-run.
 #   scripts/test-db.sh status   Say whether it answers and how many sessions are connected. Exits 1 when it does not.
-#   scripts/test-db.sh stop     Stop it and keep its databases. Refused while a session is connected.
-#   scripts/test-db.sh reset    Delete it WITH every test database, then create it again. Refused while a session is
-#                               connected. The suite makes its databases again on the next run.
+#   scripts/test-db.sh stop     Stop it and keep its databases. Refused while a session is connected, or when that
+#                               cannot be told.
+#   scripts/test-db.sh reset    Delete it WITH every test database, then create it again. Refused as `stop` is.
+#                               The suite makes its databases again on the next run.
 #
 # The port, login and maintenance database are the constants of `backend/db/testdb.py`; change both together. The
 # image applies them only to an empty volume, so a change takes a `reset`.
@@ -68,11 +69,25 @@ volume_exists() {
   [ "$label" = "data" ] || fail "the volume $VOLUME exists and this script did not make it; look at it before going on"
 }
 
+# The settings the container was made with. One of this name without the label belongs to something else.
+made_with() {
+  local label
+  label="$(docker container inspect --format "{{index .Config.Labels \"$LABEL\"}}" "$CONTAINER")" \
+    || fail "could not read the label of $CONTAINER; nothing was changed"
+  [ -n "$label" ] || fail "the container $CONTAINER exists and this script did not make it; nothing was changed"
+  echo "$label"
+}
+
+# Anything but a clear "no sessions" refuses, a server that does not answer included: a run may be waiting on it.
 refuse_while_in_use() {
   local n
-  answers || return 0   # a server that answers nobody has no run on it
-  n="$(sessions)" || fail "could not count the sessions on $CONTAINER; nothing was changed"
+  n="$(sessions)" || fail "could not count the sessions on $CONTAINER, so it may be in use; nothing was changed"
   [ "$n" = "0" ] || fail "$n session(s) connected to $CONTAINER: a test run is using it; nothing was changed"
+}
+
+# A container in one of these states runs no server, so no session can be on it.
+at_rest() {
+  case "$1" in created|exited|dead) return 0 ;; *) return 1 ;; esac
 }
 
 wait_until_it_answers() {
@@ -87,11 +102,11 @@ wait_until_it_answers() {
 }
 
 up() {
-  local now made_with
+  local now made
   now="$(state)"
   if [ -n "$now" ]; then
-    made_with="$(docker container inspect --format "{{index .Config.Labels \"$LABEL\"}}" "$CONTAINER")"
-    [ "$made_with" = "$SPEC" ] || fail "$CONTAINER was made with other settings ($made_with); run: bash scripts/test-db.sh reset"
+    made="$(made_with)"
+    [ "$made" = "$SPEC" ] || fail "$CONTAINER was made with other settings ($made); run: bash scripts/test-db.sh reset"
     if [ "$now" != "running" ]; then
       say "starting $CONTAINER (it was $now)"
       docker start "$CONTAINER" >/dev/null || fail "$CONTAINER did not start (is port $PORT taken?)"
@@ -125,7 +140,8 @@ stop() {
   local now
   now="$(state)"
   if [ -z "$now" ]; then echo "OK: there is no $CONTAINER"; return; fi
-  if [ "$now" = "running" ]; then
+  made_with >/dev/null
+  if ! at_rest "$now"; then
     refuse_while_in_use
     docker stop "$CONTAINER" >/dev/null || fail "$CONTAINER did not stop"
   fi
@@ -136,8 +152,9 @@ reset() {
   local now has_volume=0
   now="$(state)"
   if volume_exists; then has_volume=1; fi
-  if [ "$now" = "running" ]; then refuse_while_in_use; fi
   if [ -n "$now" ]; then
+    made_with >/dev/null
+    at_rest "$now" || refuse_while_in_use
     say "removing $CONTAINER"
     docker rm --force "$CONTAINER" >/dev/null || fail "$CONTAINER was not removed"
   fi

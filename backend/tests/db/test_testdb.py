@@ -176,22 +176,17 @@ def test_test_db_url_refuses_a_url_libpq_cannot_parse(monkeypatch):
 _LAST = testdb.REAL_SERVER_PORTS[-1]
 
 
+# A server address that leads nowhere: a local socket in a folder that does not exist. Every test below that could
+# dial uses it with a real stack's PORT, so if the guard (or any part of psycopg) is not what the test expects, the
+# connect fails on this machine and no server is asked. Nothing here stubs psycopg.
+_NOWHERE = "postgresql://nobody@/none?host=/alphadeck-no-such-dir&port={}"
+
+
 @pytest.fixture
-def no_network(monkeypatch):
-    """Every attempt psycopg makes to reach a server lands here instead: both connection classes dial through
-    ``generators.connect``, by way of their own ``_connect_attempt``."""
-    dialed: list[str] = []
-
-    def dial(cls, conninfo, **kw):
-        dialed.append(conninfo)
-        raise psycopg.OperationalError("no network in this test")
-
-    async def dial_async(cls, conninfo, **kw):
-        dial(cls, conninfo, **kw)
-
-    monkeypatch.setattr(psycopg.Connection, "_connect_attempt", classmethod(dial))
-    monkeypatch.setattr(psycopg.AsyncConnection, "_connect_attempt", classmethod(dial_async))
-    return dialed
+def nowhere(monkeypatch):
+    """``_NOWHERE`` at a port, with the one variable that would send libpq to another address removed."""
+    monkeypatch.delenv("PGHOSTADDR", raising=False)
+    return _NOWHERE.format
 
 
 _ENTRY_POINTS = {
@@ -212,30 +207,41 @@ async def _opened(*a, **k):
 
 
 @pytest.mark.parametrize("entry", _ENTRY_POINTS)
-def test_every_connect_refuses_a_real_stacks_port_before_it_dials(no_network, entry):
-    """The live hook put the guard on each entry point; the second half shows the recorder would have seen a
-    dial, so the empty list means something."""
+def test_every_connect_refuses_a_real_stacks_port(nowhere, entry):
+    """The live hook put the guard on each entry point. The last connect shows what a dial looks like here, so a
+    refusal is told apart from one."""
     connect = _ENTRY_POINTS[entry]
-    for args, kwargs in (
-        ((DEFAULT_DATABASE_URL,), {}),
-        (("postgresql://u@127.0.0.1/x",), {"port": _LAST}),
-    ):
-        with pytest.raises(RuntimeError, match="belongs to a real stack"):
-            connect(*args, **kwargs)
-    assert no_network == []
-    with pytest.raises(psycopg.OperationalError, match="no network"):
-        connect("postgresql://u@127.0.0.1:5599/x", autocommit=True)
-    assert len(no_network) == 1
+    with pytest.raises(RuntimeError, match="belongs to a real stack"):
+        connect(nowhere(5544))
+    with pytest.raises(RuntimeError, match="belongs to a real stack"):
+        connect(nowhere(5599), port=_LAST)  # the argument wins over the URL
+    with pytest.raises(psycopg.OperationalError, match="alphadeck-no-such-dir"):
+        connect(nowhere(5599), autocommit=True)
 
 
-def test_code_that_falls_back_to_the_default_url_cannot_reach_prod(no_network, monkeypatch):
+def test_the_guard_refuses_before_it_calls_psycopg():
+    called = []
+    guarded = testdb._guarded(lambda cls, conninfo, **kwargs: called.append((conninfo, kwargs)))
+    with pytest.raises(RuntimeError, match="belongs to a real stack"):
+        guarded(None, DEFAULT_DATABASE_URL)
+    assert called == []
+    guarded(None, "host=h port=5599", autocommit=True)
+    assert called == [("host=h port=5599", {"autocommit": True})]
+
+
+def test_code_that_falls_back_to_the_default_url_cannot_reach_prod(nowhere, monkeypatch):
     from db import session
 
+    with pytest.raises(RuntimeError, match="port 5544 belongs to a real stack"):
+        testdb.refuse_real_server(
+            session.DEFAULT_DATABASE_URL
+        )  # the real default: judged, never dialed
     monkeypatch.delenv("DATABASE_URL")
+    monkeypatch.setattr(session, "DEFAULT_DATABASE_URL", nowhere(5544))
+    assert session.database_url() == nowhere(5544)
     for connect in (session.connect, session.connect_request, session.connect_job):
         with pytest.raises(RuntimeError, match="port 5544 belongs to a real stack"):
             connect()
-    assert no_network == []
 
 
 @pytest.mark.parametrize("port", testdb.REAL_SERVER_PORTS)
@@ -272,65 +278,83 @@ def test_a_port_from_the_environment_counts_and_an_unknown_one_is_refused(monkey
         testdb.refuse_real_server("host=h")
 
 
-def test_the_suites_own_url_and_create_are_refused_on_a_real_port(monkeypatch, no_network):
+def test_the_suites_own_url_and_create_are_refused_on_a_real_port(monkeypatch, nowhere):
     """Were the constants ever edited to a real stack's port, the run stops before it connects."""
     monkeypatch.setenv("ALPHADECK_TEST_DB", "alphadeck_test_x")
-    url = "postgresql://u:p@h:5544/alphadeck_test_x"
+    url = nowhere(5544)
     monkeypatch.setattr(testdb, "TEST_SERVER_URL", url)
     with pytest.raises(RuntimeError, match="belongs to a real stack"):
         testdb.test_db_url()
     with pytest.raises(RuntimeError, match="belongs to a real stack"):
         testdb.ensure_test_db(url)
-    assert no_network == []
 
 
 # ---- a run from outside tests/, which never loads tests/conftest.py ----
 
-# Dials nowhere: the stub stands where psycopg would reach the network, so a guard that failed shows as a dial.
+# The child replaces the default URL with ``_NOWHERE`` at prod's port and checks that it took before it connects, so a
+# child whose guard is missing (the plugin off, or a venv that predates it) still has no address to reach.
 _OUTSIDE = """
 import os
 import psycopg
 import pytest
+from db import session
 
-def dial(cls, conninfo, **kw):
-    raise AssertionError("DIALED " + conninfo)
-
-psycopg.Connection._connect_attempt = classmethod(dial)
-AT_IMPORT = os.environ.get("DATABASE_URL", "")
+AT_IMPORT = os.environ.pop("DATABASE_URL", "")
+NOWHERE = os.environ["NOWHERE"]
+session.DEFAULT_DATABASE_URL = NOWHERE
+if os.environ.get("WITHOUT_PRIVATE_NAMES"):
+    for name in [n for n in vars(psycopg.Connection) if n.startswith("_connect")]:
+        delattr(psycopg.Connection, name)
 
 def test_it_is_on_the_test_server():
     assert ":5599/alphadeck_test_" in AT_IMPORT
 
-def test_the_default_url_is_refused(monkeypatch):
-    from db.session import connect
-    monkeypatch.delenv("DATABASE_URL", raising=False)
+def test_the_default_url_is_refused():
+    assert session.database_url() == NOWHERE
     with pytest.raises(RuntimeError, match="port 5544 belongs to a real stack"):
-        connect()
+        session.connect()
 """
 
 
-@pytest.mark.parametrize("inside_backend", [True, False])
-@pytest.mark.parametrize("plugin", [True, False])
-def test_a_run_outside_the_tests_folder_cannot_reach_a_real_stack(tmp_path, inside_backend, plugin):
-    """Run for real in a child pytest, from ``backend/`` and from the file's own folder. With the plugin switched
-    off the same file does dial the default, so the pass is the plugin's doing."""
+def _run_outside(tmp_path, cwd, *args: str, **extra: str) -> str:
     (tmp_path / "test_outside.py").write_text(_OUTSIDE, encoding="utf-8")
-    env = {k: v for k, v in os.environ.items() if k not in ("DATABASE_URL", "PYTEST_ADDOPTS")}
-    off = [] if plugin else ["-p", "no:alphadeck_db_guard"]
+    dropped = ("DATABASE_URL", "PYTEST_ADDOPTS", "PGHOSTADDR")
+    env = {k: v for k, v in os.environ.items() if k not in dropped}
     r = subprocess.run(
-        [sys.executable, "-m", "pytest", "-p", "no:cacheprovider", *off, str(tmp_path)],
-        cwd=REPO / "backend" if inside_backend else tmp_path,
-        env=env,
+        [sys.executable, "-m", "pytest", "-p", "no:cacheprovider", *args, str(tmp_path)],
+        cwd=cwd,
+        env={**env, "NOWHERE": _NOWHERE.format(5544), **extra},
         capture_output=True,
         text=True,
         timeout=60,
     )
-    if plugin:
-        assert (
-            "2 passed" in r.stdout
-        ), f"is this venv current? run: bash scripts/ensure-venv.sh\n{r.stdout}"
-    else:
-        assert "2 failed" in r.stdout and "DIALED" in r.stdout, r.stdout
+    return r.stdout
+
+
+_PLUGIN_OFF = ("-p", "no:alphadeck_db_guard")
+
+
+@pytest.mark.parametrize("inside_backend", [True, False])
+def test_a_run_outside_the_tests_folder_cannot_reach_a_real_stack(tmp_path, inside_backend):
+    """Run for real in a child pytest, from ``backend/`` and from the file's own folder. With the plugin switched
+    off the same file does dial, at the address that leads nowhere, so the pass is the plugin's doing.
+    """
+    cwd = REPO / "backend" if inside_backend else tmp_path
+    out = _run_outside(tmp_path, cwd)
+    assert "2 passed" in out, f"is this venv current? run: bash scripts/ensure-venv.sh\n{out}"
+    out = _run_outside(tmp_path, cwd, *_PLUGIN_OFF)
+    assert "2 failed" in out and "/alphadeck-no-such-dir/.s.PGSQL.5544" in out, out
+
+
+def test_the_outside_run_is_safe_whatever_psycopg_calls_its_own_parts(tmp_path):
+    """psycopg's private connect methods change between versions, so neither the guard nor this file's safety may
+    rest on one. With them gone the guard still refuses, and without the guard no stack is reached.
+    """
+    gone = {"WITHOUT_PRIVATE_NAMES": "1"}
+    out = _run_outside(tmp_path, tmp_path, **gone)
+    assert "2 passed" in out, out
+    out = _run_outside(tmp_path, tmp_path, *_PLUGIN_OFF, **gone)
+    assert "2 failed" in out and "localhost" not in out and "127.0.0.1" not in out, out
 
 
 # ---- the server is down: an error that names the fix, never a skip ----

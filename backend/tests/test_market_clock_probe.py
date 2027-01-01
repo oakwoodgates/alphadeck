@@ -200,7 +200,7 @@ def cp():
 XMAS, XMAS_CONTROL = "2026-12-25T12:00:00-05:00", "2026-12-18T12:00:00-05:00"
 _FAIL = '<failure message="AssertionError: assert 1 == 2&#10;more">trace</failure>'
 _ERROR = "<error message=\"failed on setup with 'ValueError: boom'\">trace</error>"
-_SKIP = '<skipped type="pytest.skip" message="Postgres not reachable">skip</skipped>'
+_SKIP = '<skipped type="pytest.skip" message="pg_dump binary not installed">skip</skipped>'
 
 
 def _junit(path: Path, cases: dict[str, str]) -> None:

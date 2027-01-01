@@ -1,11 +1,17 @@
 """The tests' own Postgres server and the per-worktree database on it, so a test run never reaches a real one.
 
 The server is a constant of this module: one container apart from every stack (``scripts/test-db.sh``), signed in to
-with a login no real stack has. ``DATABASE_URL`` in the environment never picks it. Every worktree shares that
-server, so ``resolve_test_db_name`` derives a per-worktree name and hard-guards it: it must start with
-``alphadeck_test`` or it raises before any URL is built. ``test_db_url`` refuses a URL whose query names ``dbname``
-or ``service`` (libpq lets the query win over the path), ``refuse_real_server`` refuses a real stack's port before
-any connection, and ``assert_test_database`` asks the server which database a connection landed on.
+with a login no real stack has. ``DATABASE_URL`` in the environment never picks it. Every worktree shares it, each
+with databases of its own.
+
+The guards, in the order a run meets them:
+
+- ``resolve_test_db_name``: the name must start with ``alphadeck_test`` and is never the maintenance database.
+- ``test_db_url``: the URL's query may not name ``dbname`` or ``service`` (libpq lets the query win over the path).
+- ``refuse_real_server``: no connect to a port a real stack publishes on the host. Host ports only: a stack's 5432
+  inside its own container or network is not refused.
+- ``assert_test_database``: the server itself says which database a connection landed on.
+
 Importing this module opens no connection."""
 
 from __future__ import annotations
@@ -141,7 +147,8 @@ def _ports(conninfo: str, kwargs: dict) -> list[int] | None:
 
 def refuse_real_server(conninfo: str = "", **kwargs) -> None:
     """Raise when a connect with these arguments could reach a real stack's Postgres, by its port, whatever the
-    host, login or database. Takes what ``psycopg.connect`` takes and opens nothing. A port it cannot tell is
+    host, login or database. The ports are those published on the host (``REAL_SERVER_PORTS``); 5432, the port inside
+    a container, passes. Takes what ``psycopg.connect`` takes and opens nothing. A port it cannot tell is
     refused too."""
     ports = _ports(conninfo, kwargs)
     if ports is None:

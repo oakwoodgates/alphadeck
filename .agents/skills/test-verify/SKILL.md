@@ -7,9 +7,9 @@ description: >-
 
 # Test verify
 
-A "tests pass" claim is honest only when the database-backed tests ran. They error while the
-tests' Postgres is down, and a large skipped count is not a pass. This skill is the one home for the test procedure; the `builder` agent adds only
-its own wait rules.
+A "tests pass" claim is honest only when the database-backed tests ran. They error while the tests' Postgres is
+down, and a large skipped count is not a pass. This skill is the one home for the test procedure; the `builder`
+agent adds only its own wait rules.
 
 ## Guardrails
 
@@ -20,7 +20,8 @@ its own wait rules.
   `pytest_configure` hook in `tests/conftest.py` swaps in `alphadeck_test_<hash>` per worktree on the
   tests' own server, and `db/testdb.py` raises on any name that does not start with `alphadeck_test` and on any
   connection to a real stack's port (5544 to 5553). A test file outside `backend/tests` gets the same from a pytest
-  plugin installed in the venv (`db/pytest_guard.py`), so re-run `ensure-venv.sh` after a merge. Work with it, never around it.
+  plugin installed in the venv (`db/pytest_guard.py`), so re-run `ensure-venv.sh` after a merge. Work with it,
+  never around it.
 - `ALPHADECK_TEST_DB` pins one name for a serial run only, never with `-n`: a pin skips the per-worker suffix, so
   every worker shares one database and wipes the others' rows. CI leaves it unset.
 - Each checkout has its own venv. Never borrow a sibling's or the main checkout's: its editable install points at
