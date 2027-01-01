@@ -17,7 +17,7 @@ tells the two readings apart — it passes only under (B).
 from __future__ import annotations
 
 import uuid
-from datetime import date, datetime, timezone
+from datetime import date, datetime, time, timedelta, timezone
 
 import pytest
 from psycopg.types.json import Json
@@ -26,6 +26,7 @@ from db.session import DEFAULT_TENANT_ID
 from domain.market_time import known_at_for_asof
 from domain.scopes import WORKSPACE_ANY
 from pipeline.seed import UNH_SECURITY_ID, UNH_THESIS_ID, seed_unh
+from replay import harness
 from replay.export import export_snapshot
 from replay.harness import ReplayResult, RosterSource, replay_all, replay_thesis_with_roster
 from replay.pit import connect_mirror
@@ -182,9 +183,9 @@ def test_the_pre_snapshot_fallback_is_TAKEN_and_LABELED(db, tmp_path):
 @pytest.mark.timeout(300)
 def test_a_snapshot_taken_AFTER_the_roster_known_at_is_NEVER_read(db, tmp_path):
     """No lookahead on the roster axis (#1) — the mirror of ``test_pit_lookahead``'s transaction-time test,
-    applied to membership. The later snapshot sits after the RUN's pin as well as after every session, so
-    neither clock can reach it; the sweep must use the earlier roster throughout rather than the newest
-    one that happens to exist."""
+    applied to membership. The later snapshot sits after every session's night but before the run's pin, so
+    only the per-session cap hides it: the sweep must use the earlier roster throughout rather than the
+    newest one the pin would allow. The pin's own half of the cap is the next test's."""
     seed_unh(db)
     db.commit()
     thesis = thesis_repo.get(db, UNH_THESIS_ID, workspace=WORKSPACE_ANY)
@@ -196,7 +197,9 @@ def test_a_snapshot_taken_AFTER_the_roster_known_at_is_NEVER_read(db, tmp_path):
     _snapshot(
         db,
         UNH_THESIS_ID,
-        taken_at=_PIN.replace(year=2028),  # strictly after the pin AND after every session
+        # after every session's night, and newer than the snapshot the seed stamps at the real clock: an
+        # older row would lose the newest-first pick, and reading at the bare pin would go unnoticed
+        taken_at=_PIN - timedelta(days=1),
         members=future_only,
     )
 
@@ -213,6 +216,52 @@ def test_a_snapshot_taken_AFTER_the_roster_known_at_is_NEVER_read(db, tmp_path):
     # timeline. It is present throughout, so only the earlier snapshot was ever used.
     assert UNH_SECURITY_ID in _securities_seen(snaps)
     assert source.fallback_days == 0  # the EARLIER snapshot qualified at every session
+
+
+@pytest.mark.slow
+@pytest.mark.timeout(300)
+def test_a_snapshot_taken_after_the_RUNS_PIN_is_never_read_at_a_later_session(
+    db, tmp_path, monkeypatch
+):
+    """The pin's half of ``min(pin, end of T's night)``: with the pin inside the window, a roster recorded
+    just after it stays unread at the sessions whose own night would allow it. Read from the basket handed
+    to each session's view, because the seeded facts are stamped today and a past pin hides them all.
+    """
+    seed_unh(db)
+    db.commit()
+    thesis = thesis_repo.get(db, UNH_THESIS_ID, workspace=WORKSPACE_ANY)
+    pin = datetime.combine(_START + (_END - _START) / 2, time(12), tzinfo=timezone.utc)
+    taken_late = pin + timedelta(hours=1)
+    late_member = uuid.uuid4()
+    _snapshot(
+        db,
+        UNH_THESIS_ID,
+        taken_at=datetime.combine(_START, time(), tzinfo=timezone.utc) - timedelta(days=1),
+        members=[_member(i, m.ticker, m.security_id) for i, m in enumerate(thesis.basket)],
+    )
+    _snapshot(
+        db, UNH_THESIS_ID, taken_at=taken_late, members=[_member(0, "PLACEHOLDER", late_member)]
+    )
+
+    baskets: dict[date, list[uuid.UUID]] = {}
+    real = harness.ReplayPointInTimeData
+
+    def spy(con, *, asof, basket, **kw):
+        baskets[asof] = list(basket)
+        return real(con, asof=asof, basket=basket, **kw)
+
+    monkeypatch.setattr(harness, "ReplayPointInTimeData", spy)
+    export_snapshot(db, tmp_path, workspace=DEFAULT_TENANT_ID)
+    con = connect_mirror(tmp_path)
+    try:
+        replay_thesis_with_roster(con, thesis, start=_START, end=_END, known_at=pin, conn=db)
+    finally:
+        con.close()
+
+    after_pin = [t for t in baskets if t > pin.date()]
+    assert after_pin, "the sweep must replay sessions after the pin"
+    assert all(taken_late <= known_at_for_asof(t, _PIN) for t in after_pin)  # only the pin hides it
+    assert [t for t, basket in baskets.items() if late_member in basket] == []
 
 
 @pytest.mark.slow
