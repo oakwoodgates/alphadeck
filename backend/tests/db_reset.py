@@ -127,7 +127,11 @@ def _reset(conn: psycopg.Connection, roots: Sequence[str]) -> tuple[str, str]:
     conn.execute(sql.SQL("VACUUM (INDEX_CLEANUP ON, TRUNCATE ON) {}").format(_names(full)))
     left = [t for t in _state(conn, roots) if t[2]]
     if left:
-        seen = f"{', '.join(t[1] for t in left)}; sessions with a snapshot: {_some(left[0][5])}"
+        # a holder can end while the vacuum runs, so the ones seen before the delete are named too
+        seen = (
+            f"{', '.join(t[1] for t in left)}; sessions with a snapshot before the delete: {_some(tables[0][5])}; "
+            f"after the vacuum: {_some(left[0][5])}"
+        )
         if any(t[3] for t in left):
             seen += f"; locks: {_lockers(left)}"
         return _truncate(conn, roots, NOT_EMPTY), seen
