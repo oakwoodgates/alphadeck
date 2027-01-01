@@ -13,6 +13,9 @@ import { buildOverlayEvents } from "../overlay";
 // so this component takes `bars` + `events` as props — no hook to stub. Positioning + pan/zoom are
 // live-verified by eye; here we assert the lib contract + DOM.
 
+// The line-series options the chart is handed, as far as these tests read them.
+type LineOptions = { autoscaleInfoProvider: () => { priceRange: { minValue: number; maxValue: number } } };
+
 const lw = vi.hoisted(() => {
   const series = { setData: vi.fn(), setMarkers: vi.fn(), priceToCoordinate: vi.fn(() => 80) };
   const histSeries = { setData: vi.fn(), applyOptions: vi.fn() }; // A2: the volume histogram
@@ -25,7 +28,7 @@ const lw = vi.hoisted(() => {
     unsubscribeVisibleTimeRangeChange: vi.fn(),
   };
   const chart = {
-    addLineSeries: vi.fn(() => series),
+    addLineSeries: vi.fn((_options: LineOptions) => series),
     addHistogramSeries: vi.fn(() => histSeries),
     priceScale: vi.fn(() => priceScale),
     timeScale: vi.fn(() => timeScale),
@@ -61,7 +64,7 @@ function ep(over: Partial<ScoreboardEpisodeOut> = {}): ScoreboardEpisodeOut {
 }
 
 function bar(d: string, close: number, sma50: number | null = null, sma200: number | null = null) {
-  return { d, open: null, high: null, low: null, close, volume: null, sma50, sma200 };
+  return { d, open: null, high: null, low: null, close, volume: null as number | null, sma50, sma200 };
 }
 
 function buy(d: string, over: Partial<InsiderBuyOut> = {}): InsiderBuyOut {

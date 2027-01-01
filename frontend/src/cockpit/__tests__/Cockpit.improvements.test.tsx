@@ -163,7 +163,7 @@ describe("Cockpit — operator trade-readiness improvements", () => {
     expect(pos).toHaveTextContent("EOD $115.00");
     expect(pos).toHaveTextContent("+15.0%");
 
-    await user.click(screen.getByRole("button", { name: "J", exact: true }));
+    await user.click(screen.getByRole("button", { name: "J" }));
     expect(container.querySelector(".drawer-panel .np-tk")?.textContent).toBe("J");
   });
 

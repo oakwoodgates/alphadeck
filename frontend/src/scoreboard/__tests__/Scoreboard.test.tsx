@@ -272,8 +272,6 @@ function renderBoard(over: Partial<typeof fx> = {}) {
   const utils = render(
     <Scoreboard
       asof="2026-07-11"
-      onAsofChange={() => {}}
-      onBack={() => {}}
       onSelect={onSelect}
     />,
   );

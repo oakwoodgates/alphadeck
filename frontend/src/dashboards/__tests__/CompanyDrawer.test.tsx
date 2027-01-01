@@ -519,7 +519,7 @@ describe("buildMemberOverlayEvents and visibleRangeForSpan", () => {
         { label: "Too old", kind: "insider", grade: "core", ticker: "X", event_date: "2026-01-01", sources: [] },
       ],
       risks: [
-        { label: "Breakdown", kind: "technical_breakdown", grade: null, ticker: "X", event_date: "2026-11-19", sources: [] },
+        { label: "Breakdown", kind: "breakdown", grade: null, ticker: "X", event_date: "2026-11-19", sources: [] },
       ],
       decisions: [
         { id: "d1", action: "take", decision_date: "2026-11-17", security_id: "s1", shares: 10, price: 10, reason: "go", voids: null, call_state: null, call_verdict: null, recorded_at: "2026-11-17T12:00:00Z", voided: false },

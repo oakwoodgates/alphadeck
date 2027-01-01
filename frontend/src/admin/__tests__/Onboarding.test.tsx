@@ -23,6 +23,7 @@ const name = (over: Partial<OnboardingNameOut>): OnboardingNameOut => ({
   last_error: null,
   source: "promote",
   in_live_basket: true,
+  parked: false,
   enqueued_at: "2026-10-21T14:00:00Z",
   last_attempt_at: null,
   finished_at: null,
@@ -43,7 +44,12 @@ const LOADING = name({
   status: "in_progress",
   legs_done: ["form4", "form8k"],
 });
-const PARKED = name({ security_id: "00000000-0000-0000-0000-0000000000c3", ticker: "PARK", in_live_basket: false });
+const PARKED = name({
+  security_id: "00000000-0000-0000-0000-0000000000c3",
+  ticker: "PARK",
+  in_live_basket: false,
+  parked: true,
+});
 const DONE = name({
   security_id: "00000000-0000-0000-0000-0000000000d4",
   ticker: "DONE",
@@ -69,6 +75,7 @@ const readout = (over: Partial<OnboardingReadoutOut>): OnboardingReadoutOut => (
   stalled: null,
   paused: null,
   history_legs: ["form4", "form8k", "schedule13"],
+  runs_unreadable: 0,
   ...over,
 });
 

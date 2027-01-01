@@ -76,9 +76,19 @@ const item = (over: Partial<PlatformCoverageItemOut>): PlatformCoverageItemOut =
   ...over,
 });
 
-const COUNTS = { no_value: 1, from_filing: 2, awaiting_steward: 0, verified: 1, pending: 1, open_flags: 2 };
+const COUNTS = {
+  no_value: 1,
+  from_filing: 2,
+  awaiting_steward: 0,
+  verified: 1,
+  pending: 1,
+  open_flags: 2,
+  open_findings: 0,
+};
 
-const readout = (over: Partial<PlatformCoverageOut> = {}): PlatformCoverageOut => ({
+const readout = (
+  over: Partial<PlatformCoverageOut> = {},
+): PlatformCoverageOut & { items: PlatformCoverageItemOut[] } => ({
   items: [
     item({}),
     item({

@@ -154,7 +154,7 @@ const EMPTY_PLAYBOOKS: ChainWavePlaybooksOut = {
 const PLAYBOOKS: ChainWavePlaybooksOut = {
   asof: "2026-10-28",
   playbooks: [
-    { playbook_id: "pb-1", name: "AI Power Stack", cards: 2 },
+    { playbook_id: "pb-1", name: "AI Power Stack", cards: 2, total_cards: 2 },
   ],
 };
 
@@ -191,6 +191,7 @@ const PLAYBOOK_WAVE: ChainWavePlaybookOut = {
       thesis_id: "t-grid",
       order: 1,
       role_note: "First wave",
+      roster_fallback: false,
       names: 3,
       priced: 3,
       thin: false,
@@ -204,6 +205,7 @@ const PLAYBOOK_WAVE: ChainWavePlaybookOut = {
       thesis_id: "t-nuke",
       order: 2,
       role_note: null,
+      roster_fallback: false,
       names: 2,
       priced: 2,
       thin: true,
@@ -217,6 +219,7 @@ const PLAYBOOK_WAVE: ChainWavePlaybookOut = {
       thesis_id: null,
       order: null,
       role_note: null,
+      roster_fallback: false,
       names: 5,
       priced: 5,
       thin: false,

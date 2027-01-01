@@ -234,7 +234,7 @@ function makeCandidate(over: Partial<CandidateOut>): CandidateOut {
   };
 }
 
-function makeStudio(): BuildStudioOut {
+function makeStudio(): BuildStudioOut & { candidates: CandidateOut[] } {
   const tier1 = makeCandidate({ id: "c-t1", ticker: "CCJ", state: "inbox", triage_tier: 1 });
   const tier2 = makeCandidate({
     id: "c-t2",
@@ -312,13 +312,13 @@ function makeStudio(): BuildStudioOut {
         { label: "Bench", descriptor: "Speculative bench" },
       ],
       basket: [],
+      evidence: [],
       catalysts: [],
       kill_criteria: [],
       exclusions: [],
       term_set: [],
-      archived: false,
       meta_index: false,
-      created_at: "2026-01-01T00:00:00Z",
+      catalyst_counting: [],
     },
     terms: [
       {
@@ -855,6 +855,7 @@ describe("BlueprintWizard — single-card vs Playbook commit", () => {
     narrative: "AI data centers drive nuclear build-out.",
     web_research_status: "ran",
     llm_available: true,
+    truncated: false,
     workspace_overlaps: [
       {
         thesis_id: "existing-1",
@@ -1331,7 +1332,7 @@ describe("PuritySprintModal — reactive queue advancement", () => {
   });
 
   it("renders quiet Last discovery strip when clean and loud warning strip on capped/empty/failed gaps", () => {
-    const base = makeStudio([makeCandidate({ id: "c1", state: "inbox", sub_tier: "1a" })]);
+    const base = makeStudio();
     h.studioData = {
       ...base,
       latest_job: {
@@ -1405,7 +1406,7 @@ describe("PuritySprintModal — reactive queue advancement", () => {
   });
 
   it("a tail-sweep line the parser could not read is a gap: the strip goes loud and counts it (#9)", () => {
-    const base = makeStudio([makeCandidate({ id: "c1", state: "inbox", sub_tier: "1a" })]);
+    const base = makeStudio();
     h.studioData = {
       ...base,
       latest_job: {
@@ -1495,7 +1496,7 @@ describe("PuritySprintModal — reactive queue advancement", () => {
     ],
     ["a run that was not saved", { run_not_saved: true }, /This run was not saved, so it will not be under past runs/i],
   ])("%s is a gap: the strip goes loud (#9)", (label, patch, text) => {
-    const base = makeStudio([makeCandidate({ id: "c1", state: "inbox", sub_tier: "1a" })]);
+    const base = makeStudio();
     h.studioData = {
       ...base,
       latest_job: {
@@ -1532,7 +1533,7 @@ describe("PuritySprintModal — reactive queue advancement", () => {
   });
 
   it("names with no master row and sweep lines with no bullet are counted on the quiet line, never loud (#9, WB#3)", () => {
-    const base = makeStudio([makeCandidate({ id: "c1", state: "inbox", sub_tier: "1a" })]);
+    const base = makeStudio();
     h.studioData = {
       ...base,
       latest_job: {

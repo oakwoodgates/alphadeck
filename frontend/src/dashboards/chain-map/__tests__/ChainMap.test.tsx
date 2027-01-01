@@ -24,10 +24,10 @@ function setup(data: ChainMapOut | undefined = payload(), extra: Record<string, 
 }
 
 const nodeEl = (key: string) =>
-  screen.getAllByTestId("cm-node").find((n) => n.getAttribute("data-key") === key) as unknown as SVGGElement;
+  screen.getAllByTestId("cm-node").find((n) => n.getAttribute("data-key") === key) as HTMLElement;
 const nodeKeys = () => screen.getAllByTestId("cm-node").map((n) => n.getAttribute("data-key"));
 const colEl = (key: string) =>
-  screen.getAllByTestId("cm-col").find((c) => c.getAttribute("data-key") === key) as unknown as SVGGElement;
+  screen.getAllByTestId("cm-col").find((c) => c.getAttribute("data-key") === key) as HTMLElement;
 
 beforeEach(() => {
   h.useChainMap.mockReset();

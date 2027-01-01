@@ -158,7 +158,13 @@ describe("Cockpit — arrow-key stepping through the basket", () => {
   it("ignores a modified arrow (shift / ctrl / alt / meta) and leaves the default to the browser", () => {
     render(<Harness thesisId="t-nav" />);
     rowOf("A").focus();
-    for (const mods of [{ shiftKey: true }, { ctrlKey: true }, { altKey: true }, { metaKey: true }]) {
+    const modifiers: Record<string, boolean>[] = [
+      { shiftKey: true },
+      { ctrlKey: true },
+      { altKey: true },
+      { metaKey: true },
+    ];
+    for (const mods of modifiers) {
       expect(key(rowOf("A"), "ArrowDown", mods)).toBe(true); // not handled -> not default-prevented
       expect(document.activeElement).toBe(rowOf("A"));
     }

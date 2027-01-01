@@ -23,6 +23,7 @@ const g = (key: string, over: Partial<RotationGroupOut> = {}): RotationGroupOut 
   death: 0,
   rs_leaders: 0,
   rs_n: 0,
+  flagged: 0,
   members: [],
   ...over,
 });
@@ -69,6 +70,7 @@ describe("sortNames", () => {
     cross: null,
     cross_date: null,
     rs_leading: null,
+    flag: null,
   });
 
   it("follows the active return window, else the 7d; — last", () => {
