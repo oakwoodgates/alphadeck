@@ -24,7 +24,8 @@ You run on the standard tier.
     an ancestor of `origin/main`, and no stack running from it. A worktree the brief did not name may belong to a
     session that is still open, and Git cannot show that: leave it and list it as "passes the tests, not named".
   - **A test database:** a name that fits the exact pattern in `prune-stale`, not a live worktree's, and no
-    connection in `pg_stat_activity`.
+    connection in `pg_stat_activity`, on the tests' own server (`alphadeck-test-postgres`). One on a stack's server
+    goes to unsure: the operator clears those.
 - Everything else is "unsure" and goes back untouched: an unmerged branch, however stale or superseded it looks; a
   worktree with uncommitted or untracked files; a `fork-<name>` or sig worktree; any worktree outside
   `.claude/worktrees/`; a database whose name does not fit.

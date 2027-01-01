@@ -35,9 +35,10 @@ Survey, read-only:
 1. `git fetch origin --prune`, then `git worktree list` and `git branch -vv`.
 2. Per branch: `git merge-base --is-ancestor <branch> origin/main && echo MERGED`. An unmerged one may be
    superseded (a re-cut branch) or stale: read its commits before deleting.
-3. Per running Postgres container (prod, dev, sig and every fork hold their own):
+3. Per running Postgres container. The tests' own server (`alphadeck-test-postgres`, `scripts/test-db.sh`) holds
+   the live ones; prod's can still hold old ones, and so can dev, sig and a fork:
    ```
-   for c in $(docker ps --filter name=postgres --format '{{.Names}}'); do echo "$c"; docker exec "$c" psql -U alphadeck -d postgres -tAc "SELECT datname FROM pg_database WHERE datname LIKE 'alphadeck_test%'"; done
+   for c in $(docker ps --filter name=postgres --format '{{.Names}}'); do u=alphadeck; [ "$c" = alphadeck-test-postgres ] && u=alphadeck_test; echo "$c"; docker exec "$c" psql -U "$u" -d postgres -tAc "SELECT datname FROM pg_database WHERE datname LIKE 'alphadeck_test%'"; done
    ```
 
 Remove:
@@ -47,11 +48,14 @@ Remove:
    `printf %s "$(git -C <worktree> rev-parse --show-toplevel)" | sha1sum | cut -c1-8`. `db/testdb.py` hashes the
    `backend/` path instead when git cannot run; `resolve_test_db_name()` in that worktree's venv prints the exact
    name and opens no connection. Drop the other names that fit the pattern:
-   `docker exec <container> psql -U alphadeck -d postgres -c 'DROP DATABASE "<name>"'`. A feature-named leftover
-   from an old pin (`alphadeck_test_<word>`) is the operator's call. For the server on 5544 the operator can run
-   `python -m db.drop_test_dbs --dry-run`, then without the flag: it drops every idle database that fits the
-   pattern, live worktrees' included (recreated on their next run), skips any in use and lists any other
-   `alphadeck_test...` name as left alone.
+   `docker exec alphadeck-test-postgres psql -U alphadeck_test -d postgres -c 'DROP DATABASE "<name>"'` (a stack's
+   container takes `-U alphadeck`). `alphadeck_test_maint` is the tests' server's maintenance database: never drop
+   it. A feature-named leftover from an old pin (`alphadeck_test_<word>`) is the operator's call. The operator can
+   run `python -m db.drop_test_dbs --dry-run`, then without the flag, for the tests' server; `--prod-server` does the
+   same on prod's and exists only to clear the databases made there before the tests had their own server. A
+   worktree on an older commit still makes them there, so wait until every live branch has main. Either way it
+   drops every idle database that fits the pattern, live worktrees' included (recreated on their next run), skips
+   any in use and lists any other `alphadeck_test...` name as left alone.
 5. Worktrees: `git worktree remove <path>` (needs a clean tree), then `git worktree prune -v`. A permission prompt
    on it goes to the operator. On Windows a "filename too long" error can stop the file deletion while git still
    deregisters the worktree; the leftover files are harmless and can be deleted by hand.

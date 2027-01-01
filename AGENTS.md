@@ -9,8 +9,8 @@ Prod runs as the local Compose stack on the operator's machine. V2 is live on `m
 Stop and ask if one of these blocks you.
 
 - **No database connection outside pytest.** `backend/db/session.py` defaults `DATABASE_URL` to the PROD database (`localhost:5544/alphadeck`; dev is 5545). A CLI, script or REPL run with it unset reads and writes prod. The exception: a read-only query through `bash scripts/prod-sql.sh "SELECT …"` (`--stack=dev` for dev): it signs in as `alphadeck_ro`, a login the database stops from writing. Never reach a real database any other way (no `psql` as the app's user, no `DATABASE_URL`), and never paste a result that holds a user's workspace into a PR, a commit or a tracked doc (`docs/OPERATIONS.md`, "The read-only login").
-- **Tests run on their own database.** pytest picks a per-worktree `alphadeck_test_<hash>` (hook in `backend/tests/conftest.py`, derivation and guard in `backend/db/testdb.py`) and refuses any other name. Never point `DATABASE_URL` at a real database to make tests run. Pin `ALPHADECK_TEST_DB` only for a serial run, never with `-n`.
-- **Skipped is not passed.** Database tests skip when Postgres is unreachable. A "tests pass" claim quotes the summary line and shows them executed (`test-verify` skill).
+- **Tests run on their own Postgres server.** It is one container on port 5599, apart from every stack, and every worktree shares it; `bash scripts/test-db.sh up` starts it, from any checkout. pytest picks a per-worktree `alphadeck_test_<hash>` there (hook in `backend/tests/conftest.py`, server, derivation and guards in `backend/db/testdb.py`), refuses any other name and refuses a connection to a real stack's port. Never point `DATABASE_URL` at a real database to make tests run. Pin `ALPHADECK_TEST_DB` only for a serial run, never with `-n`.
+- **Skipped is not passed.** A database test errors when the tests' Postgres is down; other tests can still skip. A "tests pass" claim quotes the summary line and shows them executed (`test-verify` skill).
 - **One venv per checkout.** Run `bash scripts/ensure-venv.sh` (or `make venv`) in every worktree. Never borrow a sibling's or the main checkout's venv.
 - **Prod and dev stacks run only from the main checkout.** A worktree never runs one (a fork or sig stack runs from its own worktree, through `scripts/fork.sh`). Never a bare `docker compose up`; never `docker compose down -v` or `DROP DATABASE` against prod; `infra/docker-compose.yml` shares prod's database volume. A deploy changes data, because the boot runs the migrations. Procedures: `docs/OPERATIONS.md` and the `dev-stack`, `fork` and `stack-recovery` skills.
 - **Only prod runs the nightly.** Every other stack has the cron off, and all stacks share one outbound address and SEC's per-host limit.
@@ -126,7 +126,7 @@ Frame new work by stage (README, Core concepts: SEED, DISCOVER, SURFACE, TRIAGE,
 | Stacks, deploys, forks, recovery, the Admin page | `docs/OPERATIONS.md`, `docs/ADMIN.md`; skills `deploy`, `dev-stack`, `fork`, `stack-recovery`, `backup-restore`, `cron-health` |
 | A term, open work, how to write docs | `docs/GLOSSARY.md`, `docs/ROADMAP.md`, `docs/DOCS_STANDARD.md` |
 
-Ports (app / API / Postgres): prod 8080 / 8000 / 5544 with the cron on; dev 8081 / 8001 / 5545; fork slot N 808N / 800N / 554(4+N); sig 8082 / 8002 / 5546; cron off outside prod. The Vite dev server (:5173) proxies `/api` to 127.0.0.1:8000.
+Ports (app / API / Postgres): prod 8080 / 8000 / 5544 with the cron on; dev 8081 / 8001 / 5545; fork slot N 808N / 800N / 554(4+N); sig 8082 / 8002 / 5546; cron off outside prod. The tests' own Postgres: 5599. The Vite dev server (:5173) proxies `/api` to 127.0.0.1:8000.
 
 ## Harness notes
 

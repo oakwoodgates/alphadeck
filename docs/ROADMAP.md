@@ -68,6 +68,8 @@ Operations ([OPERATIONS](OPERATIONS.md), [SECURITY](SECURITY.md)):
   `deploy.sh` restarts the frontend.
 - The operator removes the `v1-pre-v2` image tags and the V1 dumps. This is safe because V2 is approved and will not
   be rolled back.
+- The operator clears the old test databases from prod's server with `python -m db.drop_test_dbs --prod-server`, once
+  every live branch has main (an older commit still makes them there). Then retire that flag.
 - Retire or keep the sig stack, which duplicates what a fork does and has no branch of its own.
 
 Scoring and calls:
