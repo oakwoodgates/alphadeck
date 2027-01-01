@@ -7,6 +7,7 @@ The children that run in this checkout are refused, or only collect.
 
 from __future__ import annotations
 
+import json
 import os
 import re
 import shutil
@@ -23,7 +24,9 @@ from tests.source_tree import BACKEND
 
 REFUSED = 4  # pytest's exit code for a usage error
 IN_FLIGHT = "another pytest run is in flight in this checkout"
-_COPIED = ("__init__.py", "pytest_guard.py", "run_lock.py", "testdb.py", "pytest_run.lock")
+LEFT_ALIVE = "a worker of a killed run is still alive in this checkout"
+_LOCKS = ("pytest_run.lock", "pytest_workers.lock")
+_COPIED = ("__init__.py", "pytest_guard.py", "run_lock.py", "testdb.py", *_LOCKS)
 _WAIT_S = 50  # the bound on a child that never answers; every wait ends on a signal before it
 
 _CHILD_TESTS = {
@@ -41,13 +44,39 @@ def test_held(n):
         assert time.monotonic() < deadline
         time.sleep(0.05)
 """,
+    # a worker in a test that nothing interrupts: xdist's own ways to end a worker whose starter died wait too
+    "test_stuck.py": """
+import os, pathlib, time
+import pytest
+
+def wait():
+    deadline = time.monotonic() + 100
+    while not pathlib.Path("go").exists() and time.monotonic() < deadline:
+        try:
+            time.sleep(0.05)
+        except KeyboardInterrupt:
+            pass
+
+real_exit = os._exit
+
+def late_exit(code):
+    wait()
+    real_exit(code)
+
+@pytest.mark.parametrize("n", range(2))
+def test_stuck(n):
+    os._exit = late_exit
+    pathlib.Path(f"ready-{os.getpid()}").touch()
+    wait()
+""",
     "test_dies.py": "import os\n\ndef test_dies():\n    os._exit(9)\n",
     # starts a run of its own, as tests/db/test_testdb.py does
     "test_nested.py": """
-import subprocess, sys
+import os, subprocess, sys
 
 def test_nested():
-    r = subprocess.run([sys.executable, "-m", "pytest", "t/test_quick.py"], capture_output=True, text=True)
+    target = os.environ.get("NESTED", "t/test_quick.py")
+    r = subprocess.run([sys.executable, "-m", "pytest", target], capture_output=True, text=True)
     assert r.returncode == 0 and "1 passed" in r.stdout, r.stdout + r.stderr
 """,
     "test_token.py": f"""
@@ -94,14 +123,16 @@ class Checkout:
         )
         return r.returncode, r.stdout + r.stderr
 
-    def start(self, *args: str, held: int = 1) -> tuple[subprocess.Popen, list[int]]:
-        """Start a run of ``test_held.py`` and wait until ``held`` of its tests are running. Returns it with the
-        pids those tests run in."""
+    def start(
+        self, *args: str, held: int = 1, file: str = "test_held.py", **extra: str
+    ) -> tuple[subprocess.Popen, list[int]]:
+        """Start a run of ``file`` and wait until ``held`` processes are in one of its tests. Returns it with their
+        pids."""
         proc = subprocess.Popen(
-            [sys.executable, "-m", "pytest", "t/test_held.py", *args],
+            [sys.executable, "-m", "pytest", f"t/{file}", *args],
             stdout=subprocess.PIPE,
             stderr=subprocess.STDOUT,
-            **self._kwargs({"HELD": str(held)}),
+            **self._kwargs({"HELD": str(held), **extra}),
         )
         self.started.append(proc)
         until(lambda: len(self.ready()) >= held or proc.poll() is not None)
@@ -119,6 +150,10 @@ class Checkout:
 
     def record(self) -> Path:
         return next(self.temp.glob("alphadeck-pytest-*.json"))
+
+    def starter(self) -> int:
+        """The pid of the process that holds the run lock."""
+        return json.loads(self.record().read_text(encoding="utf-8"))["pid"]
 
 
 def until(true) -> None:
@@ -240,22 +275,59 @@ def test_a_crashed_run_blocks_nothing(checkout):
     assert code == 0 and "1 passed" in said, said
 
 
-# ---- the lock file ----
+# ---- what a killed run leaves alive ----
 
 
-def test_a_run_without_its_lock_file_stops_and_says_how_to_restore_it(checkout):
-    lock = checkout.root / "db" / "pytest_run.lock"
+def _refused_until_killed(checkout, first, pids):
+    """The starter is killed and ``pids`` live on: the next run is refused and names them, and one after they
+    are gone passes."""
+    kill(checkout.starter())
+    first.wait(timeout=_WAIT_S)
+    for _ in range(2):  # a refused run changes nothing for the next
+        code, said = checkout.run("t/test_quick.py")
+        assert code == REFUSED and LEFT_ALIVE in said, said
+        named = re.search(r"pids .*: (.*)", said)[1]
+        assert set(map(str, pids)) <= set(named.split(", ")), said
+    for pid in pids:
+        kill(pid)
+    code, said = checkout.run("t/test_quick.py")
+    assert code == 0 and "1 passed" in said, said
+    assert not list(checkout.temp.glob("alphadeck-pytest-*"))  # nor a file of the killed run
+
+
+def test_live_workers_of_a_killed_run_block_the_next_until_they_are_gone(checkout):
+    first, pids = checkout.start("-n", "2", held=2, file="test_stuck.py")
+    _refused_until_killed(checkout, first, pids)
+
+
+def test_a_run_a_killed_runs_test_started_blocks_the_next_too(checkout):
+    first, pids = checkout.start(file="test_nested.py", NESTED="t/test_held.py")
+    _refused_until_killed(checkout, first, pids)
+
+
+def test_runs_started_back_to_back_are_never_refused(checkout):
+    for n in range(4):
+        code, said = checkout.run("t/test_quick.py", "t/test_token.py", "-n", "2")
+        assert code == 0 and "2 passed" in said, (n, said)
+
+
+# ---- the lock files ----
+
+
+@pytest.mark.parametrize("name", _LOCKS)
+def test_a_run_without_its_lock_file_stops_and_says_how_to_restore_it(checkout, name):
+    lock = checkout.root / "db" / name
     lock.unlink()
     code, said = checkout.run("t/test_quick.py")
     assert code == REFUSED and "passed" not in said, said
-    assert "git checkout HEAD -- backend/db/pytest_run.lock" in said
+    assert f"git checkout HEAD -- backend/db/{name}" in said
     lock.mkdir()  # there, and not a file that opens
     code, said = checkout.run("t/test_quick.py")
     assert code == REFUSED and "its lock file cannot be used" in said, said
 
 
-def test_the_lock_file_is_in_git():
+def test_the_lock_files_are_in_git():
     tracked = subprocess.run(
-        ["git", "ls-files", "--", "db/pytest_run.lock"], cwd=BACKEND, capture_output=True, text=True
+        ["git", "ls-files", "--", "db/*.lock"], cwd=BACKEND, capture_output=True, text=True
     )
-    assert tracked.stdout.strip() == "db/pytest_run.lock"
+    assert tracked.stdout.split() == [f"db/{name}" for name in _LOCKS]

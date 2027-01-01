@@ -45,7 +45,7 @@ their invariants, conventions and commands are binding.
 ## Steps
 
 1. Read `.agents/skills/test-verify/SKILL.md` before the first test run. Its rules bind you: skipped is not
-   passed, scoped versus full runs, never two runs at once, the orphan check and the timeouts.
+   passed, scoped versus full runs, one run at a time, what a refused run means, and the timeouts.
 2. Two rules are yours alone, because nothing can wake a dispatched agent:
    - Run pytest in the foreground with an explicit `timeout` of 600000 ms. Never background a test run and end
      your turn waiting for a notification: a stalled agent has cost whole sessions. A run that could outlast the

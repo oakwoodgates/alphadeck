@@ -59,9 +59,9 @@ agent adds only its own wait rules.
    foreground with an explicit 600000 ms timeout instead, because nothing can wake it.
 6. pytest-timeout is the only hang guard (`timeout` and `timeout_method = "thread"` in `backend/pyproject.toml`;
    the `slow` tests override it). A `+++ Timeout +++` stack dump is a hang: report it verbatim.
-7. A refused run: wait for the holder to end, or stop it if you started it, then run again. A killed or crashed run
-   holds nothing. Before a re-run after a killed run, check `tasklist | findstr python`: an orphaned `python.exe`
-   keeps writing to the database.
+7. A refused run: wait for the holder to end, or stop it if you started it, then run again. After a killed run,
+   the next one is refused only while a worker of the killed run is still alive and can write to the databases
+   (`a worker of a killed run is still alive`, with pids): wait for it to exit, or stop it.
 8. Read the summary line, not the exit code alone: passed, failed, skipped.
 9. Lint, from `backend/`: `ruff check .` then `black --check .`.
 
@@ -79,6 +79,7 @@ agent adds only its own wait rules.
   database` (`tests/server_wide_guard.py`): that statement needs the operator's go. Do not reword it to pass.
 - pytest ends `refusing to start the test run: another pytest run is in flight` and the holder is not yours: another
   session is testing in this worktree.
+- A worker of a killed run does not exit and is not yours to stop.
 - pytest ends `refusing to start the test run: its lock file cannot be used` and the restore it names does not help.
 - Stale test databases pile up: dropping them is the operator's (the `prune-stale` skill;
   `python -m db.drop_test_dbs --dry-run` lists them).

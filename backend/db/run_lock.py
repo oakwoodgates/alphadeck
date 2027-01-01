@@ -1,14 +1,17 @@
 """One pytest run at a time in a checkout: every run there uses the same test databases and empties their tables.
 
 The process that starts a run holds an operating system lock on ``pytest_run.lock`` until it ends, however it ends,
-so a dead run never blocks the next one. The file is tracked and only ever opened for reading: a shell that may not
+so a dead run never blocks the next one. The files are tracked and only ever opened for reading: a shell that may not
 write in the checkout still takes the lock. A run that cannot take it stops before it opens a connection, and so does
 one whose lock file is missing.
+
+A killed process can leave its xdist workers alive, and they still write to the databases. Each worker therefore holds
+a share of ``pytest_workers.lock`` for its own life, and a run does not start while any share is held.
 
 ``claim`` is called by the installed plugin (``db/pytest_guard.py``) and again by ``tests/conftest.py``, for a run
 that did not load the plugin.
 
-The record in the temporary folder says who holds the lock. It never decides whether the lock is held.
+The records in the temporary folder say who holds a lock. They never decide whether one is held.
 """
 
 from __future__ import annotations
@@ -21,6 +24,7 @@ import subprocess
 import sys
 import tempfile
 import time
+from collections.abc import Callable
 from datetime import datetime
 from functools import partial
 from pathlib import Path
@@ -28,38 +32,54 @@ from pathlib import Path
 import pytest
 
 RUN_LOCK = Path(__file__).resolve().with_name("pytest_run.lock")
+WORKERS_LOCK = RUN_LOCK.with_name("pytest_workers.lock")
 # Set by a run for the processes it starts. The record holds only its hash, so nobody can look a valid one up.
 TOKEN = "ALPHADECK_TEST_RUN_TOKEN"
 _RECORD_WAIT_S = 1.0  # a run writes its record just after it takes the lock
+# How long a share may stay held before a new run is refused: a worker can still be exiting as the next run starts.
+_SETTLE_S = 2.0
 _CLAIMED: pytest.StashKey[bool] = pytest.StashKey()
 
 if sys.platform == "win32":
     import msvcrt
 
-    # Windows refuses reads of a locked byte, so the lock sits far past the end of the file.
-    _LOCKED_BYTE = 1 << 30
+    # Windows refuses reads of a locked byte, so the lock sits far past the end of the file. ``msvcrt`` has no shared
+    # lock: a share is one byte of the range, and the whole lock is all of them.
+    _FIRST_BYTE = 1 << 30
+    _SHARES = 256
 
-    def _try_lock(fd: int) -> bool:
-        os.lseek(fd, _LOCKED_BYTE, os.SEEK_SET)
+    def _lock_bytes(fd: int, mode: int, first: int, count: int) -> bool:
+        os.lseek(fd, first, os.SEEK_SET)
         try:
-            msvcrt.locking(fd, msvcrt.LK_NBLCK, 1)
+            msvcrt.locking(fd, mode, count)
         except PermissionError:
-            return False  # quiet: another process holds it, which the caller reports
+            return False  # quiet: another process holds one of them, which the caller reports
         return True
 
+    def _try_lock(fd: int) -> bool:
+        return _lock_bytes(fd, msvcrt.LK_NBLCK, _FIRST_BYTE, _SHARES)
+
+    def _try_share(fd: int) -> bool:
+        return any(_lock_bytes(fd, msvcrt.LK_NBLCK, _FIRST_BYTE + n, 1) for n in range(_SHARES))
+
     def _unlock(fd: int) -> None:
-        os.lseek(fd, _LOCKED_BYTE, os.SEEK_SET)
-        msvcrt.locking(fd, msvcrt.LK_UNLCK, 1)
+        _lock_bytes(fd, msvcrt.LK_UNLCK, _FIRST_BYTE, _SHARES)
 
 else:
     import fcntl
 
-    def _try_lock(fd: int) -> bool:
+    def _flock(fd: int, mode: int) -> bool:
         try:
-            fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            fcntl.flock(fd, mode | fcntl.LOCK_NB)
         except BlockingIOError:
             return False  # quiet: another process holds it, which the caller reports
         return True
+
+    def _try_lock(fd: int) -> bool:
+        return _flock(fd, fcntl.LOCK_EX)
+
+    def _try_share(fd: int) -> bool:
+        return _flock(fd, fcntl.LOCK_SH)
 
     def _unlock(fd: int) -> None:
         fcntl.flock(fd, fcntl.LOCK_UN)
@@ -70,20 +90,24 @@ def claim(config: pytest.Config) -> None:
 
     Three kinds of process pass without taking it: a ``--collect-only`` run, which runs no test and empties no table;
     an xdist worker, known by what xdist puts on its config; and a run started by the run that holds the lock.
+    The last two can outlive a killed holder, so each takes a share of the workers' lock.
     """
     if config.option.collectonly or config.stash.get(_CLAIMED, False):
         return
-    if not hasattr(config, "workerinput"):
+    if hasattr(config, "workerinput"):
+        _take_share(config)
+    else:
         _take_run_lock(config)
     config.stash[_CLAIMED] = True
 
 
 def _take_run_lock(config: pytest.Config) -> None:
     fd = _open(RUN_LOCK)
-    if not _locked(fd, RUN_LOCK):
+    if not _locked(_try_lock, fd, RUN_LOCK):
         os.close(fd)
         holder = _read_record()
         if _started_this_process(holder):
+            _take_share(config)
             return
         raise pytest.UsageError(_held_message(holder))
     config.add_cleanup(partial(_release, fd))
@@ -97,6 +121,43 @@ def _take_run_lock(config: pytest.Config) -> None:
             "token_sha256": _sha256(token),
         }
     )
+    _refuse_live_workers()
+
+
+def _take_share(config: pytest.Config) -> None:
+    """Hold a share of the workers' lock until this process dies: nothing releases it sooner."""
+    fd = _open(WORKERS_LOCK)
+    if not _settled(_try_share, fd):  # a starting run holds the whole lock for an instant
+        raise pytest.UsageError("refusing to start: no share of the workers' lock could be taken")
+    note = _worker_note(os.getpid())
+    try:
+        note.touch()
+    except OSError:
+        pass  # quiet: the lock holds without it; a refusal then cannot name this pid
+    config.add_cleanup(partial(_remove, note))
+
+
+def _refuse_live_workers() -> None:
+    """Stop this run while a process of an earlier one holds a share."""
+    fd = _open(WORKERS_LOCK)
+    free = _settled(_try_lock, fd)
+    notes = list(_record_path().parent.glob(_worker_note("*").name))
+    if free:
+        _unlock(fd)
+    os.close(fd)
+    if not free:
+        raise pytest.UsageError(_workers_message(sorted(n.suffix[1:] for n in notes)))
+    for note in notes:
+        _remove(note)  # left by workers that were killed
+
+
+def _settled(take: Callable[[int], bool], fd: int) -> bool:
+    deadline = time.monotonic() + _SETTLE_S
+    while not _locked(take, fd, WORKERS_LOCK):
+        if time.monotonic() > deadline:
+            return False
+        time.sleep(0.05)
+    return True
 
 
 def _release(fd: int) -> None:
@@ -113,9 +174,9 @@ def _open(path: Path) -> int:
         raise pytest.UsageError(_unusable_message(path, exc)) from exc
 
 
-def _locked(fd: int, path: Path) -> bool:
+def _locked(take: Callable[[int], bool], fd: int, path: Path) -> bool:
     try:
-        return _try_lock(fd)
+        return take(fd)
     except OSError as exc:
         os.close(fd)
         raise pytest.UsageError(_unusable_message(path, exc)) from exc
@@ -143,6 +204,16 @@ def _held_message(holder: dict | None) -> str:
     )
 
 
+def _workers_message(pids: list[str]) -> str:
+    who = ", ".join(pids) or "not known: look for a leftover python process"
+    return (
+        "refusing to start the test run: a worker of a killed run is still alive in this checkout, or a run that "
+        "one of its tests started, and it can still write to the same test databases.\n"
+        f"  pids (some may have ended): {who}\n"
+        "Wait for them to exit, or stop them if they are yours."
+    )
+
+
 def _sha256(text: str) -> str:
     return hashlib.sha256(text.encode()).hexdigest()
 
@@ -155,6 +226,11 @@ def _started_this_process(holder: dict | None) -> bool:
 def _record_path() -> Path:
     checkout = _sha256(str(RUN_LOCK))[:12]
     return Path(tempfile.gettempdir()) / f"alphadeck-pytest-{checkout}.json"
+
+
+def _worker_note(pid: int | str) -> Path:
+    """An empty file that says ``pid`` took a share. A killed process leaves its own behind."""
+    return _record_path().with_suffix(f".worker.{pid}")
 
 
 def _read_record() -> dict | None:
