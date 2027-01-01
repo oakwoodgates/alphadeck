@@ -6,15 +6,19 @@ session). Env is set via ``monkeypatch`` (auto-restored); ``_worktree_root`` is 
 important case is ``test_hard_guard_rejects_non_test_names`` — the fail-closed guard that prevents the
 2026-07-21 truncation of the real database.
 
-The Postgres-gated smoke (``test_hook_lands_on_test_db`` / ``test_ensure_test_db_is_idempotent``) uses the
-``db`` fixture, so it SKIPs when Postgres is unreachable, exactly like the rest of the DB suite.
+The smoke at the end (``test_hook_lands_on_test_db`` / ``test_ensure_test_db_is_idempotent``) uses the ``db``
+fixture, so it needs the tests' Postgres, exactly like the rest of the DB suite.
 """
 
 from __future__ import annotations
 
+import asyncio
 import hashlib
+import os
 import re
+from types import SimpleNamespace
 
+import psycopg
 import pytest
 
 from db import testdb
@@ -78,6 +82,13 @@ def test_hard_guard_allows_test_names(monkeypatch, ok):
     assert testdb.resolve_test_db_name() == ok
 
 
+def test_a_pin_on_the_maintenance_database_is_refused(monkeypatch):
+    """It passes the prefix, and a suite on it would migrate the database every worktree creates its own from."""
+    monkeypatch.setenv("ALPHADECK_TEST_DB", testdb.TEST_MAINTENANCE_DB)
+    with pytest.raises(RuntimeError, match="maintenance database"):
+        testdb.resolve_test_db_name()
+
+
 # ---- _with_dbname: swap only the db-name ----
 
 
@@ -99,16 +110,21 @@ def test_with_dbname_on_default_url():
     assert "@localhost:5544/" in out
 
 
-# ---- test_db_url: host/creds from DATABASE_URL, name swapped + guarded ----
+# ---- test_db_url: the constant server, name derived + guarded ----
 
 
-def test_test_db_url_keeps_host_swaps_name(monkeypatch):
+@pytest.mark.parametrize("ambient", [None, DEFAULT_DATABASE_URL, "postgresql://u:p@h:5599/x"])
+def test_the_environment_never_picks_the_server(monkeypatch, ambient):
     monkeypatch.delenv("ALPHADECK_TEST_DB", raising=False)
     monkeypatch.delenv("PYTEST_XDIST_WORKER", raising=False)
-    monkeypatch.setenv("DATABASE_URL", "postgresql://u:p@h:5544/alphadeck")
+    monkeypatch.delenv("DATABASE_URL", raising=False)
+    if ambient:
+        monkeypatch.setenv("DATABASE_URL", ambient)
     monkeypatch.setattr(testdb, "_worktree_root", lambda: "/root")
     h = hashlib.sha1(b"/root").hexdigest()[:8]
-    assert testdb.test_db_url() == f"postgresql://u:p@h:5544/alphadeck_test_{h}"
+    assert testdb.test_db_url() == (
+        f"postgresql://alphadeck_test:alphadeck_test@localhost:5599/alphadeck_test_{h}"
+    )
 
 
 # ---- the query can name the database: refused (a pure parse, no connection) ----
@@ -134,22 +150,168 @@ def test_libpq_lets_a_query_dbname_replace_the_path():
 )
 def test_test_db_url_refuses_a_query_that_names_the_database_or_a_service(monkeypatch, query):
     monkeypatch.setenv("ALPHADECK_TEST_DB", "alphadeck_test_x")
-    monkeypatch.setenv("DATABASE_URL", f"postgresql://u:p@h:5544/alphadeck?{query}")
+    monkeypatch.setattr(testdb, "TEST_SERVER_URL", f"postgresql://u:p@h:5599/maint?{query}")
     with pytest.raises(RuntimeError, match="refusing to build the test database URL"):
         testdb.test_db_url()
 
 
 def test_test_db_url_keeps_a_harmless_query(monkeypatch):
     monkeypatch.setenv("ALPHADECK_TEST_DB", "alphadeck_test_x")
-    monkeypatch.setenv("DATABASE_URL", "postgresql://u:p@h:5544/alphadeck?sslmode=disable")
-    assert testdb.test_db_url() == "postgresql://u:p@h:5544/alphadeck_test_x?sslmode=disable"
+    monkeypatch.setattr(testdb, "TEST_SERVER_URL", "postgresql://u:p@h:5599/maint?sslmode=disable")
+    assert testdb.test_db_url() == "postgresql://u:p@h:5599/alphadeck_test_x?sslmode=disable"
 
 
 def test_test_db_url_refuses_a_url_libpq_cannot_parse(monkeypatch):
     monkeypatch.setenv("ALPHADECK_TEST_DB", "alphadeck_test_x")
-    monkeypatch.setenv("DATABASE_URL", "postgresql://u:p@h:5544/alphadeck?DBNAME=alphadeck")
+    monkeypatch.setattr(testdb, "TEST_SERVER_URL", "postgresql://u:p@h:5599/maint?DBNAME=alphadeck")
     with pytest.raises(RuntimeError, match="does not parse"):
         testdb.test_db_url()
+
+
+# ---- a real stack's port is refused before any connection ----
+
+_LAST = testdb.REAL_SERVER_PORTS[-1]
+
+
+@pytest.fixture
+def no_network(monkeypatch):
+    """Every attempt psycopg makes to reach a server lands here instead: both connection classes dial through
+    ``generators.connect``, by way of their own ``_connect_attempt``."""
+    dialed: list[str] = []
+
+    def dial(cls, conninfo, **kw):
+        dialed.append(conninfo)
+        raise psycopg.OperationalError("no network in this test")
+
+    async def dial_async(cls, conninfo, **kw):
+        dial(cls, conninfo, **kw)
+
+    monkeypatch.setattr(psycopg.Connection, "_connect_attempt", classmethod(dial))
+    monkeypatch.setattr(psycopg.AsyncConnection, "_connect_attempt", classmethod(dial_async))
+    return dialed
+
+
+_ENTRY_POINTS = {
+    "psycopg.connect": lambda *a, **k: psycopg.connect(*a, **k),
+    "Connection.connect": lambda *a, **k: psycopg.Connection.connect(*a, **k),
+    "AsyncConnection.connect": lambda *a, **k: _run(_opened(*a, **k)),
+}
+
+
+def _run(coro):
+    # psycopg refuses Windows' default event loop
+    with asyncio.Runner(loop_factory=asyncio.SelectorEventLoop) as runner:
+        return runner.run(coro)
+
+
+async def _opened(*a, **k):
+    return await psycopg.AsyncConnection.connect(*a, **k)
+
+
+@pytest.mark.parametrize("entry", _ENTRY_POINTS)
+def test_every_connect_refuses_a_real_stacks_port_before_it_dials(no_network, entry):
+    """The live hook put the guard on each entry point; the second half shows the recorder would have seen a
+    dial, so the empty list means something."""
+    connect = _ENTRY_POINTS[entry]
+    for args, kwargs in (
+        ((DEFAULT_DATABASE_URL,), {}),
+        (("postgresql://u@127.0.0.1/x",), {"port": _LAST}),
+    ):
+        with pytest.raises(RuntimeError, match="belongs to a real stack"):
+            connect(*args, **kwargs)
+    assert no_network == []
+    with pytest.raises(psycopg.OperationalError, match="no network"):
+        connect("postgresql://u@127.0.0.1:5599/x", autocommit=True)
+    assert len(no_network) == 1
+
+
+def test_code_that_falls_back_to_the_default_url_cannot_reach_prod(no_network, monkeypatch):
+    from db import session
+
+    monkeypatch.delenv("DATABASE_URL")
+    for connect in (session.connect, session.connect_request, session.connect_job):
+        with pytest.raises(RuntimeError, match="port 5544 belongs to a real stack"):
+            connect()
+    assert no_network == []
+
+
+@pytest.mark.parametrize("port", testdb.REAL_SERVER_PORTS)
+def test_each_real_port_is_refused(port):
+    with pytest.raises(RuntimeError, match=f"port {port} belongs to a real stack"):
+        testdb.refuse_real_server(f"postgresql://u:p@h:{port}/alphadeck_test_x")
+
+
+@pytest.mark.parametrize(
+    "conninfo",
+    [
+        "host=h port=5544",
+        "postgresql://h/alphadeck_test_x?port=5544",
+        "postgresql://h:5599/alphadeck_test_x?port=5544",  # libpq lets the query win
+        "postgresql://a:5599,b:5544/alphadeck_test_x",  # the second host is tried when the first is down
+    ],
+)
+def test_a_real_port_is_refused_however_it_is_written(conninfo):
+    with pytest.raises(RuntimeError, match="port 5544 belongs to a real stack"):
+        testdb.refuse_real_server(conninfo)
+
+
+def test_a_port_from_the_environment_counts_and_an_unknown_one_is_refused(monkeypatch):
+    monkeypatch.setenv("PGPORT", "5544")
+    with pytest.raises(RuntimeError, match="belongs to a real stack"):
+        testdb.refuse_real_server("host=h")
+    testdb.refuse_real_server("host=h port=5599")  # named: the environment is not asked
+    monkeypatch.delenv("PGPORT")
+    testdb.refuse_real_server("host=h")  # 5432, libpq's own default
+    with pytest.raises(RuntimeError, match="does not show its port"):
+        testdb.refuse_real_server("service=prod")
+    monkeypatch.setenv("PGSERVICE", "prod")
+    with pytest.raises(RuntimeError, match="does not show its port"):
+        testdb.refuse_real_server("host=h")
+
+
+def test_the_suites_own_url_and_create_are_refused_on_a_real_port(monkeypatch, no_network):
+    """Were the constants ever edited to a real stack's port, the run stops before it connects."""
+    monkeypatch.setenv("ALPHADECK_TEST_DB", "alphadeck_test_x")
+    url = "postgresql://u:p@h:5544/alphadeck_test_x"
+    monkeypatch.setattr(testdb, "TEST_SERVER_URL", url)
+    with pytest.raises(RuntimeError, match="belongs to a real stack"):
+        testdb.test_db_url()
+    with pytest.raises(RuntimeError, match="belongs to a real stack"):
+        testdb.ensure_test_db(url)
+    assert no_network == []
+
+
+# ---- the server is down: an error that names the fix, never a skip ----
+
+
+def _migrated_with(monkeypatch, create_error, connect_error):
+    """Run the session fixture's own body against a server that cannot be reached."""
+    from tests import conftest
+
+    def refused():
+        raise connect_error
+
+    monkeypatch.setattr(conftest, "connect", refused)
+    stash = {conftest.CREATE_DB_ERROR: create_error} if create_error else {}
+    return conftest._migrated.__wrapped__(SimpleNamespace(stash=stash))
+
+
+def test_an_unreachable_server_fails_the_database_tests_and_names_the_fix(monkeypatch):
+    down = psycopg.OperationalError("connection refused")
+    with pytest.raises(
+        pytest.fail.Exception
+    ) as exc:  # a skip is another exception, and would escape
+        _migrated_with(monkeypatch, None, down)
+    assert "bash scripts/test-db.sh up" in str(exc.value)
+    assert "localhost:5599" in str(exc.value) and "connection refused" in str(exc.value)
+
+
+def test_the_error_from_creating_the_database_is_shown_with_the_one_it_caused(monkeypatch):
+    create = psycopg.errors.InsufficientPrivilege("permission denied to create database")
+    with pytest.raises(pytest.fail.Exception) as exc:
+        _migrated_with(monkeypatch, create, psycopg.OperationalError("database does not exist"))
+    said = str(exc.value)
+    assert said.index("permission denied to create") < said.index("database does not exist")
 
 
 # ---- assert_test_database: where the session actually landed ----
@@ -208,7 +370,6 @@ def test_the_migrated_fixture_checks_the_database_before_it_migrates():
 
     src = inspect.getsource(conftest._migrated.__wrapped__)
     assert 0 < src.index("assert_test_database(conn)") < src.index("apply_migrations(conn)")
-    assert "docker compose" not in src  # the skip gives no command
 
 
 # ---- with_connect_timeout: the test URL's bound on a stalled connect ----
@@ -233,12 +394,10 @@ def test_with_connect_timeout_keeps_an_existing_query_and_never_overrides_one():
 
 def test_the_live_suite_url_carries_the_connect_timeout():
     """The conftest hook exported it: every ``connect()`` in this session is bounded (no Postgres needed)."""
-    import os
-
     assert f"connect_timeout={testdb.TEST_CONNECT_TIMEOUT_S}" in os.environ["DATABASE_URL"]
 
 
-# ---- Postgres-gated smoke (uses the db/_migrated fixtures -> skips if Postgres is unreachable) ----
+# ---- smoke on the live server (the db/_migrated fixtures) ----
 
 
 def test_hook_lands_on_test_db(db):
@@ -248,6 +407,7 @@ def test_hook_lands_on_test_db(db):
         current = cur.fetchone()["current_database"]
     assert current.startswith("alphadeck_test")  # the override reached the fixture's connection
     assert current != "alphadeck"  # never prod
+    assert (db.info.port, db.info.user) == (testdb.TEST_PORT, testdb.TEST_USER)  # its own server
 
 
 def test_ensure_test_db_is_idempotent(_migrated):
