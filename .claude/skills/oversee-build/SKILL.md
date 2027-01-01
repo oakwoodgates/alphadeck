@@ -26,6 +26,9 @@ checks their own work.
 - No card name, and no ticker tied to a card, in a brief's outputs: commit messages, PR text, tracked docs.
 - The operator never carries messages between agents. A second opinion runs from this session.
 - A different agent checks any research or cleanup; the agent that did the work never signs it off.
+- A brief never asks a builder for a server-wide Postgres statement or for load on the shared server (provoking
+  autovacuum, using up connections): prod runs on that server (root `AGENTS.md`, Safety rules). An experiment
+  that needs one goes to the operator first.
 
 ## Steps
 

@@ -32,7 +32,14 @@ def pytest_configure(config):
     ``DATABASE_URL`` can never truncate prod. Then it overrides ``DATABASE_URL`` (which BOTH the ``db``
     fixture AND the app-under-test read late) and creates the per-worktree DB if absent. A Postgres-down
     ``OperationalError`` is swallowed so the existing ``_migrated`` SKIP still fires (suite runs offline).
+
+    Before any of that, the process that starts the run reads the files it names for a statement that reaches
+    past a test database (``tests/server_wide_guard.py``) and stops the run on one. An xdist worker skips the
+    read when that process says it has made it (``pytest_configure_node``).
     """
+    from tests.server_wide_guard import check_at_start
+
+    check_at_start(config)
     _keep_compiled_tests()
     from db.testdb import ensure_test_db, test_db_url, with_connect_timeout
 
@@ -68,6 +75,15 @@ def pytest_configure(config):
         ensure_test_db(url)  # create the per-worktree DB if absent (idempotent, race-tolerant)
     except psycopg.OperationalError:
         pass  # Postgres down -> the _migrated fixture SKIPs cleanly (unchanged)
+
+
+@pytest.hookimpl(optionalhook=True)
+def pytest_configure_node(node):
+    """Each xdist worker learns that this process, which starts the run, has read the test files for a
+    server-wide statement, so the worker does not read them again."""
+    from tests.server_wide_guard import mark_checked
+
+    mark_checked(node.workerinput)
 
 
 def pytest_sessionfinish(session):
