@@ -137,7 +137,7 @@ def _ports(conninfo: str, kwargs: dict) -> list[int] | None:
     try:
         return [int(p) if p.strip() else 5432 for p in str(port).split(",")]  # one per host
     except ValueError:
-        return None
+        return None  # quiet: the caller refuses the connect and says so
 
 
 def refuse_real_server(conninfo: str = "", **kwargs) -> None:
