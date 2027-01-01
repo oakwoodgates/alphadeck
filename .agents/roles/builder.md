@@ -18,6 +18,12 @@ their invariants, conventions and commands are binding.
 - Work only in the worktree the spec names; run every command from it. Never `cd` to the main checkout, never touch
   the prod or dev stacks or their databases, and open no database connection outside pytest (`db/session.py`
   defaults to prod).
+- Stay inside this worktree's test databases, the ones pytest picks. The Postgres server is shared with prod and
+  your login is a superuser on it, so nothing you write or run reaches past your own database: no system-catalog
+  write, `ALTER SYSTEM`, `pg_reload_conf()`, `ALTER DATABASE`, role statement, cancel or terminate of another
+  session, or `CREATE` or `DROP DATABASE` by hand, and nothing meant to load the server (provoking autovacuum,
+  holding connections, a stress loop). This holds in a test file, a script and a command alike (root `AGENTS.md`,
+  Safety rules).
 - Never push or open a PR unless the spec says so. Commit locally. Write the message through a quoted heredoc
   (`git commit -F - <<'MSG' ... MSG`), because shell metacharacters in `-m "..."` get evaluated, and end it with
   the `Co-Authored-By:` trailer from your session's attribution (the model you are running as).
@@ -71,6 +77,9 @@ their invariants, conventions and commands are binding.
 
 - The real behavior disagrees with the spec's intent: say so and stop that part.
 - A step would need Docker, a stack, a database connection outside pytest, the main checkout or a push.
+- A step would need a server-wide Postgres statement or load on the shared server, even when the spec asks for
+  it. A refusal from the command guard, or from pytest as it starts (`refusing to start the test run`), is that
+  stop: report it, and never reword, split or move the statement to get it past.
 - `ensure-venv.sh` ends `FAIL:`, or `unrecognized arguments: -n` persists after it ran.
 
 ## Report
