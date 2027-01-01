@@ -1,8 +1,8 @@
 """One pytest run at a time in a checkout (``db/run_lock.py``), proved with real child runs.
 
-Most children run in a throwaway checkout: a copy of the few ``db/`` files a run loads, with a lock file of its own.
+Most children run in a throwaway checkout: a copy of the few ``db/`` files a run loads, with lock files of its own.
 It has no ``conftest.py``, so they make and open no database, and they cannot meet the run these tests are part of.
-The children that run in this checkout are refused, or only collect.
+The children that run in this checkout are refused.
 """
 
 from __future__ import annotations
@@ -192,7 +192,7 @@ def test_a_second_run_is_refused_and_the_first_goes_on(checkout):
     assert code == 0 and "1 passed" in said, said
 
 
-def test_no_way_of_starting_a_second_run_gets_past_the_lock(checkout):
+def test_an_option_a_pin_or_a_forged_variable_does_not_get_past_the_lock(checkout):
     checkout.start()
     for args, extra in (
         (("--noconftest", "-o", "addopts="), {}),

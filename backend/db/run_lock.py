@@ -1,17 +1,22 @@
 """One pytest run at a time in a checkout: every run there uses the same test databases and empties their tables.
 
-The process that starts a run holds an operating system lock on ``pytest_run.lock`` until it ends, however it ends,
-so a dead run never blocks the next one. The files are tracked and only ever opened for reading: a shell that may not
-write in the checkout still takes the lock. A run that cannot take it stops before it opens a connection, and so does
-one whose lock file is missing.
+The process that starts a run holds an operating system lock on ``pytest_run.lock``. The system drops the lock when
+that process dies, so a killed or crashed run leaves no lock behind. One exception, on Linux: a child made by a plain
+fork shares its parent's locks, so when the parent is killed they stay held until that child ends too.
+
+The files are tracked and only ever opened for reading: a shell that may not write in the checkout still takes the
+lock. A run that cannot take it stops before it opens a connection, and so does one whose lock file is missing.
 
 A killed process can leave its xdist workers alive, and they still write to the databases. Each worker therefore holds
-a share of ``pytest_workers.lock`` for its own life, and a run does not start while any share is held.
+a share of ``pytest_workers.lock`` until it dies, and a run does not start while any share is held.
 
 ``claim`` is called by the installed plugin (``db/pytest_guard.py``) and again by ``tests/conftest.py``, for a run
 that did not load the plugin.
 
-The records in the temporary folder say who holds a lock. They never decide whether one is held.
+The records in the temporary folder say who holds a lock, for the refusal's message. They never decide whether a lock
+is held. The holder's record does decide whether a run that finds the run lock held was started by the holder, and so
+may go on. A test that starts a run must therefore pass on its own environment, the temporary folder included, or that
+run is refused.
 """
 
 from __future__ import annotations
@@ -25,7 +30,7 @@ import sys
 import tempfile
 import time
 from collections.abc import Callable
-from datetime import datetime
+from datetime import datetime, timezone
 from functools import partial
 from pathlib import Path
 
@@ -116,7 +121,7 @@ def _take_run_lock(config: pytest.Config) -> None:
     _write_record(
         {
             "pid": os.getpid(),
-            "started": datetime.now().astimezone().isoformat(timespec="seconds"),
+            "started": datetime.now(timezone.utc).astimezone().isoformat(timespec="seconds"),
             "command": subprocess.list2cmdline(sys.orig_argv),
             "token_sha256": _sha256(token),
         }
@@ -125,7 +130,7 @@ def _take_run_lock(config: pytest.Config) -> None:
 
 
 def _take_share(config: pytest.Config) -> None:
-    """Hold a share of the workers' lock until this process dies: nothing releases it sooner."""
+    """Hold a share of the workers' lock. Nothing here releases it: the system does when this process dies."""
     fd = _open(WORKERS_LOCK)
     if not _settled(_try_share, fd):  # a starting run holds the whole lock for an instant
         raise pytest.UsageError("refusing to start: no share of the workers' lock could be taken")

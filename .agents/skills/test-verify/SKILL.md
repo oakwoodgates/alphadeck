@@ -58,8 +58,9 @@ agent adds only its own wait rules.
 6. pytest-timeout is the only hang guard (`timeout` and `timeout_method = "thread"` in `backend/pyproject.toml`;
    the `slow` tests override it). A `+++ Timeout +++` stack dump is a hang: report it verbatim.
 7. A refused run: wait for the holder to end, or stop it if you started it, then run again. After a killed run,
-   the next one is refused only while a worker of the killed run is still alive and can write to the databases
-   (`a worker of a killed run is still alive`, with pids): wait for it to exit, or stop it.
+   the next one is refused while a worker of the killed run, or a run that one of its tests started, is still alive
+   and can write to the databases (`a worker of a killed run is still alive`, with pids): wait for it to exit, or
+   stop it if it is yours.
 8. Read the summary line, not the exit code alone: passed, failed, skipped.
 9. Lint, from `backend/`: `ruff check .` then `black --check .`.
 
