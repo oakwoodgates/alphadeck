@@ -10,7 +10,7 @@ Every fixture is a real prod version history (``tests/fundamentals_fixtures.py``
 it (the ingest's own row values under the pre-0057 per-filing stamp — the honest-stamp twin is
 ``tests/ingest/test_fundamentals_honest_stamp.py``). The few pure contract tests at the bottom state
 ``first_knowable_versions`` with direct inputs; they fabricate no outcome.
-DB-backed (skips without Postgres).
+DB-backed (needs the tests' Postgres).
 """
 
 from __future__ import annotations

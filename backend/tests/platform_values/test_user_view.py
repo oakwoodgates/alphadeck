@@ -13,7 +13,7 @@
 - ``my_flag``: the caller's OWN open flag on the value, else their newest closed one; never another user's;
 - batched: 1 company and 30 run the same number of SQL statements (counted on this test's connection only).
 
-DB-backed (the shared ``db`` fixture; skips when Postgres is unreachable). Dates come from ``pinned_today`` (the
+DB-backed (the shared ``db`` fixture; needs the tests' Postgres). Dates come from ``pinned_today`` (the
 market clock read inside the test, never at import).
 """
 

@@ -603,7 +603,7 @@ def test_the_router_rejects_an_unknown_window(stub_client):
 
 
 # ---------------------------------------------------------------------------------------------------------
-# DB-backed: a past as-of reads only what was public by then (skips without Postgres)
+# DB-backed: a past as-of reads only what was public by then (needs the tests' Postgres)
 # ---------------------------------------------------------------------------------------------------------
 
 

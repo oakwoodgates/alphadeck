@@ -4,7 +4,7 @@
 - every append-only table it moved carries its ``no_update`` trigger;
 - the edition children's composite foreign keys are deferrable, and checked at once by default.
 
-DB-backed (the shared ``db`` fixture; skips when Postgres is unreachable). Every write is rolled back.
+DB-backed (the shared ``db`` fixture; needs the tests' Postgres). Every write is rolled back.
 """
 
 from __future__ import annotations

@@ -4,7 +4,7 @@
 The store starts as prod held it before the fix (each company's first-present ``Revenues`` quarters, through
 the real writer); the documents are REAL companyfacts trimmed to their revenue nodes
 (``tests/fundamentals_fixtures.py``), laid out as an EDGAR cache so the real load path runs offline.
-DB-backed (skips without Postgres).
+DB-backed (needs the tests' Postgres).
 """
 
 from __future__ import annotations

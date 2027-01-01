@@ -2,7 +2,7 @@
 
 ``value_source`` admits ``steward``, the two nullable columns (``cited_url``, ``tape_override``) exist, and the
 steward check refuses a steward row with no cited URL while a system row (both NULL) is unchanged. Every write is
-rolled back. DB-backed (the shared ``db`` fixture; skips when Postgres is unreachable).
+rolled back. DB-backed (the shared ``db`` fixture; needs the tests' Postgres).
 """
 
 from __future__ import annotations

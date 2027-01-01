@@ -22,7 +22,7 @@ What is pinned:
 - ``GET /value-flags`` lists the caller's own flags only, open first then the newest closed, paged;
 - Slack: one message per raised flag, after the commit, saying "a user"; a Slack failure never changes the answer.
 
-DB-backed (the shared ``db`` fixture; skips when Postgres is unreachable). No network: ``notify.post_text`` is
+DB-backed (the shared ``db`` fixture; needs the tests' Postgres). No network: ``notify.post_text`` is
 patched in every test.
 """
 

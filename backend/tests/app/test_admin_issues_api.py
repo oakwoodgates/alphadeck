@@ -1,7 +1,7 @@
 """The steward's Issues tab, ``GET /admin/issues`` (``app/routers/admin_issues.py``): what is open now (each source
 up while it is true and cleared by its own rule), the issue log's recent rows less what is open, the quiet facts,
 the display resolution (a user's email, a company's ticker and CIK), the fail-open ``read_error``, the gate, and
-privacy (never a card or thesis name or id). Real rows on the test database (skips without Postgres); the step
+privacy (never a card or thesis name or id). Real rows on the test database (needs the tests' Postgres); the step
 files and run artifacts in the conftest-redirected tmp homes; the route's clock pinned through its ``_now`` seam.
 Generic fixture names only.
 """

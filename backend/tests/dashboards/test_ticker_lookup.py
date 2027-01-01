@@ -1395,7 +1395,7 @@ def test_resolve_needs_a_ticker(stub_client):
 
 
 # ---------------------------------------------------------------------------------------------------------
-# DB-backed (skips without Postgres)
+# DB-backed (needs the tests' Postgres)
 # ---------------------------------------------------------------------------------------------------------
 
 PAST = date(2026, 6, 5)  # a past as-of (a Friday)

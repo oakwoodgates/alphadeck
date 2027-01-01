@@ -1082,7 +1082,7 @@ def test_the_router_rejects_an_unknown_window_and_a_missing_asof(stub_client):
 
 
 # ---------------------------------------------------------------------------------------------------------
-# 9. DB-backed: the real calls log, the real bars, no lookahead (skips without Postgres)
+# 9. DB-backed: the real calls log, the real bars, no lookahead (needs the tests' Postgres)
 # ---------------------------------------------------------------------------------------------------------
 
 PAST = date(2026, 6, 5)  # a Friday: the past as-of

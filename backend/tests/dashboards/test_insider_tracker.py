@@ -1067,7 +1067,7 @@ def test_the_router_rejects_an_unknown_window_and_a_missing_asof(stub_client):
 
 
 # ---------------------------------------------------------------------------------------------------------
-# 13. DB-backed: the real point-in-time view, the real calls log, the real bars (skips without Postgres)
+# 13. DB-backed: the real point-in-time view, the real calls log, the real bars (needs the tests' Postgres)
 # ---------------------------------------------------------------------------------------------------------
 
 

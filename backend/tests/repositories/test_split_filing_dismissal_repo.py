@@ -11,7 +11,7 @@ completion F1-2): the steward's append-only, undoable \"not a split to list\" on
 - Display only: no ``mark_changed`` (no dashboard shows unplaced filings), and no engine source names the table or
   this repository (``editions.fingerprint.engine_files``), so it is never a call input.
 
-DB-backed except the pure and structural tests (the shared ``db`` fixture; skips when Postgres is unreachable).
+DB-backed except the pure and structural tests (the shared ``db`` fixture; needs the tests' Postgres).
 No workspace here is the data tenant (``…0001``).
 """
 

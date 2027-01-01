@@ -1241,7 +1241,7 @@ def test_the_router_requires_an_asof(stub_client):
 
 
 # ---------------------------------------------------------------------------------------------------------
-# DB-backed: the real reads (skips without Postgres)
+# DB-backed: the real reads (needs the tests' Postgres)
 # ---------------------------------------------------------------------------------------------------------
 
 # One weekday tape (06-19 is a trading day here: the holiday gap is the pure tests' job), Apr 1 - Sep 4.

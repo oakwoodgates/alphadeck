@@ -762,7 +762,7 @@ def test_the_router_requires_an_asof(stub_client):
 
 # ---------------------------------------------------------------------------------------------------------
 # DB-backed: a role set after a past as-of does not show; a filing public after it never reaches a row; the
-# tape ends at the as-of (skips without Postgres)
+# tape ends at the as-of (needs the tests' Postgres)
 # ---------------------------------------------------------------------------------------------------------
 
 PAST = date(2026, 6, 5)  # a past as-of (a Friday)

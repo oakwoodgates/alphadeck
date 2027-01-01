@@ -21,7 +21,7 @@ filter would read the right rows by accident), and real session cookies from ``P
   the data tenant's queue, and ``get_workspace`` / ``get_current_tenant`` / ``DEFAULT_TENANT_ID`` appear where
   they must not.
 
-DB-backed (the shared ``db`` fixture; skips when Postgres is unreachable).
+DB-backed (the shared ``db`` fixture; needs the tests' Postgres).
 """
 
 from __future__ import annotations

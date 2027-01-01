@@ -2,7 +2,7 @@
 
 ``polygon_adjustment_type`` exists (text, NULL) and has NO check: a word Massive.com starts serving tomorrow must
 never fail an insert (the reader maps an unknown word to NULL before it gets here). Every write is rolled back.
-DB-backed (the shared ``db`` fixture; skips when Postgres is unreachable).
+DB-backed (the shared ``db`` fixture; needs the tests' Postgres).
 """
 
 from __future__ import annotations

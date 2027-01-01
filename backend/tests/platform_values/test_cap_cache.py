@@ -12,7 +12,7 @@ new cell:
 - the steward's withhold (``steward.stale_decide``).
 
 And: a new market day, a nightly pass and a data repair each clear the cache; the statement count does not depend
-on what the cache holds. DB-backed (the shared ``db`` fixture; skips when Postgres is unreachable).
+on what the cache holds. DB-backed (the shared ``db`` fixture; needs the tests' Postgres).
 """
 
 from __future__ import annotations

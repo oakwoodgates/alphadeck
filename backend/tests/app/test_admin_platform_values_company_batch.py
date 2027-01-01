@@ -12,7 +12,7 @@ What is pinned:
   ``decision``);
 - the statement count of the read is the same for two candidates and flags as for six.
 
-DB-backed (the shared ``db`` fixture; skips when Postgres is unreachable).
+DB-backed (the shared ``db`` fixture; needs the tests' Postgres).
 """
 
 from __future__ import annotations

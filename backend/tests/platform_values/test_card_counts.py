@@ -8,7 +8,7 @@ Discovered link (approved B5 (a)). No thesis id, name, workspace or user leaves 
 Two workspaces (A, B), real basket rows, an archived card, the Discovered pen, a row with no link at all, and one
 card holding a company twice.
 
-DB-backed (the shared ``db`` fixture; skips when Postgres is unreachable).
+DB-backed (the shared ``db`` fixture; needs the tests' Postgres).
 """
 
 from __future__ import annotations

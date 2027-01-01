@@ -1022,7 +1022,7 @@ def test_read_forming_threads_one_view_into_every_read_and_runs_only_three_membe
 
 
 # ---------------------------------------------------------------------------------------------------------
-# 8. DB-backed: the real calls log, roster, tape, Form 4 and term months (skips without Postgres)
+# 8. DB-backed: the real calls log, roster, tape, Form 4 and term months (needs the tests' Postgres)
 # ---------------------------------------------------------------------------------------------------------
 
 _DB_DAY0 = date(2026, 9, 1)

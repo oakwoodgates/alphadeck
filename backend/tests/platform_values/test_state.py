@@ -6,7 +6,7 @@ the value the meters show (the data tenant's per-filing rows through the same po
 pick), the newest candidate, the standing steward decision on it, and the newest pin event. A row stored under a
 workspace is never read; an undone approve falls back to the earlier value and reopens its candidate.
 
-DB-backed (the shared ``db`` fixture; skips when Postgres is unreachable). Every test commits what it reads (the
+DB-backed (the shared ``db`` fixture; needs the tests' Postgres). Every test commits what it reads (the
 state read builds its own point-in-time view on the same connection) and the next test's fixture empties the tables.
 """
 

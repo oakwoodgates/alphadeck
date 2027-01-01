@@ -580,7 +580,7 @@ def test_the_picker_list_is_cached(stub_client):
 
 
 # ---------------------------------------------------------------------------------------------------------
-# DB-backed: a price published after a past as-of never reaches a cell (skips without Postgres)
+# DB-backed: a price published after a past as-of never reaches a cell (needs the tests' Postgres)
 # ---------------------------------------------------------------------------------------------------------
 
 _THAW = datetime(2026, 9, 1, 18, 13, 31, tzinfo=timezone.utc)

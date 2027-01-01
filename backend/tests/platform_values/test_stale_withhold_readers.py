@@ -8,7 +8,7 @@ before any decision the cap is the count times the close; withheld, the count re
 withheld); a history view (the public clock) still reads it (invariant 1); reopened it is back; a newer count written
 after the decision ends it by itself. A guard holds every share-count reader to the rule (or a stated reason).
 
-DB-backed (the shared ``db`` fixture; skips when Postgres is unreachable). A steward action commits on its own
+DB-backed (the shared ``db`` fixture; needs the tests' Postgres). A steward action commits on its own
 connection and must start with no open transaction, so every seed is committed first.
 """
 

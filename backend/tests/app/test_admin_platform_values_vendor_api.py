@@ -12,7 +12,7 @@ with REAL sign-ins (the ``world`` of ``test_admin_platform_values_queue_api.py``
 - The number of SQL statements per request does not grow with the number of companies (both routes).
 
 The counts are the pilot's measured pairs (PCG, NKE, API; ``tests/platform_values/test_vendor_check.py``), given as
-direct inputs. DB-backed (the shared ``db`` fixture; skips when Postgres is unreachable).
+direct inputs. DB-backed (the shared ``db`` fixture; needs the tests' Postgres).
 """
 
 # ruff: noqa: F811 — ``world`` is the queue proof's fixture, imported and taken by name

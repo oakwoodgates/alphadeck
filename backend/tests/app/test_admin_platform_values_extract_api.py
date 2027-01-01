@@ -21,7 +21,7 @@ What is pinned:
 - the company read carries the recent attempts as an ADDITIVE field;
 - the route's default client is the RECURRING one (the five-minute dial).
 
-DB-backed (the shared ``db`` fixture; skips when Postgres is unreachable).
+DB-backed (the shared ``db`` fixture; needs the tests' Postgres).
 """
 
 from __future__ import annotations

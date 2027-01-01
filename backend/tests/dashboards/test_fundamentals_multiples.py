@@ -814,7 +814,7 @@ def test_the_picker_list_is_cached(stub_client):
 
 
 # ---------------------------------------------------------------------------------------------------------
-# DB-backed: the roster and the facts are as of the past view (skips without Postgres)
+# DB-backed: the roster and the facts are as of the past view (needs the tests' Postgres)
 # ---------------------------------------------------------------------------------------------------------
 
 PAST = date(2026, 6, 5)  # a past as-of

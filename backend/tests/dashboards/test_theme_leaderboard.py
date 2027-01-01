@@ -960,7 +960,7 @@ def test_read_board_reads_only_the_counting_names_on_the_requests_view(monkeypat
 
 
 # ---------------------------------------------------------------------------------------------------------
-# 10. DB-backed: the real calls log, the real tape, the real term-mention table (skips without Postgres)
+# 10. DB-backed: the real calls log, the real tape, the real term-mention table (needs the tests' Postgres)
 # ---------------------------------------------------------------------------------------------------------
 
 _DAY0 = date(2026, 6, 1)

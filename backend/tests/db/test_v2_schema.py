@@ -11,7 +11,7 @@ Nothing reads or writes these yet (W2-W7 do); these tests pin the SHAPE every la
 - the four thesis catalyst columns (0204): empty on every existing row, and (until W6 changes the writer) wiped by
   ``thesis_repo.set_catalysts`` on every save.
 
-DB-backed (the shared ``db`` fixture; skips when Postgres is unreachable). Every write is rolled back.
+DB-backed (the shared ``db`` fixture; needs the tests' Postgres). Every write is rolled back.
 """
 
 from __future__ import annotations

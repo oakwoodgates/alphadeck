@@ -12,7 +12,7 @@ after today, an undone approve, an undone dismiss, a reopened OLDER candidate, a
 
 for both value types. It also pins that the batch issues the same number of statements for 2 companies as for 12.
 
-DB-backed (the shared ``db`` fixture; skips when Postgres is unreachable).
+DB-backed (the shared ``db`` fixture; needs the tests' Postgres).
 """
 
 from __future__ import annotations

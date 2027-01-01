@@ -376,7 +376,7 @@ def test_the_router_reads_the_default_live_list_and_serves_the_compute(stub_clie
 
 
 # ---------------------------------------------------------------------------------------------------------
-# DB-backed: the real read (skips without Postgres)
+# DB-backed: the real read (needs the tests' Postgres)
 # ---------------------------------------------------------------------------------------------------------
 
 

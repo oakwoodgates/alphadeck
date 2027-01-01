@@ -9,7 +9,7 @@ THE TRAP this file pins first: a decision that wrote no fact (a dismiss, an undo
 ``id NOT IN (<a list holding NULL>)`` is never true, so a registered SQL that let a NULL through would blank EVERY
 read of both tables. ``test_an_undone_dismiss_does_not_blank_the_read`` is that case.
 
-DB-backed (the shared ``db`` fixture; skips when Postgres is unreachable). Facts and decisions are inserted by SQL
+DB-backed (the shared ``db`` fixture; needs the tests' Postgres). Facts and decisions are inserted by SQL
 or the ingest functions: no steward writer exists yet (W2c).
 """
 

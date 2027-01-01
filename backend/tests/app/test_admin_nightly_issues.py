@@ -1,7 +1,7 @@
 """Admin's standing "Nightly issues" block on ``GET /admin/status`` (``pipeline/nightly_issues.py``): each item up while
 it is true and gone when it is not, the whole block null when nothing is, and the status read never failing on an old,
 malformed or missing artifact or a bad ``ALPHADECK_CRON_AT``. Hand-built artifacts in the conftest-redirected run home;
-DB-backed for the company list (skips without Postgres)."""
+DB-backed for the company list (needs the tests' Postgres)."""
 
 from __future__ import annotations
 

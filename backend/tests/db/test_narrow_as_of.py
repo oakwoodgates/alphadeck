@@ -5,7 +5,7 @@ fewer columns.
 The fixture carries what could make a hand-written read diverge: a bar with a superseded version (the newer one
 must win), a bar dated a market holiday (dropped from the view), a bar older than the 630-day bound and one after
 the as-of (both out), a split on the company's list (a live record-clock view returns the stored bars as they are),
-and a second company (the batch must not mix them). DB-backed (skips without Postgres).
+and a second company (the batch must not mix them). DB-backed (needs the tests' Postgres).
 """
 
 from __future__ import annotations

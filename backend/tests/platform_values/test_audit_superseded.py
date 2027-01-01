@@ -13,7 +13,7 @@ What these tests pin:
   holds one open flag per value;
 - the split costs a fixed number of statements whatever the number of findings.
 
-DB-backed (the shared ``db`` fixture; skips when Postgres is unreachable).
+DB-backed (the shared ``db`` fixture; needs the tests' Postgres).
 """
 
 from __future__ import annotations

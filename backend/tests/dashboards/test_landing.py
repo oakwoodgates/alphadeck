@@ -696,7 +696,7 @@ def test_the_router_rejects_an_unknown_grouping(stub_client):
 
 
 # ---------------------------------------------------------------------------------------------------------
-# DB-backed: a bar published after a past as-of stays invisible to it (skips without Postgres)
+# DB-backed: a bar published after a past as-of stays invisible to it (needs the tests' Postgres)
 # ---------------------------------------------------------------------------------------------------------
 
 

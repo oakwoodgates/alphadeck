@@ -6,7 +6,7 @@
   same steward on two facts of one value stand side by side; two on the same fact are refused; two with no fact
   (``seen_fact_id`` NULL, COALESCEd to the all-zero uuid) are refused too.
 
-DB-backed (the shared ``db`` fixture; skips when Postgres is unreachable). Every write is rolled back.
+DB-backed (the shared ``db`` fixture; needs the tests' Postgres). Every write is rolled back.
 """
 
 from __future__ import annotations

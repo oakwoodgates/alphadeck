@@ -848,7 +848,7 @@ def test_a_card_that_is_a_picker_row_but_vanished_is_a_404_not_a_500(stub_client
 
 
 # ---------------------------------------------------------------------------------------------------------
-# DB-backed: the real reads, no lookahead (skips without Postgres)
+# DB-backed: the real reads, no lookahead (needs the tests' Postgres)
 # ---------------------------------------------------------------------------------------------------------
 
 PAST = date(2026, 6, 5)  # a past as-of

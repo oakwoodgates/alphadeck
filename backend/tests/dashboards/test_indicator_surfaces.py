@@ -1,7 +1,7 @@
 """One bar reads the same number on every surface that shows it (``docs/INDICATORS.md``, the cross-surface test).
 
 Every comparison here is between two REAL reads through the app's routes and views, never against a value the test
-computes itself. On made-up companies (skips without Postgres):
+computes itself. On made-up companies (needs the tests' Postgres):
 
 - at one as-of, the last RSI(14), ATR(14), ATR% and SMA(50) / SMA(200) are the identical wire number on the per-name
   indicator read, the name panel's display signals (``/display-signals`` and ``/member-panel``), the Ticker Lookup

@@ -10,7 +10,7 @@ three provisioned workspaces, none of them the data tenant, real users and real 
 A plain user gets 403 on EVERY route and writes nothing in any table; the steward's actions land in the data
 tenant, each answer is the company's new state, and both A and B read the steward's value on their own cards.
 
-DB-backed (the shared ``db`` fixture; skips when Postgres is unreachable).
+DB-backed (the shared ``db`` fixture; needs the tests' Postgres).
 """
 
 from __future__ import annotations

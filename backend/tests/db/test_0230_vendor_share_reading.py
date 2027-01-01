@@ -4,8 +4,8 @@ repository (``repositories/vendor_share_repo.py``). COUNT THE TABLE.
 On the migrated test database: the columns, the checks (only ``massive``; a count above zero or NULL, never zero; a
 symbol the vendor does not list carries nothing), ONE reading per (company, vendor, read day), append-only, the
 cascade from the master and the DATA scope. The vendor counts are the measured
-ones of ``tests/fixtures/massive/share_check/massive.json``. DB-backed (the shared ``db`` fixture; skips when
-Postgres is unreachable).
+ones of ``tests/fixtures/massive/share_check/massive.json``. DB-backed (the shared ``db`` fixture; needs the
+tests' Postgres).
 """
 
 from __future__ import annotations

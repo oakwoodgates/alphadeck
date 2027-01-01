@@ -4,7 +4,7 @@
 A plain user gets 403 on every route and writes nothing; the steward reads the proposal from a stored Form 15,
 decides, sees the company leave the share-count queue's ``past-age-limit`` list, and reopens it back.
 
-DB-backed (the shared ``db`` fixture; skips when Postgres is unreachable).
+DB-backed (the shared ``db`` fixture; needs the tests' Postgres).
 """
 
 from __future__ import annotations

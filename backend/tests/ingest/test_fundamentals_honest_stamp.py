@@ -10,7 +10,7 @@ Every history is a REAL prod version history (``tests/fundamentals_fixtures.py``
 prod holds it (``store_versions`` — the pre-0057 stamp) or through the real writer today
 (``store_versions_live``). The pre-0057 READER is restated here as an independent oracle (the ``DISTINCT ON``
 pick + D3a's ``max(valid_from, market date of recorded_at)`` over the trailing identical run) — direct
-inputs, no fitted outcome. DB-backed (skips without Postgres).
+inputs, no fitted outcome. DB-backed (needs the tests' Postgres).
 """
 
 from __future__ import annotations

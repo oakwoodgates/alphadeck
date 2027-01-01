@@ -13,7 +13,7 @@ What these pin, each on the read the history views use (``db.bitemporal`` + ``si
 - with every version visible the public pick IS the record pick (the live coincidence, by construction);
 - the basket read equals the per-security read, on the public clock too.
 
-DB-backed (skips without Postgres). Fixed instants throughout — never an ambient "now" in an assertion.
+DB-backed (needs the tests' Postgres). Fixed instants throughout — never an ambient "now" in an assertion.
 """
 
 from __future__ import annotations

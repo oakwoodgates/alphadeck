@@ -3,7 +3,7 @@
 Through the real route (``POST /build/theses/{id}/discover``), the REAL issue-log writer (``@pytest.mark.ops_issue_db``) and ``GET /admin/issues``. The discovery pipeline itself is
 replaced by a fake that returns a degraded run report; the test's marker string sits in the thesis name, its
 narrative, every term list and sweep line the report can carry, and must appear nowhere in the stored row (every
-column) or in the steward's read. A clean run stores no row. DB-backed: SKIPS without Postgres.
+column) or in the steward's read. A clean run stores no row. DB-backed: needs the tests' Postgres.
 """
 
 from __future__ import annotations

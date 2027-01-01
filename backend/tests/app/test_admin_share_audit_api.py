@@ -14,7 +14,7 @@ not checked), stored by the real scheduled run (``pipeline.share_audit.run``), w
 - "Raise as findings" raises one finding per raisable value under the SIGNED-IN steward (never another account),
   with the stored note and the value shown as its fact; a second click raises nothing (the table is counted).
 
-DB-backed (the shared ``db`` fixture; skips when Postgres is unreachable).
+DB-backed (the shared ``db`` fixture; needs the tests' Postgres).
 """
 
 from __future__ import annotations

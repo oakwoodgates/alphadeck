@@ -389,7 +389,7 @@ def test_the_router_threads_counting_only(stub_client):
 
 
 # ---------------------------------------------------------------------------------------------------------
-# DB-backed: the real list_all keeps an archived card off the page (skips without Postgres)
+# DB-backed: the real list_all keeps an archived card off the page (needs the tests' Postgres)
 # ---------------------------------------------------------------------------------------------------------
 
 

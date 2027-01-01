@@ -17,7 +17,7 @@ public at that filing's date.
 
 Every company here is a REAL companyfacts document trimmed to its revenue nodes
 (``tests/fundamentals_fixtures.py``). The ``plan_versions`` / tie contract tests at the bottom state the
-function's contract with direct inputs; they fabricate no outcome. The DB tests skip without Postgres.
+function's contract with direct inputs; they fabricate no outcome. The DB tests need the tests' Postgres.
 """
 
 from __future__ import annotations

@@ -6,7 +6,7 @@ path for a known and an unknown address, and the flooding bound: thousands of fa
 standing in for two backend processes, stay a bounded number of rows in the table (``count(*)``, never the read).
 
 Most tests read the suite's in-memory sink (``ops_issue_sink``); the bound and the Admin read run through the REAL
-writer (``@pytest.mark.ops_issue_db``) on this worktree's test database. DB-backed: they SKIP without Postgres.
+writer (``@pytest.mark.ops_issue_db``) on this worktree's test database. DB-backed: they need the tests' Postgres.
 """
 
 from __future__ import annotations

@@ -5,7 +5,7 @@ in the data tenant; a flagged value and a "nothing found" become CANDIDATES (nev
 everything runs under the company write lock and re-reads what is on file under it. Each test COUNTS THE TABLES
 (the as-of read de-duplicates, so a duplicate append would hide behind a correct read).
 
-DB-backed (the shared ``db`` fixture; skips when Postgres is unreachable). No network: results are built here.
+DB-backed (the shared ``db`` fixture; needs the tests' Postgres). No network: results are built here.
 """
 
 from __future__ import annotations

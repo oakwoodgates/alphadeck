@@ -4,8 +4,8 @@ filings (steward evidence), and its store (``repositories/vendor_share_repo.py``
 On the migrated test database: the columns, the checks (only ``massive``; the three statuses and the shape each
 allows), ONE search per (company, vendor, vendor count), append-only, the cascade from the master and the
 DATA scope. The count and the hit
-are direct inputs in the shape EDGAR full-text search answers. DB-backed (the shared ``db`` fixture; skips when
-Postgres is unreachable).
+are direct inputs in the shape EDGAR full-text search answers. DB-backed (the shared ``db`` fixture; needs the
+tests' Postgres).
 """
 
 from __future__ import annotations

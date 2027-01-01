@@ -282,7 +282,7 @@ def test_a_setup_error_on_the_closure_side_counts_as_a_failure(cp, tmp_path):
 
 
 def test_a_closure_run_that_skipped_what_its_control_ran_is_not_comparable(cp, tmp_path):
-    """A lost database connection skips a test, which would hide its failure: exit 3, the skips listed."""
+    """A test skipped only in the closure run hides what it would have said: exit 3, the skips listed."""
     rc = _diff(cp, tmp_path, {"tests.a::test_seed": "skip"}, {"tests.a::test_seed": "pass"})
     assert rc == 3
     pair = json.loads((tmp_path / "differential.json").read_text(encoding="utf-8"))["pairs"][0]
