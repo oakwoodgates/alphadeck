@@ -38,13 +38,16 @@ class Rule(NamedTuple):
     """One refusal. ``ask`` is set for a command some skill runs on the operator's go: Claude Code puts that
     text to the operator as a permission prompt, and Antigravity, which has no prompt, refuses with ``reason``.
     ``needs`` are words every match of ``pattern`` contains, so ``check_text`` searches a file only when it holds
-    them all: in lower case for a pattern that ignores case, as written for one that does not.
+    them all: in lower case for a pattern that ignores case, as written for one that does not. ``gate`` is set on
+    a rule whose match lies within one command of a pipeline: a cheap pattern every match contains, searched
+    first, so a long command without it costs nothing.
     """
 
     pattern: re.Pattern[str]
     reason: str
     ask: str | None = None
     needs: tuple[str, ...] = ()
+    gate: re.Pattern[str] | None = None
 
 
 # PowerShell single- and double-quoted here-strings (@' ... '@, @" ... "@)
@@ -52,24 +55,35 @@ _HERE_STRINGS = (
     re.compile(r"@'\r?\n.*?\r?\n'@", re.DOTALL),
     re.compile(r'@"\r?\n.*?\r?\n"@', re.DOTALL),
 )
-# POSIX heredocs (<<'TAG' ... TAG, <<"TAG" ... TAG, <<TAG ... TAG); `rest` is what follows the tag on its line
+# POSIX heredocs (<<'TAG' ... TAG, <<"TAG" ... TAG, <<TAG ... TAG, and <<-TAG with a tab-indented end). `rest` is
+# what follows the tag on its line; `body` may be empty. The body ends at the first line that starts with the tag.
 _HEREDOC = re.compile(
-    r"<<-?\s*(['\"]?)(?P<tag>[A-Za-z_][A-Za-z0-9_]*)\1(?P<rest>[^\n]*)\r?\n.*?\r?\n(?P=tag)\b",
+    r"<<(?P<dash>-)?\s*(?P<quote>['\"]?)(?P<tag>[A-Za-z_][A-Za-z0-9_]*)(?P=quote)(?P<rest>[^\n]*)\r?\n"
+    r"(?P<body>(?:.*?\r?\n)??)(?(dash)\t*)(?P=tag)\b",
     re.DOTALL,
 )
 _HEREDOC_PATTERNS = (*_HERE_STRINGS, _HEREDOC)
 
 # A heredoc is message text only when the command that owns it is `git commit`, `git tag`, `git merge`,
 # `git notes` or `gh`, or when it is piped straight into one. Every other heredoc is code or SQL on its way to an
-# interpreter or a file.
-_SINK = r"(?:git\b[^;&|]*\b(?:commit|tag|merge|notes)\b|gh\b)"
-_SINK_COMMAND = re.compile(r"\s*(?:[A-Za-z_]\w*=\S*\s+)*" + _SINK, re.IGNORECASE)
+# interpreter or a file. The git word counts only as the subcommand, after git's own options.
+_SINK = (
+    r"(?:git(?:\s+-[cC]\s+\S+|\s+--?[A-Za-z][\w-]*(?:=\S+)?)*\s+(?:commit|tag|merge|notes)\b|gh\b)"
+)
+_SINK_COMMAND = re.compile(
+    r"\s*(?:(?:[({!]|then\b|do\b|else\b|time\b)\s*)*(?:[A-Za-z_]\w*=\S*\s+)*" + _SINK,
+    re.IGNORECASE,
+)
 _PIPED_TO_SINK = re.compile(r"\s*\|\s*" + _SINK, re.IGNORECASE)
 # A line that ends with one of these runs on into the next (POSIX shells, PowerShell).
 _CONTINUED = ("\\", "`")
+_CONTINUATION = re.compile(r"[\\`]\r?\n")
+# Where a command starts another inside itself: a command or process substitution.
+_SUBSTITUTION = re.compile(r"\$\(|`|[<>]\(")
 
+# A search command, with something to search for: `grep = ...` in a line of code is not one.
 _SEARCH_PREFIX = re.compile(
-    r"^\s*(?:git\s+(?:-C\s+\S+\s+)?grep|rg|grep|Select-String)\b", re.IGNORECASE
+    r"^\s*(?:git\s+(?:-C\s+\S+\s+)?grep|rg|grep|Select-String)\b(?=\s+[^\s=])", re.IGNORECASE
 )
 
 _ASK = " Approve only when a skill you are running calls for this exact command."
@@ -81,6 +95,28 @@ _PROGRAM_REASON = (
     "Blocked: `dropdb`, `createdb`, `dropuser`, `createuser`, `pg_ctl` and `pg_resetwal` act on the whole "
     "Postgres server" + _SHARED
 )
+_PROGRAMS = ("dropdb", "createdb", "dropuser", "createuser", "pg_ctl", "pg_resetwal")
+
+
+def _program(name: str) -> re.Pattern[str]:
+    """``name`` where it is run, not where it is only mentioned: as a command (first on a line, after a separator,
+    or after a wrapper such as ``sudo`` or ``docker exec``), or as a quoted word of its own, which is how code
+    hands a program to run. ``pg_ctl status`` only reads."""
+    word = r"(?:[\w.:/\\-]*[/\\])?" + name + r"(?:\.exe)?"
+    reads = r"(?!\s+status\b)" if name == "pg_ctl" else ""
+    return re.compile(
+        r"(?:^|[;&|({]|\b(?:sudo|exec|env|time|nohup|xargs|then|do|else)\s|\bdocker\b[^\n;|&]*\s)"
+        r"\s*(?:[A-Za-z_]\w*=\S*\s+)*[\"']?"
+        + word
+        + r"(?=\s|$|[\"';&|)])(?!\s*=)"
+        + reads
+        + r"|[\"']"
+        + word
+        + r"[\"']",
+        re.IGNORECASE | re.MULTILINE,
+    )
+
+
 # A system catalog by name, bare or quoted, with or without its schema; the programs that share the prefix are
 # not catalogs.
 _CATALOG = r"(?:pg_catalog\s*\.\s*)?[\\\"'`]*pg_(?!dump|restore|ctl|isready|basebackup|upgrade|hba|ident)[a-z]\w*"
@@ -132,7 +168,9 @@ _SERVER_WIDE_RULES: tuple[Rule, ...] = (
     # case only. "alter user settings", "create user" and "drop role" are also plain English.
     Rule(
         re.compile(
-            r"\balter\s+(?:role|user|group)\s+(?!mapping\b)\S+\s+" + _ROLE_OPTIONS + r"\b",
+            r"\balter\s+(?:role|user|group)\s+(?!mapping\b)(?:\\?\"[^\"\n]*\"|\S+)\s+"
+            + _ROLE_OPTIONS
+            + r"\b",
             re.IGNORECASE,
         ),
         _ROLE_REASON,
@@ -148,8 +186,20 @@ _SERVER_WIDE_RULES: tuple[Rule, ...] = (
     ),
     # the same acts through the programs Postgres ships
     *(
-        Rule(re.compile(rf"\b{program}\b", re.IGNORECASE), _PROGRAM_REASON, needs=(program,))
-        for program in ("dropdb", "createdb", "dropuser", "createuser", "pg_ctl", "pg_resetwal")
+        Rule(
+            _program(name),
+            _PROGRAM_REASON,
+            needs=(name,),
+            gate=re.compile(name, re.IGNORECASE),
+        )
+        for name in _PROGRAMS
+    ),
+    Rule(
+        re.compile(r"\bpg_restore\b[^\n;|&]*(?:--create\b|\s-[a-zA-Z]*C\b)"),
+        "Blocked: `pg_restore --create` drops and makes a whole database; a restore is the operator's "
+        "(the `backup-restore` skill).",
+        needs=("pg_restore",),
+        gate=re.compile(r"--create\b|\s-[a-zA-Z]*C\b"),
     ),
 )
 
@@ -160,6 +210,7 @@ _COMMAND_RULES: tuple[Rule, ...] = (
             re.IGNORECASE,
         ),
         "Blocked: `docker compose down -v` deletes database volumes (AGENTS.md safety rule).",
+        gate=re.compile(r"\s-[a-zA-Z]*v\b|--volumes\b", re.IGNORECASE),
     ),
     Rule(
         # a test database, named right after the statement, is the one exception
@@ -176,16 +227,19 @@ _COMMAND_RULES: tuple[Rule, ...] = (
             re.IGNORECASE,
         ),
         "Blocked: force-pushing is forbidden (land-pr guardrail).",
+        gate=re.compile(r"--force|\s-f\b", re.IGNORECASE),
     ),
     Rule(
         re.compile(r"\bgit\b[^\n;|&]*\breset\b[^\n;|&]*--hard\b", re.IGNORECASE),
         "Blocked: `git reset --hard` discards work without review.",
+        gate=re.compile(r"--hard\b", re.IGNORECASE),
     ),
     Rule(
         re.compile(r"\bgit\b[^\n;|&]*\bbranch\b[^\n;|&]*\s-D\b"),
         "Blocked: `git branch -D` force-deletes unmerged branches; use `-d`.",
         "The command guard stopped `git branch -D`, which deletes a branch that is not merged."
         + _ASK,
+        gate=re.compile(r"\s-D\b"),
     ),
     Rule(
         re.compile(
@@ -193,15 +247,18 @@ _COMMAND_RULES: tuple[Rule, ...] = (
             re.IGNORECASE,
         ),
         "Blocked: `git worktree remove --force` can discard uncommitted work.",
+        gate=re.compile(r"--force|\s-f\b", re.IGNORECASE),
     ),
     Rule(
         re.compile(r"(?:^|[;&|(]\s*|docker\s+exec\b[^\n;|&]*\s)psql\b", re.IGNORECASE),
         'Blocked: direct `psql` is forbidden; use `bash scripts/prod-sql.sh "SELECT ..."` (AGENTS.md).',
         "The command guard stopped a direct `psql` on a stack's Postgres server." + _ASK,
+        gate=re.compile(r"\bpsql\b", re.IGNORECASE),
     ),
     Rule(
         re.compile(r"\bDATABASE_URL\b[^\n;|&]*:(?:5544|5545)\b", re.IGNORECASE),
         "Blocked: pointing `DATABASE_URL` at prod (:5544) or dev (:5545) is forbidden (AGENTS.md).",
+        gate=re.compile(r":(?:5544|5545)\b"),
     ),
     Rule(
         re.compile(r"\bcreate\s+database\b", re.IGNORECASE),
@@ -214,11 +271,13 @@ _COMMAND_RULES: tuple[Rule, ...] = (
         "Blocked: `DROP DATABASE ... WITH (FORCE)` ends other sessions" + _SHARED,
         "The command guard stopped a `DROP DATABASE ... WITH (FORCE)`, which ends the sessions on that database."
         + _ASK,
+        gate=re.compile(r"\bwith\s*\(\s*force\b", re.IGNORECASE),
     ),
     *_SERVER_WIDE_RULES,
 )
 
-# In a code file no database is made or dropped outside the files `_TEXT_EXEMPT` lists, whatever its name.
+# In a code or script file no database is made or dropped outside the files `_TEXT_EXEMPT` lists, whatever its
+# name.
 _TEXT_RULES: tuple[Rule, ...] = (
     Rule(
         re.compile(r"\b(?:create|drop)\s+database\b", re.IGNORECASE),
@@ -229,7 +288,12 @@ _TEXT_RULES: tuple[Rule, ...] = (
     *_SERVER_WIDE_RULES,
 )
 
-_CODE_SUFFIXES = (".py", ".sql", ".sh", ".bash", ".ps1", ".psm1", ".ipynb")
+# The files `check_text` reads: code and scripts, by suffix or by name. Docs and data are not read.
+_CODE_SUFFIXES = (
+    *(".py", ".ipynb", ".sql", ".sh", ".bash", ".ps1", ".psm1", ".bat", ".cmd"),
+    *(".js", ".mjs", ".cjs", ".ts", ".yml", ".yaml"),
+)
+_CODE_NAMES = ("makefile", "dockerfile")
 
 # The files that hold one of these statements by design: the suite's helpers, the operator's stack scripts, and
 # this guard with its tests. `backend/tests/ops/test_agent_hooks.py` fails when another code file under
@@ -272,17 +336,41 @@ def _split_outside_quotes(text: str, separators: str) -> tuple[list[str], bool]:
     return parts, not quote
 
 
+def _reader(owner: str) -> tuple[str, bool]:
+    """The command that reads a heredoc opened at the end of ``owner``, and whether that command sits inside a
+    command or process substitution still open there."""
+    cut = max(owner.rfind("$("), owner.rfind("<("), owner.rfind(">("))
+    if cut != -1 and ")" not in owner[cut:]:
+        return owner[cut + 2 :], True
+    if owner.count("`") % 2:
+        return owner[owner.rfind("`") + 1 :], True
+    return owner, False
+
+
 def _is_message(text: str, match: re.Match[str]) -> bool:
     """True when the heredoc or here-string at ``match`` is commit, tag or GitHub message text: the command that
-    owns it is a message command, or it is piped straight into one."""
+    owns it is a message command, or it is piped straight into one. Inside a substitution only ``cat`` may read
+    it (``--body "$(cat <<'EOF'``). A body the shell would run part of is never message text: an unquoted heredoc
+    or a double-quoted here-string that holds a substitution."""
+    groups = match.groupdict()
+    body = groups.get("body")
+    if body is None:
+        if match.group(0).startswith('@"') and "$(" in match.group(0):
+            return False
+    elif not groups["quote"] and _SUBSTITUTION.search(body):
+        return False
     line_start = text.rfind("\n", 0, match.start()) + 1
     while line_start > 0 and text[: line_start - 1].rstrip(" \t\r").endswith(_CONTINUED):
         line_start = text.rfind("\n", 0, line_start - 1) + 1
-    owner = _split_outside_quotes(text[line_start : match.start()], ";|&")[0][-1]
+    before = _CONTINUATION.sub(" ", text[line_start : match.start()])
+    owner = _split_outside_quotes(before, ";|&")[0][-1]
+    reader, nested = _reader(owner)
+    if nested:
+        return reader.strip() == "cat" and bool(_SINK_COMMAND.match(owner))
     if _SINK_COMMAND.match(owner):
         return True
-    if "rest" in match.groupdict():  # a POSIX heredoc: `cat <<'EOF' | git commit -F -`
-        return owner.strip() == "cat" and bool(_PIPED_TO_SINK.match(match.group("rest")))
+    if body is not None:  # a POSIX heredoc: `cat <<'EOF' | git commit -F -`
+        return owner.strip() == "cat" and bool(_PIPED_TO_SINK.match(groups["rest"]))
     line_end = text.find("\n", match.end())
     after = text[match.end() : len(text) if line_end == -1 else line_end]
     return not owner.strip() and bool(_PIPED_TO_SINK.match(after))  # @'...'@ | git commit -F -
@@ -312,14 +400,29 @@ def _strip_heredocs(command: str) -> str:
     return cleaned
 
 
+def _run_by_search(part: str) -> str:
+    """What a search command runs besides searching: its text from the first substitution or unquoted
+    parenthesis on. Empty when it runs nothing."""
+    starts = [found.start() for found in (_SUBSTITUTION.search(part),) if found]
+    outside, _ = _split_outside_quotes(part, "(")
+    if len(outside) > 1:
+        starts.append(len(outside[0]))
+    return part[min(starts) :] if starts else ""
+
+
 def _without_searches(segment: str) -> str:
-    """``segment`` without the search commands in its pipeline (``grep``, ``rg``, ``git grep``,
-    ``Select-String``): a pattern being searched for is not a command. What a search is piped into stays. A
-    segment whose quotes do not close is returned whole."""
+    """``segment`` as it is judged. One that starts with a search command (``grep``, ``rg``, ``git grep``,
+    ``Select-String``) loses the searches in its pipeline, because a pattern being searched for is not a command;
+    what a search itself runs and what the searches are piped into stay. Any other segment is judged whole, and so
+    is one whose quotes do not close."""
+    if not _SEARCH_PREFIX.match(segment):
+        return segment
     parts, closed = _split_outside_quotes(segment, "|&")
     if not closed:
         return segment
-    return " | ".join(part for part in parts if not _SEARCH_PREFIX.match(part))
+    return " | ".join(
+        _run_by_search(part) if _SEARCH_PREFIX.match(part) else part for part in parts
+    )
 
 
 def _scan(text: str) -> list[Rule]:
@@ -327,18 +430,32 @@ def _scan(text: str) -> list[Rule]:
     statement that runs over several lines shows."""
     kept = [_without_searches(segment).strip() for segment in re.split(r"[;\n]|&&|\|\|", text)]
     kept = [segment for segment in kept if segment]
-    found = [rule for segment in kept for rule in _COMMAND_RULES if rule.pattern.search(segment)]
-    joined = "\n".join(kept)
-    found.extend(rule for rule in _COMMAND_RULES if rule.pattern.search(joined))
+    found = [
+        rule
+        for segment in kept
+        for rule in _COMMAND_RULES
+        if (rule.gate is None or rule.gate.search(segment)) and rule.pattern.search(segment)
+    ]
+    if len(kept) > 1:
+        joined = "\n".join(kept)
+        found.extend(
+            rule for rule in _COMMAND_RULES if rule.gate is None and rule.pattern.search(joined)
+        )
     return found
 
 
 def _violations(command: str) -> list[Rule]:
-    """Every rule ``command`` breaks, in the order found. It is judged twice: with the heredoc bodies that are not
-    message text left in, and with every heredoc taken out, which joins what stood on either side of one.
+    """Every rule ``command`` breaks, in the order found. It is judged with the heredoc bodies that are not
+    message text left in, and with every heredoc taken out, which joins what stood on either side of one; each of
+    those as written, and with its continued lines joined.
     """
-    found: list[Rule] = []
+    texts: list[str] = []
     for text in (_strip_message_heredocs(command), _strip_heredocs(command)):
+        for form in (text, _CONTINUATION.sub(" ", text)):
+            if form not in texts:
+                texts.append(form)
+    found: list[Rule] = []
+    for text in texts:
         for rule in _scan(text):
             if not any(rule is seen for seen in found):
                 found.append(rule)
@@ -352,8 +469,8 @@ def check_command(command: str) -> str | None:
 
 
 def check_text(text: str) -> str | None:
-    """Return a denial reason when ``text``, the content of a code file, spells out a statement that reaches past
-    one test database, or ``None``. A statement built from pieces at run time is not seen.
+    """Return a denial reason when ``text``, the content of a code or script file, spells out a statement that
+    reaches past one test database, or ``None``. A statement built from pieces at run time is not seen.
     """
     low = text.lower()
     for rule in _TEXT_RULES:
@@ -366,7 +483,7 @@ def check_text(text: str) -> str | None:
 def text_exempt(path: str | Path) -> bool:
     """True for a file ``check_text`` does not apply to: one that is not code, or one of ``_TEXT_EXEMPT``."""
     posix = str(path).replace("\\", "/").lower()
-    if not posix.endswith(_CODE_SUFFIXES):
+    if not posix.endswith(_CODE_SUFFIXES) and posix.rsplit("/", 1)[-1] not in _CODE_NAMES:
         return True
     return any(posix == name or posix.endswith("/" + name) for name in _TEXT_EXEMPT)
 

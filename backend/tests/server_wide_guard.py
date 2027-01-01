@@ -52,15 +52,15 @@ def _module_files(dotted: str, root: Path) -> list[Path]:
 
 
 def _imported(text: str, root: Path) -> list[Path]:
-    """The files under ``root`` that a module with this ``text`` imports by a ``tests.`` name."""
+    """The files under ``root`` that a module with this ``text`` imports by a ``tests.`` name. Comments are
+    dropped and continued lines joined first, so neither hides a name."""
+    code = re.sub(r"\\\r?\n", " ", re.sub(r"#[^\n]*", "", text))
     found: list[Path] = []
-    for package, names in _FROM_TESTS.findall(text):
+    for package, names in _FROM_TESTS.findall(code):
         found.extend(_module_files(package, root))
-        for name in re.findall(r"\w+", names.split("#", 1)[0]):
-            found.extend(
-                _module_files(f"{package}.{name}", root)
-            )  # a name may be a module of that package
-    for names in _IMPORT_TESTS.findall(text):
+        for name in re.findall(r"\w+", names):  # a name may be a module of that package
+            found.extend(_module_files(f"{package}.{name}", root))
+    for names in _IMPORT_TESTS.findall(code):
         for dotted in re.findall(r"\btests(?:\.\w+)+", names):
             found.extend(_module_files(dotted, root))
     return found

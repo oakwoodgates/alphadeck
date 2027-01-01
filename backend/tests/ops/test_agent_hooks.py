@@ -10,6 +10,7 @@ import io
 import json
 import os
 import sys
+import time
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -126,6 +127,29 @@ _SERVER_WIDE_DENIED = [
     "docker exec alphadeck-postgres-1 createdb -U alphadeck scratch",
     "docker exec alphadeck-postgres-1 createuser -U alphadeck -s probe",
     "docker exec alphadeck-postgres-1 pg_ctl reload",
+    'docker exec pg sh -c "dropdb alphadeck"',
+    "PGPASSWORD=x createdb scratch",
+    "python -c \"import subprocess; subprocess.run(['dropdb', 'alphadeck'])\"",
+    "docker exec -i pg pg_restore --clean --create -d postgres x.dump",
+    # a heredoc inside a substitution is message text only when `cat` reads it
+    "gh pr create --body \"$(python - <<'PY'\nALTER SYSTEM SET x = 1\nPY\n)\"",
+    "git commit -m $(python - <<'PY'\nALTER SYSTEM SET x = 1\nPY\n)",
+    "git commit -F <(python - <<'PY'\nALTER SYSTEM SET x = 1\nPY\n)",
+    # a body the shell runs part of is not message text
+    "git commit -F - <<MSG\n$(python -c \"cur.execute('ALTER SYSTEM SET x = 1')\")\nMSG",
+    "@\"\n$(python -c 'cur.execute(1); ALTER SYSTEM')\n\"@ | git commit -F -",
+    # the git word counts only as the subcommand
+    "git diff merge <<'E' | python -\nALTER SYSTEM SET x = 1\nE",
+    # a heredoc ends at the first line that starts with its tag, even when it is empty or tab-indented
+    "git commit -F - <<'MSG'\nMSG\npython -c 'ALTER SYSTEM'\ncat <<'MSG'\nx\nMSG",
+    "git commit -F - <<-'MSG'\n\tx\n\tMSG\npython -c 'ALTER SYSTEM'\ncat <<'MSG'\nx\nMSG",
+    # what a search itself runs is a command
+    "grep \"$(python -c 'ALTER SYSTEM')\" f",
+    "grep x <(python -c 'ALTER SYSTEM')",
+    "Select-String x (docker exec pg dropdb alphadeck)",
+    # a line of code that starts with the word grep is not a search
+    "python - <<'PY'\ngrep = cur.execute('ALTER SYSTEM SET x = 1')\nPY",
+    'python -c \'c.execute("alter role \\"a b\\" superuser")\'',
 ]
 
 # Inputs the guard refused before it read heredoc bodies, or let through by a loophole it no longer has.
@@ -135,6 +159,13 @@ _STILL_DENIED = [
     "docker exec pg @'\nx\n'@ psql",
     "git commit -F - <<'MSG' && git push --force\nmsg\nMSG",
     "python -c \"cur.execute('DROP DATABASE alphadeck /* alphadeck_test_ */')\"",
+    # a command that does not start with a search is judged whole, as before
+    'git log --oneline | grep "DROP DATABASE"',
+    "ps aux | grep '(psql'",
+    # a continued line is one command
+    "git push \\\n  --force origin main",
+    "docker compose -f infra/docker-compose.yml \\\n  down -v",
+    "git push `\n  --force origin main",
 ]
 
 
@@ -173,6 +204,20 @@ _ALLOWED = [
     "python -c \"cur.execute('COPY pg_database TO stdout')\"",
     'grep -E "a|ALTER SYSTEM" notes.md',
     'git commit -m "We alter user settings and alter group order here"',
+    # a commit inside a group or after a shell keyword, and git's own options before the subcommand
+    "(git commit -F - <<'MSG'\nRefuse ALTER SYSTEM\nMSG\n)",
+    "if true; then git commit -F - <<'MSG'\nRefuse ALTER SYSTEM\nMSG\nfi",
+    "git -C backend commit -F - <<'MSG'\nRefuse ALTER SYSTEM\nMSG",
+    "git commit -F - <<MSG\nRefuse ALTER SYSTEM from a test\nMSG",
+    # a program's name where it is only mentioned
+    "git checkout -b fix/dropdb-guard",
+    "python -m pytest tests/ops -k createdb",
+    "git log --grep createdb",
+    "which createdb",
+    "docker exec pg pg_ctl status",
+    "cat > notes.md <<'EOF'\nuse createdb for that\nEOF",
+    "docker exec -i pg pg_restore -U alphadeck -d alphadeck x.dump",
+    'grep -l "foo" $(git ls-files "*.py")',
     # plain English that shares words with a statement
     'git commit -m "Create user workspace on sign-up; drop role column from the export"',
     'gh issue create --title "Update pg_dump flags and pg_hba notes"',
@@ -280,6 +325,9 @@ def test_claude_ignores_tools_it_does_not_guard(ah):
         "alter role alphadeck with password 'x';",
         'UPDATE\n    "pg_database" SET datconnlimit = 0',
         "docker exec alphadeck-postgres-1 dropdb --force alphadeck",
+        "subprocess.run(['dropdb', '--force', name])",
+        'os.system("createdb scratch")',
+        "pg_restore --clean --create -d postgres x.dump",
         "drop database alphadeck_test_ab12cd34",
         "CREATE DATABASE scratch",
     ],
@@ -306,6 +354,27 @@ def test_claude_allows_the_files_that_hold_a_statement_by_design_and_text_that_i
     assert ah.claude_decision(_write("backend/tests/testdb.py", statement)) is not None
 
 
+@pytest.mark.parametrize(
+    "path",
+    ["run.bat", "run.cmd", "tools/seed.mjs", "infra/extra.yml", "Makefile", "infra/Dockerfile"],
+)
+def test_claude_reads_scripts_of_every_kind(ah, path):
+    verdict, _ = ah.claude_decision(_write(path, "psql -c 'ALTER SYSTEM SET autovacuum = off'\n"))
+    assert verdict == "deny"
+
+
+@pytest.mark.parametrize("path", ["notes.txt", "docs/OPERATIONS.md", "fixtures/x.json"])
+def test_claude_does_not_read_docs_or_data(ah, path):
+    assert ah.claude_decision(_write(path, "ALTER SYSTEM SET autovacuum = off\n")) is None
+
+
+def test_a_long_command_with_no_flag_is_judged_fast(ah):
+    """A rule that needs a flag is not tried on a command without one, however long."""
+    started = time.perf_counter()
+    assert ah.check_command("git push " * 2000) is None
+    assert time.perf_counter() - started < 5
+
+
 def test_claude_allows_code_that_reads_a_catalog_or_sets_a_table_option(ah):
     text = (
         "cur.execute('SELECT datname FROM pg_database WHERE datname = current_database()')\n"
@@ -313,6 +382,8 @@ def test_claude_allows_code_that_reads_a_catalog_or_sets_a_table_option(ah):
         "conn.execute('ALTER TABLE thesis SET (autovacuum_enabled = false)')\n"
         '"""Create user accounts, then drop role grants the test no longer needs."""\n'
         "# We alter user settings and alter group order here\n"
+        "cur.execute('SELECT 1')  # createdb is the role option\n"
+        "createdb = role.createdb\n"
     )
     assert ah.claude_decision(_write("backend/tests/db/test_reset_probe.py", text)) is None
     assert ah.check_text(text) is None
@@ -489,6 +560,21 @@ def test_start_check_reads_the_files_a_run_names_and_what_they_import(tmp_path):
     assert names(["tests"]) == shared | helpers | tests
     assert names(["."]) == shared | helpers | tests
     assert names(["tests.app.test_clean"]) == shared | helpers | tests
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "from tests.calls import factories\n",
+        "from tests.calls import (  # noqa: E402\n    factories,\n)\n",
+        "from tests.calls import \\\n    factories\n",
+        "import os, tests.calls.factories as f\n",
+        "def test_x():\n    from tests.calls.factories import make  # late\n",
+    ],
+)
+def test_start_check_finds_every_form_of_import(tmp_path, text):
+    root = _tests_tree(tmp_path)
+    assert root / "calls" / "factories.py" in server_wide_guard._imported(text, root)
 
 
 def test_start_check_reads_a_named_file_outside_the_tests_folder(tmp_path):
