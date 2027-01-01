@@ -261,7 +261,7 @@ _WHOLE_COMMAND_RULES: tuple[Rule, ...] = (
     Rule(
         re.compile(r"(?:^|[;&|(]\s*|docker\s+exec\b[^\n;|&]*\s)psql\b", re.IGNORECASE),
         'Blocked: direct `psql` is forbidden; use `bash scripts/prod-sql.sh "SELECT ..."` (AGENTS.md).',
-        "The command guard stopped a direct `psql` on a stack's Postgres server." + _ASK,
+        "The command guard stopped a direct `psql` on a Postgres server, a stack's or the tests' own." + _ASK,
         gate=re.compile(r"\bpsql\b", re.IGNORECASE),
     ),
     Rule(
@@ -277,7 +277,7 @@ _STATEMENT_RULES: tuple[Rule, ...] = (
         # `psql` wherever it is run: behind a password, a path, `sudo` or a quoted shell command
         _program("psql"),
         'Blocked: direct `psql` is forbidden; use `bash scripts/prod-sql.sh "SELECT ..."` (AGENTS.md).',
-        "The command guard stopped a direct `psql` on a stack's Postgres server." + _ASK,
+        "The command guard stopped a direct `psql` on a Postgres server, a stack's or the tests' own." + _ASK,
         gate=re.compile(r"psql", re.IGNORECASE),
     ),
     Rule(
