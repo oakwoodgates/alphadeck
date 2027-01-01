@@ -45,7 +45,7 @@ dependencies = [
 mcp = []
 dev = [
     "pytest>=8.0",
-    "pytest-xdist>=3.5",    # `pytest -n 6`: per-worker DBs via the testdb hook (PYTEST_XDIST_WORKER suffix); measured 305 -> 94 s
+    "pytest-xdist>=3.5",    # `pytest -n 6`: per-worker DBs via the testdb hook (PYTEST_XDIST_WORKER suffix)
     "pytest-timeout>=2.3",  # the hang guard — `thread` method, pinned in [tool.pytest.ini_options] below
     "ruff==0.15.15",   # pinned so CI matches local (lint/format are version-sensitive)
     "black==26.5.1",
@@ -104,8 +104,8 @@ target-version = ["py311"]
 pythonpath = ["."]
 testpaths = ["tests"]
 addopts = "-p no:cacheprovider"  # the sandboxed working dir denies .pytest_cache writes
-# NOT in addopts: `-n` — a single-test run would spawn workers. Parallelism is opt-in (`pytest -n 6`: the full
-# suite ~6 min here vs ~31 min serial; the testdb hook gives each worker its own alphadeck_test_<hash>_gwN).
+# NOT in addopts: `-n` — a single-test run would spawn workers. Parallelism is opt-in (`pytest -n 6`; the
+# testdb hook gives each worker its own alphadeck_test_<hash>_gwN).
 markers = [
     "slow: the replay, backtest and editions sweeps (~90 s each with the pandas sentinel); skip with -m 'not slow' for scoped iteration, NEVER when touching the PIT / replay / signal path",
     "ops_issue_db: the issue log's own tests write through its real database sink (every other test gets the in-memory sink, tests/conftest.py)",

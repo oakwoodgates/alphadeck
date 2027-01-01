@@ -8,6 +8,7 @@ import pytest
 
 from db.bitemporal import append_fact, as_of, as_of_thesis, fact_exists
 from db.session import DEFAULT_TENANT_ID
+from tests.pit_fixtures import PIN
 
 
 def _insider(security_id, *, accession, insider_name, valid_from, usd, recorded_at, accepted=None):
@@ -218,6 +219,44 @@ def test_fact_catalyst_is_append_only(db, security_id):
     db.rollback()
 
 
+@pytest.mark.parametrize(
+    "table, values, edit",
+    [
+        ("fact_shares_outstanding", {"shares": 1000, "source": "cover"}, "shares = 1"),
+        (
+            "fact_cash_burn",
+            {"cash_usd": 10, "quarterly_burn_usd": 1, "source": "10-q"},
+            "cash_usd = 1",
+        ),
+        (
+            "fact_revenue_mix",
+            {"segment_label": "fuel", "mix_pct": 62.5, "source": "ratified"},
+            "mix_pct = 1",
+        ),
+    ],
+)
+def test_share_cash_and_purity_facts_are_append_only(db, security_id, table, values, edit):
+    """A share count, a cash and burn row and a purity row are append-only: an UPDATE raises (a correction is a
+    new row)."""
+    fid = append_fact(
+        db,
+        table,
+        {
+            "tenant_id": DEFAULT_TENANT_ID,
+            "security_id": security_id,
+            "source_ref": "append-only",
+            "ratified_by": "operator",
+            "valid_from": date(2026, 3, 31),
+            **values,
+        },
+    )
+    db.commit()
+    with pytest.raises(psycopg.errors.RaiseException, match="append-only"):
+        with db.cursor() as cur:
+            cur.execute(f"UPDATE {table} SET {edit} WHERE id = %s", (fid,))
+    db.rollback()
+
+
 def test_fact_catalyst_correction_is_bitemporal(db, security_id):
     """A re-grade (provisional -> binding once the deal is signed) is a NEW row; the as-of read returns
     the version known at each transaction time — no lookahead on the correction."""
@@ -410,8 +449,8 @@ def test_fact_exists_is_version_and_time_agnostic(db, security_id):
             "label": "an award",
             "source": "ratified",
             "source_ref": "cat-1",
-            "valid_from": date(2030, 1, 1),  # far-future event time
-            "recorded_at": datetime(2030, 1, 1, tzinfo=timezone.utc),  # and far-future ingest time
+            "valid_from": PIN.date(),  # far-future event time
+            "recorded_at": PIN,  # and far-future ingest time
         },
     )
     db.commit()

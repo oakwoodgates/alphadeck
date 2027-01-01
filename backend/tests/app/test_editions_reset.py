@@ -25,6 +25,7 @@ from editions.run import _refusal
 from repositories import editions_repo, thesis_repo
 from repositories.insider_amendment_repo import earliest_edition_night
 from tests.calls.factories import insider_event, make_thesis
+from tests.db_reset import reset_tables
 
 ASOF = "2026-07-15"
 CUT = datetime(2026, 7, 15, 2, 0, tzinfo=timezone.utc)
@@ -257,10 +258,7 @@ def test_the_reset_row_is_append_only(db, seeded):
                 cur.execute(stmt)
         db.rollback()
     assert _counts(db)["edition_reset"] == 1
-    # the fixture's own reset of the table: a TRUNCATE fires no row trigger
-    with db.cursor() as cur:
-        cur.execute("TRUNCATE edition_reset")
-    db.commit()
+    reset_tables(db, ("edition_reset",))  # the db fixture's reset still empties it
     assert _counts(db)["edition_reset"] == 0
 
 

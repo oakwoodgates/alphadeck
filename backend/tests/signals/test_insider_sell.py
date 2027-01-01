@@ -16,7 +16,7 @@ committed seed Form 4s carry no code-S rows.
 
 from __future__ import annotations
 
-from datetime import date, datetime, timedelta, timezone
+from datetime import date, timedelta
 from pathlib import Path
 from uuid import uuid4
 
@@ -34,6 +34,7 @@ from tests.calls.factories import (
     insider_sell_event,
     make_thesis,
 )
+from tests.pit_fixtures import PIN
 from tests.session_days import last_session_through
 
 ASOF = date(2026, 6, 4)
@@ -565,7 +566,7 @@ class _FakePit:
     def __init__(self, txns, bars=None, name="Devco Inc"):
         self._txns, self._bars, self._name = txns, bars or [], name
         self.asof = ASOF
-        self.known_at = datetime(2027, 1, 1, tzinfo=timezone.utc)
+        self.known_at = PIN
         self.tenant_id = DEFAULT_TENANT_ID
 
     def insider_txns(self, security_id):

@@ -752,8 +752,8 @@ export function Scoreboard({ header, asof, onSelect, edition = null, onEditionCh
         {changes && <EditionChanges before={changes[0]} after={changes[1]} />}
       </Drawer>
 
-      {/* the episode scorecard, in a reusable slide-out. A sibling overlay (like the Cockpit's
-          NamePanel): opening/closing never touches the ledger. Guarded content so a null episode
+      {/* the episode scorecard, in a reusable slide-out. A sibling overlay (like the
+          CompanyDrawer): opening/closing never touches the ledger. Guarded content so a null episode
           is never constructed while the drawer is closed. */}
       <Drawer
         open={openEp != null}

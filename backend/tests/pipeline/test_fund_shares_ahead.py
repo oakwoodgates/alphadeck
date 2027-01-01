@@ -25,6 +25,7 @@ from ingest.funds import ingest_security as fund_leg
 from pipeline import daily, fund_shares_ahead, pass_timings
 from pipeline import ingest_thesis as IT
 from pipeline.fund_shares_ahead import FundSharesAhead
+from tests.db_reset import reset_tables
 
 _ASOF = date(2026, 6, 10)
 
@@ -274,9 +275,8 @@ def _fund_rows(db) -> int:
 
 
 def _reset(db) -> None:
-    with db.cursor() as cur:
-        cur.execute("TRUNCATE thesis, security_master, fact_fund_shares, fact_price_eod CASCADE")
     db.commit()
+    reset_tables(db, ("thesis", "security_master", "fact_fund_shares", "fact_price_eod"))
 
 
 def _universe(db):

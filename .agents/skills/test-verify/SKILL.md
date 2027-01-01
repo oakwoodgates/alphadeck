@@ -36,7 +36,10 @@ its own wait rules.
 2. Postgres must answer on host port 5544; the test databases sit beside the real one. If nothing answers, the
    operator starts a stack or `docker compose -f infra/docker-compose.yml up -d` (prod's database: same project
    and volume).
-3. Full suite, from `backend/`: `.venv/Scripts/python.exe -m pytest -n 6`. CI runs `-n 4`.
+3. Full suite, from `backend/`: `.venv/Scripts/python.exe -m pytest -n 6 --dist worksteal`. CI runs `-n 4`. The
+   `--dist` lets an idle worker take tests from one still on the slow files. The `database resets:` line above the
+   summary counts how the tables were emptied before each test (`tests/db_reset.py`); it names a test that needed the
+   slow truncate, which is not a failure.
 4. Between full runs, scope it: `pytest tests/<area> -n 6 -m "not slow"`. `slow` marks the replay, backtest and
    editions sweeps. When the change touches the point-in-time, replay or signal path (`db/bitemporal.py`,
    `db/public_clock.py`, `signals/`, `calls/`, `replay/`, `backtest/`, `editions/`, `pipeline/core.py`), run the

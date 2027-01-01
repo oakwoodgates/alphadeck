@@ -59,7 +59,8 @@ changes the call.
   hovers are in `format.ts`. It is not `BasketMember.role` (free prose) and not `SignalEvent.role`.
 - It is per company per card: it rides every row of the company, NULL means unset, and it is allowed in any link.
   A basket write that would leave two different roles on one company is refused (422, `context_role_conflicts`)
-  and writes nothing; a NULL row beside a set role inherits it; clearing is NULL on every row.
+  and writes nothing. The promote writes one role to every row it makes for the company: the role sent, or the
+  stored one when none is sent. Clearing is NULL on every row.
 - It shows as a quiet lowercase tag only when set.
 - It is never a call input and never written by a model: a golden test assembles one card with and without roles
   and gets identical cards (`tests/pipeline/test_context_roles_seam.py`). A roster snapshot carries the role only

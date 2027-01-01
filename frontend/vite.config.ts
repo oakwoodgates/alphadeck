@@ -25,13 +25,34 @@ export default defineConfig({
       },
     },
   },
-  // The first frontend test harness (Slice 4b-2): jsdom + RTL for the Workbench authoring components and
-  // the grouped-render coverage the flat seed left unexercised in S4. Tests live next to the code; they
-  // are excluded from the app's `tsc -b` build (see tsconfig.app.json) and run via `npm test`.
+  // Two kinds of test, told apart by the file name. `*.test.ts` is plain logic and runs in Node with no DOM: starting
+  // jsdom costs most files more than their tests do. `*.test.tsx` renders and runs in jsdom with React Testing
+  // Library. A `.test.ts` file that touches the DOM fails (src/test/setup.node.ts): name it `.test.tsx`. Tests sit
+  // next to the code and stay out of `tsc -b` (tsconfig.app.json).
   test: {
-    environment: "jsdom",
     globals: true,
-    setupFiles: ["./src/test/setup.ts"],
-    include: ["src/**/*.test.{ts,tsx}"],
+    // A guard that reads every source file, or a page test on a busy machine, can pass 5 s (the default) with nothing
+    // wrong. A real hang still fails.
+    testTimeout: 15_000,
+    projects: [
+      {
+        extends: true,
+        test: {
+          name: "logic",
+          environment: "node",
+          setupFiles: ["./src/test/setup.node.ts"],
+          include: ["src/**/*.test.ts"],
+        },
+      },
+      {
+        extends: true,
+        test: {
+          name: "dom",
+          environment: "jsdom",
+          setupFiles: ["./src/test/setup.ts"],
+          include: ["src/**/*.test.tsx"],
+        },
+      },
+    ],
   },
 });

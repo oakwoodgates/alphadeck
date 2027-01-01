@@ -25,6 +25,7 @@ from domain.settings import get_settings
 from ingest.shares import ingest_shares_outstanding
 from tests.auth_fixtures import sign_out
 from tests.cards import save_card_for
+from tests.db_reset import reset_users
 
 PASSWORD = "correct horse battery"
 BASE = "/admin/stale-companies"
@@ -43,8 +44,7 @@ def _client(email: str) -> TestClient:
 def world(db, security_id, pinned_today, monkeypatch):
     sign_out(app)
     app.dependency_overrides[get_conn] = lambda: db
-    with db.cursor() as cur:
-        cur.execute("TRUNCATE app_user CASCADE")
+    reset_users(db)
     auth.reset_throttle()
     monkeypatch.delenv("ALPHADECK_SYSTEM_TOKEN", raising=False)
     monkeypatch.delenv("ALPHADECK_COOKIE_SECURE", raising=False)

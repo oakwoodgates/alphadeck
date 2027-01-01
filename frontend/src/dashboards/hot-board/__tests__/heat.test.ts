@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { HEAT_PARTS, heat, heatByKey, heatInputOf, percentiles, type HeatInput } from "../heat";
+import { HEAT_PARTS, heat, heatByKey, heatInputOf, type HeatInput } from "../heat";
 import fixtures from "./heat-fixtures.json";
 import { cell, flaggedTape, row, since, tape, clocks } from "./fixtures";
 
@@ -27,20 +27,6 @@ describe("heat — the cases shared with the backend", () => {
       });
     });
   }
-});
-
-describe("percentiles", () => {
-  it("is the mid-rank over n - 1, a blank stays blank", () => {
-    expect(percentiles([10, 30, 20, null])).toEqual([0, 1, 0.5, null]);
-    expect(percentiles([1, 1, 3])).toEqual([0.25, 0.25, 1]);
-    expect(percentiles([5])).toEqual([0.5]);
-    expect(percentiles([null, null])).toEqual([null, null]);
-    expect(percentiles([])).toEqual([]);
-  });
-
-  it("reads zero and negative zero as equal", () => {
-    expect(percentiles([0, -0, 1])).toEqual([0.25, 0.25, 1]);
-  });
 });
 
 describe("heat — the direction of each part", () => {

@@ -6,7 +6,7 @@ so the detector declines. This is the honest "what would §2.2 have fired?" back
 
 from __future__ import annotations
 
-from datetime import date, datetime, timezone
+from datetime import date
 
 from db.session import DEFAULT_TENANT_ID
 from domain.config import DEFAULT_CONFIG
@@ -15,8 +15,7 @@ from ingest.fundamentals import QuarterPoint, store_quarters
 from replay.export import export_snapshot
 from replay.pit import ReplayPointInTimeData, connect_mirror
 from signals import revenue_acceleration as ra
-
-_PIN = datetime(2027, 1, 1, tzinfo=timezone.utc)
+from tests.pit_fixtures import PIN as _PIN
 
 # The same re-acceleration series as the unit test, materialized as facts: YoY 0.30 -> 0.25 (accel −0.05)
 # -> 0.35 (accel +0.10) — the flip at the 2023-12-31 quarter, filed 2024-02-15.

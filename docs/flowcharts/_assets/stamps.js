@@ -27,7 +27,7 @@ window.FLOWCHART_STAMPS = {
   },
   "discovery-to-basket": {
     "state": "verified",
-    "date": "2026-12-29",
+    "date": "2026-12-31",
     "count": 28,
     "changed": []
   },
@@ -57,7 +57,7 @@ window.FLOWCHART_STAMPS = {
   },
   "form-nport": {
     "state": "verified",
-    "date": "2026-12-29",
+    "date": "2026-12-31",
     "count": 16,
     "changed": []
   },
@@ -69,7 +69,7 @@ window.FLOWCHART_STAMPS = {
   },
   "nightly-pass": {
     "state": "verified",
-    "date": "2026-12-29",
+    "date": "2026-12-31",
     "count": 59,
     "changed": []
   },
@@ -81,19 +81,19 @@ window.FLOWCHART_STAMPS = {
   },
   "periodic-filings": {
     "state": "verified",
-    "date": "2026-12-29",
+    "date": "2026-12-31",
     "count": 57,
     "changed": []
   },
   "platform-values": {
     "state": "verified",
-    "date": "2026-12-29",
+    "date": "2026-12-31",
     "count": 42,
     "changed": []
   },
   "price-data": {
     "state": "verified",
-    "date": "2026-12-29",
+    "date": "2026-12-31",
     "count": 58,
     "changed": []
   },
@@ -117,19 +117,19 @@ window.FLOWCHART_STAMPS = {
   },
   "scoreboard": {
     "state": "verified",
-    "date": "2026-12-29",
+    "date": "2026-12-31",
     "count": 23,
     "changed": []
   },
   "sec-efts": {
     "state": "verified",
-    "date": "2026-12-29",
+    "date": "2026-12-31",
     "count": 35,
     "changed": []
   },
   "sec-ticker-files": {
     "state": "verified",
-    "date": "2026-12-29",
+    "date": "2026-12-31",
     "count": 34,
     "changed": []
   },
@@ -141,19 +141,19 @@ window.FLOWCHART_STAMPS = {
   },
   "sign-in-and-workspaces": {
     "state": "verified",
-    "date": "2026-12-29",
+    "date": "2026-12-31",
     "count": 24,
     "changed": []
   },
   "submissions-json": {
     "state": "verified",
-    "date": "2026-12-29",
+    "date": "2026-12-31",
     "count": 40,
     "changed": []
   },
   "views-and-decisions": {
     "state": "verified",
-    "date": "2026-12-29",
+    "date": "2026-12-31",
     "count": 28,
     "changed": []
   }

@@ -12,22 +12,22 @@
 <script>
 window.FLOWCHART_DATA = {
   verified: {
-    date: "2026-12-29",
-    fingerprint: "652c1b45580e2ea0",
+    date: "2026-12-31",
+    fingerprint: "9a1af201816a958a",
     files: {
       "backend/agent_tools/views/research/build_studio.py": "c884e6fe1d0a",
       "backend/app/routers/build_studio.py": "435f449a2b43",
       "backend/dashboards/etfs.py": "0c402811cf0b",
-      "backend/domain/thesis.py": "dcff19db5da9",
+      "backend/domain/thesis.py": "af1e98407038",
       "backend/ingest/edgar/client.py": "295e18489286",
-      "backend/ingest/edgar/nport.py": "a5ccccb1c7f3",
+      "backend/ingest/edgar/nport.py": "d1c4729b45f3",
       "backend/ingest/sec_budget.py": "8ee5d084cde8",
       "backend/pipeline/populate_master.py": "522dd6042eb3",
       "backend/radar/funds.py": "fa0f50e4a142",
       "backend/repositories/candidate_repo.py": "bf76a13ddbc7",
       "backend/securities/figi.py": "e9b242343e86",
       "backend/securities/fund_tickers.py": "b2aabf3b1163",
-      "backend/securities/master.py": "7d250c0bf9f3",
+      "backend/securities/master.py": "87e882d8a63a",
       "backend/signals/display/etf_flow.py": "0d396eddfc52",
       "backend/workbench/discovery_v2.py": "93be650fc28f",
       "backend/workbench/etf_overlap.py": "fd0a14268976",
@@ -165,7 +165,7 @@ window.FLOWCHART_DATA = {
       details: [
         "No-lookahead (#1): when a caller sets `asof`, discards entries with `filed > asof` (Net 3 sets none). Filtering on `filed` is stronger than report-period date (`repPdDate`) because a period ends ~60 days before filing. `filed` is the entry's `filing-date`; the `updated` timestamp beside it is not read.",
         "Tie-breaking: newest `filed` first; on a same-day tie, `NPORT-P/A` (`is_amendment=True`) wins over `NPORT-P` (it amends the same period); `accession` breaks any remaining tie.",
-        "`listed_nports` returns the `NportFilingRef(accession, filed, trust_cik, is_amendment, index_url)` list in that order; `latest_nport_accession` is its first entry."
+        "`listed_nports` returns the `NportFilingRef(accession, filed, trust_cik, is_amendment, index_url)` list in that order."
       ],
       invariants: ["#1 No lookahead", "#3 Deterministic triggers"],
       code: ["backend/ingest/edgar/nport.py::listed_nports", "backend/ingest/edgar/nport.py::latest_nport_holdings", "backend/ingest/edgar/nport.py::NportFilingRef"]

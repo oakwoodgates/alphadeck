@@ -332,8 +332,8 @@ def test_the_banner_states_the_posture():
 @pytest.mark.slow
 @pytest.mark.timeout(300)
 def test_a_sweep_runs_every_point_over_ONE_frozen_mirror(db, tmp_path):
-    """The discipline `replay/compare.py` has held since the first sweep: export once, vary only cfg. If
-    two points swept different tapes, the delta between them would not be attributable to the dial.
+    """Export once, vary only cfg. If two points swept different tapes, the delta between them would not be
+    attributable to the dial.
     """
     pytest.importorskip("duckdb")
     from backtest import store

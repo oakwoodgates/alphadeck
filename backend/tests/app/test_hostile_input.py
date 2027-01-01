@@ -31,6 +31,8 @@ from db.session import connect
 from domain.settings import get_settings
 from tests.auth_fixtures import sign_out
 from tests.cards import save_card_for
+from tests.conftest import RESET_ROOTS
+from tests.db_reset import reset_tables, reset_users
 from tests.workspaces import new_workspace
 
 PASSWORD = "correct horse battery"
@@ -362,17 +364,14 @@ def _signed_in_as_steward():
 @pytest.fixture(scope="module")
 def ctx(_migrated):
     """Module-scoped plain-user client and DB connection: every case asserts zero rows written
-    (``_snapshot(ctx.db) == before``), so one truncate + one Argon2id login serves all 74 cases."""
+    (``_snapshot(ctx.db) == before``), so one reset + one Argon2id login serves all 74 cases."""
     conn = connect()
     sign_out(app)
     app.dependency_overrides[get_conn] = lambda: conn
     auth.reset_throttle()
     get_settings.cache_clear()
+    reset_tables(conn, (*RESET_ROOTS, "app_user"))
     with conn.cursor() as cur:
-        cur.execute(
-            "TRUNCATE thesis, fact_insider_txn, fact_price_eod, security_master, edition, "
-            "data_repair, security_change, app_user CASCADE"
-        )
         cur.execute(
             "DELETE FROM tenant t WHERE t.name LIKE %s AND NOT EXISTS (SELECT 1 FROM thesis WHERE tenant_id = t.id)",
             (_WS + "%",),
@@ -405,9 +404,7 @@ def ctx(_migrated):
     finally:
         app.dependency_overrides.clear()
         conn.rollback()
-        with conn.cursor() as cur:
-            cur.execute("TRUNCATE app_user CASCADE")
-        conn.commit()
+        reset_users(conn)
         conn.close()
         auth.reset_throttle()
         get_settings.cache_clear()

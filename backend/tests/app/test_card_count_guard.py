@@ -13,6 +13,8 @@ from __future__ import annotations
 import re
 from pathlib import Path
 
+from tests.source_tree import product_files
+
 _BACKEND = Path(__file__).resolve().parents[2]
 _DEFINED_IN = "platform_values/cards.py"
 ALLOWED: dict[str, str] = {
@@ -35,20 +37,10 @@ _NAMES = ("card_counts", "live_card_counts")
 _NAME = re.compile(r"\b(?:" + "|".join(_NAMES) + r")\b")
 
 
-def _product_files() -> list[Path]:
-    out = []
-    for path in _BACKEND.rglob("*.py"):
-        rel = path.relative_to(_BACKEND).as_posix()
-        if rel.startswith(("tests/", ".venv/", "build/")) or "/site-packages/" in rel:
-            continue
-        out.append(path)
-    return out
-
-
 def test_the_card_count_is_defined_once_and_called_only_by_the_steward_router():
     users = {
         path.relative_to(_BACKEND).as_posix()
-        for path in _product_files()
+        for path in product_files(".py")
         if _NAME.search(path.read_text(encoding="utf-8"))
     }
     assert _DEFINED_IN in users, "the card count moved: update this guard"

@@ -37,6 +37,7 @@ import pytest
 from domain.config import ExtractorConfig
 from domain.extraction import Tier
 from ingest.edgar import extract as ex
+from tests.source_tree import product_files
 
 _FX = Path(__file__).resolve().parents[1] / "fixtures" / "edgar" / "companyfacts_cash"
 _PERIOD = date(2026, 6, 30)  # every fixture's latest balance sheet (the 10-Q period it is read for)
@@ -169,15 +170,6 @@ def test_no_cash_label_is_still_never_a_fake_zero():
 _BACKEND = Path(__file__).resolve().parents[2]
 
 
-def _product_sources() -> list[Path]:
-    """Every product module (the backend packages, not the tests or the venv)."""
-    out: list[Path] = []
-    for d in sorted(_BACKEND.iterdir()):
-        if d.is_dir() and not d.name.startswith(".") and d.name not in ("tests", "__pycache__"):
-            out += sorted(d.rglob("*.py"))
-    return out
-
-
 @pytest.mark.parametrize("pkg", ["calls", "signals"])
 def test_nothing_on_the_call_path_imports_the_extractor(pkg):
     for src in sorted((_BACKEND / pkg).rglob("*.py")):
@@ -199,7 +191,9 @@ def test_the_one_reader_of_the_stored_cash_fact_is_the_runway_meter():
     leaf the call path can never import (``docs/DASHBOARDS.md`` rule 1, enforced by
     ``tests/dashboards/test_isolation.py``), so the pin holds: no detector, no call.
     """
-    readers = [p for p in _product_sources() if "cash_burn_facts(" in p.read_text(encoding="utf-8")]
+    readers = [
+        p for p in product_files(".py") if "cash_burn_facts(" in p.read_text(encoding="utf-8")
+    ]
     paths = sorted(p.relative_to(_BACKEND).as_posix() for p in readers)
     display_only = [
         r for r in paths if r.startswith(("dashboards/", "app/routers/dashboards/"))

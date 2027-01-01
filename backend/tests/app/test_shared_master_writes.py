@@ -31,6 +31,7 @@ from app.main import app
 from domain.settings import get_settings
 from tests.auth_fixtures import sign_out
 from tests.cards import save_card_for
+from tests.db_reset import reset_users
 
 PASSWORD = "correct horse battery"
 _BACKEND = Path(__file__).resolve().parents[2]
@@ -107,8 +108,7 @@ def people(db, security_id, monkeypatch, no_vendor):
     """A plain user P and a steward S, each on their own workspace, each owning one card."""
     sign_out(app)
     app.dependency_overrides[get_conn] = lambda: db
-    with db.cursor() as cur:
-        cur.execute("TRUNCATE app_user CASCADE")
+    reset_users(db)
     auth.reset_throttle()
     monkeypatch.delenv("ALPHADECK_SYSTEM_TOKEN", raising=False)
     monkeypatch.delenv("ALPHADECK_COOKIE_SECURE", raising=False)

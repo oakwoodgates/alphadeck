@@ -13,13 +13,11 @@ from ingest.edgar.client import EdgarClient, InvalidBody
 from ingest.edgar.fulltext import (
     DiscoveryDegraded,
     EftsErrorBody,
-    Filer,
     _cache_key,
     _check_efts_page,
     _parse_display,
     ciks_for_keyword,
     discover,
-    precision_filter,
 )
 
 
@@ -218,18 +216,6 @@ def test_discover_unions_keyword_hits():
     assert uni["0001816590"].keywords == {"psilocybin", "ibogaine"}  # union across keywords
     assert uni["0001999999"].keywords == {"ibogaine"}
     assert uni["0001816590"].ticker == "CMPS"
-
-
-def test_precision_filter_keeps_multi_and_signal_drops_single_collision():
-    """The load-bearing rule: ≥2 distinct keywords OR ≥1 SIGNAL keyword. A name on one COLLISION keyword
-    (Chevron on 'DMT') is dropped; a multi-keyword name and a single-SIGNAL name are kept."""
-    filers = {
-        "A": Filer("A", "Real Multi", "RM", {"psilocybin", "ibogaine"}),  # ≥2 keywords -> kept
-        "B": Filer("B", "Real Single-signal", "RS", {"ibogaine"}),  # ≥1 signal -> kept
-        "C": Filer("C", "Chevron", "CVX", {"DMT"}),  # 1 collision keyword -> DROPPED
-    }
-    kept = precision_filter(filers, signal={"psilocybin", "psilocin", "ibogaine"})
-    assert set(kept) == {"A", "B"}
 
 
 def test_discover_is_deterministic():

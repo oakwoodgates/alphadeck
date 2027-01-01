@@ -36,6 +36,7 @@ from domain.settings import get_settings
 from tests.app.test_workbench_api import _FakeLLM
 from tests.auth_fixtures import sign_out
 from tests.cards import save_card_for
+from tests.db_reset import reset_users
 from tests.ingest.test_extract_newest_filing import OKLO, FakeClient, _companyfacts, _text
 from tests.ingest.test_extract_newest_filing import _subs as _efsubs
 from tests.thread_support import BARRIER_TIMEOUT_S, join_all
@@ -148,8 +149,7 @@ def people(db, security_id, monkeypatch, fakes):
     an OTC name; ``other`` is on nobody's card."""
     sign_out(app)
     app.dependency_overrides[get_conn] = lambda: db
-    with db.cursor() as cur:
-        cur.execute("TRUNCATE app_user CASCADE")
+    reset_users(db)
     auth.reset_throttle()
     monkeypatch.delenv("ALPHADECK_SYSTEM_TOKEN", raising=False)
     monkeypatch.delenv("ALPHADECK_COOKIE_SECURE", raising=False)

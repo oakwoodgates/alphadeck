@@ -22,19 +22,19 @@ alternative and the evidence for it. A pass already read keeps reading the way i
 
 from __future__ import annotations
 
-from datetime import date, datetime, timezone
+from datetime import date
 
 import pytest
 
 from backtest import store
 from backtest.sweep import STATUS_MARK, Ladder, MetricSliceError, WindowStatus, parse_slice
+from tests.pit_fixtures import PIN as _PIN
 
 # Two windows, disjoint, in the shape `tile` produces.
 _W1 = (date(2026, 1, 1), date(2026, 2, 11))
 _W2 = (date(2026, 2, 12), date(2026, 3, 25))
 _W3 = (date(2026, 3, 26), date(2026, 5, 6))
 _DIAL = "insider_core_alpha_liveness_days"
-_PIN = datetime(2027, 1, 1, tzinfo=timezone.utc)
 
 
 @pytest.fixture

@@ -559,41 +559,6 @@ def count(theses: Sequence[ThesisDiff]) -> DiffCounts:
 # --- the database seam ------------------------------------------------------------------------------------
 
 
-class MemoPrices:
-    """``PgRealizedPrices`` with each security's tape read once: the first touch loads the reader's
-    ``bars_between`` over the whole tape, and every method answers from that list with the same date
-    filter as the per-call query, so the answers match (a test pins the parity)."""
-
-    def __init__(self, inner: PgRealizedPrices) -> None:
-        self.inner = inner
-        self._bars: dict[UUID, list[dict]] = {}
-
-    def _tape(self, security_id: UUID) -> list[dict]:
-        if security_id not in self._bars:
-            self._bars[security_id] = self.inner.bars_between(security_id, date.min, self.inner.cap)
-        return self._bars[security_id]
-
-    def first_close_on_or_after(self, security_id: UUID, d: date) -> tuple[date, float] | None:
-        return next(((b["d"], b["close"]) for b in self._tape(security_id) if b["d"] >= d), None)
-
-    def last_close_through(self, security_id: UUID, through: date) -> tuple[date, float] | None:
-        rows = [(b["d"], b["close"]) for b in self._tape(security_id) if b["d"] <= through]
-        return rows[-1] if rows else None
-
-    def closes_between(self, security_id: UUID, start: date, end: date) -> list[tuple[date, float]]:
-        return [(b["d"], b["close"]) for b in self._tape(security_id) if start <= b["d"] <= end]
-
-    def bars_between(self, security_id: UUID, start: date, end: date) -> list[dict]:
-        return [dict(b) for b in self._tape(security_id) if start <= b["d"] <= end]
-
-    def tape_edge(self, security_id: UUID, on_or_after: date) -> date | None:
-        rows = [b["d"] for b in self._tape(security_id) if b["d"] >= on_or_after]
-        return rows[-1] if rows else None
-
-    def market_tape_edge(self, security_id: UUID) -> date | None:
-        return self.inner.market_tape_edge(security_id)
-
-
 class EditionDiff(BaseModel):
     through: date | None = None
     first_night: date | None = None

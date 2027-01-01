@@ -63,7 +63,7 @@ export const originWithFiler = (
 
 /** The insider-signal N/A label for a foreign filer: "N/A — foreign filer (40-F), no Form 4 (§16-exempt)".
  *  The honest "structurally unavailable, not quiet" label shown where an insider-flow reading would otherwise
- *  sit (the NamePanel Indicators + the CallCard sub-note). Display-only. */
+ *  sit (the CompanyDrawer Indicators + the CallCard sub-note). Display-only. */
 export const insiderNaLabel = (form: string | null | undefined): string => {
   const f = (form ?? "").trim() || "foreign form";
   return `N/A — foreign filer (${f}), no Form 4 (§16-exempt)`;

@@ -20,6 +20,7 @@ from app.main import app
 from domain.settings import get_settings
 from repositories import user_meta_repo
 from tests.auth_fixtures import sign_out
+from tests.db_reset import reset_users
 from tests.workspaces import new_workspace
 
 PASSWORD = "correct horse battery"
@@ -58,8 +59,8 @@ def anon(db):
 
 
 def _wipe(db) -> None:
+    reset_users(db)  # user_meta, sessions and tokens go with it
     with db.cursor() as cur:
-        cur.execute("TRUNCATE app_user CASCADE")  # user_meta, sessions and tokens go with it
         cur.execute("DELETE FROM tenant WHERE name LIKE %s", (_WS_PREFIX + "%",))
     db.commit()
 

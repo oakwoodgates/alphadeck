@@ -22,7 +22,6 @@ import {
   SHARE_COUNT_OLD_DAYS,
   shareCountAgeLine,
   sourceLabel,
-  sparkPaths,
   stateWords,
   triggerCounts,
   usdHint,
@@ -202,28 +201,6 @@ describe("the decisions", () => {
     expect(fillWords({ shares: 100, price: 10.5 })).toBe("100 sh @ $10.50");
     expect(fillWords({ shares: 1500, price: null })).toBe("1,500 sh");
     expect(fillWords({ shares: null, price: null })).toBe("—");
-  });
-});
-
-describe("the sparkline", () => {
-  const spark = { dates: ["a", "b", "c", "d"], stock: [100, 110, null, 105], iwm: [100, 95, 96, 97], bars: 4, iwm_bars: 4, note: null };
-  it("draws two paths on one scale, breaks a line at a missing bar and never draws a lone point", () => {
-    const p = sparkPaths(spark, 100, 50, 0);
-    expect(p.iwm.startsWith("M0.0 ")).toBe(true);
-    expect(p.iwm.match(/M/g)).toHaveLength(1);
-    // the company has a bar, a bar, a gap, a bar: one segment of two points, and the last point alone draws nothing
-    expect(p.stock.match(/M/g)).toHaveLength(1);
-    expect(p.stock.match(/L/g)).toHaveLength(1);
-    // the highest value (110) sits at the top of the shared scale, the lowest (95) at the bottom
-    expect(p.stock).toContain("L33.3 0.0");
-    expect(p.iwm).toContain("L33.3 50.0");
-  });
-  it("is empty with nothing to draw", () => {
-    expect(sparkPaths({ ...spark, stock: [null, null, null, null], iwm: [null, null, null, null] }, 100, 50)).toEqual({
-      stock: "",
-      iwm: "",
-    });
-    expect(sparkPaths({ ...spark, stock: [100, null, null, null], iwm: [null, null, null, null] }, 100, 50).stock).toBe("");
   });
 });
 

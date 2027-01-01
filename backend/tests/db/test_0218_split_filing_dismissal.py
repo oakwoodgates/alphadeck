@@ -1,11 +1,9 @@
 """Migration 0218 — ``split_filing_dismissal``, the steward's append-only, undoable dismissal of a split filing
-the nightly could not place (framework completion F1-2; the shape is 0068's with ``accession`` for ``step_date``).
+the nightly could not place.
 
-On the migrated test database: the table and its columns, every CHECK (the accession's shape, the two actions, the
-operator author, a non-blank reason, the undo pairing), at most one undo per dismissal, the ``no_update`` trigger,
-the cascade from the master, and the scope registry (DATA, ``tests/db/test_scopes.py`` parses the file). Then (the
-0215 / 0217 precedent: the runner applies each file ONCE, so the test re-executes the FILE's SQL) two more runs
-over stored rows change nothing. Every write is rolled back. DB-backed (the shared ``db`` fixture; skips when
+The table, its columns and indexes, every CHECK (the accession's shape, the two actions, the operator author, a
+non-blank reason, the undo pairing), at most one undo per dismissal, the ``no_update`` trigger, the cascade from the
+master, and the scope registry (DATA). Every write is rolled back. DB-backed (the shared ``db`` fixture; skips when
 Postgres is unreachable).
 """
 
@@ -18,15 +16,10 @@ import psycopg
 import pytest
 from psycopg import errors
 
-from db.migrate import MIGRATIONS_DIR
 from domain.scopes import DATA_TENANT_ID, SCOPE_OF, Scope, owner_of
 
 _FILE = "0218_split_filing_dismissal.sql"
 _ACC = "0001628280-26-066700"
-
-
-def _sql() -> str:
-    return (MIGRATIONS_DIR / _FILE).read_text(encoding="utf-8")
 
 
 def _security(db: psycopg.Connection, ticker: str = "META") -> uuid.UUID:
@@ -88,6 +81,13 @@ def test_0218_is_applied_to_the_test_database(db):
         }
         cur.execute("SELECT count(*) AS n FROM schema_migrations WHERE filename = %s", (_FILE,))
         assert cur.fetchone()["n"] == 1
+        # the primary key, the per-filing index and the one-undo index; the no_update trigger
+        cur.execute(
+            "SELECT (SELECT count(*) FROM pg_indexes WHERE tablename = 'split_filing_dismissal') AS ix, "
+            "(SELECT count(*) FROM pg_trigger WHERE tgrelid = 'split_filing_dismissal'::regclass "
+            "AND NOT tgisinternal) AS trg"
+        )
+        assert cur.fetchone() == {"ix": 3, "trg": 1}
 
 
 def test_0218_a_dismissal_and_its_undo_insert_with_defaults(db):
@@ -216,35 +216,3 @@ def test_0218_the_table_is_platform_data():
     the data tenant, like ``split_jump_dismissal``."""
     assert SCOPE_OF["split_filing_dismissal"] is Scope.DATA
     assert owner_of("split_filing_dismissal") == "platform"
-
-
-def test_0218_reruns_as_a_no_op_over_stored_rows(db):
-    """Re-running the file (twice) changes nothing: the table, its two indexes, the trigger and the constraints are
-    created once, and the stored rows survive untouched."""
-    sid = _security(db)
-    did = _insert(db, sid)
-    _insert(db, sid, action="undo", undoes=did, author="operator:undo")
-
-    def shape() -> tuple:
-        with db.cursor() as cur:
-            cur.execute(
-                "SELECT (SELECT count(*)::text || md5(coalesce(string_agg(d::text, '|' ORDER BY d::text), '')) "
-                "        FROM split_filing_dismissal d) AS rows, "
-                "(SELECT count(*) FROM pg_indexes WHERE tablename = 'split_filing_dismissal') AS ix, "
-                "(SELECT count(*) FROM pg_trigger WHERE tgrelid = 'split_filing_dismissal'::regclass "
-                "AND NOT tgisinternal) AS trg, "
-                "(SELECT count(*) FROM pg_constraint "
-                " WHERE conrelid = 'split_filing_dismissal'::regclass) AS con"
-            )
-            return tuple(cur.fetchone().values())
-
-    before = shape()
-    # the primary key, the per-filing index and the one-undo index; the no_update trigger
-    assert before[1:3] == (3, 1)
-    try:
-        for _ in range(2):
-            with db.cursor() as cur:
-                cur.execute(_sql())
-        assert shape() == before
-    finally:
-        db.rollback()

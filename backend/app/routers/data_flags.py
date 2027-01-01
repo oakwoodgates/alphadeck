@@ -67,7 +67,7 @@ class DataFlagOut(BaseModel):
 
 
 class DataFlagSplitOut(BaseModel):
-    """One split on the list as the NamePanel and the chart label it: announced (``sec_filed``), confirmed
+    """One split on the list as the company drawer and the price charts label it: announced (``sec_filed``), confirmed
     (``confirmed_by``), took effect (``took_effect``), history corrected (``corrected_on`` — only when Alpha
     Deck re-scaled the vendor's bars before it). ``factor`` = prices before ``effective_date`` x factor.
     ``bars_ago`` = how many bars the first bar at the new price sits before the view's newest bar.

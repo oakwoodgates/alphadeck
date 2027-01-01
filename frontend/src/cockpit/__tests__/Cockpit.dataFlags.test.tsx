@@ -187,7 +187,7 @@ describe("Cockpit — the data flags (S3)", () => {
     expect(row("ARTL").querySelector(".spark-tick")).toBeNull();
   });
 
-  it("opens the NamePanel with the full reason, the evidence and the split's events", () => {
+  it("opens the drawer with the full reason, the evidence and the split's events", () => {
     renderCockpit("MVNC");
     const panel = screen.getByRole("complementary", { name: /MVNC/i }) as HTMLElement;
     expect(panel.textContent).toContain("Data · this name");
@@ -196,7 +196,7 @@ describe("Cockpit — the data flags (S3)", () => {
     expect(panel.textContent).toContain("needs review — not applied until it is confirmed");
   });
 
-  it("the NamePanel lists a clean name's applied split with its sources and the correction", () => {
+  it("the drawer lists a clean name's applied split with its sources and the correction", () => {
     renderCockpit("ARTL");
     const panel = screen.getByRole("complementary", { name: /ARTL/i }) as HTMLElement;
     expect(panel.textContent).toContain("confirmed — the SEC filing and Massive.com agree");

@@ -12,7 +12,7 @@ while still exercising the true detector -> assembler -> episode path.
 
 from __future__ import annotations
 
-from datetime import date, datetime, timedelta, timezone
+from datetime import date, timedelta
 from typing import Any
 from uuid import UUID
 
@@ -25,9 +25,9 @@ from replay.episodes import derive_episodes
 from replay.schema import CallSnapshot
 from signals.base import window_prices
 from tests.calls.factories import SID
+from tests.pit_fixtures import PIN as _KNOWN
 
 _END = date(2026, 6, 2)
-_KNOWN = datetime(2027, 1, 1, tzinfo=timezone.utc)
 # the de-arm runs through the master switch; this replay is the exit-half proof, so it runs the pipeline
 # with the flag ON explicitly (the gate-OFF case is the last test). v1 now DEFAULTS the switch ON.
 _ON = DEFAULT_CONFIG.model_copy(update={"breakdown_dearm_enabled": True})

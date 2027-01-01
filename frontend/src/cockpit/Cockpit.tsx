@@ -131,7 +131,7 @@ interface Props {
  *  cell. Loud (`.closing`) only when the call says the entry window is closing
  *  (`entry_window_closing` — the last few TRADING sessions, decided by the assembler, Q14); muted
  *  otherwise. The FE no longer derives its own "inside a week" threshold: one definition of
- *  "closing", the brain's. Mirrors the NamePanel two-clock idiom, whose labels carry the full
+ *  "closing", the brain's. Mirrors the CompanyDrawer two-clock idiom, whose labels carry the full
  *  wording. */
 function EntryWindow({
   asof,
@@ -349,7 +349,7 @@ export function Cockpit({
   // the FULL `groups` (each link-row intended); `groups` also stays full for selection + exports.
   const dedupedGroups = dedupeBySecurityId(groups);
   // Foreign-filer annotation on the thesis CallCard — ONLY for a single-name thesis whose sole member is a
-  // §16-exempt 20-F/40-F filer (a multi-name basket annotates per-name on the NamePanel instead, #7). The
+  // §16-exempt 20-F/40-F filer (a multi-name basket annotates per-name in the CompanyDrawer instead, #7). The
   // form scopes the card's conviction sub-note; absent (domestic, unknown, multi-name, or scored not yet
   // loaded) → the card renders unannotated (byte-identical to before).
   const soleMember = basket.length === 1 ? basket[0] : undefined;

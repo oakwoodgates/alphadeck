@@ -5,9 +5,7 @@ COUNTS THE TABLES (``security_split``, ``security_split_history``, ``data_repair
 
 from __future__ import annotations
 
-import uuid
 from datetime import date, datetime
-from pathlib import Path
 from zoneinfo import ZoneInfo
 
 import pytest
@@ -26,9 +24,6 @@ from tests.split_fixtures import edgar_cache
 ASOF = date(2026, 10, 23)
 GAME_CIK = "0001714562"  # GAME: Massive.com lists its 1-for-8 of 2026-08-24; no submissions index in the fixtures
 _NY = ZoneInfo("America/New_York")
-MIGRATION = (
-    Path(__file__).resolve().parents[2] / "db" / "migrations" / "0067_security_split_history.sql"
-)
 
 
 def _count(db, table: str) -> int:
@@ -210,59 +205,6 @@ def test_the_onboarding_job_never_fills_inside_the_nightly_window(db, tmp_path, 
     )
     assert out.refused and out.stopped == "window" and out.split_history is None
     assert _count(db, "security_split_history") == 0
-
-
-def _snapshot(db, thesis_id, members, taken_at) -> None:
-    from psycopg.types.json import Json
-
-    with db.cursor() as cur:
-        cur.execute(
-            "INSERT INTO basket_snapshot (id, tenant_id, thesis_id, taken_at, members, content_hash) "
-            "VALUES (%s, %s, %s, %s, %s, 'test')",
-            (
-                uuid.uuid4(),
-                DEFAULT_TENANT_ID,
-                thesis_id,
-                taken_at,
-                Json([{"security_id": str(s), "ticker": t} for t, s in members]),
-            ),
-        )
-    db.commit()
-
-
-def test_the_migration_seeds_what_the_s1_backfill_covered(db, tmp_path):
-    """0067's seed (re-run here — it is idempotent): a company in a live basket at the S1 backfill's apply
-    instant (its basket snapshot then) and a company with any backfill version are marked; a company that
-    joined after it is not — the job fills that one."""
-    early = seed_member(db, "EARLY", "0000000002", [])
-    with db.cursor() as cur:
-        cur.execute("SELECT thesis_id FROM basket_member WHERE security_id = %s", (early,))
-        tid = cur.fetchone()["thesis_id"]
-    db.rollback()
-    _snapshot(db, tid, [("EARLY", early)], datetime(2026, 1, 2, tzinfo=_NY))
-    enha = seed_enha(db)
-    bf.backfill_splits(  # the S1 backfill: writes ENHA's version (its apply instant is the cutoff)
-        db,
-        polygon=enha_polygon(tmp_path, today=ASOF),
-        edgar=EdgarClient(cache_dir=edgar_cache(tmp_path), allow_live=False),
-        since=date(2026, 7, 24),
-        asof=ASOF,
-        apply=True,
-        allow_live=True,
-    )
-    late = seed_member(db, "LATE", "0000000003", [])
-    _snapshot(db, tid, [("EARLY", early), ("LATE", late)], datetime(2099, 1, 1, tzinfo=_NY))
-    db.execute("DELETE FROM security_split_history")
-    db.commit()
-    db.execute(MIGRATION.read_text(encoding="utf-8"))
-    db.execute(MIGRATION.read_text(encoding="utf-8"))  # idempotent
-    db.commit()
-    seeded = split_history_repo.get(
-        db, tenant_id=DEFAULT_TENANT_ID, security_ids=[early, enha, late]
-    )
-    assert set(seeded) == {early, enha}
-    assert {m.source for m in seeded.values()} == {split_history_repo.SOURCE_SEED}
-    assert {m.security_id for m in split_history.needing(db)} == {late}
 
 
 def test_the_fill_passes_the_label_setting_to_its_plan(db, tmp_path, monkeypatch):

@@ -35,6 +35,7 @@ from domain.market_time import (
     serve_view,
 )
 from domain.settings import get_settings
+from tests.source_tree import product_files, source_files
 
 # 2026-07-18 01:30 UTC IS 2026-07-17 21:30 in New York — the exact shape of the production mislabel
 # (an evening ET run that a UTC process dates to tomorrow).
@@ -151,10 +152,6 @@ _BACKEND = Path(__file__).resolve().parents[2]
 # future edit needs a bare read here, and so the allowlist has exactly one, obvious member.)
 _ALLOWED = {"domain/market_time.py"}
 
-# Directories a source scan must never walk into: the tests themselves (a test may legitimately
-# construct a naive clock), plus venvs / caches / data.
-_SKIP_DIRS = {"tests", "data", "seed_data", "node_modules", "build", "dist"}
-
 _WHY = (
     "Use domain.market_time.market_today() / market_now() instead.\n"
     "  WHY: date.today() and datetime.now() read the PROCESS's ambient timezone, so the same code\n"
@@ -169,17 +166,8 @@ _WHY = (
 
 
 def _source_files() -> list[Path]:
-    """Every non-test backend source file, by the same walk in every environment (a stray .venv in the
-    working checkout must not be scanned — the main checkout has one, this worktree does not)."""
-    out = []
-    for p in sorted(_BACKEND.rglob("*.py")):
-        parts = p.relative_to(_BACKEND).parts
-        if any(part.startswith(".") or part in _SKIP_DIRS for part in parts):
-            continue
-        if any(part.endswith(".egg-info") or part == "__pycache__" for part in parts):
-            continue
-        out.append(p)
-    return out
+    """Every non-test backend source file."""
+    return product_files(".py")
 
 
 def _ambient_clock_calls(path: Path) -> list[str]:
@@ -273,12 +261,7 @@ _TEST_ALLOWED: set[str] = {
 
 def _test_files() -> list[Path]:
     """Every ``.py`` under ``tests/`` — the mirror of ``_source_files()``, pointed at the tree it skips."""
-    out = []
-    for p in sorted(_TESTS.rglob("*.py")):
-        if any(part == "__pycache__" for part in p.relative_to(_TESTS).parts):
-            continue
-        out.append(p)
-    return out
+    return source_files(_TESTS, ".py")
 
 
 def test_no_test_module_reads_the_ambient_clock():

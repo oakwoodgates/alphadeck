@@ -583,7 +583,7 @@ export type DataFlagSplitOut = components["schemas"]["DataFlagSplitOut"];
 export type DataNoteOut = components["schemas"]["DataNoteOut"];
 export type DataFlagUnreadOut = components["schemas"]["DataFlagUnreadOut"];
 
-/** One thesis's flags at `asof` (the Cockpit table, the NamePanel, the Scoreboard drawer chart). The same
+/** One thesis's flags at `asof` (the Cockpit table, the CompanyDrawer, the Scoreboard drawer chart). The same
  *  policy as the display read: cached for the window, keep the previous marks up through a scrub. */
 export function useThesisDataFlags(thesisId: string, asof: string) {
   return useQuery({
@@ -802,9 +802,8 @@ export function useDecisions(thesisId: string, enabled = true) {
   });
 }
 
-// Single-member company overlay read for dashboards (mirrors the Cockpit's NamePanel without
-// computing display signals, scores, or data flags for the rest of a large basket). Prefixed with
-// `dashboard-` so `invalidateDashboards` refreshes it automatically after any write.
+// Single-member read for the CompanyDrawer: one name's display signals, scores and data flags, never computed
+// for the rest of a large basket. Prefixed with `dashboard-` so `invalidateDashboards` refreshes it after any write.
 export type MemberCardRefOut = components["schemas"]["MemberCardRefOut"];
 export type MemberPanelResponse = components["schemas"]["MemberPanelResponse"];
 
@@ -1856,8 +1855,6 @@ export type ValueFlagListOut = components["schemas"]["ValueFlagListOut"];
 
 /** The prefix of every user read of the shared values (company and thesis): one key to refresh or clear. */
 export const PLATFORM_VALUES_KEY = "platform-values";
-/** The prefix of the user's own flag list. */
-export const VALUE_FLAGS_KEY = "value-flags";
 
 /** One company's two shared values as the signed-in user reads them (state, who set it, the filing, their own flag).
  *  CURRENT: there is no as-of. Not `useCompanyValues`, which is the steward's admin read. */
@@ -1890,26 +1887,13 @@ export function useUserThesisValues(thesisId: string | undefined) {
   });
 }
 
-/** The user's own flags, open first then the newest closed, paged (limit 1-100, offset 0-100,000). */
-export function useMyFlags(limit = 50, offset = 0) {
-  return useQuery({
-    queryKey: [VALUE_FLAGS_KEY, limit, offset] as const,
-    queryFn: async () => {
-      const { data, error } = await api.GET("/value-flags", { params: { query: { limit, offset } } });
-      if (error) throw error;
-      return data;
-    },
-  });
-}
-
-// A flag changes no value; it changes what the user's own read says (`my_flag`) and their flag list. A refusal (409:
-// the state moved) re-reads too, so the screen shows where the server is. The error body is thrown as it came: its
-// `detail` is the server's sentence (403, 404, 409, 429) and the screen shows it.
+// A flag changes no value; it changes the `my_flag` the user's own read of the values carries, so that read is
+// refreshed. A refusal (409: the state moved) refreshes it too, so the screen shows where the server is. The error body
+// is thrown as it came: its `detail` is the server's sentence (403, 404, 409, 429) and the screen shows it.
 function useFlagInvalidation() {
   const qc = useQueryClient();
   return () => {
     qc.invalidateQueries({ queryKey: [PLATFORM_VALUES_KEY] });
-    qc.invalidateQueries({ queryKey: [VALUE_FLAGS_KEY] });
   };
 }
 

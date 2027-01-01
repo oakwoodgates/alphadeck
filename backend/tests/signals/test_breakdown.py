@@ -11,7 +11,7 @@ switch); the pit-reading ``detect_core`` / ``detect_flip`` no-op unless ``breakd
 
 from __future__ import annotations
 
-from datetime import date, datetime, timedelta, timezone
+from datetime import date, timedelta
 from typing import Any
 from uuid import UUID
 
@@ -21,6 +21,7 @@ from domain.config import DEFAULT_CONFIG
 from domain.enums import Grade, Kind, Role, State
 from signals import breakdown
 from tests.calls.factories import ASOF, SID, breakout_event, insider_event, make_thesis
+from tests.pit_fixtures import PIN
 
 _C = DEFAULT_CONFIG
 _ON = DEFAULT_CONFIG.model_copy(update={"breakdown_dearm_enabled": True})  # the de-arm turned ON
@@ -165,7 +166,7 @@ class _PricePIT:
     def __init__(self, bars: list[dict[str, Any]]) -> None:
         self._bars = bars
         self.asof = ASOF
-        self.known_at = datetime(2027, 1, 1, tzinfo=timezone.utc)
+        self.known_at = PIN
         self.tenant_id = DEFAULT_TENANT_ID
 
     def price_history(self, security_id: UUID, lookback_days: int | None = None) -> list[dict]:

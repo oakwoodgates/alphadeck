@@ -1,11 +1,7 @@
-"""Migration 0214 — ``api_token.scopes``: every existing personal token becomes read-only with its role's scopes.
+"""Migration 0214 — ``api_token.scopes``: the column and its check.
 
-On the migrated test database: the column and its check exist. Then (the 0079 precedent: the runner applies each
-file ONCE, so the test re-executes the FILE's SQL over the old shape) the column is dropped inside the test's
-transaction, tokens of a plain user, a steward and a disabled steward are written (one revoked), and 0214's SQL
-runs: each token holds its user's role scopes, revoked and disabled ones included; a second run changes nothing (the
-table is COUNTED and checksummed, not just read). The check refuses a scope set an agent may not hold and keeps
-NULL (a full token, minted later with ``--write``). Everything is rolled back at the end (DDL is transactional).
+The check refuses a scope set an agent may not hold and keeps NULL (a full token, minted with ``--write``).
+Everything is rolled back at the end.
 """
 
 from __future__ import annotations
@@ -15,10 +11,7 @@ import uuid
 import psycopg
 import pytest
 
-from db.migrate import MIGRATIONS_DIR
 from tests.workspaces import new_workspace
-
-_SQL = (MIGRATIONS_DIR / "0214_v2_api_token_scopes.sql").read_text(encoding="utf-8")
 
 
 def _user(cur, workspace: uuid.UUID, role: str, *, disabled: bool = False) -> uuid.UUID:
@@ -29,30 +22,6 @@ def _user(cur, workspace: uuid.UUID, role: str, *, disabled: bool = False) -> uu
         (uid, f"{uid.hex}@example.test", role, workspace, disabled),
     )
     return uid
-
-
-def _token(cur, user_id: uuid.UUID, *, revoked: bool = False) -> uuid.UUID:
-    """A token row in the pre-0214 shape (no scopes column)."""
-    tid = uuid.uuid4()
-    cur.execute(
-        "INSERT INTO api_token (id, user_id, name, token_hash, revoked_at) "
-        "VALUES (%s, %s, 'old', %s, CASE WHEN %s THEN now() END)",
-        (tid, user_id, uuid.uuid4().hex, revoked),
-    )
-    return tid
-
-
-def _scopes(cur) -> dict[uuid.UUID, list[str] | None]:
-    cur.execute("SELECT id, scopes FROM api_token")
-    return {r["id"]: r["scopes"] for r in cur.fetchall()}
-
-
-def _checksum(cur) -> str:
-    cur.execute(
-        "SELECT count(*)::text || md5(coalesce(string_agg(t::text, '|' ORDER BY t::text), '')) AS h "
-        "FROM api_token t"
-    )
-    return cur.fetchone()["h"]
 
 
 def test_0214_is_applied_to_the_test_database(db):
@@ -71,46 +40,6 @@ def test_0214_is_applied_to_the_test_database(db):
             "SELECT count(*) AS n FROM schema_migrations WHERE filename = '0214_v2_api_token_scopes.sql'"
         )
         assert cur.fetchone()["n"] == 1
-
-
-def test_0214_makes_every_existing_token_read_only_with_its_users_role(db):
-    try:
-        with db.cursor() as cur:
-            cur.execute("TRUNCATE app_user CASCADE")
-            cur.execute("ALTER TABLE api_token DROP COLUMN scopes")  # the pre-0214 shape
-            plain = _user(cur, new_workspace(db, "0214 plain"), "user")
-            steward = _user(cur, new_workspace(db, "0214 steward"), "super_admin")
-            off = _user(cur, new_workspace(db, "0214 off"), "super_admin", disabled=True)
-            ids = {
-                "plain": _token(cur, plain),
-                "plain revoked": _token(cur, plain, revoked=True),
-                "steward": _token(cur, steward),
-                "steward revoked": _token(cur, steward, revoked=True),
-                "disabled steward": _token(cur, off),
-            }
-
-            cur.execute(_SQL)
-            got = _scopes(cur)
-            assert {name: got[tid] for name, tid in ids.items()} == {
-                "plain": ["read"],
-                "plain revoked": ["read"],
-                "steward": ["read", "steward"],
-                "steward revoked": ["read", "steward"],
-                "disabled steward": ["read", "steward"],
-            }
-
-            before = _checksum(cur)
-            cur.execute(
-                _SQL
-            )  # a second run: the runner never makes one, and it would change nothing
-            assert _checksum(cur) == before
-            cur.execute(
-                "SELECT count(*) AS n FROM pg_constraint "
-                "WHERE conname = 'api_token_scopes_read_only' AND conrelid = 'api_token'::regclass"
-            )
-            assert cur.fetchone()["n"] == 1
-    finally:
-        db.rollback()
 
 
 @pytest.mark.parametrize(

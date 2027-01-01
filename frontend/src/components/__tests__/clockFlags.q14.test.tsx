@@ -13,10 +13,14 @@ import type { CallCardResponse, MemberCallOut } from "../../api/hooks";
 
 vi.mock("../../api/hooks", () => ({
   useDecisions: () => ({ data: [], isLoading: false, error: null }),
+  useMemberPanel: () => ({ data: undefined, isLoading: false, isPending: false, isError: false, isPlaceholderData: false }),
+  useEpisodePriceWindow: () => ({ data: undefined, isLoading: false, isError: false }),
 }));
 
-import { NamePanel } from "../../cockpit/NamePanel";
+vi.mock("../../scoreboard/PriceSparkline", () => ({ PriceSparkline: () => null }));
+
 import { bucketDef } from "../../cockpit/buckets";
+import { CompanyDrawer } from "../../dashboards/CompanyDrawer";
 import { CallCard } from "../CallCard";
 import { MemberMenu } from "../MemberMenu";
 
@@ -122,24 +126,28 @@ describe("MemberMenu — both flags, each with its own words", () => {
   });
 });
 
-describe("NamePanel clocks — the per-name panel", () => {
+describe("CompanyDrawer clocks", () => {
   function renderPanel(call: MemberCallOut) {
+    const bucket = call.lapsing ? "lapsing" : "armed";
     return render(
-      <NamePanel
-        row={{
-          member: { ticker: call.ticker, role: "core", security_id: call.security_id } as never,
-          ordinal: 0,
-          call,
-          scored: null,
-          bucket: call.lapsing ? "lapsing" : "armed",
-        }}
-        def={bucketDef(call.lapsing ? "lapsing" : "armed")}
-        card={card()}
-        thesisId="t-def"
-        position={null}
-        display={null}
+      <CompanyDrawer
+        selection={{ thesisId: "t-def", nameKey: call.security_id ?? "" }}
         asof="2026-10-13"
+        nonModal
         onClose={() => {}}
+        onSwitchCard={() => {}}
+        preload={{
+          thesisName: "A card",
+          row: {
+            member: { ticker: call.ticker, role: "core", security_id: call.security_id } as never,
+            ordinal: 0,
+            call,
+            scored: null,
+            bucket,
+          },
+          def: bucketDef(bucket),
+          card: card(),
+        }}
       />,
     );
   }

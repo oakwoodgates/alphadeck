@@ -1,8 +1,8 @@
 """``GET /admin/status`` -> ``platform_rows_in_workspaces`` (V2 PR 2 / W0b).
 
-V2 reads share counts and cash/burn from the data tenant only, so a row of either left under a workspace is read by
-nobody. The status counts them (fail-open, like its neighbors); the Admin page shows one loud line naming the move
-(``python -m pipeline.v2_cutover move-platform-facts --apply``) when the count is above 0.
+Share counts and cash/burn are read from the data tenant only, so a row of either left under a workspace is read by
+nobody. The status counts them (fail-open, like its neighbors); the Admin page shows one loud line when the count is
+above 0. No command moves them.
 """
 
 from __future__ import annotations

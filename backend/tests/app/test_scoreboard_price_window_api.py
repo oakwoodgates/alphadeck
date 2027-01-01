@@ -439,8 +439,8 @@ def test_price_window_insider_superseded_row_no_double_count(client, db, securit
 def test_price_window_insider_open_market_screen_reconciles_with_the_panel(client, db, security_id):
     """S2c option (a): a below-the-day's-low code-P subscription is now PRESENT-and-labeled
     (``character="primary_market"``) instead of hidden — grayed on the FE, never dropped (WB #2 / #9).
-    The COUNTED set (the non-set-aside subset) still matches the NamePanel's open-market definition, so
-    a counted dot on the chart is a dot in the panel's net-flow. A code-S sell never appears, and a
+    The COUNTED set (the non-set-aside subset) still matches the company drawer's open-market definition, so
+    a counted dot on the chart is a buy in the drawer's net-flow. A code-S sell never appears, and a
     set-aside row transacted after the as-of never leaks (the axis caps bind every character)."""
     thesis = persist_thesis(db, security_id)
     ohlcv_bar(

@@ -2946,11 +2946,6 @@ def _read_filing(client: EdgarClient, cik: int, f: dict[str, str]) -> tuple[str,
     return d.url, d.text, d.period_end
 
 
-def _latest_filing(client: EdgarClient, cik: int, form: str) -> tuple[str, str, date] | None:
-    hits = filings_of(fetch_submissions(client, cik), form)
-    return _read_filing(client, cik, hits[0]) if hits else None
-
-
 def _public_at(f: dict[str, str]) -> datetime:
     """When a periodic filing became public (invariant #1): its listed acceptance when
     ``resolve_public_acceptance`` trusts it, else the end of its filing date in ET (late, never

@@ -1,11 +1,9 @@
-"""Editions S6 — the two read shortcuts the "what changed" comparison takes are EXACT, not approximations:
+"""The reads behind the "what changed" comparison of two editions:
 
-- ``MemoPrices`` loads each company's tape once and answers every scorer method from it: the same answers as
-  ``PgRealizedPrices`` (the Scoreboard's own reader) on a tape with a re-versioned bar, a null close and a
-  bar past the cap.
 - ``SNAPSHOT_UNREAD_CARD_KEYS`` projects the bulky card keys away in SQL: the rows chosen are the same and the
   snapshot timeline built from them is identical, for the record (Edition 0, its honest read) and for an
   edition's pages — while the full read still carries those keys (the Scoreboard's own path is unchanged).
+- Each compared thesis carries its own workspace's tenant id.
 """
 
 from __future__ import annotations
@@ -16,13 +14,10 @@ from datetime import date, datetime, timezone
 from calls.assembler import assemble_call
 from db.session import DEFAULT_TENANT_ID
 from domain.config import DEFAULT_CONFIG
-from replay.scoring import score_episode
 from repositories import editions_repo
-from scoreboard.diff import MemoPrices
-from scoreboard.prices import PgRealizedPrices
 from scoreboard.record import SNAPSHOT_UNREAD_CARD_KEYS, EditionSource, RecordSource
 from tests.calls.factories import insider_event
-from tests.scoreboard.helpers import bar, keys_fired, persist_thesis, record_day
+from tests.scoreboard.helpers import keys_fired, persist_thesis, record_day
 
 CUT = datetime(2026, 7, 15, 2, 0, tzinfo=timezone.utc)
 
@@ -37,56 +32,6 @@ def _security(db) -> uuid.UUID:
         )
     db.commit()
     return sid
-
-
-def test_memo_prices_answer_exactly_like_the_scoreboards_reader(db):
-    sid = _security(db)
-    for d, c in ((date(2026, 7, 6), 10.0), (date(2026, 7, 7), 11.0), (date(2026, 7, 9), 12.0)):
-        bar(db, sid, d, c, high=c + 1, low=c - 1)
-    bar(db, sid, date(2026, 7, 8), None)  # a null close: skipped by both
-    # a re-versioned bar, appended after the first version: the later version wins in both
-    bar(db, sid, date(2026, 7, 7), 11.5)
-    bar(db, sid, date(2026, 7, 14), 13.0)  # past the cap: invisible to both
-    cap = date(2026, 7, 10)
-    plain = PgRealizedPrices(db, tenant_id=DEFAULT_TENANT_ID, cap=cap)
-    memo = MemoPrices(PgRealizedPrices(db, tenant_id=DEFAULT_TENANT_ID, cap=cap))
-    days = [date(2026, 7, n) for n in range(4, 13)]
-    for x in days:
-        assert memo.first_close_on_or_after(sid, x) == plain.first_close_on_or_after(sid, x)
-        assert memo.last_close_through(sid, x) == plain.last_close_through(sid, x)
-        assert memo.tape_edge(sid, x) == plain.tape_edge(sid, x)
-        for y in days:
-            assert memo.closes_between(sid, x, y) == plain.closes_between(sid, x, y)
-            assert memo.bars_between(sid, x, y) == plain.bars_between(sid, x, y)
-    assert memo.market_tape_edge(sid) == plain.market_tape_edge(sid)
-    assert memo.closes_between(sid, days[0], days[-1]) == [
-        (date(2026, 7, 6), 10.0),
-        (date(2026, 7, 7), 11.5),
-        (date(2026, 7, 9), 12.0),
-    ]
-    unknown = uuid.uuid4()  # no tape at all
-    assert memo.first_close_on_or_after(unknown, days[0]) is None
-    assert (
-        memo.tape_edge(unknown, days[0]) is None and memo.closes_between(unknown, *days[:2]) == []
-    )
-
-
-def test_a_scored_episode_is_identical_through_either_reader(db):
-    sid = _security(db)
-    t = persist_thesis(db, sid, thesis_id=uuid.uuid4())
-    conv, conf = keys_fired(sid, date(2026, 7, 6), conv_liveness=5, conf_liveness=5)
-    for d in (date(2026, 7, 6), date(2026, 7, 7), date(2026, 7, 8)):
-        record_day(db, t, [conv, conf], d)
-    for n, c in enumerate((10.0, 10.4, 9.8, 10.9, 11.2)):
-        bar(db, sid, date(2026, 7, 6 + n), c, high=c + 0.5, low=c - 0.5)
-    from replay.episodes import derive_episodes
-
-    snaps = RecordSource().read(db, t.id, date(2026, 7, 10)).snaps
-    [ep] = derive_episodes(snaps)
-    cap = date(2026, 7, 10)
-    plain = score_episode(ep, PgRealizedPrices(db, tenant_id=DEFAULT_TENANT_ID, cap=cap))
-    memo = score_episode(ep, MemoPrices(PgRealizedPrices(db, tenant_id=DEFAULT_TENANT_ID, cap=cap)))
-    assert memo == plain and plain.forward_return is not None
 
 
 def test_the_lean_card_read_builds_the_same_timeline_for_the_record_and_an_edition(db):

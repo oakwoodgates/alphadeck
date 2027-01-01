@@ -13,7 +13,7 @@
 window.FLOWCHART_DATA = {
   verified: {
     date: "2026-12-31",
-    fingerprint: "978d064df67ff373",
+    fingerprint: "20e0204ffac1bc21",
     files: {
       "backend/app/routers/admin_price_feed.py": "32ae24f8e4b8",
       "backend/app/routers/admin_splits.py": "4cac06e3cfdf",
@@ -38,7 +38,7 @@ window.FLOWCHART_DATA = {
       "backend/gardener/detectors.py": "f356263a9a26",
       "backend/ingest/edgar/acceptance.py": "5d7597cbc941",
       "backend/ingest/edgar/client.py": "295e18489286",
-      "backend/ingest/edgar/converts.py": "b439138f7617",
+      "backend/ingest/edgar/converts.py": "2b81d8b7c6bb",
       "backend/ingest/edgar/form8k.py": "b7c5a870d2da",
       "backend/ingest/edgar/split_calloff.py": "c108af603166",
       "backend/ingest/edgar/split_filing.py": "ffdb6a6e8875",
@@ -534,11 +534,10 @@ window.FLOWCHART_DATA = {
       kicker: "CONVERTIBLE-NOTE 8-Ks (NOT NIGHTLY)", title: "Convertible-Note 8-K Parser", sub: "converts.py · demo seed only",
       summary: "Deterministically parses boilerplate convertible senior notes issuance 8-Ks (and pricing press releases) into `ConvertTerms` via plain regex (`clean_filing_text` + `parse_convert_terms`).",
       details: [
-        "No nightly, onboarding or repair leg parses converts. The one writer is `pipeline/seed.py` (the demo cards, on boot only when `ALPHADECK_SEED_ON_BOOT` is on), which parses two committed fixture files, not a fetched filing.",
-        "`discover_convert_issuance` would scan up to `max_scan` recent `8-K` primary documents from a CIK's submissions JSON, but nothing outside its tests calls it. Fail-visible (#9): it skips and logs an HTTP error (`_tolerable_fetch_error`), re-raises systemic faults (`CacheMiss`, missing UA), and raises `ConvertScanDegraded` if every attempted fetch fails."
+        "No nightly, onboarding or repair leg parses converts. The one writer is `pipeline/seed.py` (the demo cards, on boot only when `ALPHADECK_SEED_ON_BOOT` is on), which parses two committed fixture files, not a fetched filing."
       ],
       invariants: ["#3 Deterministic triggers", "#9 Recall is sacred"],
-      code: ["backend/ingest/edgar/converts.py::parse_convert_terms", "backend/ingest/edgar/converts.py::discover_convert_issuance", "backend/pipeline/seed.py"]
+      code: ["backend/ingest/edgar/converts.py::parse_convert_terms", "backend/pipeline/seed.py"]
     },
     {
       id: "DB_DIL", stage: "S5", kind: "store", x: 552, y: 2300, w: 340, h: 86,
@@ -729,7 +728,7 @@ window.FLOWCHART_DATA = {
     { resp: "Succession reader, predecessor scan & Admin routes", mod: "backend/ingest/edgar/succession.py, pipeline/successor_cik.py, app/routers/admin_price_feed.py", sym: "succession_filings, succession_context, run_successor_scan, security_predecessor (0225)", node: "D_REL" },
     { resp: "Split extractor, SGML submission splitter, call-off reader & matcher", mod: "backend/ingest/edgar/split_filing.py, submission.py, split_calloff.py, domain/splits.py, domain/split_calloffs.py", sym: "extract_split_screened, submission_documents, FilingDocument, read_sentence, decide, with_tape, refuse_called_off", node: "SP_EXT" },
     { resp: "Nightly split detector, backfill & Admin Splits", mod: "backend/pipeline/detect_splits.py, backfill_splits.py, split_history.py, app/routers/admin_splits.py", sym: "detect_security, plan_against, SPLIT_8K_ITEMS, security_split (0052/0061/0236)", node: "SP_DEC" },
-    { resp: "Convertible-note parser & dilution detector", mod: "backend/ingest/edgar/converts.py, signals/dilution_clock.py", sym: "parse_convert_terms, discover_convert_issuance, ingest_convert_terms, overhang_pct, score", node: "CONV_SCAN" },
+    { resp: "Convertible-note parser & dilution detector", mod: "backend/ingest/edgar/converts.py, signals/dilution_clock.py", sym: "parse_convert_terms, ingest_convert_terms, overhang_pct, score", node: "CONV_SCAN" },
     { resp: "Display readers, replay Key-1, mirror export & SPAC radar", mod: "backend/dashboards/filings.py, scoreboard/overlays.py, replay/key1.py, replay/export.py, radar/spac.py", sym: "rows_from_corporate_events, episode_corporate_events, trigger_source, FACT_TABLES", node: "DIRECT" },
     { resp: "Operator repair & predecessor backfill CLIs", mod: "backend/pipeline/", sym: "repair_filing_dates, backfill_predecessor_filings, backfill_splits, detect_splits", node: "REPAIR" }
   ],
@@ -812,7 +811,7 @@ window.FLOWCHART_DATA = {
       "`corporate_catalyst` stays parked off by default and covers Item `5.02` only; Item `1.01` is stored on `fact_corporate_event` for recall and display but fires nothing because many `1.01` filings are financing agreements rather than bullish commercial deals.",
       "`fact_corporate_event` stores item codes only, never located document passages; readers link to the EDGAR filing-index URL for human inspection.",
       "An `8-K/A` is stored as its own accession row; current existence-based detectors do not double-count it, so any future cadence-counting reader over `fact_corporate_event` must deduplicate amendments and read through `event_facts()`.",
-      "Convertible-note 8-K parsing (`ingest/edgar/converts.py`) is not wired into any nightly, onboarding or repair path; only the demo seed (`pipeline/seed.py`) writes `fact_dilution`, so `dilution_clock` fires only for a seeded name. `discover_convert_issuance` has no caller outside its tests.",
+      "Convertible-note 8-K parsing (`ingest/edgar/converts.py`) is not wired into any nightly, onboarding or repair path; only the demo seed (`pipeline/seed.py`) writes `fact_dilution`, so `dilution_clock` fires only for a seeded name.",
       "The split reader's tape path admits a stored succession report carrying a split item and reads it with no restatement screen (`screen_of` returns `SCREEN_NONE` for a form outside `8-K`/`8-K/A`/`6-K`).",
       "The Thesis Gardener's lifecycle read walks every 8-K-family form, succession reports included, so a successor's own report carrying Item `5.01` raises a `merger_close_8k` alert (display only).",
       "Split call-off detection ignores postponements and adjournments by design, and requires a split mention near the cue in the same sentence.",

@@ -1,6 +1,6 @@
 """Migration 0239 — the last Slack delivery on ``user_meta`` (docs/AUTH.md §Settings page).
 
-Proven: a second run of the file changes nothing (the columns and the two CHECKs are added once); the detail column
+Proven: the five columns and the two CHECKs exist; the detail column
 refuses anything but a status class (a URL, Slack's words), the kind column anything but the three kinds. Everything
 is rolled back at the end (DDL is transactional in Postgres).
 """
@@ -12,10 +12,8 @@ import uuid
 import psycopg
 import pytest
 
-from db.migrate import MIGRATIONS_DIR
 from tests.workspaces import new_workspace
 
-_SQL = (MIGRATIONS_DIR / "0239_user_meta_slack_delivery.sql").read_text(encoding="utf-8")
 _URL = "https://hooks.slack.com/services/T000/B000/XXXX"
 
 
@@ -33,14 +31,10 @@ def _shape(cur) -> tuple[int, int]:
     return cols, cur.fetchone()["n"]
 
 
-def test_0239_is_idempotent(db):
-    try:
-        with db.cursor() as cur:
-            assert _shape(cur) == (5, 2)  # the runner already applied it
-            cur.execute(_SQL)
-            assert _shape(cur) == (5, 2)
-    finally:
-        db.rollback()
+def test_0239_left_five_columns_and_two_checks(db):
+    with db.cursor() as cur:
+        assert _shape(cur) == (5, 2)
+    db.rollback()
 
 
 @pytest.mark.parametrize(

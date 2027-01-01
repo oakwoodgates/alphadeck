@@ -131,12 +131,14 @@ describe("useCalls — progressive paint (C3)", () => {
       });
     });
 
-    mount();
+    // the app's client, with no wait before the one retry
+    const qc = createQueryClient();
+    qc.setDefaultOptions({ queries: { ...qc.getDefaultOptions().queries, retryDelay: 0 } });
+    mount(qc);
     // "zero" is in the initial batch and fails (1 retry -> 2 attempts); its slot then opens for
     // the next-smallest thesis that hadn't started yet — sortedIds[CALL_CONCURRENCY]
     const nextSmallest = sortedIds[CALL_CONCURRENCY];
-    await waitFor(() => expect(started.filter((id) => id === nextSmallest).length).toBe(1), {
-      timeout: 5000,
-    });
+    await waitFor(() => expect(started.filter((id) => id === nextSmallest).length).toBe(1));
+    expect(started.filter((id) => id === "zero")).toHaveLength(2);
   });
 });

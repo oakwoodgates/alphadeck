@@ -40,9 +40,9 @@ Admin status counts share or cash rows left under a workspace (`platform_rows_in
 so it should be 0.
 
 **Who set it.** Migration 0206 limits `ratified_by` on new rows: `auto` or NULL is the machine, `operator` a V1 row
-carried over, an email the steward. The check was added `NOT VALID`; the V2 cutover (`pipeline/v2_reset.py`)
-validates both constraints. `domain.platform_values.ratifier_kind` maps a stored value to `machine`, `carried` or
-`steward`.
+carried over, an email the steward. Each of the two tables has its own constraint. Both constraints are validated on
+prod. On a new database both stay `NOT VALID`, which still checks every new row.
+`domain.platform_values.ratifier_kind` maps a stored value to `machine`, `carried` or `steward`.
 
 **Cash columns.** What `cash_usd` includes: [EXTRACTOR](EXTRACTOR.md#the-uniform-cash-rule). Migration 0208 adds
 `currency` (the statement's ISO code; the `*_usd` columns hold that currency's figures, never converted) and
@@ -142,7 +142,6 @@ and `stale_company_repo.py`. A stale entry fails too. The allowed exceptions for
 | `pipeline/seed.py` | the demo seed's fixtures |
 | `db/bitemporal.py`, `ingest/shares.py`, `ingest/cash_burn.py` | the generic `append_fact` and the two ingest functions (`require_write_tenant`, append, stamp) |
 | `pipeline/repair_shares_cover_dates.py`, `pipeline/repair_filing_dates.py` | repairs bound by the rules below |
-| `pipeline/v2_move.py` | the one-time move of workspace rows into the data tenant |
 | `pipeline/dedup_identical_versions.py` | listed so a new writer still fails (Known limits) |
 
 **The repair rules** (`pipeline/platform_repair_guard.py`):

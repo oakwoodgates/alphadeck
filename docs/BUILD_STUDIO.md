@@ -254,8 +254,7 @@ want of a price that far back (`unpriced_1w_count`, `unpriced_1m_count`).
 
 ## Guards and tests
 
-- Schema, scopes, and cutover: `backend/tests/db/test_0220_build_studio.py`, `backend/tests/db/test_scopes.py`,
-  `backend/tests/pipeline/test_v2_cutover_plan.py`.
+- Schema and scopes: `backend/tests/db/test_0220_build_studio.py`, `backend/tests/db/test_scopes.py`.
 - Blueprint term gate, number sanitizer, and 8-tier matrix:
   `backend/tests/workbench/test_blueprint_and_discovery_v2.py`.
 - API auth, bounds, URL validation, and tenant isolation: `backend/tests/app/test_build_studio_api.py`,

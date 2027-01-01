@@ -1,3 +1,4 @@
+import { percentiles } from "../percentiles";
 import type { HotRowOut } from "./useHotBoard";
 
 // The Hot Board's heat (docs/dashboards/hot-board.md), the stated formula, recomputed here for the rows the page
@@ -28,26 +29,6 @@ export type Heat = {
 
 export type HeatPart = "fresh" | "loud" | "leading" | "unextended";
 export const HEAT_PARTS: readonly HeatPart[] = ["fresh", "loud", "leading", "unextended"];
-
-/** Each present value's percentile among the present values, a higher value = a higher percentile, the mid-rank
- *  over n - 1: (below + (equal - 1) / 2) / (n - 1), `equal` counting the value itself. The best of n is 1, the
- *  worst 0, a tie shares the average of the ranks it spans, a lone value is 0.5 (nothing to compare it with). A
- *  blank stays blank. */
-export function percentiles(values: ReadonlyArray<number | null>): Array<number | null> {
-  const present = values.filter((v): v is number => v !== null);
-  const n = present.length;
-  return values.map((v) => {
-    if (v === null) return null;
-    if (n === 1) return 0.5;
-    let below = 0;
-    let equal = 0;
-    for (const w of present) {
-      if (w < v) below += 1;
-      else if (w === v) equal += 1;
-    }
-    return (below + (equal - 1) / 2) / (n - 1);
-  });
-}
 
 const neg = (v: number | null): number | null => (v === null ? null : -v);
 

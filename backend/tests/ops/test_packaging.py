@@ -11,21 +11,17 @@ from __future__ import annotations
 import tomllib
 from pathlib import Path
 
-BACKEND = Path(__file__).resolve().parents[2]
+from tests.source_tree import product_files
 
-# Directories under `backend/` that hold `__init__.py` files and are not installed.
-NOT_INSTALLED = {"tests", "data", "build"}
+BACKEND = Path(__file__).resolve().parents[2]
 
 
 def _packages_on_disk() -> set[str]:
     found: set[str] = set()
-    for init in BACKEND.rglob("__init__.py"):
-        parts = init.parent.relative_to(BACKEND).parts
-        if not parts or parts[0] in NOT_INSTALLED:
-            continue
-        if any(p.startswith(".") or p == "__pycache__" or p.endswith(".egg-info") for p in parts):
-            continue
-        found.add(".".join(parts))
+    for path in product_files(".py"):
+        parts = path.parent.relative_to(BACKEND).parts
+        if path.name == "__init__.py" and parts:
+            found.add(".".join(parts))
     return found
 
 

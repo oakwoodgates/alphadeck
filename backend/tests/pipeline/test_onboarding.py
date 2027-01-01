@@ -34,6 +34,8 @@ from pipeline import cron_run_log, daily, onboarding
 from pipeline import ingest_thesis as IT
 from pipeline.ingest_fundamentals import NameResult as FundResult
 from pipeline.run_lock import UNKNOWN_HOLDER, acquire_pass_lock
+from tests.conftest import RESET_ROOTS
+from tests.db_reset import reset_tables
 
 _NY = ZoneInfo("America/New_York")
 _XML = (Path(__file__).resolve().parents[1] / "fixtures" / "edgar" / "form4_sample.xml").read_text(
@@ -1407,11 +1409,7 @@ def _snapshot(db, out: onboarding.BatchOutcome) -> dict:
 def _reset(db) -> None:
     """The ``db`` fixture's own clean slate, again, inside one test."""
     db.rollback()
-    db.execute(
-        "TRUNCATE thesis, fact_insider_txn, fact_price_eod, security_master, edition, data_repair, "
-        "security_change CASCADE"
-    )
-    db.commit()
+    reset_tables(db, RESET_ROOTS)
 
 
 def test_the_step_RAISING_leaves_the_batch_its_exit_and_its_queue_exactly_as_without_it(

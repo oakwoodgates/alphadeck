@@ -456,8 +456,9 @@ class MemberCatalystFactOut(BaseModel):
 
 
 class MemberPanelResponse(BaseModel):
-    """Single-member read for the dashboard company overlay (mirrors the Cockpit's ``NamePanel`` without
-    computing display signals, scores, or data flags for the rest of a large basket)."""
+    """Single-member read for the company drawer, which the dashboards and the Cockpit both open: one name's
+    call, display signals, score and data flags, without computing them for the rest of a large basket.
+    """
 
     thesis_id: UUID
     thesis_name: str

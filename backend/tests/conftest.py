@@ -1,6 +1,8 @@
 from __future__ import annotations
 
 import os
+import sys
+import tempfile
 import uuid
 from datetime import date
 
@@ -9,6 +11,16 @@ import pytest
 
 from db.migrate import apply_migrations
 from db.session import DEFAULT_TENANT_ID, connect
+
+
+def _keep_compiled_tests() -> None:
+    """Let pytest keep the test modules it compiled when the host forbids bytecode files
+    (``PYTHONDONTWRITEBYTECODE``, which an agent's shell may set): compiling all of them again is most of the
+    collection time, in every worker of every run. They go to the temporary directory, never the checkout.
+    """
+    if sys.dont_write_bytecode:
+        sys.dont_write_bytecode = False
+        sys.pycache_prefix = os.path.join(tempfile.gettempdir(), "alphadeck-test-pycache")
 
 
 def pytest_configure(config):
@@ -21,6 +33,7 @@ def pytest_configure(config):
     fixture AND the app-under-test read late) and creates the per-worktree DB if absent. A Postgres-down
     ``OperationalError`` is swallowed so the existing ``_migrated`` SKIP still fires (suite runs offline).
     """
+    _keep_compiled_tests()
     from db.testdb import ensure_test_db, test_db_url, with_connect_timeout
 
     # resolves + HARD GUARD (a bad name raises HERE, before os.environ), then bounds every test connect
@@ -35,18 +48,14 @@ def pytest_configure(config):
     # pass, so a test that runs `run_daily(allow_live=True)` over an ETF member with the ingest stubbed would reach
     # the scrapers' sites. Off for the suite by default; its own tests switch it on with a fake source.
     os.environ.setdefault("ALPHADECK_NIGHTLY_FUND_SHARES_AHEAD", "false")
-    # W6-4 — NO LIVE MASSIVE.COM KEY in the suite. A host with MASSIVE_API_KEY set (the one free-plan key prod's
-    # jobs share) would otherwise let a test that runs the daily pass send live requests: the split detector,
-    # the tape cross-check, the reference reads. Removed for the whole session — before any settings are built —
-    # with every ALPHADECK_POLYGON_* override (the vendor host, the split path); a test that needs a key sets a
-    # fake one itself (`monkeypatch.setenv`). Guarded by tests/test_suite_env.py.
-    for name in [n for n in os.environ if n.upper() == "MASSIVE_API_KEY"]:
-        del os.environ[name]
-    for name in [n for n in os.environ if n.upper().startswith("ALPHADECK_POLYGON_")]:
-        del os.environ[name]
+    # No vendor key and no model setting of the host's: removed before any settings are built, so no test sends a
+    # live request on the host's keys or answers from the host's endpoints. Guarded by tests/test_suite_env.py.
+    from tests.host_env import strip_host_env
+
+    strip_host_env(os.environ)
     from domain.settings import get_settings
 
-    get_settings.cache_clear()  # nothing built before this hook keeps the key
+    get_settings.cache_clear()  # nothing built before this hook keeps a host value
     # F5 — the suite-wide market-clock pin (``_market_clock_from_env``): a malformed, naive or past
     # ALPHADECK_TEST_MARKET_NOW stops the run here, before any test, instead of erroring every one.
     from tests.market_clock_probe import instant_from_env
@@ -59,6 +68,36 @@ def pytest_configure(config):
         ensure_test_db(url)  # create the per-worktree DB if absent (idempotent, race-tolerant)
     except psycopg.OperationalError:
         pass  # Postgres down -> the _migrated fixture SKIPs cleanly (unchanged)
+
+
+def pytest_sessionfinish(session):
+    """An xdist worker hands its reset counts to the run that prints them."""
+    from tests import db_reset
+
+    if hasattr(session.config, "workeroutput"):
+        session.config.workeroutput["db_resets"] = [db_reset.outcomes, db_reset.truncated]
+
+
+@pytest.hookimpl(optionalhook=True)
+def pytest_testnodedown(node, error):
+    from tests import db_reset
+
+    outcomes, truncated = getattr(node, "workeroutput", {}).get("db_resets", ({}, []))
+    for outcome, n in outcomes.items():
+        db_reset.outcomes[outcome] = db_reset.outcomes.get(outcome, 0) + n
+    db_reset.truncated.extend(truncated)
+
+
+def pytest_terminal_summary(terminalreporter):
+    """How the per-test database resets went, with a line for each that fell back to the truncate, which costs
+    seconds: the sessions the server showed at that moment, and the tests it happened between."""
+    from tests import db_reset
+
+    if db_reset.outcomes:
+        counts = ", ".join(f"{n} {outcome}" for outcome, n in sorted(db_reset.outcomes.items()))
+        terminalreporter.write_line(f"database resets: {counts}")
+        for line in db_reset.truncated:
+            terminalreporter.write_line(f"  {line}")
 
 
 @pytest.fixture(scope="session", autouse=True)
@@ -202,30 +241,43 @@ def _migrated():
         conn.close()
 
 
+# What the ``db`` fixture empties, with every table that references one of these. ``thesis`` reaches the whole spine
+# (basket, evidence, catalyst, kill criterion, calls) and ``security_master`` its facts and decisions; ``edition``'s
+# event, entry, page and cause rows follow it. The rest reference nothing here, so each is named: the repair
+# journal, the dashboards' change log, the company-list acknowledgments, the steward's issue log and the editions'
+# reset and purge records. The seeded tenant and the sign-in tables are kept.
+RESET_ROOTS = (
+    "thesis",
+    "fact_insider_txn",
+    "fact_price_eod",
+    "security_master",
+    "edition",
+    "data_repair",
+    "security_change",
+    "company_list_conflict_ack",
+    "ops_issue",
+    "edition_reset",
+    "edition_purge",
+)
+
+
 @pytest.fixture
 def db(_migrated):
-    """A clean connection per test: truncate the facts + security master, keep the seeded tenant."""
+    """A clean connection per test: empty the facts + security master, keep the seeded tenant."""
+    from tests.db_reset import reset_tables
+
     conn = connect()
-    with conn.cursor() as cur:
-        # thesis CASCADE clears the whole spine (basket/evidence/catalyst/kill_criterion/calls too);
-        # `edition` (0063) references no thesis, so it is named — its event/entry/page/cause rows cascade;
-        # `data_repair` (0065, the repair journal) references only the tenant, so it is named too, and so is
-        # `security_change` (0081, the dashboards' change log: no foreign key to the master by design), and
-        # `company_list_conflict_ack` (0227: it names a conflict by key, not a master row), and `ops_issue` (0240,
-        # the steward's issue log: its rows need not name a company or a user), and `edition_reset` (0242) and
-        # `edition_purge` (0243: both reference only the tenant)
-        cur.execute(
-            "TRUNCATE thesis, fact_insider_txn, fact_price_eod, security_master, edition, "
-            "data_repair, security_change, company_list_conflict_ack, ops_issue, edition_reset, "
-            "edition_purge CASCADE"
-        )
-    conn.commit()
+    try:
+        reset_tables(conn, RESET_ROOTS)
+    except BaseException:
+        conn.close()
+        raise
     from app import call_cache
 
     call_cache.CACHE.clear()
     from platform_values import cap_cache
 
-    # the steward queue's per-company caps (keyed by company and market day): the truncate above resets the change
+    # the steward queue's per-company caps (keyed by company and market day): the reset above empties the change
     # log their stamps read, so a cell from an earlier test is never served
     cap_cache.CACHE.clear()
     from platform_values import market_cap

@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import threading
 from datetime import date, datetime, timezone
+from functools import partial
 
 import pytest
 
@@ -9,6 +10,7 @@ from backtest import manifest as mf
 from backtest import store
 from backtest.windows import DEFAULT_WINDOW_DAYS, default_concurrency, tile
 from domain.config import DEFAULT_CONFIG
+from tests.pit_fixtures import PIN
 from tests.thread_support import BARRIER_TIMEOUT_S, join_all
 
 # S1 -- THE WINDOW IS THE UNIT OF WORK.
@@ -157,7 +159,7 @@ def test_concurrent_registrations_do_not_drop_each_others_rows(tmp_path):
     assert not (tmp_path / store.INDEX_LOCK_NAME).exists()
 
 
-def test_an_abandoned_lock_does_not_wedge_the_store(tmp_path):
+def test_an_abandoned_lock_does_not_wedge_the_store(tmp_path, monkeypatch):
     """A run that died holding the lock must not stop every future one. Breaking a stale lock is the right
     trade: the worst case is the lost-row race we already had with no lock at all."""
     lock = tmp_path / store.INDEX_LOCK_NAME
@@ -168,6 +170,8 @@ def test_an_abandoned_lock_does_not_wedge_the_store(tmp_path):
 
     old = time.time() - 3600
     os.utime(lock, (old, old))
+    # the same wait, then break, without sitting out the 30 s a real run waits
+    monkeypatch.setattr(store, "_index_lock", partial(store._index_lock, timeout_s=0.2))
     store.register_run(_summary("run-01"), tmp_path)  # would hang forever without the break
     assert [r.run_id for r in store.list_runs(tmp_path)] == ["run-01"]
 
@@ -227,7 +231,7 @@ def test_a_point_pools_its_windows_and_splits_them_again_for_the_deltas(fake_run
         db,
         grid={"insider_core_alpha_liveness_days": [180, 90]},
         windows=[w1, w2],
-        pin=datetime(2027, 1, 1, tzinfo=timezone.utc),
+        pin=PIN,
         hypothesis="H5",
         decision_rule="plateau, not argmax",
         root=root,
@@ -263,7 +267,7 @@ def test_a_point_that_flips_between_windows_does_not_agree(fake_runs, db):
         db,
         grid={"insider_core_alpha_liveness_days": [180, 90]},
         windows=[w1, w2],
-        pin=datetime(2027, 1, 1, tzinfo=timezone.utc),
+        pin=PIN,
         hypothesis="H5",
         decision_rule="plateau, not argmax",
         root=root,
@@ -287,7 +291,7 @@ def test_a_single_window_pass_reports_NO_agreement_rather_than_a_vacuous_yes(fak
         db,
         grid={"insider_core_alpha_liveness_days": [180, 90]},
         windows=[w1],
-        pin=datetime(2027, 1, 1, tzinfo=timezone.utc),
+        pin=PIN,
         hypothesis="H5",
         decision_rule="plateau, not argmax",
         root=root,
@@ -319,7 +323,7 @@ def test_the_baseline_runs_ONCE_PER_WINDOW_and_says_it_is_shared(fake_runs, db):
         # the default appears TWICE in the ladder: as itself and as the baseline every ladder contains
         grid={"insider_core_alpha_liveness_days": [default, 90, default]},
         windows=[w1],
-        pin=datetime(2027, 1, 1, tzinfo=timezone.utc),
+        pin=PIN,
         hypothesis="H5",
         decision_rule="plateau, not argmax",
         root=root,
@@ -368,7 +372,7 @@ def test_the_baseline_reports_the_point_it_ACTUALLY_used(fake_runs, db):
         # neither value is the production default: the ladder brackets it
         grid={"insider_core_alpha_liveness_days": [default - 30, default + 30]},
         windows=[w1],
-        pin=datetime(2027, 1, 1, tzinfo=timezone.utc),
+        pin=PIN,
         hypothesis="H5",
         decision_rule="plateau, not argmax",
         root=root,
@@ -393,7 +397,7 @@ def test_a_grid_containing_the_default_reports_a_default_baseline(fake_runs, db)
         db,
         grid={"insider_core_alpha_liveness_days": [default, 90]},
         windows=[w1],
-        pin=datetime(2027, 1, 1, tzinfo=timezone.utc),
+        pin=PIN,
         hypothesis="H5",
         decision_rule="plateau, not argmax",
         root=root,

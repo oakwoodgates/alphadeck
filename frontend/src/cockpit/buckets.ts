@@ -88,7 +88,7 @@ export const BUCKETS: BucketDef[] = [
  *  A WATCH member carries arm_until on the wire too, and deliberately stays dark: watch is
  *  confirmation without conviction, so its clock is a confirmation DECAY, not an entry the system
  *  is endorsing — putting a date under "Entry-by" there would be dishonest loudness (#7). The
- *  NamePanel draws the same line in words ("Entry window" with a verdict, "Confirmation clock ·
+ *  CompanyDrawer draws the same line in words ("Entry window" with a verdict, "Confirmation clock ·
  *  decays in Nd" without). Shared by the cell and its sort key so the two can never drift.  */
 export const ENTRY_WINDOW_BUCKETS: ReadonlySet<BucketKey> = new Set<BucketKey>([
   "armed",

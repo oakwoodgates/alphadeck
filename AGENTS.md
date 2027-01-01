@@ -14,7 +14,7 @@ Stop and ask if one of these blocks you.
 - **One venv per checkout.** Run `bash scripts/ensure-venv.sh` (or `make venv`) in every worktree. Never borrow a sibling's or the main checkout's venv.
 - **Prod and dev stacks run only from the main checkout.** A worktree never runs one (a fork or sig stack runs from its own worktree, through `scripts/fork.sh`). Never a bare `docker compose up`; never `docker compose down -v` or `DROP DATABASE` against prod; `infra/docker-compose.yml` shares prod's database volume. A deploy changes data, because the boot runs the migrations. Procedures: `docs/OPERATIONS.md` and the `dev-stack`, `fork` and `stack-recovery` skills.
 - **Only prod runs the nightly.** Every other stack has the cron off, and all stacks share one outbound address and SEC's per-host limit.
-- **A deploy, a restore and any `--apply` of a repair or backfill CLI on prod are the operator's**, each after a backup (skills `deploy`, `backup-restore`, `data-repair`). The `alphadeck-prod` MCP server is the operator's record: read-only. The `pipeline.v2_cutover` CLI is the operator's too; an agent never runs it outside the test suite.
+- **A deploy, a restore and any `--apply` of a repair or backfill CLI on prod are the operator's**, each after a backup (skills `deploy`, `backup-restore`, `data-repair`). The `alphadeck-prod` MCP server is the operator's record: read-only.
 - **Recover lost history by restoring a backup, never by re-ingesting.**
 - **Nothing deletes from the `calls` log or the editions store,** save the operator's `editions.run purge` of one named workspace's retired editions, after a backup. No other path may.
 - **Never renumber or rename a migration.** `db/migrate.py` records applied file names, so a renamed file runs again. A new one is numbered after the highest file in `backend/db/migrations/`.
@@ -97,7 +97,7 @@ Stdlib venv and pip, no `uv`. From `backend/`, run every tool through this check
 ```bash
 bash scripts/ensure-venv.sh                      # once per checkout (PowerShell: .\scripts\ensure-venv.ps1)
 python -m pytest tests/<area> -n 6 -m "not slow"  # scoped; the full suite and when to run it: backend/AGENTS.md
-python -m pytest -n 6                             # the full suite
+python -m pytest -n 6 --dist worksteal            # the full suite
 python -m ruff check . ; python -m black --check .
 python -m app.openapi_export                      # then, from frontend/: npm run gen:api
 python -m agent_tools.skill_sync --check          # after touching the alphadeck-agent skill or the MCP prompts

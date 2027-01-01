@@ -44,7 +44,7 @@ their invariants, conventions and commands are binding.
    - A lone unrelated failure while another worktree's run may be in flight: re-run it serialized first
      (every worktree shares the one Postgres server) before treating it as a bug.
 3. Iterate on `pytest tests/<area> -n 6 -m "not slow"` for the area you changed (a frontend-only change needs no
-   backend tests). Run the full suite (`pytest -n 6`) once before you report. When the change touches the
+   backend tests). Run the full suite (`pytest -n 6 --dist worksteal`) once before you report. When the change touches the
    point-in-time, replay or signal path, run the full suite including the replay, backtest and editions sweeps on
    every iteration (the path list is in `test-verify`).
 4. A `+++ Timeout +++` stack dump is a hang. Report it verbatim; do not retry blindly.

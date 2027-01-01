@@ -507,8 +507,7 @@ The feed thresholds are in [FEED_MONITORS](FEED_MONITORS.md); why "no" means the
 ## Known limits
 
 - A card archived and later restored reads as expected on the nights it sat archived (`archived_at` is one stamp).
-- The loud `platform_rows_in_workspaces` line names `pipeline.v2_cutover move-platform-facts`, which refuses the
-  production database; on prod a non-zero count needs a repair decision instead.
+- No command moves the rows `platform_rows_in_workspaces` counts; a non-zero count needs a repair decision.
 - The `--adopt` CLI and the company-list finalize write `price_symbol` without a change row, so an undo on the price
   card refuses rather than overwrite them.
 - The Skipped filings list rides every live run artifact (one compact row per filing, a few hundred KiB a night at

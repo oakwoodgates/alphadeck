@@ -11,6 +11,7 @@ from backtest import store
 from backtest.sweep import Ladder, build_parser, main
 from domain.config import DEFAULT_CONFIG, CallConfig, config_hash, short_hash
 from replay.export import MANIFEST_NAME
+from tests.pit_fixtures import PIN as _PIN
 
 # S2 — THE ONE-PASS MULTI-LADDER MODE, and --resume.
 #
@@ -26,7 +27,6 @@ from replay.export import MANIFEST_NAME
 
 _W1 = (date(2026, 1, 1), date(2026, 2, 11))
 _W2 = (date(2026, 2, 12), date(2026, 3, 25))
-_PIN = datetime(2027, 1, 1, tzinfo=timezone.utc)
 _NOW = datetime(2026, 9, 18, 3, 15, 0, tzinfo=timezone.utc)
 _DEFAULT = DEFAULT_CONFIG.insider_core_alpha_liveness_days
 _DEFAULT_2 = DEFAULT_CONFIG.activist_13d_liveness_days

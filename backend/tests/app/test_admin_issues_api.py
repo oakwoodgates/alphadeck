@@ -29,6 +29,7 @@ from tests.app.test_auth_gate import (
     anon,  # noqa: F401 — the gate test's fixture, used by name
 )
 from tests.auth_fixtures import sign_out
+from tests.db_reset import reset_users
 
 # a fixed instant for the step files' clock (the route reads no ambient clock in these tests)
 _NOW = datetime(2026, 12, 14, 15, 0, tzinfo=timezone.utc)
@@ -74,10 +75,8 @@ def _cron(run_dir: Path) -> None:
 
 @pytest.fixture
 def no_users(db):
-    """A clean account table (the shared fixture does not truncate it), so no other test's Slack record leaks in."""
-    with db.cursor() as cur:
-        cur.execute("TRUNCATE app_user CASCADE")
-    db.commit()
+    """A clean account table (the shared fixture keeps it), so no other test's Slack record leaks in."""
+    reset_users(db)
 
 
 def _get(client, path: str = "/admin/issues") -> dict:

@@ -125,7 +125,7 @@ differ as the skill says.
 | `pipeline.set_aside_fundamentals` | screened-out revenue rows | on apply |
 | `pipeline.split_history` | a new joiner's split history | on apply |
 
-## Developer tools and the V2 cutover
+## Developer tools
 
 | Module | Does | Run by | Writes | Owner |
 |---|---|---|---|---|
@@ -135,14 +135,11 @@ differ as the skill says.
 | `agent_tools.skill_sync` | checks or rewrites the `alphadeck-agent` skill's recipe blocks | developer | the skill file, on write | [AGENT_TOOLS](AGENT_TOOLS.md) |
 | `llm.qualify` | live-checks one model on one LLM seam with the seam's real prompt and tool (the research seam: the real tail-sweep, passing when text comes back), before its model dial moves; every run is a paid API call | operator or developer, with the provider's key | no (no database connection) | [DATA_FLOW](DATA_FLOW.md#the-model-api) |
 | `db.drop_test_dbs` | drops every idle per-worktree test database (`alphadeck_test_<8 hex>`, live worktrees' included); never another name | developer, opt-in | drops test databases | [test-verify](../.agents/skills/test-verify/SKILL.md) |
-| `pipeline.v2_cutover` | the V2 cutover: `plan` and `verify` read only; `move-platform-facts` and `run` write on apply | operator | DB on apply | [OPERATIONS](OPERATIONS.md#migrations-and-restore) |
 
 ## Known limits
 
 - `pipeline.run` appends a `calls` row outside the call-of-record lock, and whether it should write at all is open
   ([FEED_LOOP](FEED_LOOP.md#known-gaps)).
-- The V2 cutover has run, and `refresh-fork.sh` still calls `move-platform-facts`
-  ([OPERATIONS](OPERATIONS.md#known-limits)).
 
 ## Related
 

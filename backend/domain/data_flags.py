@@ -200,8 +200,8 @@ def short_history_note(bar_dates: Sequence[date], asof: date) -> DataNote | None
 
 @dataclass(frozen=True)
 class SplitLabel:
-    """One split on the list as the NamePanel and the Scoreboard chart label it (its newest version as the view
-    reads it). The events the panel prints come from these fields: announced (``filed``), confirmed
+    """One split on the list as the company drawer and the price charts label it (its newest version as the view
+    reads it). The events the drawer prints come from these fields: announced (``filed``), confirmed
     (``confirmed_via``), took effect (``effective_date`` on or before the view's day), history corrected
     (``corrected_on``, only when Alpha Deck fixed the vendor's bars — the repair tool's provenance).
     """

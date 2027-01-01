@@ -17,6 +17,7 @@ from app.main import app
 from dashboards.cache import CACHE
 from domain.settings import get_settings
 from tests.auth_fixtures import sign_out
+from tests.db_reset import reset_users
 from tests.thesis_catalyst_fixtures import card
 
 PASSWORD = "correct horse battery"
@@ -119,8 +120,7 @@ def test_another_workspaces_row_id_is_never_adopted_and_its_card_is_404(
     on B's own card gets a fresh id; A's row is untouched."""
     sign_out(app)
     app.dependency_overrides[get_conn] = lambda: db
-    with db.cursor() as cur:
-        cur.execute("TRUNCATE app_user CASCADE")
+    reset_users(db)
     auth.reset_throttle()
     monkeypatch.delenv("ALPHADECK_SYSTEM_TOKEN", raising=False)
     monkeypatch.delenv("ALPHADECK_COOKIE_SECURE", raising=False)

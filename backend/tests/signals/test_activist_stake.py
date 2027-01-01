@@ -27,13 +27,13 @@ from pipeline.core import assemble_from_pit
 from signals import activist_stake
 from signals.base import window_prices
 from tests.calls.factories import ASOF, SID, make_thesis
+from tests.pit_fixtures import PIN as _KNOWN
 
 _ON = DEFAULT_CONFIG.model_copy(update={"activist_stake_enabled": True})
 # the holder screen (option A, 2026-10-28) explicitly OFF — for the tests of mechanisms the screen does not touch
 # (the switch enrichment on the real 65.1% GEMI 13D, which the screen now sets aside as a control holder)
 _NO_SCREEN = DEFAULT_CONFIG.model_copy(update={"activist_affiliate_screen": False})
 _LIVENESS = DEFAULT_CONFIG.activist_13d_liveness_days
-_KNOWN = datetime(2027, 1, 1, tzinfo=timezone.utc)
 
 # The real CMPS × atai episode (cited; see the module docstring).
 _CMPS_13D_ACC = "0001193125-21-171001"

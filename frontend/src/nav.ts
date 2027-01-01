@@ -23,7 +23,7 @@
 //                        (/settings/profile, /settings/notifications); /settings and an unknown tab go to
 //                        /settings/profile; the old /account redirects there too. Reached from the user menu
 //   ?asof=YYYY-MM-DD     any view; absent or malformed = today
-//   ?name=<key>          Cockpit only; the NamePanel open on that member (ticker or security_id)
+//   ?name=<key>          Cockpit only; the CompanyDrawer open on that member (ticker or security_id)
 //   ?rail=0              Cockpit only; the call rail collapsed (absent = open, the default)
 //   ?tab=build           Cockpit / /dashboards/cockpit; Build Studio mode (absent = Monitor, the default)
 //   ?thesis=<id>         Cockpit dashboard (/dashboards/cockpit); the selected thesis id

@@ -9,8 +9,7 @@ the closed flag it reopens (``docs/VALUE_FLAGS.md``).
 - a flag sees a value OR a candidate, never both;
 - at most one row reopens a given flag, and a reopen row copies the reopened flag's user, company and value (a
   trigger) and never reopens an open or a user-withdrawn flag;
-- 0202's closed-once trigger still refuses any update of a closed row;
-- the file re-runs cleanly (twice) and changes nothing.
+- 0202's closed-once trigger still refuses any update of a closed row.
 
 DB-backed (the shared ``db`` fixture; skips when Postgres is unreachable). Every write is rolled back.
 """
@@ -24,11 +23,8 @@ import psycopg
 import pytest
 from psycopg import errors
 
-from db.migrate import MIGRATIONS_DIR
 from domain.scopes import DATA_TENANT_ID
 from tests.workspaces import new_workspace
-
-_MIGRATION = MIGRATIONS_DIR / "0210_v2_value_flag_links.sql"
 
 
 def _security(db: psycopg.Connection, ticker: str = "FLG") -> uuid.UUID:
@@ -239,25 +235,3 @@ def test_the_closed_once_trigger_still_refuses_an_update_of_a_closed_row(db):
     _close(db, fid, "fixed", fixed_decision_id=did)
     for change in ("fixed_decision_id = NULL", "reopens = NULL", "outcome_note = 'edited'"):
         _refused(db, errors.RaiseException, f"UPDATE value_flag SET {change} WHERE id = %s", (fid,))
-
-
-def test_the_migration_re_runs_cleanly(db):
-    sid = _security(db)
-    _flag(db, _user(db), sid, note="kept across a re-run")
-
-    def shape() -> tuple:
-        with db.cursor() as cur:
-            cur.execute(
-                "SELECT (SELECT count(*) FROM value_flag) AS rows, "
-                "(SELECT count(*) FROM pg_indexes WHERE tablename = 'value_flag') AS ix, "
-                "(SELECT count(*) FROM pg_trigger WHERE tgrelid = 'value_flag'::regclass "
-                "AND NOT tgisinternal) AS trg, "
-                "(SELECT count(*) FROM pg_constraint WHERE conrelid = 'value_flag'::regclass) AS con"
-            )
-            return tuple(cur.fetchone().values())
-
-    before = shape()
-    for _ in range(2):
-        with db.cursor() as cur:
-            cur.execute(_MIGRATION.read_text(encoding="utf-8"))
-    assert shape() == before

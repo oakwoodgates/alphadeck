@@ -29,7 +29,6 @@ from replay.scoring import RealizedPrices, _f, score_episodes
 # to one per security TOUCHED, and the cache is keyed on the security alone -- no time key, because this
 # reader is deliberately forward-unbounded (the distinction from `ReplayPointInTimeData`).
 
-_PIN = datetime(2027, 1, 1, tzinfo=timezone.utc)
 _T0 = date(2026, 1, 5)
 
 

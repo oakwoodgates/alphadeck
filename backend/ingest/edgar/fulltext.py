@@ -573,13 +573,6 @@ def discover(
     )
 
 
-def precision_filter(filers: dict[str, Filer], *, signal: Iterable[str]) -> dict[str, Filer]:
-    """Keep a filer iff it hit ``>=2`` DISTINCT keywords OR ``>=1`` SIGNAL keyword — dropping the
-    abbreviation-collision noise while keeping the on-thesis names."""
-    sig = set(signal)
-    return {cik: f for cik, f in filers.items() if len(f.keywords) >= 2 or (f.keywords & sig)}
-
-
 # --- one phrase in ONE company's filings (the vendor filing search) ---------------------------------------------
 # Not discovery: nothing above calls this and it places, ranks and resolves nothing. It asks EFTS where an exact
 # phrase appears in the filings of one CIK the caller already holds (``pipeline/vendor_share_filing_search.py``:

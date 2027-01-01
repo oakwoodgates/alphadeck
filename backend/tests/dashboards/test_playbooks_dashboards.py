@@ -42,6 +42,7 @@ from domain.settings import get_settings
 from domain.thesis import BENCH_LABEL, CONTEXT_LABEL, BasketMember, Segment, Thesis
 from repositories import playbook_repo, thesis_repo
 from tests.auth_fixtures import sign_out
+from tests.db_reset import reset_users
 from tests.session_days import bar_days
 
 ASOF = date(2026, 6, 5)  # Friday
@@ -300,8 +301,7 @@ def test_playbook_dashboard_routes_cache_reorder_and_workspace_isolation(db, mon
     """
     sign_out(app)
     app.dependency_overrides[get_conn] = lambda: db
-    with db.cursor() as cur:
-        cur.execute("TRUNCATE app_user CASCADE")
+    reset_users(db)
     auth.reset_throttle()
     monkeypatch.delenv("ALPHADECK_COOKIE_SECURE", raising=False)
     get_settings.cache_clear()

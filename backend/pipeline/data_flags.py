@@ -907,7 +907,7 @@ def market_cap_flag(
 
 def fundamentals_flag(lag: FundamentalsLag | None) -> DataFlag | None:
     """SEC's data is behind a filed report (``pipeline.fundamentals_lag.judge``): in doubt, reaching no Cockpit
-    cell (no column reads fundamentals) — the NamePanel and Admin's quiet list say it. It clears on its own:
+    cell (no column reads fundamentals) — the company drawer and Admin's quiet list say it. It clears on its own:
     the reading is the cached copy the nightly re-pulls once SEC's data carries the report."""
     if lag is None:
         return None
@@ -938,7 +938,7 @@ def fundamentals_flag(lag: FundamentalsLag | None) -> DataFlag | None:
 def refresh_failed_flag(failure: RefreshFailure | None) -> DataFlag | None:
     """The nightly fundamentals refresh failed for the company on the newest live pass that walked it
     (``fundamentals_failures.last_failures``): in doubt, reaching no Cockpit cell (no column reads fundamentals),
-    so the NamePanel and Admin's quiet list say it. It carries the error the pass recorded and that pass's as-of,
+    so the company drawer and Admin's quiet list say it. It carries the error the pass recorded and that pass's as-of,
     and clears when a later pass refreshes the company cleanly."""
     if failure is None:
         return None
@@ -1149,7 +1149,7 @@ def split_labels(
     corrections: Mapping[tuple[str, date], Correction] | None = None,
     bar_dates: Sequence[date] = (),
 ) -> list[SplitLabel]:
-    """The company's live and needs-review split rows for the NamePanel and the chart, oldest first.
+    """The company's live and needs-review split rows for the company drawer and the price charts, oldest first.
     ``corrected_on`` is set only when Alpha Deck re-scaled the bars before the split and the view
     has reached that day (no lookahead). ``bars_ago`` counts back to the first bar on or after the
     split.
