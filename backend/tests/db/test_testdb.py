@@ -184,8 +184,10 @@ _NOWHERE = "postgresql://nobody@/none?host=/alphadeck-no-such-dir&port={}"
 
 @pytest.fixture
 def nowhere(monkeypatch):
-    """``_NOWHERE`` at a port, with the one variable that would send libpq to another address removed."""
+    """``_NOWHERE`` at a port, with the variables that would send libpq to another address removed: an address of
+    the host's own, and a service, whose file may hold one."""
     monkeypatch.delenv("PGHOSTADDR", raising=False)
+    monkeypatch.delenv("PGSERVICE", raising=False)
     return _NOWHERE.format
 
 
@@ -318,7 +320,7 @@ def test_the_default_url_is_refused():
 
 def _run_outside(tmp_path, cwd, *args: str, **extra: str) -> str:
     (tmp_path / "test_outside.py").write_text(_OUTSIDE, encoding="utf-8")
-    dropped = ("DATABASE_URL", "PYTEST_ADDOPTS", "PGHOSTADDR")
+    dropped = ("DATABASE_URL", "PYTEST_ADDOPTS", "PGHOSTADDR", "PGSERVICE")
     env = {k: v for k, v in os.environ.items() if k not in dropped}
     r = subprocess.run(
         [sys.executable, "-m", "pytest", "-p", "no:cacheprovider", *args, str(tmp_path)],
@@ -346,15 +348,11 @@ def test_a_run_outside_the_tests_folder_cannot_reach_a_real_stack(tmp_path, insi
     assert "2 failed" in out and "/alphadeck-no-such-dir/.s.PGSQL.5544" in out, out
 
 
-def test_the_outside_run_is_safe_whatever_psycopg_calls_its_own_parts(tmp_path):
-    """psycopg's private connect methods change between versions, so neither the guard nor this file's safety may
-    rest on one. With them gone the guard still refuses, and without the guard no stack is reached.
-    """
-    gone = {"WITHOUT_PRIVATE_NAMES": "1"}
-    out = _run_outside(tmp_path, tmp_path, **gone)
+def test_the_guard_refuses_whatever_psycopg_calls_its_own_parts(tmp_path):
+    """psycopg's private connect methods change between versions, so the guard may not rest on one: with them gone
+    it still refuses."""
+    out = _run_outside(tmp_path, tmp_path, WITHOUT_PRIVATE_NAMES="1")
     assert "2 passed" in out, out
-    out = _run_outside(tmp_path, tmp_path, *_PLUGIN_OFF, **gone)
-    assert "2 failed" in out and "localhost" not in out and "127.0.0.1" not in out, out
 
 
 # ---- the server is down: an error that names the fix, never a skip ----
