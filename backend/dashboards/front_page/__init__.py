@@ -14,9 +14,10 @@ from datetime import date
 from typing import Literal, TypeVar
 from uuid import UUID
 
+from dashboards.card_names import short_card_names
 from dashboards.filings import source_url
 from dashboards.front_page.figures import Figures, figures_of
-from dashboards.front_page.names import display_name, short_card_names
+from dashboards.front_page.names import display_name
 from dashboards.front_page.prices import (
     Chart,
     Gap,

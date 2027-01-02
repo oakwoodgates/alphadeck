@@ -1,14 +1,10 @@
-"""The short names the Front Page prints: a company's registered name without its legal tail, and a card's name up
-to its colon. Words only, never identity: a company is matched by its security id, a card by its thesis id, and the
-full name stays on the payload beside the short one. Pure.
+"""The company name the Front Page prints: the registered name without its legal tail. Words only, never identity: a
+company is matched by its security id, and the full name stays on the payload beside the short one. Pure.
 """
 
 from __future__ import annotations
 
 import re
-from collections import Counter
-from collections.abc import Mapping
-from uuid import UUID
 
 # the legal tail of a registered name, compared without its dots
 _LEGAL_TAIL = frozenset(
@@ -17,9 +13,6 @@ _LEGAL_TAIL = frozenset(
 _SMALL_WORDS = frozenset({"and", "of", "the", "for", "in", "de"})
 # EDGAR's state or reorganization mark at the end of a name ("EXAMPLE CORP /DE/")
 _EDGAR_MARK = re.compile(r"\s*/[A-Za-z ]{1,10}/?\s*$")
-_PARENTHESES = re.compile(r"\s*\([^)]*\)")
-# a card name is cut at its colon only when this much is left to recognize it by
-MIN_SHORT_CARD = 4
 
 
 def _word(w: str, first: bool) -> str:
@@ -48,22 +41,3 @@ def display_name(registered: str | None) -> str | None:
     if text.upper() == text:
         words = [_word(w, i == 0) for i, w in enumerate(words)]
     return " ".join(words)
-
-
-def short_card_names(names: Mapping[UUID, str]) -> dict[UUID, str]:
-    """Each card's short name: its text before the colon, without parentheses. Cards whose short names would read
-    the same step back to the longest form that tells them apart, the full name last."""
-
-    def without_parentheses(n: str) -> str:
-        return _PARENTHESES.sub("", n).strip() or n
-
-    def before_colon(n: str) -> str:
-        plain = without_parentheses(n)
-        head = plain.split(":", 1)[0].strip()
-        return head if len(head) >= MIN_SHORT_CARD else plain
-
-    out = {tid: before_colon(n) for tid, n in names.items()}
-    for longer in (without_parentheses, lambda n: n):
-        seen = Counter(s.casefold() for s in out.values())
-        out = {tid: longer(names[tid]) if seen[s.casefold()] > 1 else s for tid, s in out.items()}
-    return out

@@ -15,7 +15,7 @@ import pytest
 from dashboards.baskets import FlagMark, PriceFlagRead
 from dashboards.front_page import TIERS, FrontPage, FrontPageInputs, front_page
 from dashboards.front_page.figures import Figures, figures_of, insider_buy
-from dashboards.front_page.names import display_name, short_card_names
+from dashboards.front_page.names import display_name
 from dashboards.front_page.prices import (
     CHART_CLOSES,
     Gap,
@@ -589,11 +589,6 @@ def test_one_company_whose_prices_break_keeps_its_story_and_the_page():
 )
 def test_a_company_name_loses_only_its_legal_tail(registered, shown):
     assert display_name(registered) == shown
-
-
-def test_short_card_names_never_read_the_same():
-    names = {ONE: "Grid: poles (north)", TWO: "Grid: wires", THREE: "Solar: glass"}
-    assert short_card_names(names) == {ONE: "Grid: poles", TWO: "Grid: wires", THREE: "Solar"}
 
 
 def test_a_level_trigger_with_no_source_is_ignored():
