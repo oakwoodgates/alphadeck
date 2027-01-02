@@ -55,6 +55,7 @@ describe("RecordStartNote", () => {
 // its page renders the shared note, so a new history dashboard that forgets it is caught here.
 const READS_RECORD = [
   "catalyst-calendar",
+  "coming-up",
   "daily-digest",
   "entry-windows",
   "evidence-ledger",

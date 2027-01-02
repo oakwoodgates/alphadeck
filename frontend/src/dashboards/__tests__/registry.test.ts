@@ -49,6 +49,7 @@ describe("the dashboard registry — the real entries", () => {
       "front-page",
       "cross-radar",
       "catalyst-calendar",
+      "coming-up",
       "leaders",
       "landing",
       "narrative-index",
@@ -79,7 +80,7 @@ describe("the dashboard registry — the real entries", () => {
       "results-wall",
       "record-week",
     ]);
-    expect(DASHBOARDS.map((d) => d.order)).toEqual([0, 5, 10, 20, 30, 40, 45, 50, 60, 70, 80, 90, 100, 110, 120, 130, 140, 150, 160, 170, 180, 190, 200, 210, 220, 230, 240, 250, 260, 270, 280, 290, 300, 310, 320, 330, 340, 350]);
+    expect(DASHBOARDS.map((d) => d.order)).toEqual([0, 5, 10, 20, 30, 40, 45, 50, 60, 65, 70, 80, 90, 100, 110, 120, 130, 140, 150, 160, 170, 180, 190, 200, 210, 220, 230, 240, 250, 260, 270, 280, 290, 300, 310, 320, 330, 340, 350]);
     expect(DASHBOARDS[0]).toMatchObject({ slug: "board", status: "core", layout: "fill", asofAware: true });
     expect(DASHBOARDS[1]).toMatchObject({ slug: "cockpit", status: "core", layout: "fill", asofAware: true });
   });
