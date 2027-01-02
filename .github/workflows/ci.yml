@@ -40,11 +40,42 @@ jobs:
           fi
           cat "$GITHUB_OUTPUT"
 
-  backend:
-    name: backend (ruff, black, pytest)
+  backend-lint:
+    name: backend lint (openapi, ruff, black)
     needs: changes
     if: needs.changes.outputs.backend == 'true'
     runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: backend
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.11"  # the declared floor (requires-python >=3.11); catches 3.11-only breaks
+          cache: "pip"
+          cache-dependency-path: backend/pyproject.toml
+      - name: Install (editable + dev + MCP)
+        run: pip install -e ".[dev,mcp]"
+      - name: OpenAPI contract is up to date
+        # regenerate from the live app; fails if the committed openapi.json drifted from the code
+        run: |
+          python -m app.openapi_export
+          git diff --exit-code openapi.json
+      - name: Ruff (lint)
+        run: ruff check .
+      - name: Black (format check)
+        run: black --check .
+
+  backend-test:
+    name: backend pytest (${{ matrix.shard }}/4)
+    needs: changes
+    if: needs.changes.outputs.backend == 'true'
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3, 4]
     defaults:
       run:
         working-directory: backend
@@ -67,30 +98,57 @@ jobs:
           --health-interval 5s
           --health-timeout 5s
           --health-retries 10
-    # No DATABASE_URL here: the harness never reads it to pick a server, and the OpenAPI export opens no connection.
-    # ALPHADECK_TEST_DB is deliberately NOT set either: a pin wins over the per-worker suffix, so under `pytest -n`
-    # every worker would share one DB and the per-test reset would wipe the others' rows. Unpinned, the hook derives
-    # alphadeck_test_<hash>_gwN per worker (still behind the fail-closed alphadeck_test prefix guard).
+    # No DATABASE_URL here: the harness never reads it to pick a server. ALPHADECK_TEST_DB is deliberately NOT set
+    # either: a pin wins over the per-worker suffix, so under `pytest -n` every worker would share one DB and the
+    # per-test reset would wipe the others' rows. Unpinned, the hook derives alphadeck_test_<hash>_gwN per worker.
     steps:
       - uses: actions/checkout@v5
       - uses: actions/setup-python@v6
         with:
-          python-version: "3.11"  # the declared floor (requires-python >=3.11); catches 3.11-only breaks
-      # Deps come from pyproject (single source); the dev extra pins the linters so CI matches local. The
-      # replay extra (duckdb + pyarrow) so the backtest-harness tests run here against the Postgres service.
+          python-version: "3.11"
+          cache: "pip"
+          cache-dependency-path: backend/pyproject.toml
       - name: Install (editable + dev + replay + MCP)
         run: pip install -e ".[dev,replay,mcp]"
-      - name: OpenAPI contract is up to date
-        # regenerate from the live app; fails if the committed openapi.json drifted from the code
+      - name: Pytest shard ${{ matrix.shard }}/4 (not slow, -n 4 --dist worksteal)
         run: |
-          python -m app.openapi_export
-          git diff --exit-code openapi.json
-      - name: Ruff (lint)
-        run: ruff check .
-      - name: Black (format check)
-        run: black --check .
-      - name: Pytest (parallel, -n 4)
-        run: pytest -n 4
+          python ../scripts/pytest_shard.py --shard ${{ matrix.shard }} --total 4 > /tmp/shard.txt
+          xargs -a /tmp/shard.txt pytest -n 4 --dist worksteal -m "not slow"
+
+  backend-slow:
+    name: backend pytest (slow sweeps)
+    needs: changes
+    if: needs.changes.outputs.backend == 'true'
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: backend
+    services:
+      postgres:
+        image: public.ecr.aws/docker/library/postgres:16
+        env:
+          POSTGRES_USER: alphadeck_test
+          POSTGRES_PASSWORD: alphadeck_test
+          POSTGRES_DB: alphadeck_test_maint
+        ports:
+          - 5599:5432
+        options: >-
+          --tmpfs /var/lib/postgresql/data
+          --health-cmd "pg_isready -U alphadeck_test -d alphadeck_test_maint"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.11"
+          cache: "pip"
+          cache-dependency-path: backend/pyproject.toml
+      - name: Install (editable + dev + replay + MCP)
+        run: pip install -e ".[dev,replay,mcp]"
+      - name: Pytest (slow sweeps, -n 4 --dist worksteal)
+        run: pytest -n 4 --dist worksteal -m slow
 
   ops:
     name: ops (scripts + tests/ops)
@@ -117,8 +175,8 @@ jobs:
           PYTHONPATH: .
         run: pytest --noconftest -o addopts="" tests/ops
 
-  frontend:
-    name: frontend (typecheck + build)
+  frontend-build:
+    name: frontend build (gen:api, build, typecheck:tests)
     needs: changes
     if: needs.changes.outputs.frontend == 'true'
     runs-on: ubuntu-latest
@@ -142,7 +200,29 @@ jobs:
       # The build checks the app only. This checks every test file, fixture and test helper against the same
       # generated API types and component props (tsconfig.test.json), so a stale mock or fixture fails here.
       - run: npm run typecheck:tests
-      - run: npm test  # vitest: the Workbench authoring components + the grouped-render coverage
+
+  frontend-test:
+    name: frontend vitest (${{ matrix.shard }}/3)
+    needs: changes
+    if: needs.changes.outputs.frontend == 'true'
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3]
+    defaults:
+      run:
+        working-directory: frontend
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+      - run: npm ci
+      - name: Vitest shard ${{ matrix.shard }}/3
+        run: npx vitest run --shard=${{ matrix.shard }}/3
 
   docs:
     name: docs (check_docs.py)
