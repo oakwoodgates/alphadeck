@@ -54,13 +54,15 @@ def breakout(s: UUID, on: date = T, close: float = 10.0, high: float = 9.5, **kw
     return ref(Kind.TECHNICAL_BREAKOUT, s, f"8-day breakout, closed {close}", on, price(**detail))
 
 
-def breakdown(s: UUID, on: date = T, close: float = 9.0, high: float = 9.5) -> TriggerRef:
+def breakdown(
+    s: UUID, on: date = T, close: float = 9.0, high: float = 9.5, broke_out: str = "2026-10-20"
+) -> TriggerRef:
     return ref(
         Kind.BREAKDOWN,
         s,
         f"closed {close} below its breakout level {high}",
         on,
-        price(close=close, base_high=high, breakout_date="2026-10-20"),
+        price(close=close, base_high=high, breakout_date=broke_out),
     )
 
 

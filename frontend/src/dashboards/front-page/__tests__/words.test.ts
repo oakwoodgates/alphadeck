@@ -3,23 +3,31 @@ import { describe, expect, it } from "vitest";
 import {
   chipOf,
   gapWords,
+  cardNotes,
+  changeWords,
+  clocksUnchecked,
   headline,
   leadWords,
+  leavings,
   leftSubline,
+  longWhy,
   moveWords,
   newsHeadline,
   newsSource,
   nightSentence,
+  shortWhy,
   sumWords,
   whyWords,
 } from "../words";
 import type { CompanyOut, EventOut, GapOut, LeadOut } from "../useFrontPage";
-import { card, company, event, figures, left, night, onCard, routine } from "./night";
+import { card, company, event, figures, left, night, onCard, routine, telling } from "./night";
 
 const gap = (code: GapOut["code"], over: Partial<GapOut> = {}): GapOut => ({ code, on: null, closes: null, ...over });
 
-const gone = (over: Parameters<typeof left>[0] = {}): CompanyOut =>
-  company("BBB", { tier: "left_armed", cards: [onCard({ tier: "left_armed", side: "lost", changes: ["no_longer_armed"], armed: false, left: left(over) })] });
+const lost = (thesis_id: string, over: Parameters<typeof left>[0] = {}) =>
+  onCard({ thesis_id, tier: "left_armed", side: "lost", changes: ["no_longer_armed"], armed: false, left: left(over) });
+const gone = (over: Parameters<typeof left>[0] = {}, told = telling("left_armed", { level: 10, level_kind: "recent_high" })): CompanyOut =>
+  company("BBB", { tier: "left_armed", cards: [lost("t-grid", over)], told: [told] });
 
 describe("what stands in for a reading that is not shown", () => {
   it("is words a trader reads, never the flag's own name", () => {
@@ -50,8 +58,23 @@ describe("headlines", () => {
     expect(headline(gone())).toBe("BBB Works falls back below 10.00");
     expect(headline(gone({ code: "stopped", reasons: [] }))).toBe("BBB Works' signal stops firing");
     expect(headline(gone({ code: "unknown", reasons: [] }))).toBe("BBB Works leaves Armed");
+    // the number is the chart's own level; with none drawn the headline quotes none
+    expect(headline(gone({}, telling("left_armed", { level: 5, level_kind: "recent_high", level_adjusted: true })))).toBe("BBB Works falls back below 5.00");
+    expect(headline(gone({}, telling("left_armed", { level_kind: "recent_high" })))).toBe("BBB Works closes below its level");
     for (const code of ["below_level", "blocked", "off_card", "risk_stands", "stopped", "unknown"] as const)
       expect(headline(gone({ code }))).not.toMatch(/\b(sell|exit|buy)\b/i);
+  });
+
+  it("a name that armed on one card and left another is told from the side asked for", () => {
+    const both = company("BOTH", { cards: [onCard(), lost("t-coal")], told: [telling("newly_armed", { event: 0 }), telling("left_armed", { level: 10 })] });
+    expect(headline(both)).toBe("BOTH Works arms on 2.4× volume");
+    expect(headline(both, "left_armed")).toBe("BOTH Works falls back below 10.00");
+  });
+
+  it("a name new on watch with an old fall on it is new on watch", () => {
+    const e = event({ kind: "breakdown", change: "risk_new", entry: false, continuing: true });
+    const c = company("WTCH", { ...routine("other_new"), events: [e], told: [telling("other_new")] });
+    expect(headline(c)).toBe("WTCH Works is new on watch");
   });
 
   it("a company with no name or ticker on file still gets its story", () => {
@@ -83,12 +106,44 @@ describe("filings", () => {
 
 describe("the run a name had", () => {
   it("is a floor when it reaches the start of the record, and then gives no return", () => {
-    expect(leftSubline(left())).toEqual({ run: "After 5 sessions armed", since: { ret: -0.06, gap: null } });
+    expect(leftSubline(left())).toEqual({ run: "Armed 5 sessions", since: { ret: -0.06, gap: null } });
     expect(leftSubline(left({ sessions: 19, over: true, since: { ret: null, gap: gap("before_record") } }))).toEqual({
-      run: "Armed for over 19 sessions",
+      run: "Armed over 19 sessions",
       since: null,
     });
-    expect(leftSubline(left({ sessions: null })).run).toBe("How long it was armed is not on the record");
+    expect(leftSubline(left({ sessions: null })).run).toBe("How long it was armed is not on record");
+  });
+});
+
+describe("why a name left", () => {
+  it("states the facts beside the reason and blames neither", () => {
+    const stop = left({ code: "stopped", off_since: true, reasons: [{ ...left().reasons[0], kind: "technical_breakout", effect: null }] });
+    expect(shortWhy(stop)).toBe("Breakout signal stopped, since taken off the card's voting names");
+    expect(longWhy(stop)).toBe("A signal it armed on stopped firing. It has since come off the card's voting names.");
+    const off = left({ code: "off_card", window_ended: "2026-10-27" });
+    expect(longWhy(off)).toBe("It is no longer among the card's voting names. A risk signal stands on it too. Its entry window ran to Oct 27.");
+    expect(shortWhy(left({ code: "unknown", reasons: [] }))).toBe("Reason not on record");
+  });
+
+  it("two cards left for different reasons are two lines; the same reason and run are one", () => {
+    const two = [lost("t-grid"), lost("t-coal", { code: "stopped" })];
+    expect(leavings(two).map((g) => g.left.code)).toEqual(["below_level", "stopped"]);
+    expect(leavings([lost("t-grid"), lost("t-coal")])).toHaveLength(1);
+    expect(leavings([lost("t-grid"), lost("t-coal", { sessions: 9 })])).toHaveLength(2);
+    expect(headline(company("BBB", { tier: "left_armed", cards: two, told: [telling("left_armed")] }))).toBe("BBB Works leaves Armed on two cards");
+  });
+});
+
+describe("a card's own changes", () => {
+  it("are all worded, a closing entry window included", () => {
+    const c = card("t-grid", "Grid", { entry_window: { on: "2026-10-30", days: 1 }, exit_by: { on: "2026-10-28", days: null }, keys: [{ label: "Conviction", turned: true }] });
+    expect(cardNotes(c)).toEqual(["Conviction key turned on", "Entry window: 1 day left, closes Oct 30", "Exit-by reached Oct 28"]);
+    expect(cardNotes(card("t-grid", "Grid", { entry_window: { on: "2026-10-29", days: 0 } }))).toEqual(["Entry window: closes on Thursday"]);
+  });
+
+  it("names the cards whose clocks were not looked at", () => {
+    const d = night({ cards: [card("t-new", "Fresh", { new: true }), card("t-grid", "Grid")], unreadable: [{ thesis_id: "t-x", thesis_name: "Lost" }] });
+    expect(clocksUnchecked(d)).toEqual(["Fresh", "Lost"]);
   });
 });
 
@@ -107,6 +162,47 @@ describe("the night in words", () => {
     expect(leadWords(first).title).toBe("The first recorded night");
   });
 
+  it("a span longer than the record is not a first night, and not a quiet one", () => {
+    const d = night({
+      baseline: "2026-09-20",
+      since: "7d",
+      counts: { ...night().counts, armed_before: null },
+      cards: [card("t-grid", "Grid", { new: true, state_before: null, armed_before: null })],
+    });
+    expect(nightSentence(d, false).rest).toBe(". No card could be compared with Sep 20.");
+    expect(leadWords(d)).toEqual({ title: "Nothing to compare with", deck: "No card could be compared with Sep 20: 1 card had no recorded call by then." });
+  });
+
+  it("with no lead the words follow the counts", () => {
+    const still = { ...night().counts, newly_armed: 0, left_armed: 0, cards_into_armed: 0, cards_out_of_armed: 0 };
+    const words = (over: Parameters<typeof night>[0]) => leadWords(night({ counts: still, ...over }));
+    expect(words({ lines: 0 })).toEqual({ title: "A quiet night", deck: "No card that was compared changed." });
+    expect(words({ lines: 1, cards: [card("t-new", "Fresh", { new: true })], counts: { ...still, entered: 2, entered_on_new_cards: 2 } })).toEqual({
+      title: "One new card",
+      deck: "One new card came in, bringing 2 companies into Armed. No name armed or left Armed on a card that was compared.",
+    });
+    expect(words({ lines: 1, counts: { ...still, cards_out_of_armed: 1 } }).deck).toBe(
+      "No name armed or left Armed on any card. No cards moved into Armed and one moved out.",
+    );
+    expect(words({ lines: 1, companies: [company("F", routine("news"))] })).toEqual({
+      title: "No name arms or leaves",
+      deck: "No name armed or left Armed on any card. 1 company changed in other ways.",
+    });
+  });
+
+  it("one company leading as a leaver is told from that side, and as one company", () => {
+    const both = company("BOTH", { cards: [onCard({ thesis_id: "t-coal" }), lost("t-grid")], told: [telling("newly_armed", { event: 0 }), telling("left_armed", { level: 10 })] });
+    const lead: LeadOut = { kind: "left_armed", thesis_id: null, company_ids: ["s-BOTH"], broke_out: 0, why: { below_level: 1 } };
+    expect(leadWords(night({ lead, companies: [both] }))).toEqual({
+      title: "BOTH Works falls back below 10.00",
+      deck: "No longer armed on Grid parts. It closed below the level its entry depends on.",
+    });
+    const two = company("TWO", { tier: "left_armed", cards: [lost("t-grid"), lost("t-coal", { code: "stopped" })], told: [telling("left_armed")] });
+    expect(leadWords(night({ lead: { ...lead, company_ids: ["s-TWO"] }, companies: [two] })).deck).toBe(
+      "No longer armed on Grid parts, Coal tar. Grid parts: It closed below the level its entry depends on. Coal tar: A signal it armed on stopped firing.",
+    );
+  });
+
   it("the lead names its card, and every reason the leavers had", () => {
     const lead: LeadOut = { kind: "newly_armed", thesis_id: "t-grid", company_ids: ["s-AAA", "s-CCC"], broke_out: 2, why: {} };
     const d = night({ lead, companies: [company("AAA"), company("CCC")], cards: [card("t-grid", "Grid parts: small", { armed: 3, armed_before: 1 })] });
@@ -117,12 +213,12 @@ describe("the night in words", () => {
     expect(whyWords({ below_level: 2, unknown: 1 })).toBe(
       "Two closed below the level their entries depend on. For one the record does not say why.",
     );
-    expect(leadWords(night())).toEqual({ title: "A quiet night", deck: "Nothing entered or left Armed." });
   });
 
   it("a routine name has a headline of its own", () => {
     const e = event({ kind: "breakdown", change: "risk_new", entry: false, continuing: true, figures: figures({ level: 10, level_kind: "recent_high", close: 9 }) });
-    expect(headline(company("DDD", { ...routine("still_below", { side: "lost" }), events: [e] }))).toBe("DDD Works stays below 10.00");
+    expect(headline(company("DDD", { ...routine("still_below", { side: "lost" }), events: [e], told: [telling("still_below", { event: 0, level: 10, level_kind: "recent_high" })] }))).toBe("DDD Works stays below 10.00");
+    expect(changeWords(e, "2026-10-21")).toBe("on the card on Oct 21 too");
     expect(chipOf(e)).toMatchObject({ word: "Still below", figure: "10% under" });
   });
 });

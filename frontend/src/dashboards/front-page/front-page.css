@@ -116,6 +116,7 @@
 .fp-page .fp-story { display: block; width: 100%; padding: 14px 0 16px; border-top: 1px solid var(--line); }
 .fp-page .fp-storytop { display: flex; align-items: center; gap: 7px; font-size: 13px; }
 .fp-page .fp-story .fp-disp { display: block; margin: 8px 0 6px; font-size: 21px; overflow-wrap: anywhere; }
+.fp-page .fp-leftline { display: block; }
 .fp-page .fp-by { display: block; margin-top: 7px; font-size: 12.5px; color: var(--fp-dim); }
 
 /* filings, cards, dates */
@@ -133,15 +134,19 @@
 .fp-page .fp-cardline:hover { text-decoration: underline; text-decoration-thickness: 1px; text-underline-offset: 3px; }
 
 /* the small print */
-.fp-page .fp-agate { columns: 5; column-gap: 24px; column-rule: 1px solid var(--line); }
+.fp-page .fp-agate { columns: 4; column-gap: 24px; column-rule: 1px solid var(--line); }
 .fp-page .fp-agate section { margin-bottom: 14px; }
 .fp-page .fp-agate h3 { margin-bottom: 4px; font-size: 12.5px; font-weight: 650; break-after: avoid; }
 .fp-page .fp-agateline { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; width: 100%; font: 400 11.5px/1.55 var(--mono); color: var(--txt-2); break-inside: avoid; }
+.fp-page .fp-agateline > :first-child { flex: none; min-width: 8ch; }
+.fp-page .fp-agateline > :last-child { flex: none; }
+.fp-page .fp-agateline .fp-nm { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-family: var(--sans); color: var(--fp-dim); }
 .fp-page .fp-agateline:hover { background: var(--panel-2); color: var(--txt); }
 .fp-page .fp-agateline .fp-lamp { width: 6px; height: 6px; margin-right: 4px; vertical-align: 1px; }
 .fp-page .fp-agateline .fp-gap { font-size: 11px; line-height: 1.4; }
 .fp-page .fp-tickers { display: flex; flex-wrap: wrap; gap: 0 9px; }
 .fp-page .fp-tickers .fp-agateline { width: auto; }
+.fp-page .fp-tickers .fp-agateline > :first-child { min-width: 0; }
 
 /* the night map */
 .fp-page .fp-maphead { display: grid; grid-template-columns: auto 1fr auto; align-items: end; gap: 16px 44px; padding-bottom: 14px; }
@@ -191,6 +196,7 @@
 .fp-page.fp-panel .fp-oncardname { flex: 1; min-width: 12ch; }
 .fp-page.fp-panel .fp-oncard .fp-more { margin: 0; font-size: 12.5px; }
 .fp-page.fp-panel .fp-leftbox { flex-basis: 100%; padding-left: 17px; font-size: 13px; color: var(--txt-2); }
+.fp-page.fp-panel .fp-leftbox .fp-leftline { display: inline; }
 .fp-page.fp-panel .fp-quote { margin-top: 4px; color: var(--fp-dim); text-wrap: pretty; }
 .fp-page.fp-panel .fp-rec { padding: 10px 0; border-top: 1px solid var(--line); }
 .fp-page.fp-panel .fp-rec p { margin-top: 6px; font-size: 13px; color: var(--txt-2); text-wrap: pretty; }
@@ -199,7 +205,7 @@
 
 @media (max-width: 1080px) {
   .fp-page .fp-stories { grid-template-columns: repeat(3, minmax(0, 1fr)); }
-  .fp-page .fp-agate { columns: 4; }
+  .fp-page .fp-agate { columns: 3; }
   .fp-page .fp-mapgrid { grid-template-columns: minmax(0, 1fr); }
   .fp-page .fp-pane { position: static; max-height: none; border-left: 0; border-top: 1px solid var(--line-2); padding: 20px 0 0; }
 }
@@ -217,4 +223,5 @@
 @media (max-width: 520px) {
   .fp-page .fp-wrap { padding: 16px 16px 56px; }
   .fp-page .fp-stories { grid-template-columns: minmax(0, 1fr); }
+  .fp-page .fp-agate { columns: 1; }
 }

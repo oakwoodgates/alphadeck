@@ -13,7 +13,7 @@ from uuid import UUID
 
 import psycopg
 from fastapi import APIRouter, Depends, HTTPException, Query
-from pydantic import BaseModel, ConfigDict
+from pydantic import BaseModel, ConfigDict, ValidationError
 
 from app.deps import get_conn, get_workspace
 from app.routers.dashboards.what_changed import _in_effect, _previous_night
@@ -27,10 +27,12 @@ from dashboards.front_page import (
     FrontPageInputs,
     LeadKind,
     LeftCode,
+    LoggedCard,
     Side,
     Tier,
     changed_companies,
     front_page,
+    leaving_rows,
 )
 from dashboards.front_page.figures import LevelKind
 from dashboards.front_page.prices import GapCode, Tape
@@ -45,6 +47,7 @@ from dashboards.what_changed import (
     parse_since,
     security_ids,
 )
+from domain.call import CallCard
 from domain.enums import Kind, State
 from domain.links import HttpUrlOut
 from domain.market_time import (
@@ -78,6 +81,11 @@ _RUN_SQL = (
     "COALESCE(jsonb_path_query_array(card, '$.armed_members[*].security_id'), '[]'::jsonb) AS armed_ids "
     "FROM calls WHERE thesis_id = ANY(%s) AND asof <= %s ORDER BY thesis_id, asof DESC, seq DESC"
 )
+# the rows a name left between, each with when it was recorded: which roster it was computed from
+_LOGGED_SQL = (
+    "SELECT thesis_id, asof, seq, recorded_at, card FROM calls "
+    "WHERE thesis_id = ANY(%s) AND seq = ANY(%s)"
+)
 
 
 # --- the wire models --------------------------------------------------------------------------------------------
@@ -106,16 +114,26 @@ class FrontPageMoveOut(_Wire):
 
 class FrontPageChartOut(_Wire):
     """The last closes, oldest first, or the ``gap`` that stands in for them. ``ends_early`` = the last close is
-    older than the night's session. ``level`` = the recorded level the story is about, on the chart's price scale
-    (``level_adjusted`` = a split since then moved it); ``level_gap`` = why a recorded level is not drawn.
-    """
+    older than the night's session."""
 
     closes: list[float]
     first: date | None
     last: date | None
     ends_early: bool
     gap: FrontPageGapOut | None
+
+
+class FrontPageTellingOut(_Wire):
+    """The company told from one of its tiers. ``event`` = the place in ``events`` of the signal behind it, ``null``
+    when no signal of the night is. ``level`` = that signal's level on the chart's price scale, for the headline and
+    the chart alike (``level_adjusted`` = a split since then moved it); ``level_gap`` = why a recorded level is not
+    shown."""
+
+    tier: Tier
+    event: int | None
     level: float | None
+    level_kind: LevelKind | None
+    average_days: int | None
     level_adjusted: bool
     level_gap: FrontPageGapOut | None
 
@@ -181,21 +199,29 @@ class FrontPageLeftReasonOut(_Wire):
     kind: Kind
     label: str
     figures: FrontPageFiguresOut
+    sources: list[FrontPageSourceOut]
     effect: Literal["blocked", "de_armed"] | None
     on: date | None
 
 
 class FrontPageLeftOut(_Wire):
-    """Why a name left a card's armed list, from the record (``unknown`` = the record does not say), and its run
-    there: ``sessions`` counts the recorded nights, ``over`` = the run reaches the start of the record, so it may be
-    longer. ``since`` = the return from its arm night to this one."""
+    """Why a name left a card's armed list, from the record of the night it left (``unknown`` = the record does not
+    say), and its run there: from ``armed_on``, ``sessions`` long, ``over`` = the run reaches the start of the record,
+    so it may be longer. ``since`` = the return from ``armed_on`` to the page's session.
+
+    Two facts stand beside the reason without blame: ``off_since`` = it was off the card's voting names by the end of
+    the page's night; ``window_ended`` = a name taken off the card had an entry window that ended by itself, and when.
+    """
 
     code: LeftCode
     reasons: list[FrontPageLeftReasonOut]
+    left_on: date | None
     armed_on: date | None
     sessions: int | None
     over: bool
     since: FrontPageMoveOut
+    off_since: bool
+    window_ended: date | None
 
 
 class FrontPageOnCardOut(_Wire):
@@ -211,7 +237,8 @@ class FrontPageOnCardOut(_Wire):
 
 class FrontPageCompanyOut(_Wire):
     """One story: a company with at least one line, in one tier. ``name`` = ``registered_name`` without its legal
-    tail. ``also_armed_on`` = the cards it is armed on with no line tonight."""
+    tail. ``told`` = one telling per tier it has on any card, its own tier's first. ``also_armed_on`` = the cards it
+    is armed on with no line tonight."""
 
     security_id: UUID
     ticker: str | None
@@ -220,6 +247,7 @@ class FrontPageCompanyOut(_Wire):
     tier: Tier
     move: FrontPageMoveOut
     chart: FrontPageChartOut
+    told: list[FrontPageTellingOut]
     cards: list[FrontPageOnCardOut]
     also_armed_on: list[UUID]
     events: list[FrontPageEventOut]
@@ -259,20 +287,23 @@ class FrontPageCardOut(_Wire):
 
 
 class FrontPageCountsOut(_Wire):
-    """The night in numbers, each a count of companies unless it says cards. ``armed_before + entered - left ==
-    armed``; ``newly_armed - newly_armed_already + entered_on_new_cards == entered``; ``left_armed - left_still_armed
-    == left``. ``newly_armed`` and ``left_armed`` count a change on any card. ``tiers`` = companies per tier. The
-    cards that would not load on either night are in no side of a sum."""
+    """The night in numbers, each a count of companies unless it says cards. A card that would not load on either
+    night is in no side of a sum.
+
+    - ``armed_before + entered - left == armed``
+    - ``newly_armed - newly_armed_already + entered_on_new_cards == entered``
+    - ``left_armed - left_still_armed == left``
+    """
 
     armed: int
-    armed_before: int | None
+    armed_before: int | None  # ``null`` = no card was compared
     entered: int
     entered_on_new_cards: int
     left: int
-    newly_armed: int
-    newly_armed_already: int
-    left_armed: int
-    left_still_armed: int
+    newly_armed: int  # armed on any card it was not armed on before
+    newly_armed_already: int  # of those, armed on another card already
+    left_armed: int  # left any card's armed list
+    left_still_armed: int  # of those, still armed on another card
     cards_into_armed: int
     cards_out_of_armed: int
     tiers: dict[Tier, int]
@@ -286,8 +317,8 @@ class FrontPageNightOut(_Wire):
 
 class FrontPageLeadOut(_Wire):
     """The lead: ``thesis_id`` = the card it is about, ``null`` when one company leads. ``broke_out`` = how many of a
-    newly armed lead's names armed on a breakout dated since the earlier night; ``why`` = how many left per reason.
-    """
+    newly armed lead's names armed on a breakout dated since the earlier night; ``why`` = how many left per reason,
+    one company counted once per card it left."""
 
     kind: LeadKind
     thesis_id: UUID | None
@@ -307,32 +338,28 @@ class FrontPageCardRefOut(_Wire):
 
 
 class FrontPageOut(_Wire):
-    """The whole page. ``latest`` = the newest recorded night on or before the as-of (``null`` = none);
-    ``baseline`` = the night it is compared with (``null`` = no earlier one); ``session`` = the session the day's
-    moves are of; ``action_day`` = where the countdowns count from. ``lines`` = the lines What Changed has for the
-    same nights; all of them are here. ``unrecorded`` / ``unreadable`` / ``baseline_unreadable`` = the cards with no
-    recorded call, or one that would not load. ``companies`` and ``cards`` come in page order; ``news`` lists the
-    night's new filing signals in theirs."""
+    """The whole page. Every line What Changed has for the same two nights is here. ``companies`` and ``cards`` come
+    in page order."""
 
     asof: date
     since: SinceMode
     since_date: date | None
     first_recorded: date | None
     not_yet_created: int
-    latest: date | None
-    baseline: date | None
-    session: date | None
-    action_day: date
+    latest: date | None  # the newest recorded night on or before the as-of; ``null`` = none
+    baseline: date | None  # the night it is compared with; ``null`` = no earlier one
+    session: date | None  # the session the day's moves are of
+    opens_on: date | None  # the session a live view is for; ``null`` on a past one
     live_cards: int
     cards_with_change: int
-    lines: int
-    unrecorded: list[FrontPageCardRefOut]
-    unreadable: list[FrontPageCardRefOut]
-    baseline_unreadable: list[FrontPageCardRefOut]
+    lines: int  # the lines What Changed has
+    unrecorded: list[FrontPageCardRefOut]  # cards with no recorded call
+    unreadable: list[FrontPageCardRefOut]  # cards whose newest call would not load
+    baseline_unreadable: list[FrontPageCardRefOut]  # cards whose earlier call would not load
     counts: FrontPageCountsOut
     nights: list[FrontPageNightOut]
     lead: FrontPageLeadOut | None
-    news: list[FrontPageNewsOut]
+    news: list[FrontPageNewsOut]  # the night's new filing signals, in their own order
     cards: list[FrontPageCardOut]
     companies: list[FrontPageCompanyOut]
     cache: Literal["hit", "computed"]
@@ -374,16 +401,48 @@ def read_runs(conn: psycopg.Connection, ids: list[UUID], asof: date) -> dict[UUI
     return out
 
 
-def read_voting(
-    conn: psycopg.Connection, ids: list[UUID], night: date
-) -> dict[UUID, frozenset[UUID]]:
-    """Each card's voting names (no Context, no Bench) on the roster as it stood at the end of ``night``; a card
-    with no roster snapshot by then is absent."""
-    rosters = thesis_repo.snapshots_asof_for(conn, ids, known_at_for_asof(night))
+def _voting(conn: psycopg.Connection, ids: list[UUID], at: datetime) -> dict[UUID, frozenset[UUID]]:
+    """Each card's voting names (no Context, no Bench) on the roster in force at ``at``; a card with no roster
+    snapshot by then is absent."""
     return {
         tid: frozenset(m.security_id for m in roster if m.security_id and not is_silent(m))
-        for tid, roster in rosters.items()
+        for tid, roster in thesis_repo.snapshots_asof_for(conn, ids, at).items()
     }
+
+
+def read_log(
+    conn: psycopg.Connection, wanted: set[tuple[UUID, int]]
+) -> dict[tuple[UUID, date], LoggedCard]:
+    """The ``wanted`` rows (card, ``seq``) by card and night, each with the voting names of the roster it was recorded
+    from: the snapshot in force when the row was written, and never one later than its own night (a row written
+    afterwards for a missed night)."""
+    if not wanted:
+        return {}
+    with conn.cursor() as cur:
+        cur.execute(_LOGGED_SQL, (list({t for t, _ in wanted}), [q for _, q in wanted]))
+        rows = cur.fetchall()
+    by_cut: dict[datetime, list[UUID]] = {}
+    cuts = [min(r["recorded_at"], known_at_for_asof(r["asof"])) for r in rows]
+    for r, at in zip(rows, cuts, strict=True):
+        by_cut.setdefault(at, []).append(r["thesis_id"])
+    rosters = {at: _voting(conn, tids, at) for at, tids in by_cut.items()}
+    out: dict[tuple[UUID, date], LoggedCard] = {}
+    for r, at in zip(rows, cuts, strict=True):
+        try:
+            card: CallCard | None = CallCard.model_validate(r["card"])
+        except (
+            ValidationError
+        ):  # quiet: kept with no card, and the story says its reason is unknown
+            card = None
+            _log.warning(
+                "front_page: unreadable calls row thesis_id=%s seq=%s",
+                r["thesis_id"],
+                r["seq"],
+                exc_info=True,
+            )
+        tid = r["thesis_id"]
+        out[(tid, r["asof"])] = LoggedCard(card, rosters[at].get(tid))
+    return out
 
 
 def read_tape(pit: PointInTimeData, sid: UUID, flag: PriceFlagRead | None) -> Tape:
@@ -528,6 +587,7 @@ def read_front_page(
     sids = security_ids([*now.values(), *baseline.values()])
     changed = changed_companies(names, now, baseline, latest=latest, baseline_on=baseline_on)
     tapes = read_tapes(conn, changed, asof, known_at, clock, workspace=workspace)
+    runs = read_runs(conn, ids, latest) if latest is not None else {}
     page = front_page(
         FrontPageInputs(
             names=names,
@@ -537,11 +597,13 @@ def read_front_page(
             baseline_on=baseline_on,
             asof=asof,
             origin=origin,
+            opens_on=origin if known_at is None else None,  # a live view's origin is the action day
             tickers=master.tickers_for(conn, sids),
             registered=master.names_for(conn, changed),
             ciks=master.ciks_for(conn, sids),
-            runs=read_runs(conn, ids, latest) if latest is not None else {},
-            voting=read_voting(conn, ids, latest) if latest is not None else {},
+            runs=runs,
+            log=read_log(conn, leaving_rows(now, baseline, runs)),
+            voting=_voting(conn, ids, known_at_for_asof(latest)) if latest is not None else {},
             tapes=tapes,
             sessions=read_sessions(conn, asof, known_at, clock, tapes, workspace=workspace),
         )

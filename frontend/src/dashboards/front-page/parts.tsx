@@ -1,8 +1,26 @@
 import type { ReactNode } from "react";
 
 import { fmtDate } from "../../util/format";
-import { chipOf, gapWords, isArmed, leftCards, leftSubline, moveWords, nameOf, plural, price, tickerOf, type Chip, type GlyphName } from "./words";
-import type { CompanyOut, EventOut, FrontPageOut, MoveOut } from "./useFrontPage";
+import { ExternalLink, isSecLink } from "../../components/ExternalLink";
+import {
+  chipOf,
+  gapWords,
+  isArmed,
+  leavings,
+  leftCards,
+  leftSubline,
+  moveWords,
+  nameOf,
+  plural,
+  price,
+  shortName,
+  shortWhy,
+  tickerOf,
+  toldAs,
+  type Chip,
+  type GlyphName,
+} from "./words";
+import type { CompanyOut, EventOut, FrontPageOut, MoveOut, OnCardOut, Tier } from "./useFrontPage";
 
 // The marks both views share: glyphs, pills, the day's move, the chart and the fourteen-night bars.
 
@@ -80,24 +98,33 @@ export function Pill({ chip, hot = false }: { chip: Chip; hot?: boolean }) {
   );
 }
 
-/** A company's signals as pills, the ones behind its tier first. For a name that left Armed: what it left on. */
-export function Pills({ company, max = 3 }: { company: CompanyOut; max?: number }) {
-  const left = company.tier === "left_armed" ? (leftCards(company)[0]?.left ?? null) : null;
-  if (left && left.reasons.length > 0) {
+/** A company's signals as pills, the ones behind the told tier first. For a name that left Armed: what it left on,
+ *  over every card it left. */
+export function Pills({ company, as = company.tier, max = 3 }: { company: CompanyOut; as?: Tier; max?: number }) {
+  if (as === "left_armed") {
+    const chips = new Map<string, Chip>();
+    for (const k of leftCards(company))
+      for (const r of k.left?.reasons ?? [])
+        chips.set(`${k.left?.code === "stopped"}|${r.label}`, chipOf(k.left?.code === "stopped" ? { ...r, change: "trigger_gone" } : r));
+    const all = [...chips.values()];
+    if (all.length === 0) return null;
     return (
       <span className="fp-chips">
-        {left.reasons.slice(0, max).map((r, i) => (
-          <Pill key={i} chip={chipOf(left.code === "stopped" ? { ...r, change: "trigger_gone" } : r)} />
+        {all.slice(0, max).map((chip, i) => (
+          <Pill key={i} chip={chip} />
         ))}
+        {all.length > max && <span className="fp-chip">{all.length - max} more</span>}
       </span>
     );
   }
-  const hot = (e: EventOut) => company.tier === "newly_armed" && e.entry && e.change !== "trigger_gone";
-  const events = [...company.events].sort((a, b) => Number(hot(b)) - Number(hot(a)));
+  const hot = (e: EventOut) => as === "newly_armed" && e.entry && e.change !== "trigger_gone";
+  const told = toldAs(company, as).event;
+  const rank = (e: EventOut, i: number) => (i === told ? 2 : hot(e) ? 1 : 0);
+  const events = company.events.map((e, i) => ({ e, r: rank(e, i) })).sort((a, b) => b.r - a.r);
   if (events.length === 0) return null;
   return (
     <span className="fp-chips">
-      {events.slice(0, max).map((e, i) => (
+      {events.slice(0, max).map(({ e }, i) => (
         <Pill key={i} chip={chipOf(e)} hot={hot(e)} />
       ))}
       {events.length > max && <span className="fp-chip">{events.length - max} more</span>}
@@ -112,30 +139,70 @@ export function Move({ move }: { move: MoveOut }) {
   return <span className={`fp-num ${tone}`.trim()}>{moveWords(move)}</span>;
 }
 
-/** The company's run and its return since it armed, for a name that left. */
-export function LeftLine({ company }: { company: CompanyOut }) {
-  const left = leftCards(company)[0]?.left;
-  if (!left) return null;
-  const { run, since } = leftSubline(left);
+/** Why a name left, its armed run and its return since it armed: one line per leaving that reads differently, each
+ *  with its cards when there are several. */
+export function LeftLines({ data, cards, why = true }: { data: FrontPageOut; cards: readonly OnCardOut[]; why?: boolean }) {
+  const groups = leavings(cards);
   return (
     <>
-      {run}
-      {since && (
-        <>
-          , {since.ret === null && "return since: "}
-          <Move move={since} />
-          {since.ret !== null && " since"}
-        </>
+      {groups.map(({ cards: on, left }) => {
+        const { run, since } = leftSubline(left);
+        return (
+          <span className="fp-leftline" key={on[0].thesis_id}>
+            {groups.length > 1 && `${on.map((k) => shortName(data, k.thesis_id)).join(", ")}: `}
+            {why && `${shortWhy(left)}. `}
+            {left.left_on && left.left_on !== data.latest && `Left ${fmtDate(left.left_on)}. `}
+            {run}
+            {since && left.armed_on && (
+              <>
+                , {since.ret === null && `since ${fmtDate(left.armed_on)}: `}
+                <Move move={since} />
+                {since.ret !== null && ` since ${fmtDate(left.armed_on)}`}
+              </>
+            )}
+          </span>
+        );
+      })}
+    </>
+  );
+}
+
+/** Where the record says a signal came from, linked when it can be. */
+export function Sources({ sources }: { sources: EventOut["sources"] }) {
+  return (
+    <>
+      {sources.map((s, i) =>
+        s.url ? (
+          <ExternalLink key={i} href={s.url}>
+            {isSecLink(s.url) ? "EDGAR" : s.source} {s.ref}
+          </ExternalLink>
+        ) : (
+          <span key={i}>
+            {s.source} {s.ref}
+          </span>
+        ),
       )}
     </>
   );
 }
 
 /** The last closes, with the level the story is about. The reason stands in the chart's place when there is none. */
-export function Spark({ company, w = 180, h = 56, label = false }: { company: CompanyOut; w?: number; h?: number; label?: boolean }) {
+export function Spark({
+  company,
+  as = company.tier,
+  w = 180,
+  h = 56,
+  label = false,
+}: {
+  company: CompanyOut;
+  as?: Tier;
+  w?: number;
+  h?: number;
+  label?: boolean;
+}) {
   const c = company.chart;
-  const armed = company.tier === "newly_armed";
-  const left = company.tier === "left_armed";
+  const armed = as === "newly_armed";
+  const left = as === "left_armed";
   if (c.gap || c.closes.length < 2) {
     return (
       <span className="fp-nochart" style={{ aspectRatio: `${w} / ${h}` }}>
@@ -143,7 +210,7 @@ export function Spark({ company, w = 180, h = 56, label = false }: { company: Co
       </span>
     );
   }
-  const level = c.level;
+  const level = toldAs(company, as).level;
   const all = level !== null ? [...c.closes, level] : c.closes;
   const lo = Math.min(...all);
   const span = Math.max(...all) - lo || 1;

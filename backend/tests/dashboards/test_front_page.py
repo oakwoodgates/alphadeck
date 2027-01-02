@@ -13,7 +13,7 @@ from decimal import Decimal
 import pytest
 
 from dashboards.baskets import FlagMark, PriceFlagRead
-from dashboards.front_page import TIERS, FrontPage, FrontPageInputs, front_page
+from dashboards.front_page import TIERS, FrontPage, FrontPageInputs, LoggedCard, front_page
 from dashboards.front_page.figures import Figures, figures_of, insider_buy
 from dashboards.front_page.names import display_name
 from dashboards.front_page.prices import (
@@ -22,6 +22,7 @@ from dashboards.front_page.prices import (
     RecordedLevel,
     Tape,
     chart,
+    chart_level,
     day_move,
     since_move,
 )
@@ -248,6 +249,18 @@ def test_an_empty_record_is_a_page_with_no_story():
     assert page.counts.armed == 0 and page.counts.armed_before is None
 
 
+def test_a_span_longer_than_the_record_compares_nothing():
+    """The night to compare with is before the record: every card is new, and no count stands before it."""
+    page = front_page(
+        inputs({ONE: card(ONE, State.ARMED, armed=[A])}, {}, baseline_on=date(2026, 10, 21))
+    )
+    assert (page.baseline, page.counts.armed_before, page.counts.armed) == (
+        date(2026, 10, 21),
+        None,
+        1,
+    )
+
+
 def test_the_first_recorded_night_compares_with_nothing():
     page = front_page(inputs({ONE: card(ONE, State.ARMED, armed=[A])}, {}, baseline_on=None))
     assert page.cards[0].new and page.cards[0].state_before is None
@@ -374,12 +387,72 @@ def test_a_close_below_its_level_and_a_severe_risk_are_told_apart():
     assert blocked.code == "blocked"
 
 
-def test_a_name_taken_off_the_voting_roster_is_not_blamed_on_a_signal():
-    assert (
-        left(card(ONE, risk_withheld_members=[]), voting={ONE: frozenset({B})}).code == "off_card"
+def logged(now, recorded_from, base=None, **kw):
+    """A's leaving, ``now`` recorded from a roster whose voting names are ``recorded_from``."""
+    base = base or card(ONE, State.ARMED, asof=PREV, armed=[A], fired=[breakout(A, PREV)])
+    runs = {ONE: run_rows(ONE, {SESSIONS[-3]: set(), PREV: {A}, T: set()})}
+    log = {(ONE, PREV): LoggedCard(base), (ONE, T): LoggedCard(now, recorded_from)}
+    return left(now, base, runs=runs, log=log, **kw)
+
+
+def test_a_name_off_the_roster_its_row_was_recorded_from_is_not_blamed_on_a_signal():
+    gone = card(ONE, risk_withheld_members=[])
+    assert logged(gone, frozenset({B})).code == "off_card"
+    # with no roster snapshot by then the roster says nothing
+    assert logged(gone, None).code == "stopped"
+
+
+def test_a_signal_that_stopped_before_the_user_took_the_name_off_is_the_reason():
+    """The signal stops on the night; the name leaves the roster before the next one. Both are said, apart."""
+    gone = card(ONE, risk_withheld_members=[])
+    got = logged(gone, frozenset({A, B}), voting={ONE: frozenset({B})})
+    assert (got.code, got.off_since) == ("stopped", True)
+    kept = logged(gone, frozenset({A, B}), voting={ONE: frozenset({A, B})})
+    assert (kept.code, kept.off_since) == ("stopped", False)
+
+
+def test_a_name_taken_off_the_card_keeps_the_other_facts_on_record_without_blame():
+    base = card(ONE, State.ARMED, asof=PREV, armed=[A], fired=[breakout(A, PREV)])
+    base.armed_members[0].arm_until = T  # its entry window ran to the night and no further
+    got = logged(card(ONE, risks=[breakdown(A)], risk_withheld_members=[]), frozenset(), base)
+    assert (got.code, got.window_ended) == ("off_card", T)
+    assert [(r.kind, r.effect) for r in got.reasons] == [(Kind.BREAKDOWN, None)]
+    base.armed_members[0].arm_until = ORIGIN  # still open on the action day
+    assert logged(card(ONE, risk_withheld_members=[]), frozenset(), base).window_ended is None
+
+
+def test_over_a_longer_span_the_reason_is_from_the_night_it_left():
+    """A fell below its level a week ago and left; by the newest night the risk has gone and the roster with it. The
+    two nights compared would say "off the card"; the row it left on says why."""
+    fell_on, was_on = SESSIONS[-5], SESSIONS[-6]
+    risk = breakdown(A, fell_on)
+    fell = card(ONE, asof=fell_on, risks=[risk], risk_withheld_members=[withheld(A, risk)])
+    armed = card(ONE, State.ARMED, asof=was_on, armed=[A], fired=[breakout(A, was_on)])
+    nights = {SESSIONS[-9]: set(), was_on: {A}, fell_on: set(), T: set()}
+    got = left(
+        card(ONE, risk_withheld_members=[]),
+        armed,
+        baseline_on=was_on,
+        runs={ONE: run_rows(ONE, nights)},
+        log={
+            (ONE, was_on): LoggedCard(armed, frozenset({A})),
+            (ONE, fell_on): LoggedCard(fell, frozenset({A})),
+        },
+        voting={ONE: frozenset()},
     )
-    # with no roster snapshot by the night the roster says nothing
-    assert left(card(ONE, risk_withheld_members=[])).code == "stopped"
+    assert (got.code, got.left_on, got.armed_on) == ("below_level", fell_on, was_on)
+    assert (got.sessions, got.off_since) == (1, True)
+
+
+def test_a_leaving_row_that_would_not_load_gives_no_reason():
+    now = card(ONE, risk_withheld_members=[])
+    runs = {ONE: run_rows(ONE, {PREV: {A}, T: set()})}
+    assert left(now, runs=runs, log={(ONE, T): LoggedCard(None)}).code == "unknown"
+
+
+def test_a_reason_keeps_the_sources_of_the_signal_it_quotes():
+    got = left(card(ONE, risk_withheld_members=[]), ciks={A: "0001112223"})
+    assert [(p.source, p.ref) for p in got.reasons[0].sources] == [("price", "bars")]
 
 
 def test_a_signal_that_stopped_is_named_and_an_unexplained_leaving_says_so():
@@ -510,21 +583,21 @@ def test_an_unsettled_split_blanks_only_the_windows_that_cross_it():
         [20.0] * 40 + [10.0] * 10, flag=flag(FlagMark("possible_unconfirmed_split", step, True))
     )
     assert day_move(t, T, BEFORE).ret == 0.0  # both closes are after the step
-    assert chart(t, T, T, None).gap == Gap("split_unconfirmed", on=step)
+    assert chart(t, T).gap == Gap("split_unconfirmed", on=step)
     assert since_move(t, SESSIONS[-20], T).gap == Gap("split_unconfirmed", on=step)
     assert since_move(t, step, T).ret == 0.0
 
 
 def test_a_stopped_price_keeps_its_chart_and_says_when_it_ended():
     t = tape([5.0, 5.5, 6.0, 6.5], last=SESSIONS[-7])
-    got = chart(t, T, T, None)
+    got = chart(t, T)
     assert (got.closes, got.last, got.ends_early) == ((5.0, 5.5, 6.0, 6.5), SESSIONS[-7], True)
     assert day_move(t, T, BEFORE).gap == Gap("no_price_since", on=SESSIONS[-7])
 
 
 def test_a_missing_or_short_history_says_so():
     assert day_move(Tape(), T, BEFORE).gap == Gap("no_price")
-    assert chart(tape([5.0, 6.0]), T, T, None).gap == Gap("few_closes", closes=2)
+    assert chart(tape([5.0, 6.0]), T).gap == Gap("few_closes", closes=2)
     skipped = Tape(Series((SESSIONS[-3], T), (5.0, 6.0)))
     assert day_move(skipped, T, BEFORE).gap == Gap("no_prior_close", on=SESSIONS[-3])
 
@@ -539,16 +612,95 @@ def test_a_split_in_force_moves_the_recorded_level_onto_the_charts_scale():
     level = RecordedLevel(breakout(A, recorded, close=20.0, high=19.0), recorded)
     closes = [9.0, 9.5, 9.2, 10.0, 10.1, 10.2]
     t = tape(closes, splits=(split(SESSIONS[-1], 2, 1),))
-    got = chart(t, T, T, level)
-    assert (got.level, got.level_adjusted, got.level_gap) == (9.5, True, None)
-    assert len(got.closes) == 6
+    assert chart_level(level, t, T) == (9.5, True)
     # with no split on file the recorded numbers and the closes disagree: the line is left off, never drawn wrong
-    got = chart(tape(closes), T, T, level)
-    assert (got.level, got.level_gap) == (None, Gap("level_scale"))
+    assert chart_level(level, tape(closes), T) is None
+
+
+def told(page: FrontPage, s, tier):
+    return next(t for t in company(page, s).told if t.tier == tier)
+
+
+def test_the_headlines_level_is_the_charts_and_both_are_after_a_split():
+    """A falls back below 19 on its old scale; a 2-for-1 listed since puts the chart, and the headline, at 9.5."""
+    risk = breakdown(A, PREV, close=18.0, high=19.0)
+    now = card(ONE, asof=PREV, risks=[risk], risk_withheld_members=[withheld(A, risk)])
+    base = card(ONE, State.ARMED, asof=PREV, armed=[A])
+    t = tape([9.0, 9.5, 9.2, 9.0, 9.1], splits=(split(T, 2, 1),))
+    runs = {ONE: run_rows(ONE, {SESSIONS[-4]: {A}, PREV: set()})}
+    page = front_page(inputs({ONE: now}, {ONE: base}, tapes={A: t}, runs=runs))
+    got = told(page, A, "left_armed")
+    assert (got.level, got.level_adjusted) == (9.5, True)
+    bare = front_page(inputs({ONE: now}, {ONE: base}, tapes={A: tape([9.0] * 5)}, runs=runs))
+    got = told(bare, A, "left_armed")
+    assert (got.level, got.level_gap, got.level_kind) == (None, Gap("level_scale"), "recent_high")
+
+
+def test_the_chart_draws_the_level_of_the_signal_the_story_is_about():
+    """A fell back below 9.5 with an older breakout over 8 still on the card: the fall is the story."""
+    risk = breakdown(A, close=9.0, high=9.5)
+    old = breakout(A, SESSIONS[-4], close=8.5, high=8.0)
+    now = card(ONE, risks=[risk], fired=[old])
+    page = front_page(
+        inputs(
+            {ONE: now},
+            {ONE: card(ONE, asof=PREV, fired=[old])},
+            tapes={A: tape([8.0, 8.5, 9.5, 9.2, 9.0])},
+        )
+    )
+    got = told(page, A, "fell_back")
+    assert got.level == 9.5
+    assert company(page, A).events[got.event].figures.level == 9.5
+
+
+def test_a_company_that_armed_here_and_left_there_is_told_both_ways():
+    risk = breakdown(A, close=9.0, high=9.5)
+    now = {
+        ONE: card(ONE, State.ARMED, armed=[A], fired=[breakout(A, close=9.0, high=8.0)]),
+        TWO: card(TWO, risks=[risk], risk_withheld_members=[withheld(A, risk)]),
+    }
+    base = {ONE: card(ONE, asof=PREV), TWO: card(TWO, State.ARMED, asof=PREV, armed=[A])}
+    page = front_page(inputs(now, base, tapes={A: tape([8.0, 9.5, 8.5, 9.0])}))
+    assert [t.tier for t in company(page, A).told] == ["newly_armed", "left_armed"]
+    assert (told(page, A, "newly_armed").level, told(page, A, "left_armed").level) == (8.0, 9.5)
+
+
+def test_two_leavings_for_different_reasons_draw_no_one_level():
+    risk = breakdown(A)
+    now = {
+        ONE: card(ONE, risks=[risk], risk_withheld_members=[withheld(A, risk)]),
+        TWO: card(TWO, risk_withheld_members=[]),
+    }
+    base = {t: card(t, State.ARMED, asof=PREV, armed=[A], fired=[breakout(A, PREV)]) for t in now}
+    page = front_page(inputs(now, base, tapes={A: tape([9.5, 9.5, 10.0, 9.0])}))
+    assert {k.left.code for k in company(page, A).cards} == {"below_level", "stopped"}
+    assert told(page, A, "left_armed").level is None
+    assert page.lead.why == {"below_level": 1, "stopped": 1}
+
+
+@pytest.mark.parametrize(
+    "was,tier",
+    [("2026-10-20", "still_below"), ("2026-10-12", "fell_back")],  # the same base, an older one
+)
+def test_a_fall_through_a_new_base_is_not_the_fall_it_had(was, tier):
+    got = one_name({"risks": [breakdown(A)]}, {"risks": [breakdown(A, PREV, broke_out=was)]})
+    assert got.tier == tier
+
+
+def test_a_second_cross_below_an_average_is_a_new_fall():
+    def under(on):
+        return ref(Kind.BREAKDOWN, A, "below", on, price(close=9.0, sma=9.5, sma_window=200))
+
+    assert one_name({"risks": [under(T)]}, {"risks": [under(PREV)]}).tier == "fell_back"
+
+
+def test_a_name_new_on_watch_with_a_fall_it_had_has_no_signal_behind_it():
+    got = one_name({"risks": [breakdown(A)], "watch": [A]}, {"risks": [breakdown(A, PREV)]})
+    assert (got.tier, got.told[0].event) == ("other_new", None)
 
 
 def test_the_chart_keeps_the_last_closes_up_to_the_session():
-    got = chart(tape([float(i + 1) for i in range(70)]), T, T, None)
+    got = chart(tape([float(i + 1) for i in range(70)]), T)
     assert len(got.closes) == CHART_CLOSES and got.closes[-1] == 70.0
 
 

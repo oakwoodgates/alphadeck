@@ -73,17 +73,13 @@ class Move:
 @dataclass(frozen=True)
 class Chart:
     """The last closes, oldest first, or the ``gap`` that stands in for them. ``ends_early`` = the last close is
-    older than the night's session. ``level`` = the recorded level on the chart's scale (``level_adjusted``: a
-    split moved it); ``level_gap`` = why a recorded level is not drawn."""
+    older than the night's session."""
 
     closes: tuple[float, ...] = ()
     first: date | None = None
     last: date | None = None
     ends_early: bool = False
     gap: Gap | None = None
-    level: float | None = None
-    level_adjusted: bool = False
-    level_gap: Gap | None = None
 
 
 def _blocked(tape: Tape) -> Gap | None:
@@ -172,8 +168,8 @@ def chart_level(ref: RecordedLevel, tape: Tape, through: date) -> tuple[float, b
     return None
 
 
-def chart(tape: Tape, session: date | None, through: date, level: RecordedLevel | None) -> Chart:
-    """The last ``CHART_CLOSES`` closes up to the session, with the recorded level when the closes bear it out."""
+def chart(tape: Tape, session: date | None) -> Chart:
+    """The last ``CHART_CLOSES`` closes up to the session."""
     if (gap := _blocked(tape)) is not None:
         return Chart(gap=gap)
     n = len(tape.series.dates) if session is None else bisect_right(tape.series.dates, session)
@@ -182,14 +178,9 @@ def chart(tape: Tape, session: date | None, through: date, level: RecordedLevel 
         return Chart(gap=Gap("few_closes", closes=len(dates)))
     if (gap := _flagged(tape, dates[0], dates[-1])) is not None:
         return Chart(gap=gap)
-    drawn = chart_level(level, tape, through) if level is not None else None
-    stated = level is not None and figures_of(level.trigger).level is not None
     return Chart(
         closes=tuple(float(f"{c:.6g}") for c in tape.series.closes[n - len(dates) : n]),
         first=dates[0],
         last=dates[-1],
         ends_early=session is not None and dates[-1] < session,
-        level=drawn[0] if drawn else None,
-        level_adjusted=bool(drawn and drawn[1]),
-        level_gap=Gap("level_scale") if stated and drawn is None else None,
     )

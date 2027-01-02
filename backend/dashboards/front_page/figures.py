@@ -26,7 +26,8 @@ class Figures:
     """What one trigger's record states, each ``None`` when it does not. Shares of one (``ret``, ``median``,
     ``growth``, ``prior_growth``) are fractions; ``pct_of_class`` and ``share_growth_pct`` are percents, as the
     detectors keep them. ``level`` = the price the signal measures against; ``average_days`` = the length of an
-    ``average`` level. ``volume`` = a multiple of the usual volume, ``volume_backed`` = whether the detector counted it as strong.
+    ``average`` level. ``volume`` = a multiple of the usual volume, ``volume_backed`` = whether the detector counted
+    it as strong.
     """
 
     close: float | None = None
@@ -195,3 +196,16 @@ def close_bar(t: TriggerRef, recorded_on: date) -> date | None:
     if t.sources and _num(t.sources[0].detail, "sma") is not None and t.kind == Kind.BREAKDOWN:
         return recorded_on
     return t.event_date
+
+
+def same_level(a: TriggerRef, b: TriggerRef) -> bool:
+    """Do two falls on one company lose the same level? A breakout's base is told by the day of that breakout, an
+    average by the day it was crossed, since both keep their kind when the level itself is a new one.
+    """
+    kinds = {figures_of(t).level_kind for t in (a, b)}
+    if len(kinds) != 1 or None in kinds:
+        return False
+    if kinds == {"average"}:
+        return a.event_date == b.event_date
+    bases = [_text(t.sources[0].detail, "breakout_date") for t in (a, b)]
+    return None not in bases and bases[0] == bases[1]

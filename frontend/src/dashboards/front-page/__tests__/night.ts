@@ -1,4 +1,4 @@
-import type { CardOut, CompanyOut, EventOut, FiguresOut, FrontPageOut, LeftOut, OnCardOut } from "../useFrontPage";
+import type { CardOut, CompanyOut, EventOut, FiguresOut, FrontPageOut, LeftOut, OnCardOut, TellingOut, Tier } from "../useFrontPage";
 
 // Builders for a Front Page payload, every company and card invented.
 
@@ -45,8 +45,11 @@ export const event = (over: Partial<EventOut> = {}): EventOut => ({
 
 export const left = (over: Partial<LeftOut> = {}): LeftOut => ({
   code: "below_level",
+  left_on: "2026-10-28",
+  off_since: false,
+  window_ended: null,
   reasons: [
-    { kind: "breakdown", label: "Closed 9 below its base 10", figures: figures({ level: 10, level_kind: "recent_high", close: 9 }), effect: "de_armed", on: "2026-10-28" },
+    { kind: "breakdown", label: "Closed 9 below its base 10", figures: figures({ level: 10, level_kind: "recent_high", close: 9 }), sources: [], effect: "de_armed", on: "2026-10-28" },
   ],
   armed_on: "2026-10-21",
   sessions: 5,
@@ -65,6 +68,21 @@ export const onCard = (over: Partial<OnCardOut> = {}): OnCardOut => ({
   ...over,
 });
 
+export const telling = (tier: Tier, over: Partial<TellingOut> = {}): TellingOut => ({
+  tier,
+  event: null,
+  level: null,
+  level_kind: null,
+  average_days: null,
+  level_adjusted: false,
+  level_gap: null,
+  ...over,
+});
+
+// one telling per tier on any card, as the server sends them; a test that reads one passes its own
+const tellings = (cards: OnCardOut[], events: EventOut[], own: Tier): TellingOut[] =>
+  [...new Set([own, ...cards.map((k) => k.tier)])].map((t) => telling(t, { event: t === "left_armed" || events.length === 0 ? null : 0 }));
+
 export const company = (ticker: string | null, over: Partial<CompanyOut> = {}): CompanyOut => ({
   security_id: `s-${ticker ?? "none"}`,
   ticker,
@@ -72,10 +90,11 @@ export const company = (ticker: string | null, over: Partial<CompanyOut> = {}): 
   registered_name: ticker ? `${ticker} WORKS, INC.` : null,
   tier: "newly_armed",
   move: { ret: 0.091, gap: null },
-  chart: { closes: [10, 10.5, 11, 12], first: "2026-10-23", last: "2026-10-28", ends_early: false, gap: null, level: 11, level_adjusted: false, level_gap: null },
+  chart: { closes: [10, 10.5, 11, 12], first: "2026-10-23", last: "2026-10-28", ends_early: false, gap: null },
   cards: [onCard()],
   also_armed_on: [],
   events: [event()],
+  told: tellings(over.cards ?? [onCard()], over.events ?? [event()], over.tier ?? "newly_armed"),
   ...over,
 });
 
@@ -112,7 +131,7 @@ export const night = (over: Partial<FrontPageOut> = {}): FrontPageOut => ({
   latest: "2026-10-28",
   baseline: "2026-10-27",
   session: "2026-10-28",
-  action_day: "2026-10-29",
+  opens_on: "2026-10-29",
   live_cards: 3,
   cards_with_change: 1,
   lines: 2,
