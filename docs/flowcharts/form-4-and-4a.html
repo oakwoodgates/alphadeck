@@ -12,17 +12,17 @@
 <script>
 window.FLOWCHART_DATA = {
   verified: {
-    date: "2026-12-31",
-    fingerprint: "5aea732b3d33b1c5",
+    date: "2027-01-02",
+    fingerprint: "ee4547b844f9e83b",
     files: {
       "backend/app/routers/admin_insider_amendments.py": "15c344791f54",
       "backend/app/routers/admin_insider_history.py": "f0fdd9b2ad1f",
       "backend/app/routers/admin_insider_holds.py": "f3a46b0e9b77",
       "backend/calls/assembler.py": "0dd535b35ec0",
-      "backend/dashboards/baskets.py": "45f368901dad",
+      "backend/dashboards/baskets.py": "b13e7acde590",
       "backend/dashboards/filings.py": "ca12f7fd64ad",
       "backend/dashboards/forming_quietly.py": "02d3f80b7202",
-      "backend/dashboards/hot_board.py": "8f5a598ca0b7",
+      "backend/dashboards/hot_board.py": "b47621886b03",
       "backend/dashboards/insider_tracker.py": "f57d64a083f5",
       "backend/dashboards/theme_leaderboard.py": "2e09f9c5ed95",
       "backend/db/insider_resolution.py": "cfdc8f0dff51",
@@ -108,7 +108,7 @@ window.FLOWCHART_DATA = {
     outputs: [
       "Tables (DATA tenant, `no_update`): `fact_insider_txn`, `insider_txn_hold`, `insider_txn_hold_decision`, `insider_amendment`, `insider_amendment_link`, `insider_amendment_decision`.",
       "Call inputs (through the seam only): `insider_conviction` (code P, `ENTRY_TRIGGER`, `Kind.INSIDER`, CORE or FLIP), `insider_sell` (code S, `RISK_SIGNAL`, capped below `risk_block_severity`), and `activist_stake`'s holder screen (roles on any code; it can keep a 13D from firing). The 4/A sweep and the steward's decisions change what the seam returns.",
-      "Display only: Cockpit `Ins 30d` / `Ins 90d` (`insider_flow_90d`), Scoreboard overlays and the private-purchase note, the Filings reader, Insider Buying, Ticker Lookup, the insider history flag and the held-row data flag."
+      "Display only: `insider_flow_90d` (Cockpit `Ins 30d` / `Ins 90d` and six dashboards), Scoreboard overlays and the private-purchase note, the Filings reader and the dashboards built on it (Insider Buying, Daily Digest and others), Ticker Lookup, the insider history flag and the held-row data flag."
     ]
   },
   stats: [
@@ -177,7 +177,7 @@ window.FLOWCHART_DATA = {
       kicker: "DECISION · ONBOARDING GATE", title: "Onboarding Window Active?", sub: "filed_since set? (defer past cap; no 4/A)",
       summary: "In a nightly pass, a name still queued, in progress or failed in `security_onboarding` is windowed (`filed_since` = asof minus `onboard_nightly_window_days`) for the first `onboard_nightly_max_names` such names, and deferred after that (`OnboardingWindow.defer`: no lock, no fetch, no leg tonight). Every other name gets the full walk.",
       details: [
-        "The onboarding job (`pipeline/onboarding.py`) loads the full history outside the nightly window."
+        "The onboarding job (`pipeline/onboarding.py`) loads every Form 4 in `filings.recent` outside the nightly window."
       ],
       invariants: ["#1 No lookahead"],
       code: ["backend/domain/onboarding.py::OnboardingWindow", "backend/pipeline/daily.py::_OnboardingPlan", "backend/ingest/edgar/form4a.py::form4_leg_filings"]
@@ -563,6 +563,7 @@ window.FLOWCHART_DATA = {
       summary: "Display only, never a call input: `insider_flow_90d` states 90 days of open-market buys and sells with a 30-day buy slice (Cockpit `Ins 30d` / `Ins 90d`), and gives each code-P buy one character (`BUY_SCREEN_CHARACTERS`) that the Scoreboard chips reuse.",
       details: [
         "Sets aside internal transfers and non-common rows (both sides) and implausible, below-low and above-high buys; self-filings and foreign-line buys stay counted though the call screens them (a known disagreement, `docs/DISPLAY_SIGNALS.md`). The 10b5-1 flag is not read.",
+        "Six dashboards show it too: Hot Board, Forming Quietly, Leaders, Peer Table, Theme Leaderboard and Ticker Lookup.",
         "Its `fact_insider_txn` horizon is unbounded, so a name with nothing ingested reads absent, not zero."
       ],
       invariants: ["#6 Explainability", "#9 Recall is sacred"],
@@ -594,7 +595,8 @@ window.FLOWCHART_DATA = {
       summary: "Display only. These pages read the seam's rows and show screened rows grayed and labeled (WB#2); nothing here feeds a call.",
       details: [
         "Scoreboard overlays (`scoreboard/overlays.py::episode_insider_overlays`): each buy and sale with its character (`BUY_SCREEN_CHARACTERS`, `SELL_SCREEN_BUCKETS`), `transfer_with`, `disclosed` (from `accepted`), `ingested`, and a buy's private-purchase passage and counterparty.",
-        "The Filings reader (`dashboards/filings.py`; Ticker Lookup's filings page) groups Form 4 rows by accession, folds an applied 4/A's rows into its record and tags rows; Insider Buying (`dashboards/insider_tracker.py`) reads that reader's code-P rows.",
+        "The Filings reader (`dashboards/filings.py`; Ticker Lookup's filings page) groups Form 4 rows by accession, folds an applied 4/A's rows into its record and tags rows; Insider Buying (`dashboards/insider_tracker.py`) reads that reader's code-P rows, as the Daily Digest does.",
+        "Filing Stream, Read-Throughs and Chain Map read the same reader for filings of every kind. Front Page, What Changed, Trigger Log and Entry Windows read no insider row: they show the insider triggers already on a recorded call.",
         "The steward's insider history flag (`domain/insider_history_flag.py`, `/admin/insider-history-flags`): rows dated before a cutoff are tagged as possibly another security's. A flag, never a screen or a call input."
       ],
       invariants: ["#6 Explainability", "#9 Recall is sacred", "WB#2 Keep it visible"],
@@ -780,7 +782,7 @@ window.FLOWCHART_DATA = {
     { stage: "4/A", name: "2-step linker & tie-breaks", cond: "`orig_date_owner` -> `owner_txn_date`, excluding `made_public_after`", out: "One original (directly or by `row_tie_break`), `duplicates`, `ambiguous` (rule 2b `sole_match` may pick), or `unlinked` / `no_rows`", dial: "—", node: "A3" },
     { stage: "4/A", name: "Row match & void reading", cond: "Matched disposition (`match_rows`) or zero-row `void` (`void_reading`)", out: "Compute `replaced_rows` (exact shapes -> sums -> `FIX`/`ADD` words) or `retract`/`no_retraction`/`held`", dial: "—", node: "A4" },
     { stage: "4/A", name: "Supersede sentence, by date", cond: "A row-level 4/A's words say it replaces an earlier 4/A, and the sentence gives a full month name, ISO or m/d/yyyy date (`supersede_dates`)", out: "Removes an earlier 4/A filed or accepted that day; a date that matches none still counting removes nothing by itself and goes to the number match", dial: "—", node: "R_AMEND" },
-    { stage: "4/A", name: "Supersede sentence, by numbers", cond: "The sentence is there and no date in it removed an earlier 4/A (`same_reported_trade`)", out: "Each later row replaces at most one earlier row with the same owner, date, code, shares and price (acquired/disposed, title, direct/indirect and ownership nature must not conflict), newest earlier 4/A first. The match is exact: a blank date, code, shares or price never matches, and no sum of lots or `FIX` wording decides here. Every other earlier trade still counts, and this 4/A's Admin card names its filing for as long as that earlier 4/A has a trade counting through any original (an undated trade, or one in another company's stock, is in no read and does not keep the card), even after a later 4/A replaces this one's own rows (it ends when the steward applies or keeps, or a later filing removes the trade). Two 4/As that correct the same row of the original are compared by `match_rows` instead, sentence or not; there the later one wins even with blank codes", dial: "—", node: "R_AMEND" },
+    { stage: "4/A", name: "Supersede sentence, by numbers", cond: "The sentence is there and no date in it removed an earlier 4/A (`same_reported_trade`)", out: "Each later row replaces at most one earlier row with the same owner, date, code, shares and price (acquired/disposed, title, direct/indirect and ownership nature must not conflict), newest earlier 4/A first. The match is exact: a blank date, code, shares or price never matches, and no sum of lots or `FIX` wording decides here. Every other earlier trade still counts, and this 4/A's Admin card names its filing for as long as that earlier 4/A has a trade counting through any original (an undated trade, or one in another company's stock, is in no read and does not keep the card), even after a later 4/A replaces this one's own rows (for an earlier 4/A of this original alone, it ends when the steward applies or keeps, or a later filing removes the trade). Two 4/As that correct the same row of the original are compared by `match_rows` instead, sentence or not; there the later one wins even with blank codes", dial: "—", node: "R_AMEND" },
     { stage: "4/A", name: "Supersede sentence with no date read", cond: "No date read in the sentence when the 4/A is ingested", out: "Counted for that night (`FORM4A_SUPERSEDE_UNDATED`): Skipped filings and a Nightly issues line on Admin, and the count in the Issues log. A date that reads and matches nothing is not counted, only shown on the card", dial: "—", node: "A2" },
     { stage: "4/A", name: "Steward settles a flagged 4/A", cond: "The card says an earlier 4/A still counts", out: "Use the correction on this 4/A: it replaces the original and every earlier 4/A with only its own trades. Keep the original on the earlier 4/A: that one is set aside, and any of the original's trades it had replaced count again unless this 4/A or a later one replaces them. Use the correction is on the card only where it can still be applied. An earlier 4/A that also amends another Form 4 keeps counting there, so a trade both filings report counts twice, and it stays named until it is set aside", dial: "—", node: "A_ADM" },
     { stage: "4/A", name: "Review line (owed vs historical)", cond: "Unresolvable 4/A changes a signal row vs `review_line`", out: "Inside line -> `owed` (pages once); outside -> `historical` (quiet, originals stand)", dial: "Settings.insider_amendment_review_horizon_days", node: "A_REV" },
@@ -889,7 +891,7 @@ window.FLOWCHART_DATA = {
     limits: [
       "Only `filings.recent` (about the 1,000 newest filings of all forms) is read. A Form 4 or 4/A listed only on an older `filings.files[]` page is never ingested; `backfill_accepted --deep` reads those pages only to date stored rows.",
       "A Table I row with no `transactionDate` is neither stored nor held, so no reader sees it.",
-      "A filing that stored and held nothing (no Table I row) is not marked seen; every walk re-reads it from the `forms/` cache.",
+      "A filing that stored and held nothing (no Table I row, or every row undated) is not marked seen; every walk re-reads it from the `forms/` cache.",
       "The 4/A other-issuer screen compares the issuer with the one CIK being walked, not the lineage, so a 4/A listed under one lineage CIK about another is skipped as another issuer's. Each lineage CIK's 4/As link before the next CIK's originals are stored.",
       "A supersede sentence is cut at its first period and a date before the noun is not looked at, so `Jan. 20, 2026` or `the January 20, 2026 Form 4/A` reads as no date and goes to the number match. `the 1/20/2026 Form 4/A` does not match the phrase at all: it removes nothing, and is neither counted nor flagged.",
       "A supersede sentence whose date matches removes the earlier 4/A only from the chain of the original the later 4/A amends. An earlier 4/A that also amends another Form 4 still counts through that one, so a trade both report counts twice, and no card says so; with no matching date the card does name it.",

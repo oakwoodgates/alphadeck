@@ -10,7 +10,7 @@
     },
     {
       "question": "Which reads show the record rather than the live call?",
-      "answer": "`GET /theses?with_call=true` and the MCP `list_theses`, the Scoreboard, Playbooks, and every dashboard that shows a card's state, Ticker Lookup included: no dashboard route assembles a live call. Only `/theses/{id}/call` and the batch `/theses/calls` read live."
+      "answer": "`GET /theses?with_call=true` and the MCP `list_theses`, the Playbooks list, the Scoreboard's Edition 0 (with no edition named it serves the newest published edition), and every dashboard that shows a card's state, Ticker Lookup included: no dashboard page assembles a live call. `/theses/{id}/call`, the batch `/theses/calls`, the member panel and a playbook's own page read live."
     },
     {
       "question": "Can a dashboard page computed for one workspace be served to another?",
