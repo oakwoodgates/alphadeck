@@ -12,8 +12,8 @@
 <script>
 window.FLOWCHART_DATA = {
   verified: {
-    date: "2026-12-31",
-    fingerprint: "35acd0df7f7c054d",
+    date: "2027-01-02",
+    fingerprint: "dafce8ec5bad4d75",
     files: {
       "backend/app/routers/admin.py": "60d23bd662ca",
       "backend/app/routers/admin_issues.py": "ed5806d79c6b",
@@ -67,7 +67,7 @@ window.FLOWCHART_DATA = {
       "backend/pipeline/vendor_share_check.py": "f49eb03947db",
       "backend/pipeline/vendor_share_evidence.py": "08a665f1b1fa",
       "backend/pipeline/walk_memo.py": "3d1afc1161ef",
-      "backend/pipeline/warm_dashboards.py": "df218693e589",
+      "backend/pipeline/warm_dashboards.py": "e22f8c0c02e0",
       "backend/radar/funds.py": "fa0f50e4a142",
       "backend/radar/shell_sweep.py": "ae1f64efd47e",
       "backend/radar/spac.py": "5b7f376bfe1f",
@@ -652,12 +652,12 @@ window.FLOWCHART_DATA = {
       kicker: "STEP · CALL OF RECORD",
       title: "Assemble and Record",
       sub: "call_for_thesis · record_if_changed",
-      summary: "Assembles the card without writing, compares it with the latest call of record at or before the as-of, then appends with `record_if_changed` and commits.",
+      summary: "Assembles the card without writing, reads the latest call of record at or before the as-of to judge a move, then appends with `record_if_changed` and commits.",
       details: [
-        "Unchanged card, no row (`recorded=false`). The row carries `ingest_fresh`, `ingest_errors`, the code sha, the config hash and the run kind.",
+        "The night's first pass appends a row for every card it records; a re-run of the same night appends none for an unchanged card (`recorded=false`). The row carries `ingest_fresh`, `ingest_errors`, the code sha, the config hash and the run kind.",
         "A state or verdict move, a name newly armed on an Armed card or an Armed first call builds a transition event; it is sent only after the commit.",
         "A raise rolls back and is caught on the thesis (`call: ...`): the record is never claimed.",
-        "Detail: the `call-assembly` and `record-and-push` charts (being drawn now); what fires: the `breakout-to-call` chart."
+        "Detail: the `call-assembly` and `record-and-push` charts; what fires: the `breakout-to-call` chart."
       ],
       invariants: ["#3 Deterministic triggers", "#13 Pure call assembler"],
       code: [
@@ -983,7 +983,7 @@ window.FLOWCHART_DATA = {
       summary: "Finalizes this pass's start artifact as `finished` with every thesis's result, the monitors, the audit, the run identity and the timings.",
       details: [
         "Write-only, no database, fail-open.",
-        "Later steps add blocks to the same file: `audit_submissions`, `flag_inputs`, `platform_extraction`, `onboarding_retry`, `passenger_failures` and the final timings.",
+        "Later steps add blocks to the same file: `audit_submissions`, `flag_inputs`, `platform_extraction`, `onboarding_retry`, `passenger_failures`, `late_steps` and the final timings.",
         "Every later pass's baselines and the catch-up guard read these files; so do Admin's run history, status and Nightly issues."
       ],
       invariants: ["#6 Explainability"],
@@ -1096,7 +1096,7 @@ window.FLOWCHART_DATA = {
       sub: "_platform_extraction_leg · _onboarding_retry_leg",
       summary: "Background extraction of platform values (share counts, cash and burn) within what is left of the pass's time bound, then a bounded retry of first loads that failed or never finished.",
       details: [
-        "Nothing it writes is read by the call path. Its block is added to the finished artifact and marks the late steps as finished for Nightly issues.",
+        "Nothing it writes is read by the call path. Its block is added to the finished artifact. Whether the late steps ran to their end is its own block, `late_steps`, written after the last one.",
         "A `--no-live` pass writes a skipped block. Detail: the `periodic-filings` chart.",
         "The retry (`pipeline/onboard_retry.py`) runs on the cron's live pass only: at most 5 names a live card holds, 900 s, 3 nights a name; its block is `onboarding_retry`. Detail: the `onboarding` chart."
       ],
@@ -1182,7 +1182,7 @@ window.FLOWCHART_DATA = {
       kicker: "DECISION · SIDECAR",
       title: "Read the Exit",
       sub: "daily_cron.sh · retry_partial",
-      summary: "0: the heartbeat pings when this is the last expected night. 3: it pings and pages nothing (the pass's own health page already named the errored theses), then one `--catch-up --retry-partial --late-ok` after `RETRY_DELAY_S` (default 1200 s).",
+      summary: "0: the heartbeat pings when this is the last expected night. 3: it pings and pages nothing (the pass's own health page already counted the withheld and errored theses), then one `--catch-up --retry-partial --late-ok` after `RETRY_DELAY_S` (default 1200 s).",
       details: [
         "4: nothing recorded, so no ping, no retry, no page, and no post-pass steps unless a catch-up day was listed.",
         "Any other exit (1, 75, 124, 137): one `--catch-up` retry after `RETRY_DELAY_S`; if that records nothing either, the shell pages (the words say whether each try failed or, on 75, never ran because another pass held the lock). A partial retry that ends badly is one log line, no page.",
@@ -1321,7 +1321,7 @@ window.FLOWCHART_DATA = {
       kicker: "STEP · DASHBOARDS",
       title: "Dashboard Warm-up",
       sub: "pipeline.warm_dashboards --night",
-      summary: "GETs each heavy dashboard's default view once from the running API for the last expected night, so the morning visit is a cache hit.",
+      summary: "GETs each heavy dashboard's default view once per workspace from the running API for the last expected night, so the morning visit is a cache hit.",
       details: [
         "Bounded by `WARM_DASHBOARDS_TIMEOUT_S`; fail-open; off with `ALPHADECK_WARM_DASHBOARDS=0`. The weekly company-list and term-mentions runs fire it too after a success."
       ],
@@ -1553,7 +1553,7 @@ window.FLOWCHART_DATA = {
     { id: "e_PASS_VSE", from: "PASS", to: "VSE", pts: [[740, 2480], [796, 2480]] },
     { id: "e_VSE_EXIT", from: "VSE", to: "EXIT", pts: [[1096, 2480], [1152, 2480]] },
     { id: "e_EXIT_RETRY", from: "EXIT", to: "RETRY", label: "exit code", labelPos: [760, 2562], pts: [[1302, 2524], [1302, 2568], [234, 2568], [234, 2658]] },
-    { id: "e_RETRY_CATCH", from: "RETRY", to: "CATCH", label: "then (not after 4)", labelPos: [412, 2692], pts: [[384, 2702], [440, 2702]] },
+    { id: "e_RETRY_CATCH", from: "RETRY", to: "CATCH", label: "then", labelPos: [412, 2692], pts: [[384, 2702], [440, 2702]] },
     { id: "e_RETRY_PAGE", from: "RETRY", to: "PAGE", dashed: true, label: "retry failed too", labelPos: [220, 2770], pts: [[150, 2746], [150, 2786]] },
     { id: "e_CATCH_BACKUP", from: "CATCH", to: "BACKUP", pts: [[740, 2702], [796, 2702]] },
     { id: "e_BACKUP_EDITIONS", from: "BACKUP", to: "EDITIONS", pts: [[1096, 2702], [1152, 2702]] },
@@ -1576,7 +1576,7 @@ window.FLOWCHART_DATA = {
       name: "A Normal Night",
       tone: "good",
       dot: "green",
-      summary: "At `RUN_AT` on a session the database is up, the pass takes the lock and writes its start artifact, refreshes the shared inputs, walks every thesis (most cards unchanged: no row, no push), runs the monitors, finds nothing new (no health page), finishes the artifact, runs the late steps and exits 0. The heartbeat pings, then the backup, the editions page, the prunes, the warm-up and the share-count audit run.",
+      summary: "At `RUN_AT` on a session the database is up, the pass takes the lock and writes its start artifact, refreshes the shared inputs, walks every thesis (each card it records gets its row for the night; most have not moved, so no push), runs the monitors, finds nothing new (no health page), finishes the artifact, runs the late steps and exits 0. The heartbeat pings, then the backup, the editions page, the prunes, the warm-up and the share-count audit run.",
       steps: [
         "LOOP",
         "SESS",
@@ -1694,7 +1694,7 @@ window.FLOWCHART_DATA = {
       name: "A Partial Night (Exit 3)",
       tone: "warn",
       dot: "amber",
-      summary: "One thesis's ingest raises; the others record. The withheld thesis is on the artifact, and the pass's own health page names the errored thesis. The night is newly partial, so the pass exits 3: the heartbeat pings, and the sidecar pages nothing, because that health page already went out. One `--catch-up --retry-partial --late-ok` after `RETRY_DELAY_S` (default 1200 s) re-runs every thesis without an on-time row for the night: the missing one, and any whose only row was recorded in the daytime or late. The post-pass steps start after that retry.",
+      summary: "One thesis's ingest raises; the others record. The withheld thesis is on the artifact, and the pass's own health page counts it. The night is newly partial, so the pass exits 3: the heartbeat pings, and the sidecar pages nothing, because that health page already went out. One `--catch-up --retry-partial --late-ok` after `RETRY_DELAY_S` (default 1200 s) re-runs every thesis without an on-time row for the night: the missing one, and any whose only row was recorded in the daytime or late. The post-pass steps start after that retry.",
       steps: ["LOOP", "SESS", "DBWAIT", "CLI", "GUARD", "LOCK", "START", "BASE", "AMEND", "SPLITS", "GROUPED", "GAPSRC", "BENCH", "SETUP", "SKIP", "INGEST", "FUND", "STALE", "GATE", "WITHHELD", "CALL", "PUSH", "DIGEST", "DIFFS", "SPLITSCAN", "CALLOFF", "MISSING", "XCHECK", "MREF", "JUMPS", "RENAME", "ADOPT", "SUCC", "AMSCAN", "HOLDS", "AUDIT", "COVER", "ART", "HEALTH", "SHELL", "SPAC", "FRADAR", "AUDSUB", "EXTRACT", "PASS", "VSE", "EXIT", "RETRY", "CATCH", "BACKUP", "EDITIONS", "SIGNIN", "CLOG", "WARM", "SAUDIT"],
       edges: ["e_LOOP_SESS", "e_SESS_DBWAIT", "e_DBWAIT_CLI", "e_CLI_GUARD", "e_GUARD_LOCK", "e_LOCK_START", "e_START_BASE", "e_BASE_AMEND", "e_AMEND_SPLITS", "e_SPLITS_GROUPED", "e_GROUPED_GAPSRC", "e_GAPSRC_BENCH", "e_BENCH_SETUP", "e_SETUP_SKIP", "e_SKIP_INGEST", "e_INGEST_FUND", "e_FUND_STALE", "e_STALE_GATE", "e_GATE_WITHHELD", "e_GATE_CALL", "e_CALL_PUSH", "e_PUSH_DIGEST", "e_DIGEST_DIFFS", "e_DIFFS_SPLITSCAN", "e_SPLITSCAN_CALLOFF", "e_CALLOFF_MISSING", "e_MISSING_XCHECK", "e_XCHECK_MREF", "e_MREF_JUMPS", "e_JUMPS_RENAME", "e_RENAME_ADOPT", "e_ADOPT_SUCC", "e_SUCC_AMSCAN", "e_AMSCAN_HOLDS", "e_HOLDS_AUDIT", "e_AUDIT_COVER", "e_COVER_ART", "e_ART_HEALTH", "e_HEALTH_SHELL", "e_SHELL_SPAC", "e_SPAC_FRADAR", "e_FRADAR_AUDSUB", "e_AUDSUB_EXTRACT", "e_EXTRACT_PASS", "e_PASS_VSE", "e_VSE_EXIT", "e_EXIT_RETRY", "e_RETRY_CATCH", "e_CATCH_BACKUP", "e_BACKUP_EDITIONS", "e_EDITIONS_SIGNIN", "e_SIGNIN_CLOG", "e_CLOG_WARM", "e_WARM_SAUDIT"]
     },
@@ -1703,7 +1703,7 @@ window.FLOWCHART_DATA = {
       name: "The Pass Crashes, the Retry Fails Too",
       tone: "drop",
       dot: "red",
-      summary: "The database drops mid-pass. The pass sends its crash page, re-marks the start artifact `crashed` and exits 1. The shell waits `RETRY_DELAY_S` (default 1200 s) and fires one `--catch-up`; the guard finds no finished live pass, so the retry runs in full and fails again: the shell pages through `notify.page`, which needs no database, to Slack or the log, and its status file shows on the Issues tab. The post-pass steps still run after it: the catch-ups, the backup, the editions page, the prunes, the warm-up and the audit.",
+      summary: "The database drops mid-pass. The pass sends its crash page, re-marks the start artifact `crashed` and exits 1. The shell waits `RETRY_DELAY_S` (default 1200 s) and fires one `--catch-up`; the guard finds no finished live pass, so the retry runs, skips any thesis that already has an on-time row, and fails again: the shell pages through `notify.page`, which needs no database, to Slack or the log, and its status file shows on the Issues tab. The post-pass steps still run after it: the catch-ups, the backup, the editions page, the prunes, the warm-up and the audit.",
       steps: ["LOOP", "SESS", "DBWAIT", "CLI", "GUARD", "LOCK", "START", "CRASH", "RETRY", "PAGE", "HEALTHUI", "ISSUES", "CATCH", "BACKUP", "EDITIONS", "SIGNIN", "CLOG", "WARM", "SAUDIT"],
       edges: ["e_LOOP_SESS", "e_SESS_DBWAIT", "e_DBWAIT_CLI", "e_CLI_GUARD", "e_GUARD_LOCK", "e_LOCK_START", "e_START_CRASH", "e_CRASH_RETRY", "e_RETRY_PAGE", "e_PAGE_HEALTHUI", "e_PAGE_ISSUES", "e_RETRY_CATCH", "e_CATCH_BACKUP", "e_BACKUP_EDITIONS", "e_EDITIONS_SIGNIN", "e_SIGNIN_CLOG", "e_CLOG_WARM", "e_WARM_SAUDIT"]
     },
@@ -1747,7 +1747,7 @@ window.FLOWCHART_DATA = {
   dataRows: [
     { src: "The pass's start", raw: "started_at, asof, mode, catch_up, run_kind, code sha, config hash, env fingerprint", col: "`data/cron_runs/<started-at>.json`, status `running`", note: "Timings checkpointed after each thesis; re-marked `crashed` on a crash.", node: "START" },
     { src: "The pass's results", raw: "per thesis: recorded, skipped, withheld reason, errors, transition, ingest counts; monitors; audit; coverage", col: "The same file, status `finished`", note: "The catch-up guard, every baseline and Admin read it.", node: "ART" },
-    { src: "The late steps", raw: "audit_submissions, flag_inputs, platform_extraction, onboarding_retry, passenger_failures, final timings", col: "Blocks added to the finished artifact", note: "`platform_extraction` or `passenger_failures` present means the late steps ran to their end.", node: "PASS" },
+    { src: "The late steps", raw: "audit_submissions, flag_inputs, platform_extraction, onboarding_retry, passenger_failures, late_steps, final timings", col: "Blocks added to the finished artifact", note: "`late_steps` says whether they ran to their end; an artifact without it is judged by `platform_extraction` or `passenger_failures` being present.", node: "PASS" },
     { src: "Each thesis's card", raw: "state, verdict, grade, triggers, provenance", col: "`calls` (append-only): `ingest_fresh`, `ingest_errors`, `code_sha`, `config_hash`, `run_kind`", note: "Appended only when the card changed (`record_if_changed`).", node: "CALL" },
     { src: "A sidecar non-session no-op", raw: "asof, invocation shape, why, run kind", col: "`cron_non_session.json` beside the artifacts", note: "Shown on Nightly issues for seven days.", node: "CLI" },
     { src: "Each sidecar step", raw: "step, rc, at, seconds, state (ran or off)", col: "`data/cron_steps/<step>.json`", note: "Rewritten after every run, success included; read by the Issues tab.", node: "ISSUES" },
@@ -1764,8 +1764,8 @@ window.FLOWCHART_DATA = {
     { stage: "Lock", name: "Call-of-record lock", cond: "The advisory lock (ADK, 1) is free", out: "Run; held: exit 75, nothing written; database unreachable: crash page, exit 1", dial: "Fixed", node: "LOCK" },
     { stage: "Loop", name: "Catch-up skip", cond: "`--catch-up` and the thesis holds an on-time row for the night", out: "Skipped whole", dial: "None", node: "SKIP" },
     { stage: "Loop", name: "Recording gate", cond: "The ingest raised, every name errored, or `--no-live`", out: "Withheld, no call; else record (`ingest_fresh=false` when a name errored, was busy or is onboarding)", dial: "None", node: "GATE" },
-    { stage: "Loop", name: "Record if changed", cond: "The card equals the night's row", out: "No row; else append", dial: "None", node: "CALL" },
-    { stage: "Loop", name: "Transition", cond: "State or verdict differs from the latest row at or before the as-of", out: "Pushed after the commit", dial: "The push policy", node: "PUSH" },
+    { stage: "Loop", name: "Record if changed", cond: "The thesis already has a row for this night and the card equals it", out: "No row; else append", dial: "None", node: "CALL" },
+    { stage: "Loop", name: "Transition", cond: "Against the latest row at or before the as-of: state or verdict differs, a name is newly armed on an Armed card, or it is an Armed first call", out: "Pushed after the commit", dial: "The push policy", node: "PUSH" },
     { stage: "Health", name: "Health page", cond: "Frozen, withheld, errored, a benchmark failure, or a new monitor item", out: "One page; a healthy night is silent", dial: "Settings.freeze_completed_floor, tape_stale_days, fund_shares_stale_days", node: "HEALTH" },
     { stage: "Late steps", name: "Repeat line", cond: "A leg failed whole (not per-item errors) on this pass and on the previous finished live pass, and the line was not sent yet", out: "One Slack line", dial: "SLACK_WEBHOOK_URL", node: "PASS" },
     { stage: "Exit", name: "Exit code", cond: "None recorded / newly partial / otherwise", out: "1 / 3 / 0 (a partial night missing the same theses as the night before exits 0)", dial: "None", node: "EXIT" },
@@ -1866,7 +1866,7 @@ window.FLOWCHART_DATA = {
       "A catch-up never reaches a night older than the last expected one plus the nights a sleep skipped; an older hole is the operator's, with `pipeline.backfill`.",
       "The health page is sent before the late steps, so a late step's failure never pages on its first night; it shows on Nightly issues and the run-history row, and a leg that failed whole on two finished live passes running sends one Slack line.",
       "The previous session's Massive.com file is read again once, right after tonight's; the benchmarks and the per-thesis loop then update the bars stored from it and fill its late symbols, and one quiet line on the run record and in Admin's Record freshness block counts them, a company whose price step failed as skipped. After several missed nights only the latest previous session is read again. A failed second read is that line, never a page, and is not tried again on a later night.",
-      "The Admin Run daily now pass runs every late step but none of the sidecar's post-pass steps: no backup, no editions page, no prunes, no audit; the API asks for its own dashboard warm-up after it.",
+      "The Admin Run daily now pass runs every late step except the retry of first loads, and none of the sidecar's post-pass steps: no backup, no editions page, no prunes, no audit; the API asks for its own dashboard warm-up after it.",
       "The shell runs the nightly dump with no `timeout` around it, unlike every other post-pass step."
     ],
     questions: [

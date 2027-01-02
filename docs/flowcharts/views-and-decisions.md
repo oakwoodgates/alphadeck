@@ -1,10 +1,10 @@
 # Views and decisions flowchart
 
-> **Code changed since last check** (verified 2026-12-31). Changed since then: `backend/app/routers/dashboards/warm.py`, `backend/dashboards/baskets.py`, `backend/pipeline/warm_dashboards.py`. Re-check this chart against the code before trusting it (`docs/flowcharts/README.md`, "Re-verify a chart").
+> **Verified against code, 2027-01-02.** The 28 backend files this chart cites are unchanged since that check (docstrings, comments and whitespace aside).
 
 What each screen a user reads is built from and when, traced from the code: the request and its workspace, the Board and a card's live call against the record, the call cache and what moves it, the member panel, display signals and data flags, how a dashboard registers, computes, caches and is warmed, the MCP tools' reads, and what a user writes back from these screens. Read this companion beside the interactive chart, [views-and-decisions.html](./views-and-decisions.html); the owning docs are `docs/BOARD.md`, `docs/DASHBOARDS.md` and `docs/AGENT_TOOLS.md`.
 
-In one line: the Board and the Cockpit show a live call recomputed on read and cached until something it depends on changes; the record, read by `with_call`, the Scoreboard, Playbooks and the dashboards, is only what the nightly wrote; every read names the caller's workspace, and every write lands in it (a value flag is keyed by its user).
+In one line: the Board and the Cockpit show a live call recomputed on read and cached until something it depends on changes; the record, read by `with_call`, the Scoreboard's Edition 0, the Playbooks list and the dashboards, is only what the nightly and the operator's two CLIs wrote; every read names the caller's workspace, and every write lands in it (a value flag is keyed by its user).
 
 Sign-in, scopes and allowances are the `sign-in-and-workspaces` chart; the assembly itself is the `call-assembly` chart; the record and the decision log are [record-and-push.md](./record-and-push.md); the Scoreboard is [scoreboard.md](./scoreboard.md).
 
@@ -12,13 +12,13 @@ This is the overview. Each step's full detail, the fields extracted and every br
 
 ## Overview
 
-What each screen a user reads is built from, and when. Every screen (the Board, the Cockpit, the company drawer, each dashboard, Ticker Lookup) and every MCP tool reads the same API behind the same gate, scoped to the caller's workspace. The Board and the Cockpit show the LIVE call: `GET /theses/{id}/call` recomputes the card on every read with `record=False` and writes nothing; a per-process call cache keyed by the card, the as-of, the clock and a workspace token makes a repeat read cheap, and any write that changes the answer moves the token. The record (`calls`, written by the nightly, and by the operator's `pipeline.run` and `pipeline.backfill` CLIs) is what `GET /theses?with_call=true`, the Scoreboard, Playbooks and every cross-card dashboard that shows a card's state read for it. Dashboards register themselves by module, compute from the record and the shared facts, and sit in their own generation-gated cache that the nightly warm-up and an in-process coordinator fill. What a user writes from these screens (a decision, the override, card edits, a flag on a shared value) goes to the workspace's own append-only or replace-only tables (a value flag is keyed by its user) and reaches the next read through the call-cache key or token.
+What each screen a user reads is built from, and when. Every screen (the Board, the Cockpit, the company drawer, each dashboard, Ticker Lookup) and every MCP tool reads the same API behind the same gate, scoped to the caller's workspace. The Board and the Cockpit show the LIVE call: `GET /theses/{id}/call` recomputes the card on every read with `record=False` and writes nothing; a per-process call cache keyed by the card, the as-of, the clock and a workspace token makes a repeat read cheap, and any write that changes the answer moves the token. The record (`calls`, written by the nightly, and by the operator's `pipeline.run` and `pipeline.backfill` CLIs) is what `GET /theses?with_call=true`, the Scoreboard's Edition 0, the Playbooks list and every cross-card dashboard that shows a card's state read for it. Dashboards register themselves by module, compute from the record and the shared facts, and sit in their own generation-gated cache that the nightly warm-up and an in-process coordinator fill. What a user writes from these screens (a decision, the override, card edits, a flag on a shared value) goes to the workspace's own append-only or replace-only tables (a value flag is keyed by its user) and reaches the next read through the call-cache key or token.
 
 - Read-only replies: the live `CallCardResponse`, the record in effect, the member panel, display signals, data flags, each dashboard's page and Ticker Lookup, each for one workspace.
 - Two in-process caches with optional disk copies: the call cache (`app/call_cache.py`) and the dashboard cache (`dashboards/cache.py`); neither writes to the database.
 - The user's writes: `operator_decision` rows (take, pass, close, void; the override is a take), card edits (archive, meta index, catalysts and their counting entries, kill criteria, exclusions) and a `value_flag` on a shared value.
 - The live call: Recomputed per read with `record=False`; cached until the workspace token or the card itself changes; never the record
-- The record: The `calls` row with the greatest (asof, seq) on or before the as-of; read by `with_call`, the Scoreboard, Playbooks and the dashboards
+- The record: The `calls` row with the greatest (asof, seq) on or before the as-of; read by `with_call`, the Scoreboard's Edition 0, the Playbooks list and the dashboards
 - Cache clears: On events, never a clock. Call cache: a cron run, a data repair, a change stamp, a roster or card change, a decision, a calls row. Dashboard cache: a cron run or data repair (everything); a change stamp, a roster snapshot, a live-card change, new term mentions, a new `calls` row or a new edition page (pages)
 - What a screen writes: A decision (the override is a take), card edits, a flag on a shared value; nothing a dashboard route does writes
 - Invariants: #1 No lookahead, #4 Deferential on the thesis, #5 Advisory only, #6 Explainability, #12 Two tenant scopes, #13 Pure assembler, WB#1 Reversibility
@@ -53,7 +53,7 @@ What each screen a user reads is built from, and when. Every screen (the Board, 
   - `COMPUTE` Compute Over the Record: The router reads the counted cards, their `calls` rows in effect, identities and the point-in-time readings, then hands them to the pure compute where every rule lives.
   - `WARM_CRON` Nightly Warm-Up: Reads each heavy page's default view once per workspace at the night just recorded, through HTTP with the system token and the `X-Alphadeck-Workspace` header, so the morning's first visit is a hit.
   - `WARM_IN` Warm Coordinator: A background thread warms the default dashboard views and each live card's call for the current night.
-  - `LIVE` Read Live on Every Request: Catalysts, kill criteria, exclusions and the decision log move no dashboard cache event, so Ticker Lookup and the dashboards read them per request; Ticker Lookup also reads the scoring meters and shared values live.
+  - `LIVE` Read Live on Every Request: Catalysts, kill criteria, exclusions and the decision log move no dashboard cache event, so the pages that show them read them per request; Ticker Lookup also reads the scoring meters and shared values live.
 - **5. The MCP Agent Tools' Reads** (agent_tools/hosted.py · agent_tools/server.py · agent_tools/client.py)
   - `MCP_IN` A Tool Call Arrives: Hosted: `/mcp`, mounted only when `ALPHADECK_PUBLIC_ORIGIN` is set, stateless, refusing a foreign Host and a standalone GET stream.
   - `MCP_VERIFY` Bearer Accepted by /auth/me?: A bearer is valid when the API's own gate accepts it.
@@ -135,7 +135,7 @@ What each screen a user reads is built from, and when. Every screen (the Board, 
 |---|---|---|
 | `ALPHADECK_CRON_AT` | Operator, compose env | `market_clock` (the current night, the live boundary) |
 | `ALPHADECK_DASHBOARD_DISK_CACHE` | Operator, env | Both caches' disk copies |
-| `ALPHADECK_AUTO_WARM`, `ALPHADECK_WARM_DASHBOARDS` | Operator, env | The warm coordinator reads both (the second stops all warming); the cron warm-up reads only the second |
+| `ALPHADECK_AUTO_WARM`, `ALPHADECK_WARM_DASHBOARDS` | Operator, env | Either stops the coordinator's automatic warm, neither stops `POST /dashboards/warm`; the cron warm-up reads only the second |
 | `ALPHADECK_SYSTEM_TOKEN` | Operator, compose env (backend and cron) | The cron warm-up's bearer |
 | `ALPHADECK_PUBLIC_ORIGIN` | Operator, compose env | Whether `/mcp` is mounted |
 | `ALPHADECK_MCP_TOKEN`, `ALPHADECK_MCP_BACKEND_BASE` | Each user, the MCP client's env | The stdio server |
@@ -149,7 +149,6 @@ What each screen a user reads is built from, and when. Every screen (the Board, 
 - The dashboards' soft generation reads every workspace's live cards, so a rename or an archive in one workspace clears every workspace's cached pages (never their data).
 - A decision's company is checked against the card only when it is logged; a close keeps its take's company even after that company leaves the card.
 - `GET /workbench/securities/{id}/extract` spends an allowance unit on a GET, so the MCP `get_extract` tool spends one too.
-- The dashboard generation does not watch `calls`: a row appended outside a cron run (`pipeline.run`, which records by default, or `pipeline.backfill`) reaches the record-reading pages only at the next cron run or `data_repair` row.
 - Every MCP dashboard tool labels its reply `source: "live"` (`agent_tools/views/dashboards/common.py`), though most dashboard pages read the `calls` record.
 
 ## Acceptance questions
