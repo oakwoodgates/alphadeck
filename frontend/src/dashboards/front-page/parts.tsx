@@ -1,0 +1,233 @@
+import type { ReactNode } from "react";
+
+import { fmtDate } from "../../util/format";
+import { chipOf, gapWords, isArmed, leftCards, leftSubline, moveWords, nameOf, plural, price, tickerOf, type Chip, type GlyphName } from "./words";
+import type { CompanyOut, EventOut, FrontPageOut, MoveOut } from "./useFrontPage";
+
+// The marks both views share: glyphs, pills, the day's move, the chart and the fourteen-night bars.
+
+// every glyph is drawn against the same level line, so a name going up through it or down through it reads alone
+const GLYPH: Record<GlyphName, ReactNode> = {
+  up: (
+    <>
+      <path d="M2 10h3M8 10h1M12 10h2" opacity=".55" />
+      <path d="M4 14 11 4M6.5 4H11v4.5" />
+    </>
+  ),
+  down: (
+    <>
+      <path d="M2 7h2M7 7h1M12 7h2" opacity=".55" />
+      <path d="M4 2l7 10M11 7.5V12H6.5" />
+    </>
+  ),
+  buy: (
+    <>
+      <circle cx="6" cy="5" r="2.5" />
+      <path d="M1.5 14c.4-3 2-4.5 4.5-4.5s4.1 1.5 4.5 4.5M13 4v5M10.5 6.5h5" />
+    </>
+  ),
+  sell: (
+    <>
+      <circle cx="6" cy="5" r="2.5" />
+      <path d="M1.5 14c.4-3 2-4.5 4.5-4.5s4.1 1.5 4.5 4.5M10.5 6.5h5" />
+    </>
+  ),
+  doc: <path d="M3.5 1.5h6l3 3v10h-9zM9.5 1.5v3h3M5.5 8h5M5.5 11h5" />,
+  flag: <path d="M3.5 15V2M3.5 2.5h9l-2.5 3 2.5 3h-9" />,
+  bolt: <path d="M9 1.5 3.5 9H8l-1 5.5L12.5 7H8z" />,
+  split: (
+    <>
+      <circle cx="8" cy="8" r="6" />
+      <path d="M8 2v12M2 8h12" />
+    </>
+  ),
+  lag: <path d="M2 4h11M2 8h7M2 12h3" />,
+  eye: (
+    <>
+      <path d="M1.5 8S4 3.5 8 3.5 14.5 8 14.5 8 12 12.5 8 12.5 1.5 8 1.5 8z" />
+      <circle cx="8" cy="8" r="1.8" />
+    </>
+  ),
+  stop: (
+    <>
+      <path d="M2 8h12" strokeDasharray="2 2" />
+      <circle cx="8" cy="8" r="2" />
+    </>
+  ),
+  clock: (
+    <>
+      <circle cx="8" cy="8" r="6" />
+      <path d="M8 4.5V8l2.5 1.5" />
+    </>
+  ),
+};
+
+export function Glyph({ name }: { name: GlyphName }) {
+  return (
+    <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+      {GLYPH[name]}
+    </svg>
+  );
+}
+
+export function Pill({ chip, hot = false }: { chip: Chip; hot?: boolean }) {
+  return (
+    <span className={`fp-chip${hot ? " is-hot" : ""}`}>
+      <Glyph name={chip.glyph} />
+      {chip.word}
+      {chip.figure && <b>{chip.figure}</b>}
+    </span>
+  );
+}
+
+/** A company's signals as pills, the ones behind its tier first. For a name that left Armed: what it left on. */
+export function Pills({ company, max = 3 }: { company: CompanyOut; max?: number }) {
+  const left = company.tier === "left_armed" ? (leftCards(company)[0]?.left ?? null) : null;
+  if (left && left.reasons.length > 0) {
+    return (
+      <span className="fp-chips">
+        {left.reasons.slice(0, max).map((r, i) => (
+          <Pill key={i} chip={chipOf(left.code === "stopped" ? { ...r, change: "trigger_gone" } : r)} />
+        ))}
+      </span>
+    );
+  }
+  const hot = (e: EventOut) => company.tier === "newly_armed" && e.entry && e.change !== "trigger_gone";
+  const events = [...company.events].sort((a, b) => Number(hot(b)) - Number(hot(a)));
+  if (events.length === 0) return null;
+  return (
+    <span className="fp-chips">
+      {events.slice(0, max).map((e, i) => (
+        <Pill key={i} chip={chipOf(e)} hot={hot(e)} />
+      ))}
+      {events.length > max && <span className="fp-chip">{events.length - max} more</span>}
+    </span>
+  );
+}
+
+/** A return, or in the same spot the reason there is none. */
+export function Move({ move }: { move: MoveOut }) {
+  if (move.ret === null) return <span className="fp-gap">{moveWords(move)}</span>;
+  const tone = move.ret > 0 ? "is-up" : move.ret < 0 ? "is-down" : "";
+  return <span className={`fp-num ${tone}`.trim()}>{moveWords(move)}</span>;
+}
+
+/** The company's run and its return since it armed, for a name that left. */
+export function LeftLine({ company }: { company: CompanyOut }) {
+  const left = leftCards(company)[0]?.left;
+  if (!left) return null;
+  const { run, since } = leftSubline(left);
+  return (
+    <>
+      {run}
+      {since && (
+        <>
+          , {since.ret === null && "return since: "}
+          <Move move={since} />
+          {since.ret !== null && " since"}
+        </>
+      )}
+    </>
+  );
+}
+
+/** The last closes, with the level the story is about. The reason stands in the chart's place when there is none. */
+export function Spark({ company, w = 180, h = 56, label = false }: { company: CompanyOut; w?: number; h?: number; label?: boolean }) {
+  const c = company.chart;
+  const armed = company.tier === "newly_armed";
+  const left = company.tier === "left_armed";
+  if (c.gap || c.closes.length < 2) {
+    return (
+      <span className="fp-nochart" style={{ aspectRatio: `${w} / ${h}` }}>
+        {c.gap ? gapWords(c.gap) : "no chart"}
+      </span>
+    );
+  }
+  const level = c.level;
+  const all = level !== null ? [...c.closes, level] : c.closes;
+  const lo = Math.min(...all);
+  const span = Math.max(...all) - lo || 1;
+  const pad = 5;
+  const last = c.closes.length - 1;
+  const x = (i: number) => pad + (i * (w - 2 * pad)) / last;
+  const y = (v: number) => h - pad - ((v - lo) / span) * (h - 2 * pad);
+  const pts = c.closes.map((v, i) => `${x(i).toFixed(1)},${y(v).toFixed(1)}`);
+  const says = [
+    `${tickerOf(company)}, last ${c.closes.length} closes to ${fmtDate(c.last)}`,
+    level !== null ? `level ${price(level)}` : null,
+  ].filter(Boolean);
+  return (
+    <span className="fp-spark">
+      <svg viewBox={`0 0 ${w} ${h}`} role="img" aria-label={says.join(", ")}>
+        {level !== null && <line className="fp-level" x1={pad} x2={w - pad} y1={y(level)} y2={y(level)} />}
+        <polyline className="fp-line" points={pts.join(" ")} />
+        <polyline className={armed ? "fp-last is-armed" : "fp-last"} points={`${pts[last - 1]} ${pts[last]}`} />
+        <circle className={armed ? "fp-end is-armed" : left ? "fp-end is-left" : "fp-end"} cx={x(last)} cy={y(c.closes[last])} r={left ? 3.2 : 3.5} />
+        {label && level !== null && (
+          <text className="fp-leveltext" x={pad} y={Math.max(10, y(level) - 4)}>
+            {price(level)}
+          </text>
+        )}
+      </svg>
+      {c.ends_early && <span className="fp-ends">ends {fmtDate(c.last)}</span>}
+    </span>
+  );
+}
+
+/** Armed companies on each of the last recorded nights; tonight's bar carries the Armed color. */
+export function Tide({ data, w = 250, h = 54 }: { data: FrontPageOut; w?: number; h?: number }) {
+  const nights = data.nights;
+  if (nights.length === 0) return null;
+  const top = Math.max(...nights.map((n) => n.armed), 1);
+  const bw = w / 14;
+  const last = nights.length - 1;
+  const spoken = nights.map((n) => `${fmtDate(n.night)} ${n.armed}`).join(", ");
+  return (
+    <svg className="fp-tide" viewBox={`0 0 ${w} ${h + 14}`} width={w} role="img" aria-label={`Armed companies per recorded night: ${spoken}`}>
+      {nights.map((n, i) => {
+        const bar = Math.max((n.armed / top) * (h - 12), 1.5);
+        const shown = i === last || (i === last - 1 && n.armed !== nights[last].armed);
+        return (
+          <g key={n.night}>
+            <title>{`${fmtDate(n.night)}: ${plural(n.armed, "armed company", "armed companies")}, ${plural(n.cards, "card")} in Armed`}</title>
+            <rect x={i * bw} y={0} width={bw} height={h} fill="transparent" />
+            <rect className={i === last ? "fp-bar is-tonight" : "fp-bar"} x={i * bw + 1} y={h - bar} width={bw - 2} height={bar} rx={Math.min(2.5, bar / 2)} />
+            {shown && (
+              <text className="fp-barnum" x={i * bw + bw / 2} y={h - bar - 3} textAnchor="middle">
+                {n.armed}
+              </text>
+            )}
+          </g>
+        );
+      })}
+      <text className="fp-bardate" x={0} y={h + 12}>
+        {fmtDate(nights[0].night)}
+      </text>
+      {nights.length > 1 && (
+        <text className="fp-bardate" x={nights.length * bw} y={h + 12} textAnchor="end">
+          {fmtDate(nights[last].night)}
+        </text>
+      )}
+    </svg>
+  );
+}
+
+/** A card's state mark. Its word is always beside it or in the group's title, so the color is never alone. */
+export function Lamp({ state, left = false }: { state: string; left?: boolean }) {
+  return <span className={`fp-lamp is-${left ? "left" : state}`} aria-hidden="true" />;
+}
+
+/** Ticker then name; a company armed on any card carries the Armed mark. */
+export function Who({ company, mark = false }: { company: CompanyOut; mark?: boolean }) {
+  return (
+    <>
+      {mark && isArmed(company) && (
+        <span className="fp-lamp is-armed" role="img" aria-label="armed" title="Armed on a card" />
+      )}
+      <span className={company.ticker ? "fp-tk" : "fp-tk is-none"}>{tickerOf(company)}</span>
+      <span className="fp-nm" title={company.registered_name ?? undefined}>
+        {nameOf(company)}
+      </span>
+    </>
+  );
+}

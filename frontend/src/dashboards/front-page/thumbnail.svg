@@ -1,0 +1,17 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 320 200">
+<path fill="none" stroke="#e7eaef" stroke-width="15" d="M16 22h150"/>
+<path fill="none" stroke="#5a6470" stroke-width="3" stroke-linecap="round" d="M262 18h40M276 27h26"/>
+<path fill="none" stroke="#e7eaef" stroke-width="2.5" d="M16 37h288"/>
+<path fill="none" stroke="#9aa3b0" stroke-width="9" d="M16 54h158M16 68h112"/>
+<path fill="none" stroke="#5a6470" stroke-width="3" stroke-linecap="round" d="M17.500 82h146"/>
+<path fill="none" stroke="#2a313c" d="M198 46v84M16 138h288"/>
+<g fill="none" stroke="#3c4450" stroke-dasharray="3 3"><path d="M16 106h48M72 108h48M128 104h48"/></g>
+<g fill="none" stroke="#5a6470" stroke-width="2" stroke-linejoin="round"><path d="M16 122l8-3 8 4 8-8 8 2 7-5M72 120l8 2 8-6 8 3 8-7 7 1M128 124l8-5 8 1 8-6 8 3 7-6"/></g>
+<g fill="none" stroke="#ff5733" stroke-width="2.500" stroke-linecap="round"><path d="M55 112l7-12M111 113l7-13M167 111l7-12"/></g>
+<g fill="#ff5733"><circle cx="62" cy="100" r="3"/><circle cx="118" cy="100" r="3"/><circle cx="174" cy="99" r="3"/></g>
+<g fill="none" stroke="#9aa3b0" stroke-width="3.500" stroke-linecap="round"><path d="M212 53h42M212 75h34M212 97h46M212 119h38"/></g>
+<g fill="none" stroke="#3c4450" stroke-width="2.500" stroke-linecap="round"><path d="M212 61h28M212 83h34M212 105h24M212 127h30"/></g>
+<g fill="none" stroke="#5a6470" stroke-width="1.500"><path d="M268 50l12 3 8-2 12 9M268 72l10 2 10-4 12 11M268 94l12-1 8 3 12 8M268 116l10 3 10-3 12 10"/></g>
+<g fill="#08090b" stroke="#ff5733" stroke-width="1.500"><circle cx="301" cy="60" r="2.600"/><circle cx="301" cy="81" r="2.600"/><circle cx="301" cy="104" r="2.600"/><circle cx="301" cy="126" r="2.600"/></g>
+<path fill="none" stroke="#3c4450" stroke-width="2" stroke-linecap="round" d="M17 150h14M46 150h9M17 158h11M46 158h9M17 166h15M46 166h9M17 174h12M46 174h9M17 182h14M46 182h9M77 150h11M106 150h9M77 158h15M106 158h9M77 166h12M106 166h9M77 174h14M106 174h9M77 182h11M106 182h9M137 150h14M166 150h9M137 158h12M166 158h9M137 166h10M166 166h9M137 174h15M166 174h9M137 182h12M166 182h9M197 150h12M226 150h9M197 158h14M226 158h9M197 166h11M226 166h9M197 174h13M226 174h9M197 182h15M226 182h9M257 150h14M286 150h9M257 158h10M286 158h9M257 166h14M286 166h9M257 174h12M286 174h9M257 182h14M286 182h9"/>
+</svg>

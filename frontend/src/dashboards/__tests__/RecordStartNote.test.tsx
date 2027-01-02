@@ -59,6 +59,7 @@ const READS_RECORD = [
   "entry-windows",
   "evidence-ledger",
   "forming-quietly",
+  "front-page",
   "hot-board",
   "idea-timeline",
   "insider-tracker",
