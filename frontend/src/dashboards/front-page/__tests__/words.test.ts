@@ -2,6 +2,9 @@ import { describe, expect, it } from "vitest";
 
 import {
   armedWhy,
+  besideWhy,
+  evidenceOf,
+  sourceWords,
   beforeChips,
   armedBefore,
   riskWords,
@@ -158,10 +161,30 @@ describe("a risk standing on a name that left", () => {
 
   it("is stated beside the leaving in the headline, the row and the record, never as the cause", () => {
     expect(headline(gone(stands(base)))).toBe("BBB Works leaves Armed, 2.2% under its base");
-    expect(headline(gone(stands(base, sale)))).toBe("BBB Works leaves Armed, 2.2% under its base and insiders selling $2.4M");
-    expect(headline(gone(stands(base, average, sale)))).toBe("BBB Works leaves Armed, 2.2% under its base, below its 200-day average and 1 more risk");
-    expect(shortWhy(stands(base, sale))).toBe("2.2% under its base and insiders selling $2.4M");
+    expect(headline(gone(stands(base, sale)))).toBe("BBB Works leaves Armed, 2.2% under its base");
+    expect(shortWhy(stands(base, sale))).toBe("2.2% under its base and 1 more risk");
     expect(longWhy(stands(base))).toBe("A risk signal stands on it: 2.2% under its base. The record does not call that the cause.");
+  });
+
+  it("with four risks: one in the headline, two more and a count beneath, and all four in the record", () => {
+    const four = stands(base, average, sale, reason("corporate_risk", { item: "3.02", item_words: "unregistered equity sales (dilution)" }));
+    const c = { ...gone(four), events: [] };
+    const [title, line] = [headline(c), besideWhy(four)];
+    expect(title).toBe("BBB Works leaves Armed, 2.2% under its base");
+    expect(line).toBe("Also below its 200-day average, insiders selling $2.4M and 1 more.");
+    for (const r of four.reasons) expect(title.includes(riskWords(r)!) && line.includes(riskWords(r)!)).toBe(false);
+    expect(shortWhy(four)).toBe("2.2% under its base and 3 more risks"); // a row with no headline over it
+    for (const r of four.reasons) expect(longWhy(four)).toContain(riskWords(r)!);
+    expect(evidenceOf(c, "2026-10-27").map((e) => e.label)).toEqual(four.reasons.map((r) => r.label));
+    const lead: LeadOut = { kind: "left_armed", thesis_id: null, company_ids: ["s-BBB"], broke_out: 0, why: { risk_stands: 1 } };
+    const words = leadWords(night({ lead, companies: [c] }));
+    expect(words.deck).toBe("No longer armed on Grid parts. Also below its 200-day average, insiders selling $2.4M and 1 more. The record gives no cause.");
+  });
+
+  it("says nothing beneath a headline that gave the one risk, and keeps the facts beside it", () => {
+    expect(besideWhy(stands(base))).toBe("");
+    expect(besideWhy({ ...stands(base), off_since: true })).toBe("Since taken off the card's voting names.");
+    expect(besideWhy(left({ code: "off_card", reasons: [base] }))).toBe("Also 2.2% under its base.");
   });
 
   it("keeps the plain sentence when the record names no risk", () => {
@@ -172,12 +195,61 @@ describe("a risk standing on a name that left", () => {
 
   it("groups a lead's leavers by what the risks are", () => {
     const all = (...lefts: ReturnType<typeof stands>[]) => whyWords({ risk_stands: lefts.length }, lefts);
-    expect(all(stands(base), stands(base), stands(average))).toBe("Three left with a risk signal standing: 2 under their base, 1 below its 200-day average.");
+    expect(all(stands(base), stands(base), stands(average))).toBe("Three left with a risk signal standing, 2 of them under their base and 1 below its 200-day average.");
     expect(all(stands(base), stands(base))).toBe("Two left with a risk signal standing, all under their base.");
-    expect(all(stands(base), stands(base, sale))).toBe("Two left with a risk signal standing: 2 under their base, 1 with insiders selling. A name can have more than one.");
+    expect(all(stands(base), stands(base, sale))).toBe("Two left with a risk signal standing, all under their base and 1 with insiders selling.");
+    // the largest group and two more, never a fourth
+    const busy = stands(base, average, sale, reason("dilution_risk"));
+    expect(all(busy, stands(base, average, sale), stands(base, average), stands(base))).toBe(
+      "Four left with a risk signal standing, all under their base, 3 below their 200-day average and 2 with insiders selling.",
+    );
     const names = ["AA", "BB"].map((t) => company(t, { tier: "left_armed", cards: [{ ...lost("t-grid"), left: stands(base) }], told: [telling("left_armed")] }));
     const lead: LeadOut = { kind: "left_armed", thesis_id: "t-grid", company_ids: names.map((c) => c.security_id), broke_out: 0, why: { risk_stands: 2 } };
     expect(leadWords(night({ lead, companies: names })).deck).toContain("Two left with a risk signal standing, all under their base.");
+  });
+});
+
+describe("a severe risk that holds a name back", () => {
+  const severe = (kind: EventOut["kind"], over: Parameters<typeof figures>[0] = {}) =>
+    ({ ...left().reasons[0], kind, label: `${kind} ${JSON.stringify(over)}`, figures: figures(over), effect: "blocked" }) as const;
+  const auditor = severe("corporate_risk", { item: "4.01", item_words: "auditor change" });
+  const listing = severe("corporate_risk", { item: "3.01", item_words: "listing-deficiency notice" });
+  const notes = severe("dilution_risk", { principal_usd: 5_000_000 });
+  const held = (...reasons: ReturnType<typeof left>["reasons"]) => left({ code: "blocked", reasons });
+
+  it("is named as the cause, where a standing risk is not", () => {
+    expect(headline(gone(held(auditor)))).toBe("BBB Works is held back: 8-K item 4.01 (auditor change)");
+    expect(shortWhy(held(auditor))).toBe("Held back: 8-K item 4.01 (auditor change)");
+    expect(longWhy(held(auditor))).toBe("It is held back by a severe risk: 8-K item 4.01 (auditor change).");
+    expect(longWhy(left({ code: "risk_stands", reasons: [{ ...auditor, effect: null }] }))).toBe(
+      "A risk signal stands on it: 8-K item 4.01 (auditor change). The record does not call that the cause.",
+    );
+  });
+
+  it("is named beside a close below the level when the record gives both", () => {
+    const both = left({ reasons: [left().reasons[0], auditor] });
+    expect(besideWhy(both)).toBe("Also held back by 8-K item 4.01 (auditor change).");
+    expect(shortWhy(both)).toBe("Closed below its level, also held back: 8-K item 4.01 (auditor change)");
+    expect(longWhy(both)).toBe("It closed below the level its entry depends on. A severe risk holds it back too: 8-K item 4.01 (auditor change).");
+  });
+
+  it("keeps the plain sentence only when nothing can be named", () => {
+    expect(headline(gone(held()))).toBe("BBB Works is held back by a severe risk");
+    expect(shortWhy(held())).toBe("Held back by a severe risk");
+    expect(longWhy(held())).toBe("It is held back by a severe risk.");
+    expect(whyWords({ blocked: 2 }, [held(), held()])).toBe("Two are held back by a severe risk.");
+  });
+
+  it("groups a lead's leavers by which risk", () => {
+    const all = (...lefts: ReturnType<typeof held>[]) => whyWords({ blocked: lefts.length }, lefts);
+    expect(all(held(auditor))).toBe("One is held back by 8-K item 4.01 (auditor change), a severe risk.");
+    expect(all(held(auditor), held(auditor))).toBe("Two are held back by a severe risk, all by 8-K item 4.01 (auditor change).");
+    expect(all(held(auditor), held(auditor), held(listing))).toBe(
+      "Three are held back by a severe risk, 2 of them by 8-K item 4.01 (auditor change) and 1 by 8-K item 3.01 (listing-deficiency notice).",
+    );
+    expect(all(held(auditor, notes), held(auditor))).toBe(
+      "Two are held back by a severe risk, all by 8-K item 4.01 (auditor change) and 1 by dilution flagged.",
+    );
   });
 });
 
@@ -210,6 +282,28 @@ describe("a name that armed with no signal of the night", () => {
     expect(armedWhy(night(), company("NEW", { cards: [onCard({ lifted: [fall] })] }))).toBeNull();
     // one on another card does not speak for this one
     expect(armedWhy(night(), company("ELSE", { events: [event({ thesis_ids: ["t-coal"] })] }))).not.toBeNull();
+  });
+});
+
+describe("where the record says a signal came from", () => {
+  const accession = "0000000000-26-000001";
+  const said = (source: string, ref: string) => sourceWords({ source, ref, url: null });
+
+  it("is words for every source a detector stores", () => {
+    expect(said("price", "price:00000000-0000-0000-0000-000000000007:2026-12-21")).toBe("Daily closes, Dec 21");
+    expect(said("form4", accession)).toBe(`Form 4 ${accession}`);
+    expect(said("8-k", accession)).toBe(`8-K ${accession}`);
+    expect(said("schedule13", accession)).toBe(`Schedule 13D/G ${accession}`);
+    expect(said("xbrl", accession)).toBe(`Financial report ${accession}`);
+    expect(said("doe_usaspending", "https://www.usaspending.gov/award/X")).toBe("USAspending award");
+    expect(said("ratified", "https://example.com/a")).toBe("Catalyst source");
+    expect(said("thesis_catalyst", "Example Weekly, issue 12")).toBe("Your catalyst entry: Example Weekly, issue 12");
+  });
+
+  it("never prints an id or a raw reference, whatever the source", () => {
+    expect(said("price", "bars")).toBe("Daily closes");
+    expect(said("some_feed", "x:00000000-0000-0000-0000-000000000007")).toBe("Some feed");
+    expect(said("some_feed", "")).toBe("Some feed");
   });
 });
 

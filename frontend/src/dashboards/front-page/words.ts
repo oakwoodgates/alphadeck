@@ -229,7 +229,7 @@ export const isArmed = (c: CompanyOut): boolean => c.also_armed_on.length > 0 ||
 export const toldAs = (c: CompanyOut, tier: Tier = c.tier): TellingOut => c.told.find((t) => t.tier === tier) ?? c.told[0];
 
 const unique = (words: readonly string[]): string[] => [...new Set(words)];
-const listed = (words: readonly string[]): string =>
+export const listed = (words: readonly string[]): string =>
   words.length < 2 ? (words[0] ?? "") : `${words.slice(0, -1).join(", ")} and ${words[words.length - 1]}`;
 
 /** A risk on the record as what it is and the figure that sizes it, to follow a comma: "2.2% under its base". Null for
@@ -256,9 +256,15 @@ export function riskWords(r: Signal): string | null {
   }
 }
 const risksOf = (signals: readonly Signal[]): string[] => unique(signals.map(riskWords).filter((w) => w !== null));
+/** The severe risks the record says withhold a name: a cause, unlike a risk that only stands on it. */
+const severeOf = (left: LeftOut): string[] => risksOf(left.reasons.filter((r) => r.effect === "blocked"));
+/** One risk whole, then how many more the record holds: a row's room. */
+const firstOf = (risks: readonly string[]): string => (risks.length > 1 ? `${risks[0]} and ${plural(risks.length - 1, "more risk")}` : (risks[0] ?? ""));
 
 // what makes two leavings the same story: the reason's code and the record's own lines for it
 const reasonKey = (left: LeftOut) => [left.code, ...left.reasons.map((r) => r.label)].join("|");
+/** Did it leave every card for the same reason, so one headline can say it? */
+export const oneReason = (c: CompanyOut): boolean => new Set(leftCards(c).flatMap((k) => (k.left ? [reasonKey(k.left)] : []))).size < 2;
 
 const EARLIER: Partial<Record<EventOut["kind"], string>> = {
   insider: "insider buying",
@@ -303,9 +309,11 @@ export function armedWhy(d: FrontPageOut, c: CompanyOut, cards?: readonly OnCard
   return b && (beforeWords(b.earlier, b.lifted, d.baseline) || "The record does not say what it armed on.");
 }
 
+const earlierChip = (s: SignalOut): Chip => ({ glyph: "clock", word: `Earlier ${earlierName(s)}`, figure: s.on ? fmtDate(s.on) : null });
+
 /** The same as pills, each worded as not of this night. */
 export function beforeChips(b: { earlier: SignalOut[]; lifted: SignalOut[] }): Chip[] {
-  const chips: Chip[] = b.earlier.map((s) => ({ glyph: "clock", word: `Earlier ${earlierName(s)}`, figure: s.on ? fmtDate(s.on) : null }));
+  const chips = b.earlier.map(earlierChip);
   if (b.lifted.length > 0) chips.push({ glyph: "stop", word: "Risk lifted", figure: null });
   return chips.length > 0 ? chips : [{ glyph: "stop", word: "Reason not on record", figure: null }];
 }
@@ -320,19 +328,21 @@ function armsHeadline(c: CompanyOut): string {
 function leftHeadline(c: CompanyOut, told: TellingOut): string {
   const n = nameOf(c);
   const lefts = leftCards(c).flatMap((k) => (k.left ? [k.left] : []));
-  if (new Set(lefts.map(reasonKey)).size > 1) return `${n} leaves Armed on ${numberWord(lefts.length)} cards`;
+  if (!oneReason(c)) return `${n} leaves Armed on ${numberWord(lefts.length)} cards`;
   switch (lefts[0]?.code) {
     case "below_level":
       if (told.level_kind === "average") return `${n} falls below its ${told.average_days ?? "long"}-day average`;
       return told.level !== null ? `${n} falls back below ${price(told.level)}` : `${n} closes below its level`;
-    case "blocked":
-      return `${n} is held back by a risk`;
+    case "blocked": {
+      const severe = severeOf(lefts[0]);
+      return severe.length > 0 ? `${n} is held back: ${severe[0]}` : `${n} is held back by a severe risk`;
+    }
     case "off_card":
       return `${n} comes off the card's voting names`;
     case "risk_stands": {
       const risks = risksOf(lefts[0].reasons);
       if (risks.length === 0) return `${n} leaves Armed with a risk signal standing`;
-      return `${n} leaves Armed, ${risks.length < 3 ? listed(risks) : listed([...risks.slice(0, 2), plural(risks.length - 2, "more risk")])}`;
+      return `${n} leaves Armed, ${risks[0]}`; // the record's first, whose level the chart draws
     }
     case "stopped":
       return `${own(n)} signal stops firing`;
@@ -381,18 +391,20 @@ export function headline(c: CompanyOut, tier: Tier = c.tier): string {
 // one leaving
 // ---------------------------------------------------------------------------------------------------------
 
-/** Why it left, in a few words for a row. */
+/** Why it left, in a few words for a row with no headline over it. */
 export function shortWhy(left: LeftOut): string {
   const r = left.reasons;
   const risks = risksOf(r);
-  const standing = risks.length > 0 ? listed(risks) : "a risk signal stands";
+  const standing = firstOf(risks) || "a risk signal stands";
+  const severe = firstOf(severeOf(left));
   const facts: string[] = [];
   switch (left.code) {
     case "below_level":
       facts.push("closed below its level");
+      if (severe) facts.push(`also held back: ${severe}`);
       break;
     case "blocked":
-      facts.push("held back by a severe risk");
+      facts.push(severe ? `held back: ${severe}` : "held back by a severe risk");
       break;
     case "off_card":
       facts.push("off the card's voting names");
@@ -413,6 +425,24 @@ export function shortWhy(left: LeftOut): string {
   return capital(facts.join(", "));
 }
 
+/** What the record holds beside the reason a headline already gives: two more risks at most, then how many are left.
+ *  Empty when the headline says it all. */
+export function besideWhy(left: LeftOut): string {
+  if (left.code === "stopped" || left.code === "unknown") return `${shortWhy(left)}.`;
+  const risks = risksOf(left.reasons);
+  // beside a close below the level, a severe risk is a cause of its own and says so
+  const severe = left.code === "below_level" ? severeOf(left) : [];
+  const others = (left.code === "off_card" ? risks : risks.slice(1)).map((w) => (severe.includes(w) ? `held back by ${w}` : w));
+  const more = others.length > 2 ? ` and ${others.length - 2} more` : "";
+  return [
+    others.length > 0 && `Also ${others.slice(0, 2).join(", ")}${more}.`,
+    left.window_ended && `Entry window ran to ${fmtDate(left.window_ended)}.`,
+    left.off_since && "Since taken off the card's voting names.",
+  ]
+    .filter(Boolean)
+    .join(" ");
+}
+
 const IT_LEFT: Record<LeftCode, string> = {
   below_level: "It closed below the level its entry depends on.",
   blocked: "It is held back by a severe risk.",
@@ -425,10 +455,14 @@ const IT_LEFT: Record<LeftCode, string> = {
 /** Why one company left one card, in sentences. Facts beside the reason are stated, never blamed. */
 export function longWhy(left: LeftOut): string {
   const risks = listed(risksOf(left.reasons));
+  const severe = listed(severeOf(left));
+  const named: Partial<Record<LeftCode, string | false>> = {
+    blocked: severe && `It is held back by a severe risk: ${severe}.`,
+    risk_stands: risks && `A risk signal stands on it: ${risks}. The record does not call that the cause.`,
+  };
   return [
-    left.code === "risk_stands" && risks
-      ? `A risk signal stands on it: ${risks}. The record does not call that the cause.`
-      : IT_LEFT[left.code],
+    named[left.code] || IT_LEFT[left.code],
+    left.code === "below_level" && severe && `A severe risk holds it back too: ${severe}.`,
     left.code === "off_card" && left.reasons.length > 0 && `A risk signal stands on it too${risks ? `: ${risks}` : ""}.`,
     left.window_ended && `Its entry window ran to ${fmtDate(left.window_ended)}.`,
     left.off_since && "It has since come off the card's voting names.",
@@ -535,30 +569,54 @@ function riskGroup(r: Signal): [one: string, many: string] {
   }
 }
 
-/** The leavers a risk stood on, grouped by what the risks are, the largest group first. */
-function standingWords(lefts: readonly LeftOut[]): string {
-  const n = lefts.length;
+const LEAD_GROUPS = 3;
+/** Leavers grouped by `of` each of their reasons, in words: the largest group, then two more at most. A name counts
+ *  in every group it is in, which "of them" leaves open. */
+function groupWords(lefts: readonly LeftOut[], of: (r: LeftOut["reasons"][number]) => [one: string, many: string]): string {
   const groups = new Map<string, { words: [string, string]; names: number }>();
   for (const l of lefts) {
-    for (const words of new Map(l.reasons.map((r) => [riskGroup(r)[0], riskGroup(r)])).values()) {
+    for (const words of new Map(l.reasons.map((r) => [of(r)[0], of(r)])).values()) {
       const seen = groups.get(words[0]);
       groups.set(words[0], { words, names: (seen?.names ?? 0) + 1 });
     }
   }
-  const all = [...groups.values()].sort((a, b) => b.names - a.names);
-  const start = `${capital(numberWord(n))} left with a risk signal standing`;
-  if (all.length === 0) return `${start}.`;
-  if (all.length === 1 && all[0].names === n) return n === 1 ? `${start}, ${all[0].words[0]}.` : `${start}, all ${all[0].words[1]}.`;
-  const shared = all.reduce((sum, g) => sum + g.names, 0) > n && n > 1 ? " A name can have more than one." : "";
-  return `${start}: ${all.map((g) => `${g.names} ${g.words[g.names === 1 ? 0 : 1]}`).join(", ")}.${shared}`;
+  const top = [...groups.values()].sort((a, b) => b.names - a.names).slice(0, LEAD_GROUPS);
+  if (lefts.length === 1) return listed(top.map((g) => g.words[0]));
+  return listed(
+    top.map((g, i) => `${g.names === lefts.length ? "all" : i === 0 ? `${g.names} of them` : g.names} ${g.words[g.names === 1 ? 0 : 1]}`),
+  );
 }
+
+/** The leavers a risk stood on, by what the risks are. */
+const standingWords = (lefts: readonly LeftOut[]): string =>
+  `${capital(numberWord(lefts.length))} left with a risk signal standing, ${groupWords(lefts, riskGroup)}.`;
+
+// a severe risk as its group: an 8-K by its item, the rest by kind, since their figures differ by name
+const SEVERE: Partial<Record<EventOut["kind"], string>> = {
+  insider_sell: "insiders selling",
+  dilution_risk: "dilution flagged",
+  breakdown: "a close below its level",
+};
+function severeGroup(r: Signal): [string, string] {
+  const words = `by ${(r.kind === "corporate_risk" && riskWords(r)) || SEVERE[r.kind] || "another risk"}`;
+  return [words, words];
+}
+
+/** The leavers a severe risk withholds, by which risk: here the record does give the cause. */
+const severeWords = (lefts: readonly LeftOut[]): string =>
+  lefts.length === 1
+    ? `One is held back ${groupWords(lefts, severeGroup)}, a severe risk.`
+    : `${capital(numberWord(lefts.length))} are held back by a severe risk, ${groupWords(lefts, severeGroup)}.`;
 
 /** `lefts` = the leavings `why` counts. */
 export function whyWords(why: LeadOut["why"], lefts: readonly LeftOut[] = []): string {
-  const standing = lefts.filter((l) => l.code === "risk_stands" && l.reasons.length > 0);
-  return WHY_ORDER.filter((k) => why[k])
-    .map((k) => (k === "risk_stands" && standing.length > 0 ? standingWords(standing) : WHY[k](why[k] ?? 0, capital(numberWord(why[k] ?? 0)))))
-    .join(" ");
+  const said = (k: LeftCode): string => {
+    const named = lefts.filter((l) => l.code === k && l.reasons.length > 0);
+    if (k === "risk_stands" && named.length > 0) return standingWords(named);
+    if (k === "blocked" && named.some((l) => severeOf(l).length > 0)) return severeWords(named);
+    return WHY[k](why[k] ?? 0, capital(numberWord(why[k] ?? 0)));
+  };
+  return WHY_ORDER.filter((k) => why[k]).map(said).join(" ");
 }
 
 /** The headline when no name armed or left: what the counts say did happen, never "nothing" beside a count. */
@@ -589,15 +647,28 @@ function noLeadWords(d: FrontPageOut): { title: string; deck: string } {
   };
 }
 
+/** What a headline that names one reason leaves to say, in the lead's sentences. */
+function soloWhy(left: LeftOut): string {
+  if (left.code === "stopped" || left.code === "unknown") return longWhy(left);
+  const first = left.code === "below_level" ? IT_LEFT.below_level : "";
+  const last = left.code === "risk_stands" ? "The record gives no cause." : "";
+  return [first, besideWhy(left), last].filter(Boolean).join(" ");
+}
+
 /** One company leading the page, told from the lead's side: a name that left a card and armed on another leads as
  *  whichever the lead is. */
 function soloWords(d: FrontPageOut, lead: LeadOut, c: CompanyOut): { title: string; deck: string } {
   const title = headline(c, lead.kind);
   const names = (cards: readonly OnCardOut[]) => cards.map((k) => shortName(d, k.thesis_id)).join(", ");
   if (lead.kind === "newly_armed") return { title, deck: [`Now armed on ${names(armedCards(c))}.`, armedWhy(d, c)].filter(Boolean).join(" ") };
-  const groups = leavings(leftCards(c));
-  const why = groups.length === 1 ? longWhy(groups[0].left) : groups.map((g) => `${names(g.cards)}: ${longWhy(g.left)}`).join(" ");
-  return { title, deck: `No longer armed on ${names(leftCards(c))}. ${why}` };
+  const left = leftCards(c)[0]?.left;
+  const on = `No longer armed on ${names(leftCards(c))}.`;
+  if (left && oneReason(c)) return { title, deck: [on, soloWhy(left)].filter(Boolean).join(" ") };
+  const why = leavings(leftCards(c)).map((g) => {
+    const said = g.left.code === "risk_stands" || g.left.code === "blocked" ? `${shortWhy(g.left)}.` : longWhy(g.left);
+    return `${names(g.cards)}: ${said}`;
+  });
+  return { title, deck: [on, ...why].join(" ") };
 }
 
 /** The lead's headline and its standfirst. */
@@ -678,6 +749,70 @@ export function changeWords(e: EventOut, baseline: string | null): string {
   if (e.continuing) return `on the card on ${fmtDate(baseline)} too`;
   return e.change === "risk_new" ? "new risk signal" : "new signal";
 }
+
+export type Evidence = {
+  chip: Chip;
+  label: string;
+  on: string | null;
+  sources: EventOut["sources"];
+  /** what the signal is to the cards that hold it; more than one when it is not the same to all */
+  notes: { says: string; thesisIds: string[] }[];
+};
+
+/** Every signal the record holds on the company: the night's own, then what it is armed on from before, what lifted
+ *  and what stands behind a leaving. The same signal on several cards is one entry that names them. */
+export function evidenceOf(c: CompanyOut, baseline: string | null): Evidence[] {
+  const out = new Map<string, Evidence>();
+  const add = (s: SignalOut, chip: Chip, says: string, thesisIds: string[]) => {
+    const key = JSON.stringify([s.kind, s.on, s.label, s.sources]);
+    const seen = out.get(key) ?? { chip, label: s.label, on: s.on, sources: s.sources, notes: [] };
+    out.set(key, seen);
+    const fresh = thesisIds.filter((id) => !seen.notes.some((n) => n.thesisIds.includes(id)));
+    if (fresh.length === 0) return;
+    const same = seen.notes.find((n) => n.says === says);
+    if (same) same.thesisIds.push(...fresh);
+    else seen.notes.push({ says, thesisIds: fresh });
+  };
+  for (const e of c.events) add(e, chipOf(e), changeWords(e, baseline), e.thesis_ids);
+  for (const k of c.cards) {
+    for (const s of k.earlier) add(s, earlierChip(s), `already firing on ${fmtDate(baseline)}`, [k.thesis_id]);
+    for (const s of k.lifted) add(s, chipOf(s), `there on ${fmtDate(baseline)}, since lifted`, [k.thesis_id]);
+    for (const r of k.left?.reasons ?? []) {
+      const gone = k.left?.code === "stopped";
+      const says = gone ? "no longer firing" : r.effect === "blocked" ? "severe risk, holds it back" : r.effect === "de_armed" ? "closed below its level" : "risk signal standing";
+      add(r, chipOf(gone ? { ...r, change: "trigger_gone" } : r), says, [k.thesis_id]);
+    }
+  }
+  return [...out.values()];
+}
+
+const SOURCE: Record<string, string> = {
+  price: "Daily closes",
+  form4: "Form 4",
+  "8-k": "8-K",
+  schedule13: "Schedule 13D/G",
+  xbrl: "Financial report",
+  doe_usaspending: "USAspending award",
+  ratified: "Catalyst source",
+  thesis_catalyst: "Your catalyst entry",
+};
+const ACCESSION = /^\d{10}-?\d{2}-?\d{6}$/;
+const UUID = /[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/i;
+
+/** A source in words, with its filing number or its own citation; a stored reference that is only an id or an address
+ *  is never printed. */
+export function sourceWords(s: EventOut["sources"][number]): string {
+  const ref = s.ref.trim();
+  const kind = s.source.toLowerCase();
+  if (kind === "price" || ref.startsWith("price:")) {
+    const day = /\d{4}-\d{2}-\d{2}$/.exec(ref);
+    return day ? `${SOURCE.price}, ${fmtDate(day[0])}` : SOURCE.price;
+  }
+  const name = SOURCE[kind] ?? capital(s.source.replace(/_/g, " "));
+  if (ACCESSION.test(ref)) return `${name} ${ref}`;
+  return ref === "" || UUID.test(ref) || /^https?:/i.test(ref) ? name : `${name}: ${ref}`;
+}
+export const isFiling = (s: EventOut["sources"][number]): boolean => ACCESSION.test(s.ref.trim());
 
 /** A 422 carries its reason as a string `detail` (a picked date outside the record); anything else is generic. */
 export function errorWords(error: unknown): string {

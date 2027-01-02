@@ -12,7 +12,8 @@ company across its cards instead of one line per change. Two views of one read:
 - **Night map:** one row per card that changed and one square per company on it, lost ground to the left and gained
   ground to the right.
 
-A company opens on its chart, its cards and every line of the record with its source. The page prints its lead and
+A company opens on its chart, its cards and every line of the record with its source in words. A signal several cards
+hold is printed once and names them; many filings fold behind their number. The page prints its lead and
 order rules.
 
 ## Who counts
@@ -55,7 +56,11 @@ night can be older than the last session. While another night loads, the old one
   never infers one.
 - A card stored before it kept withheld names records no cause, only the risks that stood on a name. Each is named by
   its kind and figure ("2.2% under its base") beside the leaving, never as its cause, and a lead groups its leavers by
-  them. Why: one plain sentence for every row says nothing.
+  them. Why: one plain sentence for every row says nothing. A severe risk that withholds a name is named the same way,
+  but as the cause, because there the record gives it.
+- A headline names one risk, the record's first, whose level the chart draws. The line under it gives two more at most
+  and counts the rest, a row with no headline gives one and counts the rest, and the company's record lists all. Why:
+  a headline that lists every risk is a paragraph.
 - Two cards left for different reasons, or after different runs, are two lines.
 - A name that armed with no signal of the night shows what it is armed on, as an earlier signal with its date, and a
   risk the earlier card had on it that has lifted. With neither, the page says the record does not say.

@@ -32,7 +32,7 @@ from domain.call import KeyState
 from domain.enums import Kind, State
 from domain.signal import Provenance
 from domain.splits import STATUS_CONFIRMED, ListedSplit
-from signals import insider_conviction
+from signals import corporate_risk, insider_conviction
 from tests.dashboards.front_page_cards import (
     ORIGIN,
     PREV,
@@ -290,6 +290,34 @@ def test_a_standing_risk_keeps_its_figures_and_a_fall_leads():
         (Kind.BREAKDOWN, 9.5, None),
         (Kind.INSIDER_SELL, None, 2_400_000.0),
     ]
+
+
+def test_a_severe_8k_is_named_from_the_reason_the_real_detector_wrote():
+    """Runs the detector on two live items: the withheld reason carries its sentence word for word, and the item it
+    leads with is the one the page names."""
+
+    def filing(item: str, on: date, accession: str) -> dict:
+        return {
+            "items": [item],
+            "form": "8-K",
+            "accession": accession,
+            "valid_from": on,
+            "filed": on,
+            "source_ref": "https://www.sec.gov/Archives/edgar/data/1/index.htm",
+        }
+
+    facts = [
+        filing("3.02", T, "0000000000-26-000002"),
+        filing("4.02", PREV, "0000000000-26-000001"),
+    ]
+    event = corporate_risk.score(facts, A, T)
+    assert event is not None and "; also live: " in event.label
+    risk = ref(event.kind, A, event.label, event.asof, *event.provenance)
+    got = left(card(ONE, risks=[risk], risk_withheld_members=[withheld(A, risk, "blocked")]))
+    (reason,) = got.reasons
+    assert (got.code, reason.effect, reason.label) == ("blocked", "blocked", event.label)
+    assert reason.figures.item == "4.02"
+    assert reason.figures.item_words == "non-reliance on prior financials (restatement)"
 
 
 def test_a_span_longer_than_the_record_compares_nothing():

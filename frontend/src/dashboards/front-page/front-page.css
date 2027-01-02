@@ -200,9 +200,11 @@
 .fp-page.fp-panel .fp-oncard { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 8px; padding: 7px 0; border-top: 1px solid var(--line); }
 .fp-page.fp-panel .fp-oncardname { flex: 1; min-width: 12ch; }
 .fp-page.fp-panel .fp-oncard .fp-more { margin: 0; font-size: 12.5px; }
-.fp-page.fp-panel .fp-leftbox { flex-basis: 100%; padding-left: 17px; font-size: 13px; color: var(--txt-2); }
+.fp-page.fp-panel .fp-leftbox { padding: 0 0 9px 17px; font-size: 13px; color: var(--txt-2); }
 .fp-page.fp-panel .fp-leftbox .fp-leftline { display: inline; }
-.fp-page.fp-panel .fp-quote { margin-top: 4px; color: var(--fp-dim); text-wrap: pretty; }
+.fp-page.fp-panel .fp-filings summary { cursor: pointer; text-decoration: underline; text-underline-offset: 2px; }
+.fp-page.fp-panel .fp-filings > span { display: flex; flex-wrap: wrap; gap: 2px 12px; margin-top: 4px; }
+.fp-page.fp-panel .fp-filings[open] { flex-basis: 100%; }
 .fp-page.fp-panel .fp-rec { padding: 10px 0; border-top: 1px solid var(--line); }
 .fp-page.fp-panel .fp-rec p { margin-top: 6px; font-size: 13px; color: var(--txt-2); text-wrap: pretty; }
 .fp-page.fp-panel .fp-src { display: flex; flex-wrap: wrap; gap: 2px 12px; margin-top: 4px; font: 400 11px/1.4 var(--mono); color: var(--fp-dim); overflow-wrap: anywhere; }

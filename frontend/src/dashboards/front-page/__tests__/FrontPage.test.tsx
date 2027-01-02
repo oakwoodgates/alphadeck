@@ -32,7 +32,7 @@ const stake = company("FILE", {
       news: true,
       label: "13D filed by North Fund",
       figures: figures({ filer: "North Fund", pct_of_class: 6.1 }),
-      sources: [{ source: "13d", ref: "0000000000-26-000001", url: "https://www.sec.gov/Archives/edgar/data/1/000000000026000001/" }],
+      sources: [{ source: "schedule13", ref: "0000000000-26-000001", url: "https://www.sec.gov/Archives/edgar/data/1/000000000026000001/" }],
     }),
   ],
 });
@@ -118,7 +118,7 @@ describe("Front Page", () => {
     const panel = screen.getByRole("dialog");
     expect(within(panel).getByText("13D filed by North Fund")).toBeInTheDocument();
     expect(within(panel).getByText("FILE WORKS, INC.")).toBeInTheDocument();
-    expect(within(panel).getByRole("link", { name: /EDGAR/ })).toHaveAttribute("href", expect.stringContaining("sec.gov"));
+    expect(within(panel).getByRole("link", { name: "Schedule 13D/G 0000000000-26-000001" })).toHaveAttribute("href", expect.stringContaining("sec.gov"));
     await userEvent.click(within(panel).getByRole("button", { name: "Company view" }));
     expect(select).toHaveBeenCalledWith("t-grid", "s-FILE");
     expect(screen.queryByRole("dialog")).toBeNull();
@@ -248,6 +248,75 @@ describe("Front Page", () => {
     open();
     await userEvent.click(screen.getByText("HELD Works"));
     expect(within(screen.getByRole("dialog")).getByRole("link", { name: /0000000000-26-000002/ })).toHaveAttribute("href", url);
+  });
+
+  describe("the record of a name armed on two cards", () => {
+    const filing = (n: number) => {
+      const ref = `0000000000-26-0000${10 + n}`;
+      return { source: "form4", ref, url: `https://www.sec.gov/Archives/edgar/data/1/${ref.replace(/-/g, "")}/` };
+    };
+    const bought = signal({ kind: "insider", on: "2026-09-02", label: "ten insider filings", sources: Array.from({ length: 10 }, (_, i) => filing(i)) });
+    const broke = signal({ label: "the older breakout", sources: [{ source: "price", ref: "price:00000000-0000-0000-0000-000000000007:2026-10-14", url: null }] });
+    const record = async (...cards: CompanyOut["cards"]) => {
+      shown({ ...BUSY, companies: [...BUSY.companies, company("TWICE", { cards, events: [] })] });
+      open();
+      await userEvent.click(screen.getByText("TWICE Works", { exact: false }).closest("button")!);
+      return screen.getByRole("dialog");
+    };
+
+    it("prints the same evidence once, and names the cards", async () => {
+      const r = await record(onCard({ earlier: [broke, bought] }), onCard({ thesis_id: "t-coal", earlier: [broke, bought] }));
+      expect(within(r).getAllByText("the older breakout")).toHaveLength(1);
+      expect(within(r).getAllByText("ten insider filings")).toHaveLength(1);
+      expect(within(r).getAllByText(/Armed on earlier signals/)).toHaveLength(1);
+      expect(r).toHaveTextContent("Grid parts and Coal tar: Armed on earlier signals: breakout Oct 14, insider buying Sep 2.");
+      expect(within(r).getAllByText("Grid parts, Coal tar")).toHaveLength(2);
+      expect(within(r).getAllByRole("button", { name: "Company view" })).toHaveLength(2);
+    });
+
+    it("keeps evidence that differs by card apart", async () => {
+      const r = await record(onCard({ earlier: [broke] }), onCard({ thesis_id: "t-coal", earlier: [bought] }));
+      expect(r).toHaveTextContent("Armed on an earlier signal: breakout Oct 14.");
+      expect(r).toHaveTextContent("Armed on an earlier signal: insider buying Sep 2.");
+      expect(within(r).getByText("the older breakout").closest(".fp-rec")).toHaveTextContent("Grid parts");
+      expect(within(r).getByText("the older breakout").closest(".fp-rec")).not.toHaveTextContent("Coal tar");
+      expect(within(r).getByText("ten insider filings").closest(".fp-rec")).toHaveTextContent("Coal tar");
+    });
+
+    it("words a price source, and folds many filings behind their number with every link kept", async () => {
+      const r = await record(onCard({ earlier: [broke, bought] }));
+      expect(within(r).getByText("Daily closes, Oct 14")).toBeInTheDocument();
+      expect(r.textContent).not.toMatch(/price:|00000000-0000/);
+      const fold = within(r).getByText("10 filings").closest("details")!;
+      expect(fold.open).toBe(false);
+      await userEvent.click(within(r).getByText("10 filings"));
+      expect(fold.open).toBe(true);
+      expect(fold.querySelectorAll("a")).toHaveLength(10);
+      expect(fold.querySelectorAll("a")[9]).toHaveAttribute("href", filing(9).url);
+    });
+
+    it("does not deny a signal it just listed, and says so when there is none", async () => {
+      const r = await record(onCard({ earlier: [broke] }));
+      expect(r.textContent).not.toMatch(/No new signal|started or stopped/);
+      fireEvent.keyDown(document, { key: "Escape" });
+    });
+
+    it("says there is no new signal when the record holds none", async () => {
+      expect(await record(onCard())).toHaveTextContent("No new signal this night.");
+    });
+  });
+
+  it("prints a leaving's reason once when it is also a line of the night", async () => {
+    const fall = left().reasons[0];
+    const both = company("ONCE", {
+      tier: "left_armed",
+      cards: [onCard({ tier: "left_armed", side: "lost", changes: ["no_longer_armed"], armed: false, left: left() })],
+      events: [event({ kind: fall.kind, change: "risk_new", entry: false, label: fall.label, on: fall.on, figures: fall.figures, sources: fall.sources })],
+    });
+    shown({ ...BUSY, companies: [...BUSY.companies, both] });
+    open();
+    await userEvent.click(screen.getByText("ONCE Works"));
+    expect(within(screen.getByRole("dialog")).getAllByText(fall.label)).toHaveLength(1);
   });
 
   it("asks for the baseline the reader picks", async () => {

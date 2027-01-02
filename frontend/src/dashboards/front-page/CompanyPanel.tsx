@@ -1,7 +1,9 @@
+import { Fragment } from "react";
+
 import { Drawer } from "../../components/Drawer";
 import { fmtDate } from "../../util/format";
 import { Lamp, LeftLines, Move, Pill, Sources, Spark, Who } from "./parts";
-import { armedWhy, beforeWords, changeWords, chipOf, gapWords, headline, longWhy, shortName, toldAs } from "./words";
+import { armedWhy, beforeWords, evidenceOf, gapWords, headline, listed, longWhy, runWords, shortName, toldAs } from "./words";
 import type { CompanyOut, FrontPageOut, OnCardOut } from "./useFrontPage";
 
 // One company's whole night: its chart, every card it changed on and every line of the record, each with the record's
@@ -14,6 +16,23 @@ function placeWords(k: OnCardOut): string {
   if (k.changes.includes("new_watch")) said.push("new on watch");
   if (said.length === 0) said.push(k.armed ? "still armed" : "not armed");
   return said.join(", ");
+}
+
+/** The company's cards, those the record says the same of together. `says` = null when it says nothing beside the place. */
+function alike(data: FrontPageOut, company: CompanyOut): { cards: OnCardOut[]; says: string | null }[] {
+  const out = new Map<string, { cards: OnCardOut[]; says: string | null }>();
+  for (const k of company.cards) {
+    const says = k.left
+      ? longWhy(k.left)
+      : k.changes.includes("armed")
+        ? beforeWords(k.earlier, k.lifted, data.baseline) || armedWhy(data, company, [k])
+        : null;
+    const key = JSON.stringify(says === null ? k.thesis_id : [says, k.left && [runWords(k.left), k.left.armed_on, k.left.left_on]]);
+    const seen = out.get(key);
+    if (seen) seen.cards.push(k);
+    else out.set(key, { cards: [k], says });
+  }
+  return [...out.values()];
 }
 
 export function CompanyPanel({
@@ -29,6 +48,8 @@ export function CompanyPanel({
 }) {
   const c = company.chart;
   const told = toldAs(company);
+  const evidence = evidenceOf(company, data.baseline);
+  const names = (ids: readonly string[]) => ids.map((id) => shortName(data, id));
   const card = (id: string) => data.cards.find((k) => k.thesis_id === id);
   return (
     <Drawer open onClose={onClose} title={<span className="fp-paneltitle"><Who company={company} /></span>}>
@@ -50,45 +71,31 @@ export function CompanyPanel({
 
         <h3>On your cards</h3>
         <ul>
-          {company.cards.map((k) => (
-            <li className="fp-oncard" key={k.thesis_id}>
-              <Lamp state={k.armed ? "armed" : "incubating"} left={k.left !== null} />
-              <span className="fp-oncardname">{card(k.thesis_id)?.name}</span>
-              <span className="fp-dim">{placeWords(k)}</span>
-              <button type="button" className="fp-more" onClick={() => onOpenCompany(k.thesis_id, company.security_id)}>
-                Company view
-              </button>
-              {k.changes.includes("armed") && (
-                <div className="fp-leftbox">
-                  <p>{beforeWords(k.earlier, k.lifted, data.baseline) || armedWhy(data, company, [k])}</p>
-                  {[...k.earlier, ...k.lifted].map((s, i) => (
-                    <div key={i} className="fp-quote">
-                      <p>{s.label}</p>
-                      <div className="fp-src">
-                        {s.on && <span>{fmtDate(s.on)}</span>}
-                        <Sources sources={s.sources} />
-                      </div>
-                    </div>
-                  ))}
-                </div>
+          {alike(data, company).map(({ cards, says }) => (
+            <Fragment key={cards[0].thesis_id}>
+              {cards.map((k) => (
+                <li className="fp-oncard" key={k.thesis_id}>
+                  <Lamp state={k.armed ? "armed" : "incubating"} left={k.left !== null} />
+                  <span className="fp-oncardname">{card(k.thesis_id)?.name}</span>
+                  <span className="fp-dim">{placeWords(k)}</span>
+                  <button type="button" className="fp-more" onClick={() => onOpenCompany(k.thesis_id, company.security_id)}>
+                    Company view
+                  </button>
+                </li>
+              ))}
+              {says && (
+                <li className="fp-leftbox">
+                  {cards.length > 1 && `${listed(names(cards.map((k) => k.thesis_id)))}: `}
+                  {says}
+                  {cards[0].left && (
+                    <>
+                      {" "}
+                      <LeftLines data={data} cards={cards} why="none" />.
+                    </>
+                  )}
+                </li>
               )}
-              {k.left && (
-                <div className="fp-leftbox">
-                  <p>
-                    {longWhy(k.left)} <LeftLines data={data} cards={[k]} why={false} />.
-                  </p>
-                  {k.left.reasons.map((r, i) => (
-                    <div key={i} className="fp-quote">
-                      <p>{r.label}</p>
-                      <div className="fp-src">
-                        {r.on && <span>{fmtDate(r.on)}</span>}
-                        <Sources sources={r.sources} />
-                      </div>
-                    </div>
-                  ))}
-                </div>
-              )}
-            </li>
+            </Fragment>
           ))}
           {company.also_armed_on.map((id) => (
             <li className="fp-oncard" key={id}>
@@ -103,17 +110,21 @@ export function CompanyPanel({
         </ul>
 
         <h3>What the record says</h3>
-        {company.events.length === 0 && <p className="fp-dim">No signal on it started or stopped in this span.</p>}
-        {company.events.map((e, i) => (
+        {evidence.length === 0 && (
+          <p className="fp-dim">{data.since === "last_night" ? "No new signal this night." : `No new signal since ${fmtDate(data.baseline)}.`}</p>
+        )}
+        {evidence.map((e, i) => (
           <div className="fp-rec" key={i}>
             <span className="fp-chips">
-              <Pill chip={chipOf(e)} />
-              <span className="fp-dim fp-small">{changeWords(e, data.baseline)}</span>
+              <Pill chip={e.chip} />
+              <span className="fp-dim fp-small">
+                {e.notes.map((n) => (e.notes.length > 1 ? `${n.says} on ${listed(names(n.thesisIds))}` : n.says)).join("; ")}
+              </span>
             </span>
             <p>{e.label}</p>
             <div className="fp-src">
               {e.on && <span>{fmtDate(e.on)}</span>}
-              <span>{e.thesis_ids.map((id) => shortName(data, id)).join(", ")}</span>
+              <span>{names(e.notes.flatMap((n) => n.thesisIds)).join(", ")}</span>
               <Sources sources={e.sources} />
             </div>
           </div>

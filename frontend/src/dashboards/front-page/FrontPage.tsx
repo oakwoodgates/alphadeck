@@ -26,9 +26,9 @@ import {
   newsHeadline,
   newsSource,
   nightSentence,
+  oneReason,
   plural,
   shortName,
-  shortWhy,
   sumWords,
   tickerOf,
   weekday,
@@ -123,21 +123,17 @@ function SideRow({ data, company, as, onOpen }: { data: FrontPageOut; company: C
 function Story({ data, company, as, onOpen }: { data: FrontPageOut; company: CompanyOut; as: LeadKind; onOpen: Open }) {
   const left = as === "left_armed";
   const on = (left ? leftCards(company) : armedCards(company)).map((k) => shortName(data, k.thesis_id)).join(", ");
-  const groups = left ? leavings(leftCards(company)) : [];
-  const named = groups.length > 1; // each line then opens with its own cards
-  const title = headline(company, as);
-  // the headline can be the whole reason already
-  const why = named || !groups[0] || !title.toLowerCase().includes(shortWhy(groups[0].left).toLowerCase());
+  const named = left && leavings(leftCards(company)).length > 1; // each line then opens with its own cards
   return (
     <button type="button" className="fp-story" onClick={() => onOpen(company)}>
       <span className="fp-storytop">
         <span className={company.ticker ? "fp-tk" : "fp-tk is-none"}>{tickerOf(company)}</span>
         <Move move={company.move} />
       </span>
-      <span className="fp-disp">{title}</span>
+      <span className="fp-disp">{headline(company, as)}</span>
       <Spark company={company} as={as} w={250} h={58} />
       <span className="fp-by">
-        {left ? <LeftLines data={data} cards={leftCards(company)} why={why} /> : <span className="fp-leftline">{armedWhy(data, company)}</span>}
+        {left ? <LeftLines data={data} cards={leftCards(company)} why={oneReason(company) ? "beside" : "full"} /> : <span className="fp-leftline">{armedWhy(data, company)}</span>}
         {!named && on}
       </span>
     </button>

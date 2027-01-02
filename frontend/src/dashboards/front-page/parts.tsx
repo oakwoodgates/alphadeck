@@ -1,13 +1,15 @@
 import type { ReactNode } from "react";
 
 import { fmtDate } from "../../util/format";
-import { ExternalLink, isSecLink } from "../../components/ExternalLink";
+import { ExternalLink } from "../../components/ExternalLink";
 import {
   armedBefore,
   beforeChips,
+  besideWhy,
   chipOf,
   gapWords,
   isArmed,
+  isFiling,
   leavings,
   leftCards,
   leftSubline,
@@ -17,6 +19,7 @@ import {
   price,
   shortName,
   shortWhy,
+  sourceWords,
   tickerOf,
   toldAs,
   type Chip,
@@ -147,17 +150,19 @@ export function Move({ move }: { move: MoveOut }) {
 }
 
 /** Why a name left, its armed run and its return since it armed: one line per leaving that reads differently, each
- *  with its cards when there are several. */
-export function LeftLines({ data, cards, why = true }: { data: FrontPageOut; cards: readonly OnCardOut[]; why?: boolean }) {
+ *  with its cards when there are several. `why` = "beside" under a headline that gives the reason: only what it does not
+ *  say; "none" where sentences give it. */
+export function LeftLines({ data, cards, why = "full" }: { data: FrontPageOut; cards: readonly OnCardOut[]; why?: "full" | "beside" | "none" }) {
   const groups = leavings(cards);
   return (
     <>
       {groups.map(({ cards: on, left }) => {
         const { run, since } = leftSubline(left);
+        const says = why === "full" ? `${shortWhy(left)}.` : why === "beside" ? besideWhy(left) : "";
         return (
           <span className="fp-leftline" key={on[0].thesis_id}>
             {groups.length > 1 && `${on.map((k) => shortName(data, k.thesis_id)).join(", ")}: `}
-            {why && `${shortWhy(left)}. `}
+            {says && `${says} `}
             {left.left_on && left.left_on !== data.latest && `Left ${fmtDate(left.left_on)}. `}
             {run}
             {since && left.armed_on && (
@@ -174,20 +179,25 @@ export function LeftLines({ data, cards, why = true }: { data: FrontPageOut; car
   );
 }
 
-/** Where the record says a signal came from, linked when it can be. */
+const FILINGS_SHOWN = 3;
+
+/** Where the record says a signal came from, in words and linked when it can be. More than a few filings fold behind
+ *  their number. */
 export function Sources({ sources }: { sources: EventOut["sources"] }) {
+  const once = [...new Map(sources.map((s) => [`${s.source}|${s.ref}`, s])).values()];
+  const filings = once.filter(isFiling);
+  const folded = filings.length > FILINGS_SHOWN;
+  const line = (s: EventOut["sources"][number]) => (
+    <span key={`${s.source}|${s.ref}`}>{s.url ? <ExternalLink href={s.url}>{sourceWords(s)}</ExternalLink> : sourceWords(s)}</span>
+  );
   return (
     <>
-      {sources.map((s, i) =>
-        s.url ? (
-          <ExternalLink key={i} href={s.url}>
-            {isSecLink(s.url) ? "EDGAR" : s.source} {s.ref}
-          </ExternalLink>
-        ) : (
-          <span key={i}>
-            {s.source} {s.ref}
-          </span>
-        ),
+      {once.filter((s) => !folded || !isFiling(s)).map(line)}
+      {folded && (
+        <details className="fp-filings">
+          <summary>{filings.length} filings</summary>
+          <span>{filings.map(line)}</span>
+        </details>
       )}
     </>
   );
