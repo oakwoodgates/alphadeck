@@ -228,6 +228,7 @@ _WRITERS = {
     "set_name",
     "set_cik",
     "restore_cik_identity",
+    "restore_ticker_identity",
 }
 # The ONLY (file, function) sites under app/routers/ that may call a master writer.
 #   "steward": the route carries require_super_admin (checked below);

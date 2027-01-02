@@ -772,6 +772,9 @@ _IDENTITY_WRITERS = {
     "restore_cik_identity": lambda db, sid: master.restore_cik_identity(
         db, sid, {c: None for c in master.CIK_IDENTITY_COLUMNS} | {"cik": "0001234567"}
     ),
+    "restore_ticker_identity": lambda db, sid: master.restore_ticker_identity(
+        db, sid, {"ticker": "OKLO", "name": "Oklo Inc.", "exchange": "NYSE", "is_primary": True}
+    ),
 }
 
 

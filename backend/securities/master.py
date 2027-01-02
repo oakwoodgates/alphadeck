@@ -480,7 +480,7 @@ def identity_for(
                 # stored verbatim (not derived): the exception vendor symbol, or None (canonical)
                 "price_symbol": row["price_symbol"],
                 # the two-level business type (derived; the stored re-tag already folded in) + the
-                # raw override so the FE can tell "your tag" from "derived" and offer the revert
+                # raw override so the FE can tell "your tag" from "derived"
                 "business_type": btype.business_type,
                 "business_supersector": btype.supersector,
                 "royalty": btype.royalty,

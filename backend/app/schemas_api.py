@@ -576,7 +576,7 @@ class ScoredMemberOut(BaseModel):
     # The super-sector rollup of the effective leaf ("are the utilities moving?"); ``None`` iff the leaf is.
     business_supersector: BusinessSupersector | None = None
     # The stored user re-tag verbatim (NULL = classified by the maps). Non-null lets the FE mark
-    # "your tag" and offer the revert-to-derived (WB#1).
+    # "your tag".
     business_type_override: BusinessType | None = None
     # The royalty/streaming overlay (a company-name tell the SIC code misses): co-exists with the
     # leaf, derive-only. Honest loudness: the FE marks only when True.
