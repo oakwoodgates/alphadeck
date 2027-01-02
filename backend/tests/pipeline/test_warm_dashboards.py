@@ -96,6 +96,7 @@ FRONTEND_DEFAULT_QUERY: dict[str, dict] = {
     "market-map": {},
     "insider-tracker": {"days": 30, "silent": False},
     "daily-digest": {},
+    "front-page": {"since": "last_night"},
     "trigger-log": {"days": 90, "role": "entry"},
     "hot-board": {"rows": "armed"},
     "track-record": {},  # no `edition`: the server's default (the Scoreboard's resolver) answers
@@ -239,6 +240,7 @@ def test_pages_cover_the_heavy_dashboards_and_the_pickers_warm_only_their_picker
         "market-map",
         "insider-tracker",
         "daily-digest",
+        "front-page",
         "trigger-log",
         "hot-board",
         "track-record",

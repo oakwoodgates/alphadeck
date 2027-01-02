@@ -27,6 +27,7 @@ from app.routers.dashboards import (
     evidence_ledger,
     filing_stream,
     forming_quietly,
+    front_page,
     fundamentals_multiples,
     hot_board,
     insider_tracker,
@@ -236,6 +237,11 @@ def _install_stub_routers(
         daily_digest,
         "daily_digest_page",
         _make_stub("daily-digest", "daily-digest", lambda kw, c, o: (c, o)),
+    )
+    monkeypatch.setattr(
+        front_page,
+        "front_page_page",
+        _make_stub("front-page", "front-page", lambda kw, c, o: (c, o, kw["since"])),
     )
     monkeypatch.setattr(
         trigger_log,
@@ -508,7 +514,7 @@ def test_status_and_post_warm_full_pass_in_piece_sharing_order(monkeypatch: pyte
         "error",
     }
     assert body_before["asof"] == NIGHT.isoformat()
-    assert body_before["total"] == 26
+    assert body_before["total"] == 27
     assert body_before["warm"] == 0
     assert body_before["calls_total"] == 2
     assert body_before["calls_warm"] == 0
@@ -517,9 +523,9 @@ def test_status_and_post_warm_full_pass_in_piece_sharing_order(monkeypatch: pyte
     triggered = warm.trigger_warm(asof=None, conn=req_conn, workspace=WS_A)
     body_after = triggered.model_dump(mode="json")
     assert body_after["asof"] == NIGHT.isoformat()
-    # 26 base entries + 2 peer-table follow-ups (default leaf + scope="all")
-    assert body_after["total"] == 28
-    assert body_after["warm"] == 28
+    # 27 base entries + 2 peer-table follow-ups (default leaf + scope="all")
+    assert body_after["total"] == 29
+    assert body_after["warm"] == 29
     assert body_after["calls_total"] == 2
     assert body_after["calls_warm"] == 2
     assert body_after["running"] is False
@@ -540,6 +546,7 @@ def test_status_and_post_warm_full_pass_in_piece_sharing_order(monkeypatch: pyte
         "market-map",
         "insider-tracker",
         "daily-digest",
+        "front-page",
         "trigger-log",
         "hot-board",
         "hot-board",
@@ -586,9 +593,9 @@ def test_post_warm_supports_historical_asof(monkeypatch: pytest.MonkeyPatch):
     resp = warm.trigger_warm(asof=hist, conn=req_conn, workspace=WS_A)
     body = resp.model_dump(mode="json")
     assert body["asof"] == hist.isoformat()
-    # 26 base + 1 peer-table follow-up (scope="all" only when default_scope="all", default_key=None)
-    assert body["total"] == 27
-    assert body["warm"] == 27
+    # 27 base + 1 peer-table follow-up (scope="all" only when default_scope="all", default_key=None)
+    assert body["total"] == 28
+    assert body["warm"] == 28
     assert all(
         kw["asof"] == hist
         for label, kw in recorded
@@ -610,8 +617,8 @@ def test_peer_table_skips_follow_ups_when_workspace_has_zero_companies(
 
     resp = warm.trigger_warm(asof=None, conn=req_conn, workspace=WS_A)
     body = resp.model_dump(mode="json")
-    assert body["total"] == 26
-    assert body["warm"] == 26
+    assert body["total"] == 27
+    assert body["warm"] == 27
     assert body["calls_total"] == 0
     assert body["calls_warm"] == 0
     assert not any(label.startswith("peer-table:") for label, _ in recorded)

@@ -185,7 +185,7 @@ def chart(tape: Tape, session: date | None, through: date, level: RecordedLevel 
     drawn = chart_level(level, tape, through) if level is not None else None
     stated = level is not None and figures_of(level.trigger).level is not None
     return Chart(
-        closes=tuple(tape.series.closes[n - len(dates) : n]),
+        closes=tuple(float(f"{c:.6g}") for c in tape.series.closes[n - len(dates) : n]),
         first=dates[0],
         last=dates[-1],
         ends_early=session is not None and dates[-1] < session,

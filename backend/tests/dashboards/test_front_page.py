@@ -485,6 +485,7 @@ def test_no_other_kind_is_read_from_its_label():
 def test_figures_come_from_the_recorded_detail():
     got = figures_of(breakout(A))
     assert (got.close, got.level, got.level_kind, got.volume) == (10.0, 9.5, "recent_high", 2.0)
+    assert figures_of(breakout(A, volume_backed=True)).volume_backed is True
     assert figures_of(stake(A)).filer == "Example Fund"
     average = ref(Kind.BREAKDOWN, A, "x", PREV, price(close=9.0, sma=9.4, sma_window=200))
     assert (figures_of(average).level_kind, figures_of(average).average_days) == ("average", 200)

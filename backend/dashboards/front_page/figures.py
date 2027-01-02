@@ -26,13 +26,15 @@ class Figures:
     """What one trigger's record states, each ``None`` when it does not. Shares of one (``ret``, ``median``,
     ``growth``, ``prior_growth``) are fractions; ``pct_of_class`` and ``share_growth_pct`` are percents, as the
     detectors keep them. ``level`` = the price the signal measures against; ``average_days`` = the length of an
-    ``average`` level. ``volume`` = a multiple of the usual volume."""
+    ``average`` level. ``volume`` = a multiple of the usual volume, ``volume_backed`` = whether the detector counted it as strong.
+    """
 
     close: float | None = None
     level: float | None = None
     level_kind: LevelKind | None = None
     average_days: int | None = None
     volume: float | None = None
+    volume_backed: bool | None = None
     ret: float | None = None
     median: float | None = None
     usd: float | None = None
@@ -104,12 +106,14 @@ def _price(d: Detail) -> Figures:
             level, kind = v, name
             break
     volume = _num(d, "vol_ratio")
+    backed = d.get("volume_backed")
     return Figures(
         close=_num(d, "close"),
         level=level,
         level_kind=kind,  # type: ignore[arg-type]
         average_days=_int(d, "sma_window") if kind == "average" else None,
         volume=_num(d, "rvol") if volume is None else volume,
+        volume_backed=backed if isinstance(backed, bool) else None,
         ret=_num(d, "ret"),
     )
 
