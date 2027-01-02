@@ -3,6 +3,8 @@ import type { ReactNode } from "react";
 import { fmtDate } from "../../util/format";
 import { ExternalLink, isSecLink } from "../../components/ExternalLink";
 import {
+  armedBefore,
+  beforeChips,
   chipOf,
   gapWords,
   isArmed,
@@ -99,7 +101,7 @@ export function Pill({ chip, hot = false }: { chip: Chip; hot?: boolean }) {
 }
 
 /** A company's signals as pills, the ones behind the told tier first. For a name that left Armed: what it left on,
- *  over every card it left. */
+ *  over every card it left. For one that armed with no signal of the night: what it armed on, worded as earlier. */
 export function Pills({ company, as = company.tier, max = 3 }: { company: CompanyOut; as?: Tier; max?: number }) {
   if (as === "left_armed") {
     const chips = new Map<string, Chip>();
@@ -121,13 +123,18 @@ export function Pills({ company, as = company.tier, max = 3 }: { company: Compan
   const told = toldAs(company, as).event;
   const rank = (e: EventOut, i: number) => (i === told ? 2 : hot(e) ? 1 : 0);
   const events = company.events.map((e, i) => ({ e, r: rank(e, i) })).sort((a, b) => b.r - a.r);
-  if (events.length === 0) return null;
+  const before = as === "newly_armed" ? armedBefore(company) : null;
+  const pills = [
+    ...(before ? beforeChips(before).map((chip) => ({ chip, hot: false })) : []),
+    ...events.map(({ e }) => ({ chip: chipOf(e), hot: hot(e) })),
+  ];
+  if (pills.length === 0) return null;
   return (
     <span className="fp-chips">
-      {events.slice(0, max).map(({ e }, i) => (
-        <Pill key={i} chip={chipOf(e)} hot={hot(e)} />
+      {pills.slice(0, max).map((p, i) => (
+        <Pill key={i} chip={p.chip} hot={p.hot} />
       ))}
-      {events.length > max && <span className="fp-chip">{events.length - max} more</span>}
+      {pills.length > max && <span className="fp-chip">{pills.length - max} more</span>}
     </span>
   );
 }

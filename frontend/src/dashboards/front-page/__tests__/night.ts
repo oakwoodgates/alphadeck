@@ -1,4 +1,4 @@
-import type { CardOut, CompanyOut, EventOut, FiguresOut, FrontPageOut, LeftOut, OnCardOut, TellingOut, Tier } from "../useFrontPage";
+import type { CardOut, CompanyOut, EventOut, FiguresOut, FrontPageOut, LeftOut, OnCardOut, SignalOut, TellingOut, Tier } from "../useFrontPage";
 
 // Builders for a Front Page payload, every company and card invented.
 
@@ -65,6 +65,18 @@ export const onCard = (over: Partial<OnCardOut> = {}): OnCardOut => ({
   tier: "newly_armed",
   side: "gained",
   left: null,
+  earlier: [],
+  lifted: [],
+  ...over,
+});
+
+/** A signal the card holds that is not a line of the night. */
+export const signal = (over: Partial<SignalOut> = {}): SignalOut => ({
+  kind: "technical_breakout",
+  label: "8-day breakout: closed 11.2 above the 8-day high 11",
+  figures: figures({ level: 11, level_kind: "recent_high", close: 11.2 }),
+  sources: [{ source: "price bars", ref: "", url: null }],
+  on: "2026-10-14",
   ...over,
 });
 

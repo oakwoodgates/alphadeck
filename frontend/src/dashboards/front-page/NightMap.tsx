@@ -1,7 +1,7 @@
 import { useRef, useState, type CSSProperties, type FocusEvent, type MouseEvent, type ReactNode } from "react";
 
 import { Lamp, LeftLines, Move, Spark, Tide, Who } from "./parts";
-import { STATE_WORD, TIER_TITLE, cardNotes, headline, nameOf, plural, shortName, tickerOf } from "./words";
+import { STATE_WORD, TIER_TITLE, armedWhy, cardNotes, headline, nameOf, plural, shortName, tickerOf } from "./words";
 import type { CardOut, CompanyOut, FrontPageOut, OnCardOut, Tier } from "./useFrontPage";
 
 // The Night map: one row per card that changed, one square per company on it, what it lost to the left and what it
@@ -88,6 +88,7 @@ function Pane({ data, row, onOpen, onOpenCard }: { data: FrontPageOut; row: Row;
                   <span className="fp-rowsub">
                     <Move move={company.move} />
                     {on.left && <LeftLines data={data} cards={[on]} />}
+                    {on.changes.includes("armed") && <span className="fp-leftline">{armedWhy(data, company, [on])}</span>}
                   </span>
                 </span>
                 <Spark company={company} as={t} w={78} h={34} />

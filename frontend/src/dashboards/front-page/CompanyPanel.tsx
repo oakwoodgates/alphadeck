@@ -1,7 +1,7 @@
 import { Drawer } from "../../components/Drawer";
 import { fmtDate } from "../../util/format";
 import { Lamp, LeftLines, Move, Pill, Sources, Spark, Who } from "./parts";
-import { changeWords, chipOf, gapWords, headline, longWhy, shortName, toldAs } from "./words";
+import { armedWhy, beforeWords, changeWords, chipOf, gapWords, headline, longWhy, shortName, toldAs } from "./words";
 import type { CompanyOut, FrontPageOut, OnCardOut } from "./useFrontPage";
 
 // One company's whole night: its chart, every card it changed on and every line of the record, each with the record's
@@ -58,6 +58,20 @@ export function CompanyPanel({
               <button type="button" className="fp-more" onClick={() => onOpenCompany(k.thesis_id, company.security_id)}>
                 Company view
               </button>
+              {k.changes.includes("armed") && (
+                <div className="fp-leftbox">
+                  <p>{beforeWords(k.earlier, k.lifted, data.baseline) || armedWhy(data, company, [k])}</p>
+                  {[...k.earlier, ...k.lifted].map((s, i) => (
+                    <div key={i} className="fp-quote">
+                      <p>{s.label}</p>
+                      <div className="fp-src">
+                        {s.on && <span>{fmtDate(s.on)}</span>}
+                        <Sources sources={s.sources} />
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              )}
               {k.left && (
                 <div className="fp-leftbox">
                   <p>

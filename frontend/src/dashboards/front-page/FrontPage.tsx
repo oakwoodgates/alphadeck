@@ -13,6 +13,7 @@ import {
   STATE_WORD,
   TIER_TITLE,
   armedCards,
+  armedWhy,
   chipOf,
   clocksUnchecked,
   errorWords,
@@ -27,6 +28,7 @@ import {
   nightSentence,
   plural,
   shortName,
+  shortWhy,
   sumWords,
   tickerOf,
   weekday,
@@ -103,7 +105,14 @@ function SideRow({ data, company, as, onOpen }: { data: FrontPageOut; company: C
           <Who company={company} />
         </span>
         <span className="fp-rowsub">
-          {as === "left_armed" ? <LeftLines data={data} cards={leftCards(company)} /> : `On ${armedCards(company).map((k) => shortName(data, k.thesis_id)).join(", ")}`}
+          {as === "left_armed" ? (
+            <LeftLines data={data} cards={leftCards(company)} />
+          ) : (
+            <>
+              On {armedCards(company).map((k) => shortName(data, k.thesis_id)).join(", ")}
+              <span className="fp-leftline">{armedWhy(data, company)}</span>
+            </>
+          )}
         </span>
       </span>
       <Spark company={company} as={as} w={78} h={34} />
@@ -114,17 +123,21 @@ function SideRow({ data, company, as, onOpen }: { data: FrontPageOut; company: C
 function Story({ data, company, as, onOpen }: { data: FrontPageOut; company: CompanyOut; as: LeadKind; onOpen: Open }) {
   const left = as === "left_armed";
   const on = (left ? leftCards(company) : armedCards(company)).map((k) => shortName(data, k.thesis_id)).join(", ");
-  const named = left && leavings(leftCards(company)).length > 1; // each line then opens with its own cards
+  const groups = left ? leavings(leftCards(company)) : [];
+  const named = groups.length > 1; // each line then opens with its own cards
+  const title = headline(company, as);
+  // the headline can be the whole reason already
+  const why = named || !groups[0] || !title.toLowerCase().includes(shortWhy(groups[0].left).toLowerCase());
   return (
     <button type="button" className="fp-story" onClick={() => onOpen(company)}>
       <span className="fp-storytop">
         <span className={company.ticker ? "fp-tk" : "fp-tk is-none"}>{tickerOf(company)}</span>
         <Move move={company.move} />
       </span>
-      <span className="fp-disp">{headline(company, as)}</span>
+      <span className="fp-disp">{title}</span>
       <Spark company={company} as={as} w={250} h={58} />
       <span className="fp-by">
-        {left && <LeftLines data={data} cards={leftCards(company)} />}
+        {left ? <LeftLines data={data} cards={leftCards(company)} why={why} /> : <span className="fp-leftline">{armedWhy(data, company)}</span>}
         {!named && on}
       </span>
     </button>
@@ -317,7 +330,7 @@ function Front({
               {weekday(data.latest)}, {longDay(data.latest)}
             </b>
             {data.baseline ? `against ${fmtDate(data.baseline)}` : "the first recorded night"}
-            {data.opens_on && `, for ${weekday(data.opens_on)}'s open`}
+            {data.opens_on && `, for ${weekday(data.opens_on)}'s open, ${fmtDate(data.opens_on)}`}
           </p>
         )}
       </header>
@@ -479,6 +492,11 @@ export default function FrontPage({ asof, onSelectThesis }: DashboardProps) {
     setMode(m);
   };
 
+  // the page on screen is another night's, or another span's, until the asked one arrives
+  const stale = q.isPlaceholderData && data?.latest ? data : null;
+  const asked = stale && (asof === stale.asof ? fmtDate(stale.latest) : `the newest night up to ${fmtDate(asof)}`);
+  const against = mode === "7d" ? "7 days earlier" : mode === "date" && picked ? fmtDate(picked) : "the night before";
+
   const controls = (
     <div className="fp-controls">
       <div className="fp-seg" role="group" aria-label="View">
@@ -513,10 +531,19 @@ export default function FrontPage({ asof, onSelectThesis }: DashboardProps) {
           }}
         />
       )}
-      {q.isFetching && <span className="fp-dim">updating…</span>}
+      {q.isFetching && !stale && <span className="fp-dim">updating…</span>}
       <Link className="fp-other" to="/dashboards/what-changed">
         What Changed, line by line
       </Link>
+      {stale && (
+        <p className="fp-loading" role="status">
+          <b>
+            Loading {asked} against {against}…
+          </b>{" "}
+          Still showing {fmtDate(stale.latest)}
+          {stale.baseline && ` against ${fmtDate(stale.baseline)}`}.
+        </p>
+      )}
     </div>
   );
 
@@ -549,7 +576,7 @@ export default function FrontPage({ asof, onSelectThesis }: DashboardProps) {
 
   return (
     <div className="fp-page fp-scroll">
-      <div className="fp-wrap">
+      <div className={stale ? "fp-wrap is-stale" : "fp-wrap"} aria-busy={stale !== null}>
         {body}
         {data && !q.error && <WorkLine data={data} />}
         <RecordStartNote empty={data !== undefined && data.latest === null} />

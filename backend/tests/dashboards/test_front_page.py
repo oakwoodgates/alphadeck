@@ -249,6 +249,49 @@ def test_an_empty_record_is_a_page_with_no_story():
     assert page.counts.armed == 0 and page.counts.armed_before is None
 
 
+def test_a_name_that_armed_on_no_new_signal_says_what_it_is_armed_on_and_what_lifted():
+    """Its breakout fired two weeks ago and was on the earlier card too; the fall that stood on it then is gone."""
+    old = breakout(A, SESSIONS[-10])
+    fall = breakdown(A, PREV)
+    got = one_name({"armed": [A], "fired": [old]}, {"fired": [old], "risks": [fall]})
+    assert (got.tier, got.events) == ("newly_armed", ())
+    (k,) = got.cards
+    assert [(x.kind, x.on, x.label) for x in k.earlier] == [
+        (Kind.TECHNICAL_BREAKOUT, SESSIONS[-10], old.label)
+    ]
+    assert [(x.kind, x.figures.level) for x in k.lifted] == [(Kind.BREAKDOWN, 9.5)]
+
+
+def test_a_signal_of_the_night_is_not_told_as_an_earlier_one():
+    new = one_name({"armed": [A], "fired": [breakout(A)]}, {})
+    assert (new.cards[0].earlier, new.cards[0].lifted) == ((), ())
+    redated = one_name({"armed": [A], "fired": [breakout(A)]}, {"fired": [breakout(A, PREV)]})
+    assert redated.cards[0].earlier == ()
+    # the two nights hold neither: nothing is claimed
+    bare = one_name({"armed": [A]}, {}).cards[0]
+    assert (bare.earlier, bare.lifted) == ((), ())
+
+
+def test_a_risk_that_only_took_a_new_date_has_not_lifted():
+    old = breakout(A, SESSIONS[-10])
+    got = one_name(
+        {"armed": [A], "fired": [old], "risks": [breakdown(A)]},
+        {"fired": [old], "risks": [breakdown(A, PREV)]},
+    )
+    assert got.cards[0].lifted == ()
+
+
+def test_a_standing_risk_keeps_its_figures_and_a_fall_leads():
+    """A card stored before withheld names were kept: every risk on the name is stated, with its own numbers."""
+    sale = ref(Kind.INSIDER_SELL, A, "2 insiders sold", T, price(total_usd=2_400_000.0))
+    got = left(card(ONE, risks=[sale, breakdown(A)]))
+    assert got.code == "risk_stands"
+    assert [(r.kind, r.figures.level, r.figures.usd) for r in got.reasons] == [
+        (Kind.BREAKDOWN, 9.5, None),
+        (Kind.INSIDER_SELL, None, 2_400_000.0),
+    ]
+
+
 def test_a_span_longer_than_the_record_compares_nothing():
     """The night to compare with is before the record: every card is new, and no count stands before it."""
     page = front_page(

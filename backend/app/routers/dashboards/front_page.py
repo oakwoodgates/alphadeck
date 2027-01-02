@@ -224,8 +224,22 @@ class FrontPageLeftOut(_Wire):
     window_ended: date | None
 
 
+class FrontPageSignalOut(_Wire):
+    """A recorded signal that is not a line of the night. ``label`` = the record's own sentence, ``on`` = its date."""
+
+    kind: Kind
+    label: str
+    figures: FrontPageFiguresOut
+    sources: list[FrontPageSourceOut]
+    on: date | None
+
+
 class FrontPageOnCardOut(_Wire):
-    """A company's place on one card where it has a line. ``tier`` and ``side`` place its square on the Night map."""
+    """A company's place on one card where it has a line. ``tier`` and ``side`` place its square on the Night map.
+
+    On a card it newly armed on, two facts of the record, stated without blame: ``earlier`` = what it is armed on that
+    had already fired on the earlier night; ``lifted`` = the risks that night's card had on it and this one does not.
+    """
 
     thesis_id: UUID
     changes: list[Change]
@@ -233,6 +247,8 @@ class FrontPageOnCardOut(_Wire):
     tier: Tier
     side: Side
     left: FrontPageLeftOut | None
+    earlier: list[FrontPageSignalOut]
+    lifted: list[FrontPageSignalOut]
 
 
 class FrontPageCompanyOut(_Wire):

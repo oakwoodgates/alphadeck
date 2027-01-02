@@ -36,9 +36,9 @@
 .fp-page .fp-lamp.is-incubating { background: var(--incub); }
 .fp-page .fp-lamp.is-managing { background: var(--manage); }
 .fp-page .fp-chips { display: flex; flex-wrap: wrap; align-items: center; gap: 5px; }
-.fp-page .fp-chip { display: inline-flex; align-items: center; gap: 5px; padding: 2px 7px 2px 5px; border: 1px solid var(--line-2); border-radius: 4px; font-size: 12px; line-height: 1.4; color: var(--txt-2); white-space: nowrap; }
+.fp-page .fp-chip { display: inline-flex; align-items: center; gap: 5px; padding: 2px 7px 2px 5px; border: 1px solid var(--line-2); border-radius: 4px; font-size: 12px; line-height: 1.4; color: var(--txt-2); max-width: 100%; overflow-wrap: break-word; }
 .fp-page .fp-chip svg { width: 13px; height: 13px; flex: none; }
-.fp-page .fp-chip b { font: 500 11.5px/1.4 var(--mono); color: var(--txt); }
+.fp-page .fp-chip b { flex: 0 1 auto; font: 500 11.5px/1.4 var(--mono); color: var(--txt); }
 .fp-page .fp-chip.is-hot { border-color: color-mix(in srgb, var(--armed) 55%, transparent); color: var(--txt); }
 .fp-page .fp-chip.is-hot svg { color: var(--armed); }
 .fp-page .fp-more { margin-top: 12px; color: var(--txt-2); font-size: 13px; text-decoration: underline; text-underline-offset: 3px; }
@@ -73,6 +73,11 @@
 .fp-page .fp-seg button[aria-pressed="true"] { background: var(--panel-2); color: var(--txt); font-weight: 600; }
 .fp-page .fp-other { margin-left: auto; color: var(--txt-2); text-decoration: underline; text-underline-offset: 3px; }
 .fp-page .fp-other:hover { color: var(--txt); }
+.fp-page .fp-loading { flex-basis: 100%; color: var(--txt-2); font-size: 14px; }
+.fp-page .fp-loading b { color: var(--txt); font-weight: 650; }
+/* another night is on its way: the old one fades, and the line that names it stays in view */
+.fp-page .fp-wrap.is-stale > :not(.fp-controls) { opacity: 0.3; pointer-events: none; }
+.fp-page .fp-wrap.is-stale > .fp-controls { position: sticky; top: 0; z-index: 5; background: var(--bg); }
 .fp-page .fp-night { display: grid; grid-template-columns: 1fr auto; align-items: center; gap: 12px 32px; padding: 12px 0; border-bottom: 1px solid var(--line-2); }
 .fp-page .fp-night p { max-width: 70ch; font-size: 17px; color: var(--txt-2); text-wrap: pretty; }
 .fp-page .fp-night p b { color: var(--txt); font-weight: 650; }

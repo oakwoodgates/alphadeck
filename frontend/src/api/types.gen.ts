@@ -17535,6 +17535,9 @@ export interface components {
         /**
          * FrontPageOnCardOut
          * @description A company's place on one card where it has a line. ``tier`` and ``side`` place its square on the Night map.
+         *
+         *     On a card it newly armed on, two facts of the record, stated without blame: ``earlier`` = what it is armed on that
+         *     had already fired on the earlier night; ``lifted`` = the risks that night's card had on it and this one does not.
          */
         FrontPageOnCardOut: {
             /**
@@ -17557,6 +17560,10 @@ export interface components {
              */
             side: "gained" | "lost";
             left: components["schemas"]["FrontPageLeftOut"] | null;
+            /** Earlier */
+            earlier: components["schemas"]["FrontPageSignalOut"][];
+            /** Lifted */
+            lifted: components["schemas"]["FrontPageSignalOut"][];
         };
         /**
          * FrontPageOut
@@ -17617,6 +17624,20 @@ export interface components {
             cache: "hit" | "computed";
             /** Compute Ms */
             compute_ms: number;
+        };
+        /**
+         * FrontPageSignalOut
+         * @description A recorded signal that is not a line of the night. ``label`` = the record's own sentence, ``on`` = its date.
+         */
+        FrontPageSignalOut: {
+            kind: components["schemas"]["Kind"];
+            /** Label */
+            label: string;
+            figures: components["schemas"]["FrontPageFiguresOut"];
+            /** Sources */
+            sources: components["schemas"]["FrontPageSourceOut"][];
+            /** On */
+            on: string | null;
         };
         /** FrontPageSourceOut */
         FrontPageSourceOut: {

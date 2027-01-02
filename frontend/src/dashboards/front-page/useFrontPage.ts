@@ -17,6 +17,7 @@ export type EventOut = Schemas["FrontPageEventOut"];
 export type FiguresOut = Schemas["FrontPageFiguresOut"];
 export type LeftOut = Schemas["FrontPageLeftOut"];
 export type LeftReasonOut = Schemas["FrontPageLeftReasonOut"];
+export type SignalOut = Schemas["FrontPageSignalOut"];
 export type TellingOut = Schemas["FrontPageTellingOut"];
 export type LeadOut = Schemas["FrontPageLeadOut"];
 export type ChartOut = Schemas["FrontPageChartOut"];

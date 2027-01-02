@@ -41,7 +41,8 @@ order rules.
 
 The night is the newest recorded night on or before the as-of. A past as-of reads closes, splits and price flags on
 the public clock. Company names are today's. Countdowns count from the countdown origin. Every percentage is for the
-night's own session, never today's. Only a live view names the session it is for.
+night's own session, never today's. Only a live view names the session it is for, with its date: the newest recorded
+night can be older than the last session. While another night loads, the old one fades and both are named.
 
 ## Rules not visible in code
 
@@ -52,7 +53,12 @@ night's own session, never today's. Only a live view names the session it is for
   name benched over the weekend did not leave because of it. Coming off the roster since, or an entry window that had
   ended, is said beside the reason without blame. With none recorded the page says the record does not say why; it
   never infers one.
+- A card stored before it kept withheld names records no cause, only the risks that stood on a name. Each is named by
+  its kind and figure ("2.2% under its base") beside the leaving, never as its cause, and a lead groups its leavers by
+  them. Why: one plain sentence for every row says nothing.
 - Two cards left for different reasons, or after different runs, are two lines.
+- A name that armed with no signal of the night shows what it is armed on, as an earlier signal with its date, and a
+  risk the earlier card had on it that has lifted. With neither, the page says the record does not say.
 - "Newly armed on a card" and the change in armed companies are labeled apart. Why: a name already armed on another
   card arms here without adding a company.
 - A figure on a pill comes from a signal's stored detail. Insider buys keep theirs only in the sentence, so one fully

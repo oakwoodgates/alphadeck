@@ -1,6 +1,10 @@
 import { describe, expect, it } from "vitest";
 
 import {
+  armedWhy,
+  beforeChips,
+  armedBefore,
+  riskWords,
   chipOf,
   gapWords,
   cardNotes,
@@ -20,7 +24,7 @@ import {
   whyWords,
 } from "../words";
 import type { CompanyOut, EventOut, GapOut, LeadOut } from "../useFrontPage";
-import { card, company, event, figures, left, night, onCard, routine, telling } from "./night";
+import { card, company, event, figures, left, night, onCard, routine, signal, telling } from "./night";
 
 const gap = (code: GapOut["code"], over: Partial<GapOut> = {}): GapOut => ({ code, on: null, closes: null, ...over });
 
@@ -121,7 +125,7 @@ describe("why a name left", () => {
     expect(shortWhy(stop)).toBe("Breakout signal stopped, since taken off the card's voting names");
     expect(longWhy(stop)).toBe("A signal it armed on stopped firing. It has since come off the card's voting names.");
     const off = left({ code: "off_card", window_ended: "2026-10-27" });
-    expect(longWhy(off)).toBe("It is no longer among the card's voting names. A risk signal stands on it too. Its entry window ran to Oct 27.");
+    expect(longWhy(off)).toBe("It is no longer among the card's voting names. A risk signal stands on it too: 10% under its base. Its entry window ran to Oct 27.");
     expect(shortWhy(left({ code: "unknown", reasons: [] }))).toBe("Reason not on record");
   });
 
@@ -131,6 +135,81 @@ describe("why a name left", () => {
     expect(leavings([lost("t-grid"), lost("t-coal")])).toHaveLength(1);
     expect(leavings([lost("t-grid"), lost("t-coal", { sessions: 9 })])).toHaveLength(2);
     expect(headline(company("BBB", { tier: "left_armed", cards: two, told: [telling("left_armed")] }))).toBe("BBB Works leaves Armed on two cards");
+  });
+});
+
+describe("a risk standing on a name that left", () => {
+  const reason = (kind: EventOut["kind"], over: Parameters<typeof figures>[0] = {}) => ({ ...left().reasons[0], kind, label: `${kind} ${JSON.stringify(over)}`, figures: figures(over), effect: null });
+  const base = reason("breakdown", { level: 10, level_kind: "recent_high", close: 9.78 });
+  const average = reason("breakdown", { level: 10, level_kind: "average", average_days: 200 });
+  const sale = reason("insider_sell", { usd: 2_400_000, people: 3 });
+  const stands = (...reasons: (typeof base)[]) => left({ code: "risk_stands", reasons });
+
+  it("is named by its kind and its figure, as its pill is", () => {
+    expect(riskWords(base)).toBe("2.2% under its base");
+    expect(riskWords(average)).toBe("below its 200-day average");
+    expect(riskWords({ ...average, figures: figures({ level: 10, level_kind: "average", average_days: 200, close: 8 }) })).toBe("20% under its 200-day average");
+    expect(riskWords(sale)).toBe("insiders selling $2.4M");
+    expect(riskWords(reason("corporate_risk", { item: "3.02", item_words: "unregistered equity sales (dilution)" }))).toBe("8-K item 3.02 (unregistered equity sales)");
+    expect(riskWords(reason("dilution_risk", { share_growth_pct: 12.4 }))).toBe("share count up 12.4%");
+    expect(riskWords(reason("dilution_risk"))).toBe("dilution flagged");
+    expect(riskWords(reason("technical_breakout"))).toBeNull();
+  });
+
+  it("is stated beside the leaving in the headline, the row and the record, never as the cause", () => {
+    expect(headline(gone(stands(base)))).toBe("BBB Works leaves Armed, 2.2% under its base");
+    expect(headline(gone(stands(base, sale)))).toBe("BBB Works leaves Armed, 2.2% under its base and insiders selling $2.4M");
+    expect(headline(gone(stands(base, average, sale)))).toBe("BBB Works leaves Armed, 2.2% under its base, below its 200-day average and 1 more risk");
+    expect(shortWhy(stands(base, sale))).toBe("2.2% under its base and insiders selling $2.4M");
+    expect(longWhy(stands(base))).toBe("A risk signal stands on it: 2.2% under its base. The record does not call that the cause.");
+  });
+
+  it("keeps the plain sentence when the record names no risk", () => {
+    expect(headline(gone(stands()))).toBe("BBB Works leaves Armed with a risk signal standing");
+    expect(shortWhy(stands())).toBe("A risk signal stands");
+    expect(longWhy(stands())).toBe("It has a risk signal standing.");
+  });
+
+  it("groups a lead's leavers by what the risks are", () => {
+    const all = (...lefts: ReturnType<typeof stands>[]) => whyWords({ risk_stands: lefts.length }, lefts);
+    expect(all(stands(base), stands(base), stands(average))).toBe("Three left with a risk signal standing: 2 under their base, 1 below its 200-day average.");
+    expect(all(stands(base), stands(base))).toBe("Two left with a risk signal standing, all under their base.");
+    expect(all(stands(base), stands(base, sale))).toBe("Two left with a risk signal standing: 2 under their base, 1 with insiders selling. A name can have more than one.");
+    const names = ["AA", "BB"].map((t) => company(t, { tier: "left_armed", cards: [{ ...lost("t-grid"), left: stands(base) }], told: [telling("left_armed")] }));
+    const lead: LeadOut = { kind: "left_armed", thesis_id: "t-grid", company_ids: names.map((c) => c.security_id), broke_out: 0, why: { risk_stands: 2 } };
+    expect(leadWords(night({ lead, companies: names })).deck).toContain("Two left with a risk signal standing, all under their base.");
+  });
+});
+
+describe("a name that armed with no signal of the night", () => {
+  const fall = signal({ kind: "breakdown", figures: figures({ level: 10, level_kind: "recent_high", close: 9 }), on: "2026-10-27", label: "fell" });
+  const armed = (over: Parameters<typeof onCard>[0]) => company("OLD", { cards: [onCard(over)], events: [] });
+
+  it("says what it is armed on, as an earlier signal with its date", () => {
+    const c = armed({ earlier: [signal({ kind: "insider", on: "2026-09-02", label: "bought" }), signal()] });
+    expect(headline(c)).toBe("OLD Works arms on its Oct 14 breakout");
+    expect(armedWhy(night(), c)).toBe("Armed on earlier signals: breakout Oct 14, insider buying Sep 2.");
+    expect(beforeChips(armedBefore(c)!)).toEqual([
+      { glyph: "clock", word: "Earlier breakout", figure: "Oct 14" },
+      { glyph: "clock", word: "Earlier insider buying", figure: "Sep 2" },
+    ]);
+  });
+
+  it("says a risk that lifted, and when it stood", () => {
+    const c = armed({ earlier: [signal()], lifted: [fall] });
+    expect(armedWhy(night(), c)).toBe("Armed on an earlier signal: breakout Oct 14. A risk on it on Oct 27 has lifted: 10% under its base.");
+  });
+
+  it("with neither, says the record does not say", () => {
+    expect(headline(armed({}))).toBe("OLD Works arms");
+    expect(armedWhy(night(), armed({}))).toBe("The record does not say what it armed on.");
+    expect(beforeChips(armedBefore(armed({}))!)).toMatchObject([{ word: "Reason not on record" }]);
+  });
+
+  it("is silent when a signal of the night is on the card it armed on", () => {
+    expect(armedWhy(night(), company("NEW", { cards: [onCard({ lifted: [fall] })] }))).toBeNull();
+    // one on another card does not speak for this one
+    expect(armedWhy(night(), company("ELSE", { events: [event({ thesis_ids: ["t-coal"] })] }))).not.toBeNull();
   });
 });
 

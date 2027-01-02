@@ -40096,6 +40096,20 @@
                 "type": "null"
               }
             ]
+          },
+          "earlier": {
+            "items": {
+              "$ref": "#/components/schemas/FrontPageSignalOut"
+            },
+            "type": "array",
+            "title": "Earlier"
+          },
+          "lifted": {
+            "items": {
+              "$ref": "#/components/schemas/FrontPageSignalOut"
+            },
+            "type": "array",
+            "title": "Lifted"
           }
         },
         "type": "object",
@@ -40105,10 +40119,12 @@
           "armed",
           "tier",
           "side",
-          "left"
+          "left",
+          "earlier",
+          "lifted"
         ],
         "title": "FrontPageOnCardOut",
-        "description": "A company's place on one card where it has a line. ``tier`` and ``side`` place its square on the Night map."
+        "description": "A company's place on one card where it has a line. ``tier`` and ``side`` place its square on the Night map.\n\nOn a card it newly armed on, two facts of the record, stated without blame: ``earlier`` = what it is armed on that\nhad already fired on the earlier night; ``lifted`` = the risks that night's card had on it and this one does not."
       },
       "FrontPageOut": {
         "properties": {
@@ -40317,6 +40333,49 @@
         ],
         "title": "FrontPageOut",
         "description": "The whole page. Every line What Changed has for the same two nights is here. ``companies`` and ``cards`` come\nin page order."
+      },
+      "FrontPageSignalOut": {
+        "properties": {
+          "kind": {
+            "$ref": "#/components/schemas/Kind"
+          },
+          "label": {
+            "type": "string",
+            "title": "Label"
+          },
+          "figures": {
+            "$ref": "#/components/schemas/FrontPageFiguresOut"
+          },
+          "sources": {
+            "items": {
+              "$ref": "#/components/schemas/FrontPageSourceOut"
+            },
+            "type": "array",
+            "title": "Sources"
+          },
+          "on": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "On"
+          }
+        },
+        "type": "object",
+        "required": [
+          "kind",
+          "label",
+          "figures",
+          "sources",
+          "on"
+        ],
+        "title": "FrontPageSignalOut",
+        "description": "A recorded signal that is not a line of the night. ``label`` = the record's own sentence, ``on`` = its date."
       },
       "FrontPageSourceOut": {
         "properties": {

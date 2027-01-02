@@ -7,7 +7,7 @@ import { setRecordStart } from "../../__tests__/recordStart";
 import FrontPage from "../FrontPage";
 import { mapRows } from "../NightMap";
 import type { CompanyOut, FrontPageOut } from "../useFrontPage";
-import { card, company, event, figures, left, night, onCard, routine, telling } from "./night";
+import { card, company, event, figures, left, night, onCard, routine, signal, telling } from "./night";
 
 // The Front Page body with its one hook stubbed. The hook's request has its own test (useFrontPage.test.tsx), the
 // words theirs (words.test.ts).
@@ -166,11 +166,67 @@ describe("Front Page", () => {
   it("names the next open on a live view and no open on a past one", () => {
     shown(BUSY);
     const { unmount } = render(<MemoryRouter><FrontPage asof="2026-10-28" onSelectThesis={vi.fn()} /></MemoryRouter>);
-    expect(screen.getByText(/for Thursday's open/)).toBeInTheDocument();
+    expect(screen.getByText(/for Thursday's open, Oct 29/)).toBeInTheDocument();
     unmount();
     shown({ ...BUSY, opens_on: null });
     open();
     expect(screen.queryByText(/'s open/)).toBeNull();
+  });
+
+  it("a story whose headline names the standing risk does not repeat it, and a side row names it", () => {
+    const stands = (t: string) =>
+      company(t, {
+        tier: "left_armed",
+        events: [],
+        cards: [onCard({ tier: "left_armed", side: "lost", changes: ["no_longer_armed"], armed: false, left: left({ code: "risk_stands" }) })],
+      });
+    shown({ ...BUSY, companies: [...BUSY.companies, stands("SIDE")] });
+    const { unmount } = render(<MemoryRouter><FrontPage asof="2026-10-28" onSelectThesis={vi.fn()} /></MemoryRouter>);
+    expect(screen.getByText("SIDE Works").closest("button")).toHaveTextContent("10% under its base. Armed 5 sessions");
+    unmount();
+    shown(night({ lead: { kind: "left_armed", thesis_id: null, company_ids: ["s-GONE"], broke_out: 0, why: { below_level: 1 } }, companies: [gone, stands("ALSO")] }));
+    open();
+    const story = screen.getByText("ALSO Works leaves Armed, 10% under its base").closest("button")!;
+    expect(story.textContent!.match(/under its base/g)).toHaveLength(1);
+    expect(story).toHaveTextContent("Armed 5 sessions, −6.0% since Oct 21");
+  });
+
+  it("a live view of an older night dates the open it is for", () => {
+    shown({ ...BUSY, latest: "2026-12-24", session: "2026-12-24", opens_on: "2027-01-04" });
+    open();
+    expect(screen.getByText(/for Monday's open, Jan 4/)).toBeInTheDocument();
+  });
+
+  it("a name that armed on an earlier signal says so on its tile and in its record", async () => {
+    const old = company("OLDIE", { cards: [onCard({ earlier: [signal({ label: "the older breakout sentence" })] })], events: [] });
+    shown({ ...BUSY, lead: { ...BUSY.lead!, company_ids: ["s-AAA", "s-OLDIE"] }, companies: [...BUSY.companies, old] });
+    open();
+    const tile = screen.getByText("OLDIE Works").closest("button")!;
+    expect(tile).toHaveTextContent("Earlier breakoutOct 14");
+    expect(tile.querySelector(".fp-chip")).not.toHaveClass("is-hot"); // Armed orange marks the night's own signal
+    await userEvent.click(tile);
+    const record = screen.getByRole("dialog");
+    expect(record).toHaveTextContent("Armed on an earlier signal: breakout Oct 14.");
+    expect(within(record).getByText("the older breakout sentence")).toBeInTheDocument();
+  });
+
+  it("while another night loads, fades the old one and names both", () => {
+    shown(BUSY, { isFetching: true, isPlaceholderData: true });
+    const at = (asof: string) => (
+      <MemoryRouter>
+        <FrontPage asof={asof} onSelectThesis={vi.fn()} />
+      </MemoryRouter>
+    );
+    const { rerender, container } = render(at("2026-10-30"));
+    expect(screen.getByRole("status")).toHaveTextContent("Loading the newest night up to Oct 30 against the night before… Still showing Oct 28 against Oct 27.");
+    expect(container.querySelector(".fp-wrap")).toHaveClass("is-stale");
+    expect(container.querySelector(".fp-wrap")).toHaveAttribute("aria-busy", "true");
+    // the same night re-read in the background is not another night
+    shown(BUSY, { isFetching: true, isPlaceholderData: false });
+    rerender(at("2026-10-28"));
+    expect(screen.queryByRole("status")).toBeNull();
+    expect(screen.getByText("updating…")).toBeInTheDocument();
+    expect(container.querySelector(".fp-wrap")).not.toHaveClass("is-stale");
   });
 
   it("does not say a card's clock is quiet when the card was not checked", () => {

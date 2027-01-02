@@ -190,6 +190,17 @@ class LeftReason:
 
 
 @dataclass(frozen=True)
+class Signal:
+    """A recorded signal that is not a line of the night, as the card words it. ``on`` = its date."""
+
+    kind: Kind
+    label: str
+    figures: Figures
+    sources: tuple[SourceLink, ...]
+    on: date | None
+
+
+@dataclass(frozen=True)
 class LeftArmed:
     """Why a name left a card's armed list, read on the night it left, and how long it was on it."""
 
@@ -209,7 +220,11 @@ class LeftArmed:
 @dataclass(frozen=True)
 class CompanyOnCard:
     """A company's place on one card where it has a line. ``changes`` = its name lines there; ``armed`` = on the
-    card's armed list now; ``tier`` and ``side`` = its square on the Night map."""
+    card's armed list now; ``tier`` and ``side`` = its square on the Night map.
+
+    On a card it newly armed on: ``earlier`` = what it is armed on that had already fired on the baseline night,
+    ``lifted`` = the risks the baseline card had on it that this one does not. Both are stated, neither is blamed.
+    """
 
     thesis_id: UUID
     changes: tuple[Change, ...]
@@ -217,6 +232,8 @@ class CompanyOnCard:
     tier: Tier
     side: Side
     left: LeftArmed | None
+    earlier: tuple[Signal, ...] = ()
+    lifted: tuple[Signal, ...] = ()
 
 
 @dataclass(frozen=True)
@@ -491,7 +508,18 @@ def _risk_ref(card: CallCard, sid: UUID, r: RiskWithheldReason) -> TriggerRef | 
 
 
 def _standing(card: CallCard, sid: UUID) -> list[TriggerRef]:
-    return [t for t in card.risk_signals if t.security_id == sid]
+    """The name's risks, a fall first: its level is the one the chart draws."""
+    risks = [t for t in card.risk_signals if t.security_id == sid]
+    return sorted(risks, key=lambda t: t.kind != Kind.BREAKDOWN)
+
+
+def _armed_on(card: CallCard, sid: UUID) -> list[TriggerRef]:
+    """The entry signals the card's armed call on ``sid`` rests on; a card that kept none on the member answers with
+    the name's fired signals."""
+    member = next((m for m in card.armed_members if m.security_id == sid), None)
+    if member is not None and member.triggers:
+        return list(member.triggers)
+    return [t for t in card.triggers_fired if t.security_id == sid]
 
 
 def why_left(
@@ -520,13 +548,7 @@ def why_left(
     if last is None:
         return "unknown", []
     firing = {t.kind for t in gone.triggers_fired if t.security_id == sid}
-    member = next((m for m in last.armed_members if m.security_id == sid), None)
-    was = (
-        member.triggers
-        if member is not None and member.triggers
-        else [t for t in last.triggers_fired if t.security_id == sid]
-    )
-    stopped = [t for t in was if t.kind not in firing]
+    stopped = [t for t in _armed_on(last, sid) if t.kind not in firing]
     return ("stopped", [(t, None) for t in stopped]) if stopped else ("unknown", [])
 
 
@@ -732,6 +754,30 @@ def _telling(
     )
 
 
+def _signal(t: TriggerRef, cik: str | None) -> Signal:
+    return Signal(t.kind, t.label, figures_of(t), _sources(t, cik), t.event_date)
+
+
+def _armed_why(
+    sid: UUID, now: CallCard, base: CallCard, here: Sequence[Event], cik: str | None
+) -> dict[str, tuple[Signal, ...]]:
+    """What the record holds behind a name newly armed beside the night's own lines (``here``): ``earlier`` and
+    ``lifted`` of ``CompanyOnCard``. A risk lifts when no risk of its kind, and of its kind of level, is left.
+    """
+    tonight = {(e.kind, e.on) for e in here if e.change in ("trigger_new", "trigger_redated")}
+    left = {(t.kind, figures_of(t).level_kind) for t in _standing(now, sid)}
+    return {
+        "earlier": tuple(
+            _signal(t, cik) for t in _armed_on(now, sid) if (t.kind, t.event_date) not in tonight
+        ),
+        "lifted": tuple(
+            _signal(t, cik)
+            for t in _standing(base, sid)
+            if (t.kind, figures_of(t).level_kind) not in left
+        ),
+    }
+
+
 def _move_size(c: Company) -> float:
     """For the order: the size of the day's move, a company with none after every one that has."""
     return -1.0 if c.move.ret is None else abs(c.move.ret)
@@ -761,7 +807,8 @@ def _company(
     events: list[Event] = []
     for tid, lines in by_card.items():
         now, base = inp.now[tid], inp.baseline[tid]
-        assert now.card is not None  # a card with a name line was compared
+        # a card with a name line was compared
+        assert now.card is not None and base.card is not None
         here = [_event(i, now, base, inp.ciks.get(sid)) for i in lines if i.signal_kind is not None]
         changes = tuple(i.change for i in lines if i.signal_kind is None)
         tier = tier_of(changes, here)
@@ -774,6 +821,11 @@ def _company(
                 side=side_of(tier, here),
                 left=(
                     _left(sid, tid, inp, tape, session) if "no_longer_armed" in changes else None
+                ),
+                **(
+                    _armed_why(sid, now.card, base.card, here, inp.ciks.get(sid))
+                    if "armed" in changes
+                    else {}
                 ),
             )
         )
