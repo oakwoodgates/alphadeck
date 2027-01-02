@@ -182,6 +182,7 @@ Shared readers; each module's docstring is its contract:
 | `dashboards/filings.py` | What a company filed, as one `FilingRow` (`read_filing_rows`) |
 | `dashboards/market_cap.py` | The approximate cap cell (`cap_cell`); the bands stay in `domain/market_cap.py` |
 | `dashboards/breadth.py` | Per-card theme breadth |
+| `dashboards/card_names.py` | A card's short name, never the same for two cards (`short_card_names`) |
 
 A page imports shared code from these, never from another dashboard, so a dashboard leaves with its files. The
 exceptions are the Daily Digest, built from four other pages' computes, and the Front Page, which tells What Changed's
