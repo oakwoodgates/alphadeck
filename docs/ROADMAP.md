@@ -61,6 +61,20 @@ Records and deploys:
 - Market Map is not in `warm_dashboards.PAGES`, so its first read after each nightly is cold
   ([market-map](dashboards/market-map.md)).
 
+Foreign filers (display wording only: the flag is never a call input, and the Form 4 ingest skips no one by filer form):
+
+- The screens and `backend/securities/filer_coverage.py` say a 20-F or 40-F filer files no Form 3, 4 or 5, so its
+  insider read is "structurally unavailable, not quiet". Since 2026-03-18 directors and officers of a foreign private
+  issuer with a registered equity class report under Section 16(a); ten-percent holders do not. An SEC order of
+  2026-03-05 exempts, on conditions, issuers organized in Canada, Chile, the EEA, Korea, Switzerland and the UK. So
+  for an issuer organized elsewhere "no Form 4" may be quiet, not unavailable. Checked on 2027-01-01 against an SEC
+  fact sheet and law-firm summaries, not the rule text.
+  Owed: the operator's rule for what the screens say, by jurisdiction and date, confirmed against the SEC's rule text
+  and order; then every place that makes the claim: `filer_coverage.py` and a comment in `backend/app/schemas_api.py`;
+  in `frontend/src/`, `workbench/format.ts`, `cockpit/DisplaySignalsSection.tsx`, `components/CallCard.tsx` and
+  `dashboards/insider-tracker/trackerView.ts`; and `docs/dashboards/insider-tracker.md`. The company drawer's missing
+  note for a foreign filer with no indicators waits on this.
+
 ## Open work
 
 Operations ([OPERATIONS](OPERATIONS.md), [SECURITY](SECURITY.md)):
@@ -98,14 +112,12 @@ Indicators ([INDICATORS](INDICATORS.md), "Not built"):
 
 Upkeep:
 
-- Frontend toolchain majors. On 2027-01-01 `npm audit` on main's lockfile reported three critical findings (Vite,
-  vitest, tinypool) and two high ones (jsdom, parse5) that only major upgrades clear. They are build and test tools,
-  not shipped to the browser. The upgrade changes the production bundler, so it needs a dev preview, and a check of
-  each major's Node requirement: CI and the frontend image use Node 20 ([frontend rules](../frontend/AGENTS.md)).
+- Frontend toolchain majors: the `npm audit` findings left after the non-major fixes (a separate PR), in build and
+  test tools. The upgrade changes the production bundler, so it needs a dev preview and a check of Node 20
+  ([image](../frontend/Dockerfile), [CI](../.github/workflows/ci.yml)).
 - Styles of the removed company rail that look unused (`ddcard`, `dd-head`, `dd-segctl`, `dd-seg-opt`,
   `dd-seg-silent` in `frontend/src/index.css`): check each and remove the dead ones.
-- Flowcharts owing the two-reader acceptance test, each stamped on a mechanical check only: the 18 charts
-  re-stamped by the test refactor and the four re-stamped when `set_business_type` was removed
+- The two-reader acceptance test for the 18 charts stamped on a mechanical check (the files of commit `5afdc9db`)
   ([flowcharts](flowcharts/README.md), "Re-verify a chart").
 - Decide which one-off repair CLIs are spent and can go with their tests ([CLI](CLI.md)).
 - The `stack-recovery` skill should say to wrap its probes in a timeout: when Docker's engine is wedged, a `docker`
