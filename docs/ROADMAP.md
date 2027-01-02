@@ -61,6 +61,13 @@ Records and deploys:
 - Market Map is not in `warm_dashboards.PAGES`, so its first read after each nightly is cold
   ([market-map](dashboards/market-map.md)).
 
+Admin ([ADMIN](ADMIN.md)):
+
+- Price feed repairs names a card in another user's workspace and offers "Remove from basket", which opens the
+  steward's own Build Studio. A steward with no cards lands on the new-thesis wizard, so the hint's steps (open the
+  card, Chain & Basket, Retire) cannot be followed from there. Decide what the row offers for a card the steward does
+  not own.
+
 Foreign filers (display wording only: the flag is never a call input, and the Form 4 ingest skips no one by filer form):
 
 - The screens and `backend/securities/filer_coverage.py` say a 20-F or 40-F filer files no Form 3, 4 or 5, so its
@@ -122,6 +129,8 @@ Upkeep:
 - Decide which one-off repair CLIs are spent and can go with their tests ([CLI](CLI.md)).
 - The `stack-recovery` skill should say to wrap its probes in a timeout: when Docker's engine is wedged, a `docker`
   command can hang for minutes instead of failing ([skill](../.agents/skills/stack-recovery/SKILL.md)).
+- `GET /admin/status` took 7 to 9 seconds on prod on 2027-01-01, and on a full page load every Admin tab shows
+  "Reading the run record…" until it answers. There is no earlier timing to compare it with ([ADMIN](ADMIN.md)).
 
 Every other doc's "Known limits" lists its own residuals. Vendors looked at and not used: FINRA short interest,
 on-chain data, Stooq and Tiingo prices, paid borrow and options data ([DATA_SOURCES](DATA_SOURCES.md)).
