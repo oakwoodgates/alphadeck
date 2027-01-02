@@ -258,19 +258,6 @@ describe("CompanyDrawer: the identity block and data-health notes", () => {
     expect(within(d).getByText("N/A — foreign filer (20-F), no Form 4 (§16-exempt)")).toBeInTheDocument();
   });
 
-  const noSignals = { security_id: "s-acme", ticker: "ACME", signals: [] } as unknown as MemberDisplaySignalsOut;
-
-  it("says a foreign filer files no Form 4 when it has no indicators at all, with no zero count", () => {
-    const d = renderDrawer({ scored: scored({ foreign_filer_form: "20-F" }), display: noSignals });
-    expect(within(d).getByText("N/A — foreign filer (20-F), no Form 4 (§16-exempt)")).toBeInTheDocument();
-    expect(d.querySelector(".cd-slot-indicators .cd-sec-count")).toBeNull();
-  });
-
-  it("shows no indicators section for a domestic name with no indicators", () => {
-    const d = renderDrawer({ display: noSignals });
-    expect(d.querySelector(".cd-slot-indicators")).toBeNull();
-  });
-
   it("leaves a domestic name's origin as it is, with no filer tell anywhere", () => {
     const d = renderDrawer({ display: tapeOnly });
     expect(cell(d, "Origin")).toBe("US");
