@@ -4423,6 +4423,27 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/dashboards/coming-up": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Coming Up
+         * @description Every live card's catalysts, placed by their date or their timing words, with each card's latest entry window
+         *     and exit-by. A "now" view; archived cards are excluded.
+         */
+        get: operations["coming_up_dashboards_coming_up_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/dashboards/cross-radar": {
         parameters: {
             query?: never;
@@ -12963,6 +12984,128 @@ export interface components {
              * @description the market's zone, e.g. America/New_York
              */
             market_tz: string;
+        };
+        /**
+         * ComingUpCardOut
+         * @description One live card. ``state``, ``entry_window_end`` and ``exit_by`` come from its latest recorded call, as
+         *     recorded (a date may have passed); all three are ``null`` when it has none.
+         */
+        ComingUpCardOut: {
+            /**
+             * Thesis Id
+             * Format: uuid
+             */
+            thesis_id: string;
+            /** Name */
+            name: string;
+            /** Short Name */
+            short_name: string;
+            /** State */
+            state: string | null;
+            /** Entry Window End */
+            entry_window_end: string | null;
+            /** Exit By */
+            exit_by: string | null;
+            /** Catalysts */
+            catalysts: number;
+        };
+        /**
+         * ComingUpCountsOut
+         * @description Catalysts per place, one per card; ``all`` is their sum. An entry on several cards counts once per card.
+         */
+        ComingUpCountsOut: {
+            /** All */
+            all: number;
+            /** Dated */
+            dated: number;
+            /** Range */
+            range: number;
+            /** Passed */
+            passed: number;
+            /** Range Passed */
+            range_passed: number;
+            /** Unplaced */
+            unplaced: number;
+            /** No Timing */
+            no_timing: number;
+        };
+        /**
+         * ComingUpEntryOut
+         * @description One event as worded: the catalysts with the same day or range, the same label and the same kind group.
+         *
+         *     ``on`` is set for a date on the card (``dated``, ``passed``). ``start`` and ``end`` are set for a range read from
+         *     timing words, both inclusive: no ``start`` means "by", no ``end`` means "no earlier than". ``unplaced_reason``
+         *     says why timing words gave no range: ``no_year`` (none is written), ``one_day`` (they name one day) or
+         *     ``not_read``.
+         */
+        ComingUpEntryOut: {
+            /** Key */
+            key: string;
+            /**
+             * Place
+             * @enum {string}
+             */
+            place: "dated" | "range" | "passed" | "range_passed" | "unplaced" | "no_timing";
+            /** Label */
+            label: string;
+            /**
+             * Kind Group
+             * @enum {string}
+             */
+            kind_group: "law" | "earnings" | "company" | "deals" | "other";
+            /** On */
+            on: string | null;
+            /** Start */
+            start: string | null;
+            /** End */
+            end: string | null;
+            /** Unplaced Reason */
+            unplaced_reason: ("no_year" | "one_day" | "not_read") | null;
+            /** On Cards */
+            on_cards: components["schemas"]["ComingUpOnCardOut"][];
+        };
+        /**
+         * ComingUpOnCardOut
+         * @description One catalyst behind an entry, with the kind and the timing words as that card holds them.
+         */
+        ComingUpOnCardOut: {
+            /**
+             * Thesis Id
+             * Format: uuid
+             */
+            thesis_id: string;
+            /**
+             * Catalyst Id
+             * Format: uuid
+             */
+            catalyst_id: string;
+            /** Kind */
+            kind: string | null;
+            /** When Label */
+            when_label: string | null;
+        };
+        /**
+         * ComingUpOut
+         * @description Every catalyst of every live card, each in exactly one entry. Entries are ordered by place, then day, then
+         *     wording; cards by name.
+         */
+        ComingUpOut: {
+            /**
+             * Today
+             * Format: date
+             */
+            today: string;
+            /** Live Cards */
+            live_cards: number;
+            /** Cards Without Calls */
+            cards_without_calls: number;
+            /** Cards Without Catalysts */
+            cards_without_catalysts: number;
+            counts: components["schemas"]["ComingUpCountsOut"];
+            /** Cards */
+            cards: components["schemas"]["ComingUpCardOut"][];
+            /** Entries */
+            entries: components["schemas"]["ComingUpEntryOut"][];
         };
         /** CommitBlueprintCardOut */
         CommitBlueprintCardOut: {
@@ -35021,6 +35164,26 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    coming_up_dashboards_coming_up_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ComingUpOut"];
                 };
             };
         };

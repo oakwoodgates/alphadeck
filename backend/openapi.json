@@ -9701,6 +9701,28 @@
         }
       }
     },
+    "/dashboards/coming-up": {
+      "get": {
+        "tags": [
+          "dashboards"
+        ],
+        "summary": "Coming Up",
+        "description": "Every live card's catalysts, placed by their date or their timing words, with each card's latest entry window\nand exit-by. A \"now\" view; archived cards are excluded.",
+        "operationId": "coming_up_dashboards_coming_up_get",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ComingUpOut"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/dashboards/cross-radar": {
       "get": {
         "tags": [
@@ -28567,6 +28589,321 @@
         ],
         "title": "ClockOut",
         "description": "The server's days, from one clock read in the market's zone."
+      },
+      "ComingUpCardOut": {
+        "properties": {
+          "thesis_id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Thesis Id"
+          },
+          "name": {
+            "type": "string",
+            "title": "Name"
+          },
+          "short_name": {
+            "type": "string",
+            "title": "Short Name"
+          },
+          "state": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "State"
+          },
+          "entry_window_end": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Entry Window End"
+          },
+          "exit_by": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Exit By"
+          },
+          "catalysts": {
+            "type": "integer",
+            "title": "Catalysts"
+          }
+        },
+        "type": "object",
+        "required": [
+          "thesis_id",
+          "name",
+          "short_name",
+          "state",
+          "entry_window_end",
+          "exit_by",
+          "catalysts"
+        ],
+        "title": "ComingUpCardOut",
+        "description": "One live card. ``state``, ``entry_window_end`` and ``exit_by`` come from its latest recorded call, as\nrecorded (a date may have passed); all three are ``null`` when it has none."
+      },
+      "ComingUpCountsOut": {
+        "properties": {
+          "all": {
+            "type": "integer",
+            "title": "All"
+          },
+          "dated": {
+            "type": "integer",
+            "title": "Dated"
+          },
+          "range": {
+            "type": "integer",
+            "title": "Range"
+          },
+          "passed": {
+            "type": "integer",
+            "title": "Passed"
+          },
+          "range_passed": {
+            "type": "integer",
+            "title": "Range Passed"
+          },
+          "unplaced": {
+            "type": "integer",
+            "title": "Unplaced"
+          },
+          "no_timing": {
+            "type": "integer",
+            "title": "No Timing"
+          }
+        },
+        "type": "object",
+        "required": [
+          "all",
+          "dated",
+          "range",
+          "passed",
+          "range_passed",
+          "unplaced",
+          "no_timing"
+        ],
+        "title": "ComingUpCountsOut",
+        "description": "Catalysts per place, one per card; ``all`` is their sum. An entry on several cards counts once per card."
+      },
+      "ComingUpEntryOut": {
+        "properties": {
+          "key": {
+            "type": "string",
+            "title": "Key"
+          },
+          "place": {
+            "type": "string",
+            "enum": [
+              "dated",
+              "range",
+              "passed",
+              "range_passed",
+              "unplaced",
+              "no_timing"
+            ],
+            "title": "Place"
+          },
+          "label": {
+            "type": "string",
+            "title": "Label"
+          },
+          "kind_group": {
+            "type": "string",
+            "enum": [
+              "law",
+              "earnings",
+              "company",
+              "deals",
+              "other"
+            ],
+            "title": "Kind Group"
+          },
+          "on": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "On"
+          },
+          "start": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Start"
+          },
+          "end": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "End"
+          },
+          "unplaced_reason": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "no_year",
+                  "one_day",
+                  "not_read"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Unplaced Reason"
+          },
+          "on_cards": {
+            "items": {
+              "$ref": "#/components/schemas/ComingUpOnCardOut"
+            },
+            "type": "array",
+            "title": "On Cards"
+          }
+        },
+        "type": "object",
+        "required": [
+          "key",
+          "place",
+          "label",
+          "kind_group",
+          "on",
+          "start",
+          "end",
+          "unplaced_reason",
+          "on_cards"
+        ],
+        "title": "ComingUpEntryOut",
+        "description": "One event as worded: the catalysts with the same day or range, the same label and the same kind group.\n\n``on`` is set for a date on the card (``dated``, ``passed``). ``start`` and ``end`` are set for a range read from\ntiming words, both inclusive: no ``start`` means \"by\", no ``end`` means \"no earlier than\". ``unplaced_reason``\nsays why timing words gave no range: ``no_year`` (none is written), ``one_day`` (they name one day) or\n``not_read``."
+      },
+      "ComingUpOnCardOut": {
+        "properties": {
+          "thesis_id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Thesis Id"
+          },
+          "catalyst_id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Catalyst Id"
+          },
+          "kind": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Kind"
+          },
+          "when_label": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "When Label"
+          }
+        },
+        "type": "object",
+        "required": [
+          "thesis_id",
+          "catalyst_id",
+          "kind",
+          "when_label"
+        ],
+        "title": "ComingUpOnCardOut",
+        "description": "One catalyst behind an entry, with the kind and the timing words as that card holds them."
+      },
+      "ComingUpOut": {
+        "properties": {
+          "today": {
+            "type": "string",
+            "format": "date",
+            "title": "Today"
+          },
+          "live_cards": {
+            "type": "integer",
+            "title": "Live Cards"
+          },
+          "cards_without_calls": {
+            "type": "integer",
+            "title": "Cards Without Calls"
+          },
+          "cards_without_catalysts": {
+            "type": "integer",
+            "title": "Cards Without Catalysts"
+          },
+          "counts": {
+            "$ref": "#/components/schemas/ComingUpCountsOut"
+          },
+          "cards": {
+            "items": {
+              "$ref": "#/components/schemas/ComingUpCardOut"
+            },
+            "type": "array",
+            "title": "Cards"
+          },
+          "entries": {
+            "items": {
+              "$ref": "#/components/schemas/ComingUpEntryOut"
+            },
+            "type": "array",
+            "title": "Entries"
+          }
+        },
+        "type": "object",
+        "required": [
+          "today",
+          "live_cards",
+          "cards_without_calls",
+          "cards_without_catalysts",
+          "counts",
+          "cards",
+          "entries"
+        ],
+        "title": "ComingUpOut",
+        "description": "Every catalyst of every live card, each in exactly one entry. Entries are ordered by place, then day, then\nwording; cards by name."
       },
       "CommitBlueprintCardOut": {
         "properties": {
