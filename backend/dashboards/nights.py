@@ -1,7 +1,9 @@
 """The recorded-night shapes and the trigger identity that more than one dashboard reads (``docs/DASHBOARDS.md``
 rule 7): ``Night`` / ``CardNights`` / ``Scope`` (the calls log read as nights, built by the Trigger Log's router),
 and ``copies`` (a card's triggers by identity, every copy of one, so a trigger shown at card level and member
-level counts once). Built with the Trigger Log, shared by the Daily Digest and the Insider Tracker. Display only.
+level counts once). Built with the Trigger Log, shared by the Daily Digest and the Insider Tracker. Also the arm
+night: ``LogRow`` and ``arm_night`` walk a name's recorded armed run back to its first night, for the Hot Board, the
+Daily Digest and the Front Page. Display only.
 """
 
 from __future__ import annotations
@@ -13,7 +15,7 @@ from typing import Literal
 from uuid import UUID
 
 from domain.call import CallCard, TriggerRef
-from domain.enums import Kind
+from domain.enums import Kind, State
 
 Role = Literal["entry_trigger", "risk_signal"]
 
@@ -77,3 +79,55 @@ def copies(card: CallCard) -> dict[Identity, list[TriggerRef]]:
     for role, ref in _refs(card):
         out.setdefault(identity_of(role, ref), []).append(ref)
     return out
+
+
+# ---------------------------------------------------------------------------------------------------------
+# the arm night
+# ---------------------------------------------------------------------------------------------------------
+
+# the card states whose nights belong to one run (the arm-night walk's stop rule)
+ARMED_RUN: frozenset[State] = frozenset({State.ARMED})
+MANAGING_RUN: frozenset[State] = frozenset({State.ARMED, State.MANAGING})
+
+
+@dataclass(frozen=True)
+class LogRow:
+    """One ``calls`` row as the arm-night walk reads it: its night, its order, its state and the securities in its
+    ``armed_members`` (the card blob is not read)."""
+
+    asof: date
+    seq: int
+    reconstructed: bool
+    state: State
+    armed_ids: frozenset[UUID]
+
+
+@dataclass(frozen=True)
+class ArmNight:
+    night: date
+    reconstructed: bool  # the night's row was written by ``pipeline.backfill``
+
+
+def winning_nights(rows: Iterable[LogRow]) -> list[LogRow]:
+    """One row per night, the one with the highest ``seq``, newest night first."""
+    best: dict[date, LogRow] = {}
+    for r in rows:
+        cur = best.get(r.asof)
+        if cur is None or r.seq > cur.seq:
+            best[r.asof] = r
+    return sorted(best.values(), key=lambda r: r.asof, reverse=True)
+
+
+def arm_night(
+    rows: Iterable[LogRow], security_id: UUID, run: frozenset[State] = ARMED_RUN
+) -> ArmNight | None:
+    """The first night of ``security_id``'s current recorded run: walk back from the night in effect
+    while the winning row's state is in ``run`` and the security is among its ``armed_members``.
+    ``None`` when the newest night does not list it or its state is outside the run.
+    """
+    first: LogRow | None = None
+    for night in winning_nights(rows):
+        if night.state not in run or security_id not in night.armed_ids:
+            break
+        first = night
+    return None if first is None else ArmNight(first.asof, first.reconstructed)
