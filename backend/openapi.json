@@ -39427,31 +39427,6 @@
                 "type": "null"
               }
             ]
-          },
-          "level": {
-            "anyOf": [
-              {
-                "type": "number"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Level"
-          },
-          "level_adjusted": {
-            "type": "boolean",
-            "title": "Level Adjusted"
-          },
-          "level_gap": {
-            "anyOf": [
-              {
-                "$ref": "#/components/schemas/FrontPageGapOut"
-              },
-              {
-                "type": "null"
-              }
-            ]
           }
         },
         "type": "object",
@@ -39460,13 +39435,10 @@
           "first",
           "last",
           "ends_early",
-          "gap",
-          "level",
-          "level_adjusted",
-          "level_gap"
+          "gap"
         ],
         "title": "FrontPageChartOut",
-        "description": "The last closes, oldest first, or the ``gap`` that stands in for them. ``ends_early`` = the last close is\nolder than the night's session. ``level`` = the recorded level the story is about, on the chart's price scale\n(``level_adjusted`` = a split since then moved it); ``level_gap`` = why a recorded level is not drawn."
+        "description": "The last closes, oldest first, or the ``gap`` that stands in for them. ``ends_early`` = the last close is\nolder than the night's session."
       },
       "FrontPageCompanyOut": {
         "properties": {
@@ -39529,6 +39501,13 @@
           "chart": {
             "$ref": "#/components/schemas/FrontPageChartOut"
           },
+          "told": {
+            "items": {
+              "$ref": "#/components/schemas/FrontPageTellingOut"
+            },
+            "type": "array",
+            "title": "Told"
+          },
           "cards": {
             "items": {
               "$ref": "#/components/schemas/FrontPageOnCardOut"
@@ -39561,12 +39540,13 @@
           "tier",
           "move",
           "chart",
+          "told",
           "cards",
           "also_armed_on",
           "events"
         ],
         "title": "FrontPageCompanyOut",
-        "description": "One story: a company with at least one line, in one tier. ``name`` = ``registered_name`` without its legal\ntail. ``also_armed_on`` = the cards it is armed on with no line tonight."
+        "description": "One story: a company with at least one line, in one tier. ``name`` = ``registered_name`` without its legal\ntail. ``told`` = one telling per tier it has on any card, its own tier's first. ``also_armed_on`` = the cards it\nis armed on with no line tonight."
       },
       "FrontPageCountsOut": {
         "properties": {
@@ -39658,7 +39638,7 @@
           "tiers"
         ],
         "title": "FrontPageCountsOut",
-        "description": "The night in numbers, each a count of companies unless it says cards. ``armed_before + entered - left ==\narmed``; ``newly_armed - newly_armed_already + entered_on_new_cards == entered``; ``left_armed - left_still_armed\n== left``. ``newly_armed`` and ``left_armed`` count a change on any card. ``tiers`` = companies per tier. The\ncards that would not load on either night are in no side of a sum."
+        "description": "The night in numbers, each a count of companies unless it says cards. A card that would not load on either\nnight is in no side of a sum.\n\n- ``armed_before + entered - left == armed``\n- ``newly_armed - newly_armed_already + entered_on_new_cards == entered``\n- ``left_armed - left_still_armed == left``"
       },
       "FrontPageEventOut": {
         "properties": {
@@ -40157,7 +40137,7 @@
           "why"
         ],
         "title": "FrontPageLeadOut",
-        "description": "The lead: ``thesis_id`` = the card it is about, ``null`` when one company leads. ``broke_out`` = how many of a\nnewly armed lead's names armed on a breakout dated since the earlier night; ``why`` = how many left per reason."
+        "description": "The lead: ``thesis_id`` = the card it is about, ``null`` when one company leads. ``broke_out`` = how many of a\nnewly armed lead's names armed on a breakout dated since the earlier night; ``why`` = how many left per reason,\none company counted once per card it left."
       },
       "FrontPageLeftOut": {
         "properties": {
@@ -40179,6 +40159,18 @@
             },
             "type": "array",
             "title": "Reasons"
+          },
+          "left_on": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Left On"
           },
           "armed_on": {
             "anyOf": [
@@ -40209,19 +40201,38 @@
           },
           "since": {
             "$ref": "#/components/schemas/FrontPageMoveOut"
+          },
+          "off_since": {
+            "type": "boolean",
+            "title": "Off Since"
+          },
+          "window_ended": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Window Ended"
           }
         },
         "type": "object",
         "required": [
           "code",
           "reasons",
+          "left_on",
           "armed_on",
           "sessions",
           "over",
-          "since"
+          "since",
+          "off_since",
+          "window_ended"
         ],
         "title": "FrontPageLeftOut",
-        "description": "Why a name left a card's armed list, from the record (``unknown`` = the record does not say), and its run\nthere: ``sessions`` counts the recorded nights, ``over`` = the run reaches the start of the record, so it may be\nlonger. ``since`` = the return from its arm night to this one."
+        "description": "Why a name left a card's armed list, from the record of the night it left (``unknown`` = the record does not\nsay), and its run there: from ``armed_on``, ``sessions`` long, ``over`` = the run reaches the start of the record,\nso it may be longer. ``since`` = the return from ``armed_on`` to the page's session.\n\nTwo facts stand beside the reason without blame: ``off_since`` = it was off the card's voting names by the end of\nthe page's night; ``window_ended`` = a name taken off the card had an entry window that ended by itself, and when."
       },
       "FrontPageLeftReasonOut": {
         "properties": {
@@ -40234,6 +40245,13 @@
           },
           "figures": {
             "$ref": "#/components/schemas/FrontPageFiguresOut"
+          },
+          "sources": {
+            "items": {
+              "$ref": "#/components/schemas/FrontPageSourceOut"
+            },
+            "type": "array",
+            "title": "Sources"
           },
           "effect": {
             "anyOf": [
@@ -40268,6 +40286,7 @@
           "kind",
           "label",
           "figures",
+          "sources",
           "effect",
           "on"
         ],
@@ -40414,6 +40433,20 @@
                 "type": "null"
               }
             ]
+          },
+          "earlier": {
+            "items": {
+              "$ref": "#/components/schemas/FrontPageSignalOut"
+            },
+            "type": "array",
+            "title": "Earlier"
+          },
+          "lifted": {
+            "items": {
+              "$ref": "#/components/schemas/FrontPageSignalOut"
+            },
+            "type": "array",
+            "title": "Lifted"
           }
         },
         "type": "object",
@@ -40423,10 +40456,12 @@
           "armed",
           "tier",
           "side",
-          "left"
+          "left",
+          "earlier",
+          "lifted"
         ],
         "title": "FrontPageOnCardOut",
-        "description": "A company's place on one card where it has a line. ``tier`` and ``side`` place its square on the Night map."
+        "description": "A company's place on one card where it has a line. ``tier`` and ``side`` place its square on the Night map.\n\nOn a card it newly armed on, two facts of the record, stated without blame: ``earlier`` = what it is armed on that\nhad already fired on the earlier night; ``lifted`` = the risks that night's card had on it and this one does not."
       },
       "FrontPageOut": {
         "properties": {
@@ -40508,10 +40543,17 @@
             ],
             "title": "Session"
           },
-          "action_day": {
-            "type": "string",
-            "format": "date",
-            "title": "Action Day"
+          "opens_on": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Opens On"
           },
           "live_cards": {
             "type": "integer",
@@ -40610,7 +40652,7 @@
           "latest",
           "baseline",
           "session",
-          "action_day",
+          "opens_on",
           "live_cards",
           "cards_with_change",
           "lines",
@@ -40627,7 +40669,50 @@
           "compute_ms"
         ],
         "title": "FrontPageOut",
-        "description": "The whole page. ``latest`` = the newest recorded night on or before the as-of (``null`` = none);\n``baseline`` = the night it is compared with (``null`` = no earlier one); ``session`` = the session the day's\nmoves are of; ``action_day`` = where the countdowns count from. ``lines`` = the lines What Changed has for the\nsame nights; all of them are here. ``unrecorded`` / ``unreadable`` / ``baseline_unreadable`` = the cards with no\nrecorded call, or one that would not load. ``companies`` and ``cards`` come in page order; ``news`` lists the\nnight's new filing signals in theirs."
+        "description": "The whole page. Every line What Changed has for the same two nights is here. ``companies`` and ``cards`` come\nin page order."
+      },
+      "FrontPageSignalOut": {
+        "properties": {
+          "kind": {
+            "$ref": "#/components/schemas/Kind"
+          },
+          "label": {
+            "type": "string",
+            "title": "Label"
+          },
+          "figures": {
+            "$ref": "#/components/schemas/FrontPageFiguresOut"
+          },
+          "sources": {
+            "items": {
+              "$ref": "#/components/schemas/FrontPageSourceOut"
+            },
+            "type": "array",
+            "title": "Sources"
+          },
+          "on": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "On"
+          }
+        },
+        "type": "object",
+        "required": [
+          "kind",
+          "label",
+          "figures",
+          "sources",
+          "on"
+        ],
+        "title": "FrontPageSignalOut",
+        "description": "A recorded signal that is not a line of the night. ``label`` = the record's own sentence, ``on`` = its date."
       },
       "FrontPageSourceOut": {
         "properties": {
@@ -40658,6 +40743,100 @@
           "url"
         ],
         "title": "FrontPageSourceOut"
+      },
+      "FrontPageTellingOut": {
+        "properties": {
+          "tier": {
+            "type": "string",
+            "enum": [
+              "newly_armed",
+              "left_armed",
+              "news",
+              "broke_out",
+              "fell_back",
+              "other_new",
+              "still_below",
+              "still_firing",
+              "stopped"
+            ],
+            "title": "Tier"
+          },
+          "event": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Event"
+          },
+          "level": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Level"
+          },
+          "level_kind": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "recent_high",
+                  "high_52w",
+                  "average"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Level Kind"
+          },
+          "average_days": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Average Days"
+          },
+          "level_adjusted": {
+            "type": "boolean",
+            "title": "Level Adjusted"
+          },
+          "level_gap": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/FrontPageGapOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "type": "object",
+        "required": [
+          "tier",
+          "event",
+          "level",
+          "level_kind",
+          "average_days",
+          "level_adjusted",
+          "level_gap"
+        ],
+        "title": "FrontPageTellingOut",
+        "description": "The company told from one of its tiers. ``event`` = the place in ``events`` of the signal behind it, ``null``\nwhen no signal of the night is. ``level`` = that signal's level on the chart's price scale, for the headline and\nthe chart alike (``level_adjusted`` = a split since then moved it); ``level_gap`` = why a recorded level is not\nshown."
       },
       "FrontPageWindowOut": {
         "properties": {

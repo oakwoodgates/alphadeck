@@ -7,27 +7,32 @@ import type { DashboardProps } from "../registry";
 import { CompanyPanel } from "./CompanyPanel";
 import "./front-page.css";
 import { NightMap } from "./NightMap";
-import { Glyph, Lamp, LeftLine, Move, Pills, Spark, Tide, Who } from "./parts";
+import { Glyph, Lamp, LeftLines, Move, Pills, Spark, Tide, Who } from "./parts";
 import { useFrontPage, type CardOut, type CompanyOut, type FrontPageOut, type Tier } from "./useFrontPage";
 import {
   STATE_WORD,
   TIER_TITLE,
   armedCards,
+  armedWhy,
   chipOf,
+  clocksUnchecked,
   errorWords,
   headline,
   leadWords,
+  leavings,
   leftCards,
   longDay,
   nameOf,
   newsHeadline,
   newsSource,
   nightSentence,
+  oneReason,
   plural,
   shortName,
   sumWords,
   tickerOf,
   weekday,
+  windowWords,
 } from "./words";
 
 // Front Page (docs/dashboards/front-page.md): the night What Changed lists, told as stories. Two views of one read:
@@ -76,7 +81,7 @@ function Head({ title, note }: { title: string; note?: ReactNode }) {
   );
 }
 
-function Mini({ company, onOpen }: { company: CompanyOut; onOpen: Open }) {
+function Mini({ company, as, onOpen }: { company: CompanyOut; as: LeadKind; onOpen: Open }) {
   return (
     <button type="button" className="fp-mini" onClick={() => onOpen(company)}>
       <span className="fp-minitop">
@@ -86,14 +91,13 @@ function Mini({ company, onOpen }: { company: CompanyOut; onOpen: Open }) {
       <span className="fp-nm" title={company.registered_name ?? undefined}>
         {nameOf(company)}
       </span>
-      <Spark company={company} />
-      <Pills company={company} max={1} />
+      <Spark company={company} as={as} />
+      <Pills company={company} as={as} max={1} />
     </button>
   );
 }
 
-function SideRow({ data, company, onOpen }: { data: FrontPageOut; company: CompanyOut; onOpen: Open }) {
-  const left = company.tier === "left_armed";
+function SideRow({ data, company, as, onOpen }: { data: FrontPageOut; company: CompanyOut; as: LeadKind; onOpen: Open }) {
   return (
     <button type="button" className="fp-row" onClick={() => onOpen(company)}>
       <span className="fp-rowtext">
@@ -101,32 +105,36 @@ function SideRow({ data, company, onOpen }: { data: FrontPageOut; company: Compa
           <Who company={company} />
         </span>
         <span className="fp-rowsub">
-          {left ? <LeftLine company={company} /> : `On ${armedCards(company).map((k) => shortName(data, k.thesis_id)).join(", ")}`}
+          {as === "left_armed" ? (
+            <LeftLines data={data} cards={leftCards(company)} />
+          ) : (
+            <>
+              On {armedCards(company).map((k) => shortName(data, k.thesis_id)).join(", ")}
+              <span className="fp-leftline">{armedWhy(data, company)}</span>
+            </>
+          )}
         </span>
       </span>
-      <Spark company={company} w={78} h={34} />
+      <Spark company={company} as={as} w={78} h={34} />
     </button>
   );
 }
 
-function Story({ data, company, onOpen }: { data: FrontPageOut; company: CompanyOut; onOpen: Open }) {
-  const left = company.tier === "left_armed";
+function Story({ data, company, as, onOpen }: { data: FrontPageOut; company: CompanyOut; as: LeadKind; onOpen: Open }) {
+  const left = as === "left_armed";
   const on = (left ? leftCards(company) : armedCards(company)).map((k) => shortName(data, k.thesis_id)).join(", ");
+  const named = left && leavings(leftCards(company)).length > 1; // each line then opens with its own cards
   return (
     <button type="button" className="fp-story" onClick={() => onOpen(company)}>
       <span className="fp-storytop">
         <span className={company.ticker ? "fp-tk" : "fp-tk is-none"}>{tickerOf(company)}</span>
         <Move move={company.move} />
       </span>
-      <span className="fp-disp">{headline(company)}</span>
-      <Spark company={company} w={250} h={58} />
+      <span className="fp-disp">{headline(company, as)}</span>
+      <Spark company={company} as={as} w={250} h={58} />
       <span className="fp-by">
-        {left && (
-          <>
-            <LeftLine company={company} />.{" "}
-          </>
-        )}
-        {on}
+        {left ? <LeftLines data={data} cards={leftCards(company)} why={oneReason(company) ? "beside" : "full"} /> : <span className="fp-leftline">{armedWhy(data, company)}</span>}
+        {!named && on}
       </span>
     </button>
   );
@@ -200,23 +208,28 @@ function DatesColumn({ data }: { data: FrontPageOut }) {
   const closing = new Map<string, CardOut[]>();
   const due = data.cards.filter((c) => c.entry_window !== null).sort((a, b) => a.entry_window!.on.localeCompare(b.entry_window!.on) || a.name.localeCompare(b.name));
   for (const c of due) closing.set(c.entry_window!.on, [...(closing.get(c.entry_window!.on) ?? []), c]);
+  const unchecked = clocksUnchecked(data);
   const exits = data.cards.filter((c) => c.exit_by !== null).sort((a, b) => a.name.localeCompare(b.name));
   return (
     <div>
       <Head title="Entry windows closing" />
       {[...closing].map(([on, cards]) => {
-        const days = cards[0].entry_window!.days ?? 0;
         return (
           <div className="fp-news" key={on}>
             <Glyph name="clock" />
             <div>
-              <div className="fp-newshead">{days === 0 ? `Closes on ${weekday(on)}` : `${plural(days, "day")} left, closes ${fmtDate(on)}`}</div>
+              <div className="fp-newshead">{windowWords(cards[0].entry_window!)}</div>
               <div className="fp-rowsub">{cards.map((c) => c.short_name).join(", ")}</div>
             </div>
           </div>
         );
       })}
-      {due.length === 0 && <p className="fp-dim">None within three days.</p>}
+      {due.length === 0 && <p className="fp-dim">{unchecked.length === 0 ? "None within three days." : "None within three days on the cards checked."}</p>}
+      {unchecked.length > 0 && (
+        <p className="fp-dim fp-small" title={unchecked.join(", ")}>
+          {plural(unchecked.length, "card")} not checked: new, or with no call that could be read.
+        </p>
+      )}
       {exits.length > 0 && (
         <div className="fp-group">
           <h3>Exit-by reached</h3>
@@ -243,7 +256,7 @@ function SmallGroup({ tier, companies, onOpen }: { tier: Tier; companies: Compan
       </h3>
       {long && (
         <button type="button" className="fp-more is-tight" aria-expanded={moves} onClick={() => setMoves((v) => !v)}>
-          {moves ? "Tickers only" : "Show each day's move"}
+          {moves ? "Tickers only" : "Show names and moves"}
         </button>
       )}
       <div className={moves ? undefined : "fp-tickers"}>
@@ -260,9 +273,14 @@ function SmallGroup({ tier, companies, onOpen }: { tier: Tier; companies: Compan
             >
               <span>
                 {armed && <Lamp state="armed" />}
-                {c.ticker ?? nameOf(c)}
+                {moves ? tickerOf(c) : (c.ticker ?? nameOf(c))}
               </span>
-              {moves && <Move move={c.move} />}
+              {moves && (
+                <>
+                  <span className="fp-nm">{nameOf(c)}</span>
+                  <Move move={c.move} />
+                </>
+              )}
             </button>
           );
         })}
@@ -290,12 +308,14 @@ function Front({
   const used = new Set(led.map((c) => c.security_id));
   const kind: LeadKind = lead?.kind ?? "newly_armed";
   const other: LeadKind = kind === "newly_armed" ? "left_armed" : "newly_armed";
-  const rest = data.companies.filter((c) => c.tier === kind && !used.has(c.security_id));
-  const side = data.companies.filter((c) => c.tier === other && !used.has(c.security_id));
+  // every company that armed, or left, on any card: one that did both is in both lists, so each list is its count
+  const having = (k: LeadKind) =>
+    data.companies.filter((c) => c.told.some((t) => t.tier === k)).sort((a, b) => Number(a.tier !== k) - Number(b.tier !== k));
+  const rest = having(kind).filter((c) => !used.has(c.security_id));
+  const side = having(other);
   const small = SMALL_PRINT.map((t) => [t, data.companies.filter((c) => c.tier === t)] as const).filter(([, cs]) => cs.length > 0);
   const { title, deck } = leadWords(data);
   const night = nightSentence(data, lastNight);
-  const opensLater = data.latest !== null && data.action_day > data.latest;
   return (
     <>
       <header className="fp-mast">
@@ -306,7 +326,7 @@ function Front({
               {weekday(data.latest)}, {longDay(data.latest)}
             </b>
             {data.baseline ? `against ${fmtDate(data.baseline)}` : "the first recorded night"}
-            {opensLater && `, for ${weekday(data.action_day)}'s open`}
+            {data.opens_on && `, for ${weekday(data.opens_on)}'s open, ${fmtDate(data.opens_on)}`}
           </p>
         )}
       </header>
@@ -331,7 +351,7 @@ function Front({
               {(shown) => (
                 <div className={led.length < 4 ? "fp-multi is-few" : "fp-multi"}>
                   {shown.map((c) => (
-                    <Mini key={c.security_id} company={c} onOpen={onOpen} />
+                    <Mini key={c.security_id} company={c} as={kind} onOpen={onOpen} />
                   ))}
                 </div>
               )}
@@ -339,10 +359,10 @@ function Front({
           ) : (
             led.map((c) => (
               <button type="button" className="fp-leadchart" key={c.security_id} onClick={() => onOpen(c)} aria-label={`${tickerOf(c)}, ${nameOf(c)}: open the record`}>
-                <Spark company={c} w={640} h={190} label />
+                <Spark company={c} as={kind} w={640} h={190} label />
                 <span className="fp-leadfoot">
                   <Move move={c.move} />
-                  <Pills company={c} />
+                  <Pills company={c} as={kind} />
                 </span>
               </button>
             ))
@@ -350,9 +370,9 @@ function Front({
         </article>
         <aside className="fp-side">
           <Head title={TIER_TITLE[other]} note={side.length} />
-          {side.length === 0 && <p className="fp-dim">{used.size > 0 && data.counts[other] > 0 ? "No other company." : "None."}</p>}
+          {side.length === 0 && <p className="fp-dim">None.</p>}
           <Folded items={side} max={SIDE_MAX}>
-            {(shown) => shown.map((c) => <SideRow key={c.security_id} data={data} company={c} onOpen={onOpen} />)}
+            {(shown) => shown.map((c) => <SideRow key={c.security_id} data={data} company={c} as={other} onOpen={onOpen} />)}
           </Folded>
         </aside>
       </div>
@@ -364,7 +384,7 @@ function Front({
             {(shown) => (
               <div className="fp-stories">
                 {shown.map((c) => (
-                  <Story key={c.security_id} data={data} company={c} onOpen={onOpen} />
+                  <Story key={c.security_id} data={data} company={c} as={kind} onOpen={onOpen} />
                 ))}
               </div>
             )}
@@ -468,6 +488,11 @@ export default function FrontPage({ asof, onSelectThesis }: DashboardProps) {
     setMode(m);
   };
 
+  // the page on screen is another night's, or another span's, until the asked one arrives
+  const stale = q.isPlaceholderData && data?.latest ? data : null;
+  const asked = stale && (asof === stale.asof ? fmtDate(stale.latest) : `the newest night up to ${fmtDate(asof)}`);
+  const against = mode === "7d" ? "7 days earlier" : mode === "date" && picked ? fmtDate(picked) : "the night before";
+
   const controls = (
     <div className="fp-controls">
       <div className="fp-seg" role="group" aria-label="View">
@@ -502,10 +527,19 @@ export default function FrontPage({ asof, onSelectThesis }: DashboardProps) {
           }}
         />
       )}
-      {q.isFetching && <span className="fp-dim">updating…</span>}
+      {q.isFetching && !stale && <span className="fp-dim">updating…</span>}
       <Link className="fp-other" to="/dashboards/what-changed">
         What Changed, line by line
       </Link>
+      {stale && (
+        <p className="fp-loading" role="status">
+          <b>
+            Loading {asked} against {against}…
+          </b>{" "}
+          Still showing {fmtDate(stale.latest)}
+          {stale.baseline && ` against ${fmtDate(stale.baseline)}`}.
+        </p>
+      )}
     </div>
   );
 
@@ -538,7 +572,7 @@ export default function FrontPage({ asof, onSelectThesis }: DashboardProps) {
 
   return (
     <div className="fp-page fp-scroll">
-      <div className="fp-wrap">
+      <div className={stale ? "fp-wrap is-stale" : "fp-wrap"} aria-busy={stale !== null}>
         {body}
         {data && !q.error && <WorkLine data={data} />}
         <RecordStartNote empty={data !== undefined && data.latest === null} />

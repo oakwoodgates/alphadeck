@@ -1,7 +1,7 @@
 import { useRef, useState, type CSSProperties, type FocusEvent, type MouseEvent, type ReactNode } from "react";
 
-import { Lamp, LeftLine, Move, Spark, Tide, Who } from "./parts";
-import { STATE_WORD, TIER_TITLE, cardNotes, headline, nameOf, plural, shortName, tickerOf } from "./words";
+import { Lamp, LeftLines, Move, Spark, Tide, Who } from "./parts";
+import { STATE_WORD, TIER_TITLE, armedWhy, cardNotes, headline, nameOf, plural, shortName, tickerOf } from "./words";
 import type { CardOut, CompanyOut, FrontPageOut, OnCardOut, Tier } from "./useFrontPage";
 
 // The Night map: one row per card that changed, one square per company on it, what it lost to the left and what it
@@ -51,7 +51,7 @@ function CardMove({ card }: { card: CardOut }) {
   );
 }
 
-function Pane({ row, onOpen, onOpenCard }: { row: Row; onOpen: (c: CompanyOut) => void; onOpenCard: (id: string) => void }) {
+function Pane({ data, row, onOpen, onOpenCard }: { data: FrontPageOut; row: Row; onOpen: (c: CompanyOut) => void; onOpenCard: (id: string) => void }) {
   const [all, setAll] = useState<Tier | null>(null);
   const squares = [...row.gained, ...row.lost];
   const tiers: Tier[] = ["newly_armed", "left_armed", "news", "broke_out", "fell_back", "other_new", "still_below", "still_firing", "stopped"];
@@ -87,15 +87,11 @@ function Pane({ row, onOpen, onOpenCard }: { row: Row; onOpen: (c: CompanyOut) =
                   </span>
                   <span className="fp-rowsub">
                     <Move move={company.move} />
-                    {on.left && (
-                      <>
-                        {" · "}
-                        <LeftLine company={{ ...company, cards: [on] }} />
-                      </>
-                    )}
+                    {on.left && <LeftLines data={data} cards={[on]} />}
+                    {on.changes.includes("armed") && <span className="fp-leftline">{armedWhy(data, company, [on])}</span>}
                   </span>
                 </span>
-                <Spark company={company} w={78} h={34} />
+                <Spark company={company} as={t} w={78} h={34} />
               </button>
             ))}
             {here.length > PANE_ROWS && (
@@ -125,7 +121,7 @@ export function NightMap({
   onOpenCard: (id: string) => void;
 }) {
   const [picked, setPicked] = useState<string | null>(null);
-  const [tip, setTip] = useState<{ company: CompanyOut; x: number; y: number } | null>(null);
+  const [tip, setTip] = useState<{ company: CompanyOut; as: Tier; x: number; y: number } | null>(null);
   const paneRef = useRef<HTMLDivElement>(null);
   const rows = mapRows(data);
   const sel = rows.find((r) => r.card.thesis_id === picked) ?? rows[0];
@@ -136,10 +132,11 @@ export function NightMap({
   // each side takes the room its longest row needs, and neither is squeezed below about a quarter
   const sides = { "--fp-l": `${Math.max(mostLost, mostGained * 0.35)}fr`, "--fp-r": `${Math.max(mostGained, mostLost * 0.35)}fr` } as CSSProperties;
 
-  const show = (company: CompanyOut, e: MouseEvent | FocusEvent) => {
+  const show = ({ company, on }: Square, e: MouseEvent | FocusEvent) => {
     const box = e.currentTarget.getBoundingClientRect();
     setTip({
       company,
+      as: on.tier,
       x: Math.max(8, Math.min(box.right + 10, window.innerWidth - TIP_W - 12)),
       y: Math.max(8, Math.min(box.bottom + 8, window.innerHeight - TIP_H)),
     });
@@ -149,19 +146,22 @@ export function NightMap({
     // on a narrow screen the pane is under the map: bring it into view
     if (window.matchMedia?.("(max-width: 1080px)").matches) requestAnimationFrame(() => paneRef.current?.scrollIntoView({ block: "start" }));
   };
-  const square = ({ company, on }: Square) => (
+  const square = (s: Square) => {
+    const { company, on } = s;
+    return (
     <button
       type="button"
       key={company.security_id}
       className={`fp-cell is-${on.tier}`}
       aria-label={`${tickerOf(company)} ${nameOf(company)}, ${TIER_TITLE[on.tier].toLowerCase()} on ${shortName(data, on.thesis_id)}`}
       onClick={() => onOpen(company)}
-      onMouseEnter={(e) => show(company, e)}
+      onMouseEnter={(e) => show(s, e)}
       onMouseLeave={() => setTip(null)}
-      onFocus={(e) => show(company, e)}
+      onFocus={(e) => show(s, e)}
       onBlur={() => setTip(null)}
     />
-  );
+    );
+  };
 
   return (
     <>
@@ -241,7 +241,7 @@ export function NightMap({
               fall-backs. A filing sits on the side it speaks for. A card with no square changed only in its state, keys or dates: pick it to read them.
             </p>
           </div>
-          <div ref={paneRef}>{sel && <Pane key={sel.card.thesis_id} row={sel} onOpen={onOpen} onOpenCard={onOpenCard} />}</div>
+          <div ref={paneRef}>{sel && <Pane key={sel.card.thesis_id} data={data} row={sel} onOpen={onOpen} onOpenCard={onOpenCard} />}</div>
         </div>
       )}
       {tip && (
@@ -251,8 +251,8 @@ export function NightMap({
             <Move move={tip.company.move} />
           </div>
           <div>{nameOf(tip.company)}</div>
-          <Spark company={tip.company} w={210} h={50} />
-          <div className="fp-mid">{headline(tip.company)}</div>
+          <Spark company={tip.company} as={tip.as} w={210} h={50} />
+          <div className="fp-mid">{headline(tip.company, tip.as)}</div>
         </div>
       )}
     </>

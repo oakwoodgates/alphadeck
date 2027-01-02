@@ -9,14 +9,14 @@ from __future__ import annotations
 import logging
 from collections import Counter
 from collections.abc import Callable, Iterable, Mapping, Sequence
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from datetime import date
 from typing import Literal, TypeVar
 from uuid import UUID
 
 from dashboards.card_names import short_card_names
 from dashboards.filings import source_url
-from dashboards.front_page.figures import Figures, figures_of
+from dashboards.front_page.figures import Figures, LevelKind, figures_of, same_level
 from dashboards.front_page.names import display_name
 from dashboards.front_page.prices import (
     Chart,
@@ -25,6 +25,7 @@ from dashboards.front_page.prices import (
     RecordedLevel,
     Tape,
     chart,
+    chart_level,
     day_move,
     since_move,
 )
@@ -39,6 +40,7 @@ from dashboards.what_changed import (
 )
 from domain.call import CallCard, RiskWithheldReason, TriggerRef
 from domain.enums import Kind, State
+from domain.market_time import action_day
 
 _log = logging.getLogger(__name__)
 
@@ -91,7 +93,7 @@ LeftCode = Literal[
     "below_level",  # a close under the level its entry depends on
     "blocked",  # a severe risk withholds it
     "off_card",  # no longer among the card's voting names
-    "risk_stands",  # a card stored before withheld names were kept: a risk stands on the name
+    "risk_stands",  # a card stored before it kept withheld names: a risk stands on the name
     "stopped",  # a signal it armed on no longer fires
     "unknown",
 ]
@@ -112,24 +114,35 @@ _NEWS_ORDER: tuple[Kind, ...] = (
 
 
 @dataclass(frozen=True)
+class LoggedCard:
+    """One recorded row behind a leaving. ``card`` = ``None`` when the stored card would not load. ``voting`` = the
+    voting names of the roster the row was recorded from (``None`` = no roster snapshot by then)."""
+
+    card: CallCard | None
+    voting: frozenset[UUID] | None = None
+
+
+@dataclass(frozen=True)
 class FrontPageInputs:
-    """What the router read. ``asof`` = the view's day, whose price scale the tapes are on. ``now`` / ``baseline``: each card's row in effect on the two nights. ``runs``: every
-    log row of the cards on or before ``latest``. ``voting``: per card, the voting names of its roster as of the
-    night (a card with no snapshot by then is absent). ``tapes``: one per company with a change."""
+    """What the router read, for the cards in ``names``."""
 
     names: Mapping[UUID, str]
-    now: Mapping[UUID, RecordedCall]
-    baseline: Mapping[UUID, RecordedCall]
+    now: Mapping[UUID, RecordedCall]  # each card's row in effect on ``latest``
+    baseline: Mapping[UUID, RecordedCall]  # and on ``baseline_on``
     latest: date | None
     baseline_on: date | None
-    asof: date
-    origin: date
+    asof: date  # the view's day, whose price scale the tapes are on
+    origin: date  # where the countdowns count from
+    opens_on: date | None = None  # the session the live view is for, ``None`` on a past one
     tickers: Mapping[UUID, str | None] = field(default_factory=dict)
     registered: Mapping[UUID, str | None] = field(default_factory=dict)
     ciks: Mapping[UUID, str | None] = field(default_factory=dict)
-    runs: Mapping[UUID, Sequence[LogRow]] = field(default_factory=dict)
+    runs: Mapping[UUID, Sequence[LogRow]] = field(default_factory=dict)  # every row to ``latest``
+    # the rows ``leaving_rows`` names, by card and night; one not here reads as the card's row on ``latest``
+    log: Mapping[tuple[UUID, date], LoggedCard] = field(default_factory=dict)
+    # per card, the voting names of its roster at the end of ``latest``; a card with no snapshot is absent
     voting: Mapping[UUID, frozenset[UUID]] = field(default_factory=dict)
-    tapes: Mapping[UUID, Tape] = field(default_factory=dict)
+    tapes: Mapping[UUID, Tape] = field(default_factory=dict)  # one per company with a change
     sessions: Sequence[date] = ()
 
 
@@ -143,7 +156,8 @@ class Event:
     """One signal's change on one company, once for all the cards that show it in the same words. ``label`` = the
     record's own sentence. ``continuing``: the card already had this fall on the baseline night, which What
     Changed lists again because a fall is dated at the newest bar. ``news``: it rests on something other than
-    prices. ``entry``: an entry signal, else a risk."""
+    prices. ``entry``: an entry signal, else a risk. ``trigger`` = the recorded signal and ``recorded_on`` the night
+    of the row that holds it, both for the compute only."""
 
     change: Change
     kind: Kind
@@ -156,38 +170,61 @@ class Event:
     figures: Figures
     sources: tuple[SourceLink, ...]
     thesis_ids: tuple[UUID, ...]
+    trigger: TriggerRef
+    recorded_on: date
 
 
 @dataclass(frozen=True)
 class LeftReason:
-    """One line of the record behind a leaving: a risk (``effect`` as recorded) or a signal that stopped."""
+    """One line of the record behind a leaving: a risk (``effect`` as recorded) or a signal that stopped.
+    ``trigger`` and ``recorded_on`` are for the compute only, as on ``Event``."""
 
     kind: Kind
     label: str
     figures: Figures
+    sources: tuple[SourceLink, ...] = ()
     effect: Literal["blocked", "de_armed"] | None = None
     on: date | None = None
+    trigger: TriggerRef | None = None
+    recorded_on: date | None = None
+
+
+@dataclass(frozen=True)
+class Signal:
+    """A recorded signal that is not a line of the night, as the card words it. ``on`` = its date."""
+
+    kind: Kind
+    label: str
+    figures: Figures
+    sources: tuple[SourceLink, ...]
+    on: date | None
 
 
 @dataclass(frozen=True)
 class LeftArmed:
-    """Why a name left a card's armed list and how long it was on it. ``sessions`` = the sessions from its arm
-    night through its last armed night, ``None`` when no run is recorded; ``over``: the run reaches the card's
-    first recorded night, so it may be longer. ``since`` = its return from the arm night to this one.
-    """
+    """Why a name left a card's armed list, read on the night it left, and how long it was on it."""
 
     code: LeftCode
     reasons: tuple[LeftReason, ...]
+    left_on: date | None  # the night of the first row without it; ``None`` = no run is recorded
     armed_on: date | None
-    sessions: int | None
-    over: bool
-    since: Move
+    sessions: int | None  # from its arm night through its last armed night
+    over: bool  # the run reaches the card's first recorded night, so it may be longer
+    since: Move  # its return from the arm night to the page's session
+    # facts beside the reason, stated without blame: off the voting names by the end of the page's night, and
+    # (``off_card`` only) the last day of an entry window that had ended by itself
+    off_since: bool = False
+    window_ended: date | None = None
 
 
 @dataclass(frozen=True)
 class CompanyOnCard:
     """A company's place on one card where it has a line. ``changes`` = its name lines there; ``armed`` = on the
-    card's armed list now; ``tier`` and ``side`` = its square on the Night map."""
+    card's armed list now; ``tier`` and ``side`` = its square on the Night map.
+
+    On a card it newly armed on: ``earlier`` = what it is armed on that had already fired on the baseline night,
+    ``lifted`` = the risks the baseline card had on it that this one does not. Both are stated, neither is blamed.
+    """
 
     thesis_id: UUID
     changes: tuple[Change, ...]
@@ -195,12 +232,33 @@ class CompanyOnCard:
     tier: Tier
     side: Side
     left: LeftArmed | None
+    earlier: tuple[Signal, ...] = ()
+    lifted: tuple[Signal, ...] = ()
+
+
+@dataclass(frozen=True)
+class Telling:
+    """The company told from one of its tiers: what a headline may quote and the level its chart draws, which are
+    the same signal's."""
+
+    tier: Tier
+    event: (
+        int | None
+    )  # the signal's place in ``events``; ``None`` = no signal of the night is behind the tier
+    level: (
+        float | None
+    )  # its level on the chart's price scale; ``None`` = none, or the closes do not bear it out
+    level_kind: LevelKind | None
+    average_days: int | None
+    level_adjusted: bool  # a split since the recorded night moved it
+    level_gap: Gap | None  # why a recorded level is not drawn
 
 
 @dataclass(frozen=True)
 class Company:
     """One story. ``name`` = the short form of ``registered_name``. ``also_armed_on`` = the cards it is armed on
-    with no line tonight."""
+    with no line tonight. ``told`` = one telling per tier it has on any card, its own tier's first.
+    """
 
     security_id: UUID
     ticker: str | None
@@ -209,6 +267,7 @@ class Company:
     tier: Tier
     move: Move
     chart: Chart
+    told: tuple[Telling, ...]
     cards: tuple[CompanyOnCard, ...]
     also_armed_on: tuple[UUID, ...]
     events: tuple[Event, ...]
@@ -255,7 +314,7 @@ class Counts:
     """The night in numbers, each a count of companies unless it says cards. Over the cards readable on both
     nights plus the new ones: ``armed_before + entered - left == armed``. ``newly_armed`` / ``left_armed`` count a
     change on any card, so ``newly_armed - newly_armed_already + entered_on_new_cards == entered`` and
-    ``left_armed - left_still_armed == left``. ``armed_before`` is ``None`` with no earlier night.
+    ``left_armed - left_still_armed == left``. ``armed_before`` is ``None`` when no card was compared.
     """
 
     armed: int
@@ -283,7 +342,7 @@ class TideNight:
 class Lead:
     """The lead. ``thesis_id`` = the card it is about (``None`` = one company leads). ``broke_out`` = how many of a
     newly armed lead's names armed on a breakout dated since the baseline; ``why`` = how many left for each
-    reason."""
+    reason, one company counted once per card it left."""
 
     kind: LeadKind
     thesis_id: UUID | None
@@ -305,7 +364,7 @@ class FrontPage:
     latest: date | None
     baseline: date | None
     session: date | None  # the session the day's moves are of
-    action_day: date
+    opens_on: date | None
     live_cards: int
     cards_with_change: int
     lines: int
@@ -343,22 +402,25 @@ def _match(refs: Iterable[TriggerRef], kind: Kind | None, sid: UUID, on: date | 
 
 
 def _fell_before(t: TriggerRef, before: CallCard) -> bool:
-    """Did the baseline card already carry this fall on the name (the same kind of level)?"""
-    if t.kind != Kind.BREAKDOWN:
-        return False
-    level = figures_of(t).level_kind
-    return any(
-        r.kind == t.kind and r.security_id == t.security_id and figures_of(r).level_kind == level
+    """Did the baseline card already carry this very fall on the name: the same level lost, not one like it?"""
+    return t.kind == Kind.BREAKDOWN and any(
+        r.kind == t.kind and r.security_id == t.security_id and same_level(t, r)
         for r in before.risk_signals
     )
 
 
-def _event(item: ChangeItem, now: CallCard, before: CallCard, cik: str | None) -> Event:
+def _sources(t: TriggerRef, cik: str | None) -> tuple[SourceLink, ...]:
+    return tuple(SourceLink(p.source, p.ref, source_url(p.ref, cik)) for p in t.sources)
+
+
+def _event(item: ChangeItem, now: RecordedCall, base: RecordedCall, cik: str | None) -> Event:
     assert item.security_id is not None and item.signal_kind is not None
+    assert now.card is not None and base.card is not None
     risk = item.change == "risk_new"
-    card = before if item.change == "trigger_gone" else now
+    row = base if item.change == "trigger_gone" else now
+    assert row.card is not None
     t = _match(
-        card.risk_signals if risk else card.triggers_fired,
+        row.card.risk_signals if risk else row.card.triggers_fired,
         item.signal_kind,
         item.security_id,
         item.on,
@@ -371,10 +433,12 @@ def _event(item: ChangeItem, now: CallCard, before: CallCard, cik: str | None) -
         label=t.label,
         entry=not risk,
         news=is_news(t),
-        continuing=risk and _fell_before(t, before),
+        continuing=risk and _fell_before(t, base.card),
         figures=figures_of(t),
-        sources=tuple(SourceLink(p.source, p.ref, source_url(p.ref, cik)) for p in t.sources),
+        sources=_sources(t, cik),
         thesis_ids=(item.thesis_id,),
+        trigger=t,
+        recorded_on=row.asof,
     )
 
 
@@ -384,35 +448,32 @@ def _merged(events: Iterable[Event]) -> tuple[Event, ...]:
     for e in events:
         key = (e.change, e.kind, e.on, e.previous_on, e.label, e.continuing, e.sources)
         seen = out.get(key)
-        ids = e.thesis_ids if seen is None else (*seen.thesis_ids, *e.thesis_ids)
-        out[key] = Event(**{**(seen or e).__dict__, "thesis_ids": ids})
+        out[key] = (
+            e if seen is None else replace(seen, thesis_ids=(*seen.thesis_ids, *e.thesis_ids))
+        )
     return tuple(out.values())
+
+
+def event_tier(e: Event) -> Tier:
+    if e.change == "trigger_gone":
+        return "stopped"
+    if e.change == "trigger_redated":
+        return "still_firing"
+    if e.continuing:
+        return "still_below"
+    if e.news:
+        return "news"
+    if e.kind == Kind.TECHNICAL_BREAKOUT:
+        return "broke_out"
+    return "fell_back" if e.kind == Kind.BREAKDOWN else "other_new"
+
+
+_NAME_TIER: dict[Change, Tier] = {"armed": "newly_armed", "no_longer_armed": "left_armed"}
 
 
 def tier_of(changes: Iterable[Change], events: Iterable[Event]) -> Tier:
     """The first tier any of the lines belongs to."""
-    found: set[Tier] = set()
-    for c in changes:
-        found.add(
-            "newly_armed"
-            if c == "armed"
-            else "left_armed" if c == "no_longer_armed" else "other_new"
-        )
-    for e in events:
-        if e.change == "trigger_gone":
-            found.add("stopped")
-        elif e.change == "trigger_redated":
-            found.add("still_firing")
-        elif e.continuing:
-            found.add("still_below")
-        elif e.news:
-            found.add("news")
-        elif e.kind == Kind.TECHNICAL_BREAKOUT:
-            found.add("broke_out")
-        elif e.kind == Kind.BREAKDOWN:
-            found.add("fell_back")
-        else:
-            found.add("other_new")
+    found = {_NAME_TIER.get(c, "other_new") for c in changes} | {event_tier(e) for e in events}
     return min(found, key=TIERS.index)
 
 
@@ -446,70 +507,152 @@ def _risk_ref(card: CallCard, sid: UUID, r: RiskWithheldReason) -> TriggerRef | 
     )
 
 
+def _standing(card: CallCard, sid: UUID) -> list[TriggerRef]:
+    """The name's risks, a fall first: its level is the one the chart draws."""
+    risks = [t for t in card.risk_signals if t.security_id == sid]
+    return sorted(risks, key=lambda t: t.kind != Kind.BREAKDOWN)
+
+
+def _armed_on(card: CallCard, sid: UUID) -> list[TriggerRef]:
+    """The entry signals the card's armed call on ``sid`` rests on; a card that kept none on the member answers with
+    the name's fired signals."""
+    member = next((m for m in card.armed_members if m.security_id == sid), None)
+    if member is not None and member.triggers:
+        return list(member.triggers)
+    return [t for t in card.triggers_fired if t.security_id == sid]
+
+
 def why_left(
-    sid: UUID, now: CallCard, before: CallCard, voting: frozenset[UUID] | None
-) -> tuple[LeftCode, tuple[LeftReason, ...]]:
-    """Why ``sid`` is no longer on the card's armed list, from the record alone. ``voting`` = the card's voting
-    names on the night (``None`` = no roster snapshot by then)."""
-    held = next((m for m in now.risk_withheld_members if m.security_id == sid), None)
+    sid: UUID, gone: CallCard, last: CallCard | None, voting: frozenset[UUID] | None
+) -> tuple[LeftCode, list[tuple[TriggerRef | None, RiskWithheldReason | None]]]:
+    """Why ``sid`` is not on ``gone``'s armed list, from the record alone: the code, and the recorded signals behind
+    it (with the withheld reason that quotes one). ``gone`` = the first row without it, ``last`` = the row before
+    (``None`` = it would not load), ``voting`` = the voting names ``gone`` was recorded from."""
+    held = next((m for m in gone.risk_withheld_members if m.security_id == sid), None)
     if held is not None:
-        lines: list[LeftReason] = []
-        for r in held.reasons:
-            ref = _risk_ref(now, sid, r)
-            figures = figures_of(ref) if ref is not None else Figures()
-            lines.append(LeftReason(r.kind, r.label, figures, r.effect, r.event_date))
-        fell = any(r.effect == "de_armed" for r in held.reasons)
-        return ("below_level" if fell else "blocked"), tuple(lines)
+        # the fall first: it is what the code, the headline and the level are about
+        reasons = sorted(held.reasons, key=lambda r: r.effect != "de_armed")
+        code: LeftCode = "below_level" if reasons[0].effect == "de_armed" else "blocked"
+        return code, [(_risk_ref(gone, sid, r), r) for r in reasons]
+    risks: list[tuple[TriggerRef | None, RiskWithheldReason | None]] = [
+        (t, None) for t in _standing(gone, sid)
+    ]
     if voting is not None and sid not in voting:
-        return "off_card", ()
-    if "risk_withheld_members" not in now.model_fields_set:
+        return (
+            "off_card",
+            risks,
+        )  # its signals leave with it, so only a risk still standing is a second fact
+    if "risk_withheld_members" not in gone.model_fields_set and risks:
         # the card predates the field, so its silence proves nothing: a standing risk is stated, not blamed
-        risks = [t for t in now.risk_signals if t.security_id == sid]
-        if risks:
-            return "risk_stands", tuple(
-                LeftReason(t.kind, t.label, figures_of(t), None, t.event_date) for t in risks
-            )
-    firing = {t.kind for t in now.triggers_fired if t.security_id == sid}
-    member = next((m for m in before.armed_members if m.security_id == sid), None)
-    was = (
-        member.triggers
-        if member is not None and member.triggers
-        else [t for t in before.triggers_fired if t.security_id == sid]
-    )
-    stopped = [t for t in was if t.kind not in firing]
-    if stopped:
-        return "stopped", tuple(
-            LeftReason(t.kind, t.label, figures_of(t), None, t.event_date) for t in stopped
-        )
-    return "unknown", ()
+        return "risk_stands", risks
+    if last is None:
+        return "unknown", []
+    firing = {t.kind for t in gone.triggers_fired if t.security_id == sid}
+    stopped = [t for t in _armed_on(last, sid) if t.kind not in firing]
+    return ("stopped", [(t, None) for t in stopped]) if stopped else ("unknown", [])
+
+
+@dataclass(frozen=True)
+class _Rows:
+    """The two recorded nights a name left a card between."""
+
+    last: LogRow  # the last that names it armed
+    gone: LogRow  # the next one, without it
+
+
+def _leaving(rows: Sequence[LogRow], sid: UUID) -> _Rows | None:
+    nights = winning_nights(rows)
+    i = next((i for i, n in enumerate(nights) if sid in n.armed_ids), None)
+    return None if not i else _Rows(last=nights[i], gone=nights[i - 1])
+
+
+def leaving_rows(
+    now: Mapping[UUID, RecordedCall],
+    baseline: Mapping[UUID, RecordedCall],
+    runs: Mapping[UUID, Sequence[LogRow]],
+) -> set[tuple[UUID, int]]:
+    """The ``(card, seq)`` of every row ``FrontPageInputs.log`` holds: for each name armed on the earlier night and not
+    on this one, the two rows it left between. Over a longer span neither need be a night the page compares.
+    """
+    out: set[tuple[UUID, int]] = set()
+    for tid, row in now.items():
+        base = baseline.get(tid)
+        if row.card is None or base is None or base.card is None:
+            continue  # quiet: a card not compared has no leaving, and the page counts it
+        for sid in _armed_ids(base.card) - _armed_ids(row.card):
+            if (at := _leaving(runs.get(tid, ()), sid)) is not None:
+                out |= {(tid, at.last.seq), (tid, at.gone.seq)}
+    return out
 
 
 def _left(
-    sid: UUID,
-    now: CallCard,
-    before: CallCard,
-    voting: frozenset[UUID] | None,
-    rows: Sequence[LogRow],
-    tape: Tape,
-    sessions: Sequence[date],
-    session: date | None,
+    sid: UUID, tid: UUID, inp: FrontPageInputs, tape: Tape, session: date | None
 ) -> LeftArmed:
-    code, reasons = why_left(sid, now, before, voting)
-    nights = winning_nights(rows)
-    i = next((i for i, n in enumerate(nights) if sid in n.armed_ids), None)
-    arm = arm_night(nights[i:], sid, MANAGING_RUN) if i is not None else None
-    if i is None or arm is None:
-        return LeftArmed(code, reasons, None, None, False, Move(gap=Gap("before_record")))
+    rows = inp.runs.get(tid, ())
+    at = _leaving(rows, sid)
+    now, base = inp.now[tid], inp.baseline[tid]
+    gone_on, last_on = (at.gone.asof, at.last.asof) if at is not None else (now.asof, base.asof)
+    gone = inp.log.get((tid, gone_on), LoggedCard(now.card))
+    last = inp.log.get((tid, last_on), LoggedCard(base.card))
+    code, found = (
+        why_left(sid, gone.card, last.card, gone.voting)
+        if gone.card is not None
+        else ("unknown", [])
+    )
+    recorded_on = last_on if code == "stopped" else gone_on
+    cik = inp.ciks.get(sid)
+    reasons = tuple(
+        LeftReason(
+            kind=(r or t).kind,  # type: ignore[union-attr]
+            label=(r or t).label,  # type: ignore[union-attr]
+            figures=figures_of(t) if t is not None else Figures(),
+            sources=_sources(t, cik) if t is not None else (),
+            effect=r.effect if r is not None else None,
+            on=(r or t).event_date,  # type: ignore[union-attr]
+            trigger=t,
+            recorded_on=recorded_on,
+        )
+        for t, r in found
+    )
+    voting = inp.voting.get(tid)
+    member = next(
+        (m for m in (last.card.armed_members if last.card else ()) if m.security_id == sid), None
+    )
+    ended = member.arm_until if member is not None and code == "off_card" else None
+    facts = {
+        "code": code,
+        "reasons": reasons,
+        "off_since": code != "off_card" and voting is not None and sid not in voting,
+        "window_ended": ended if ended is not None and ended < action_day(gone_on) else None,
+    }
+    arm = (
+        arm_night([r for r in rows if r.asof <= at.last.asof], sid, MANAGING_RUN)
+        if at is not None
+        else None
+    )
+    if at is None or arm is None:
+        before = Move(gap=Gap("before_record"))
+        on = at.gone.asof if at is not None else None
+        return LeftArmed(
+            **facts, left_on=on, armed_on=None, sessions=None, over=False, since=before
+        )
+    sessions = inp.sessions
+    over = arm.night == min(r.asof for r in rows) or not sessions or arm.night < sessions[0]
     # a row stands until the card's next one, so the run ends before the night that dropped the name
-    until = nights[i - 1].asof if i > 0 else None
-    over = arm.night == nights[-1].asof or not sessions or arm.night < sessions[0]
-    spanned = sum(1 for d in sessions if arm.night <= d and (until is None or d < until))
+    spanned = sum(1 for d in sessions if arm.night <= d < at.gone.asof)
     since = (
         Move(gap=Gap("before_record", on=arm.night))
         if over
         else _safe(lambda: since_move(tape, arm.night, session), Move(gap=Gap("read_failed")))
     )
-    return LeftArmed(code, reasons, arm.night, max(spanned, 1), over, since)
+    return LeftArmed(
+        **facts,
+        left_on=at.gone.asof,
+        armed_on=arm.night,
+        sessions=max(spanned, 1),
+        over=over,
+        since=since,
+    )
 
 
 # ---------------------------------------------------------------------------------------------------------
@@ -526,37 +669,113 @@ def _safe(read: Callable[[], T], failed: T) -> T:
         return failed
 
 
-def _level_ref(
-    sid: UUID,
-    tier: Tier,
-    items: Sequence[ChangeItem],
-    inp: FrontPageInputs,
-) -> RecordedLevel | None:
-    """The trigger whose level the chart draws: what the story is about. A name that armed or broke out shows the
-    high it cleared, one that left or fell the level it lost."""
-    wanted = (
-        (Kind.BREAKDOWN, Kind.TECHNICAL_BREAKOUT)
-        if tier in ("left_armed", "fell_back", "still_below")
-        else (Kind.TECHNICAL_BREAKOUT, Kind.BREAKDOWN)
-    )
+def _standing_level(sid: UUID, tids: Iterable[UUID], inp: FrontPageInputs) -> RecordedLevel | None:
+    """A level for the chart of a story that quotes none: the breakout on the cards that changed, else the fall."""
     found: dict[Kind, RecordedLevel] = {}
-    for (
-        item
-    ) in (
-        items
-    ):  # the lines' own cards first, in card order, then the baseline a stopped signal was on
-        for row in (inp.now[item.thesis_id], inp.baseline[item.thesis_id]):
-            if row.card is None:
-                continue  # quiet: a card that would not load has no level, and the page counts it
-            for t in (*row.card.triggers_fired, *row.card.risk_signals):
-                if (
-                    t.security_id == sid
-                    and t.kind in wanted
-                    and t.kind not in found
-                    and figures_of(t).level is not None
-                ):
-                    found[t.kind] = RecordedLevel(t, row.asof)
-    return next((found[k] for k in wanted if k in found), None)
+    for tid in tids:
+        row = inp.now[tid]
+        assert row.card is not None  # a card with a name line was compared
+        for t in (*row.card.triggers_fired, *row.card.risk_signals):
+            if (
+                t.security_id == sid
+                and t.kind in (Kind.TECHNICAL_BREAKOUT, Kind.BREAKDOWN)
+                and figures_of(t).level is not None
+            ):
+                found.setdefault(t.kind, RecordedLevel(t, row.asof))
+    return found.get(Kind.TECHNICAL_BREAKOUT) or found.get(Kind.BREAKDOWN)
+
+
+def _behind(tier: Tier, cards: Sequence[CompanyOnCard], events: Sequence[Event]) -> int | None:
+    """The place in ``events`` of the signal ``tier`` is about, on one of ``cards``. A newly armed name's is the
+    fresh breakout it armed on; a leaving has none, its reasons say it."""
+    on = {k.thesis_id for k in cards}
+
+    def about(e: Event) -> bool:
+        if tier == "newly_armed":
+            return e.kind == Kind.TECHNICAL_BREAKOUT and e.change in (
+                "trigger_new",
+                "trigger_redated",
+            )
+        return tier != "left_armed" and event_tier(e) == tier
+
+    return next((i for i, e in enumerate(events) if about(e) and on & set(e.thesis_ids)), None)
+
+
+def _telling(
+    tier: Tier,
+    sid: UUID,
+    cards: Sequence[CompanyOnCard],
+    events: Sequence[Event],
+    inp: FrontPageInputs,
+    tape: Tape,
+    drawn: Chart,
+) -> Telling:
+    """``cards`` = the company's cards in ``tier``, ``drawn`` = its chart."""
+    i = _behind(tier, cards, events)
+    ref: RecordedLevel | None = None
+    if tier == "left_armed":
+        firsts = [k.left.reasons[0] if k.left and k.left.reasons else None for k in cards]
+        first = firsts[0]
+        # two leavings for different reasons are told apart in words, and neither's level is drawn for both
+        if (
+            first is not None
+            and first.trigger is not None
+            and first.recorded_on is not None
+            and len(
+                {
+                    (k.left.code, r.label if r else None)
+                    for k, r in zip(cards, firsts, strict=True)
+                    if k.left
+                }
+            )
+            == 1
+        ):
+            ref = RecordedLevel(first.trigger, first.recorded_on)
+    elif i is not None:
+        ref = RecordedLevel(events[i].trigger, events[i].recorded_on)
+    if tier != "left_armed" and (ref is None or figures_of(ref.trigger).level is None):
+        ref = _standing_level(sid, [k.thesis_id for k in cards], inp)
+    figures = figures_of(ref.trigger) if ref is not None else Figures()
+    if figures.level is None or drawn.gap is not None:
+        return Telling(tier, i, None, figures.level_kind, figures.average_days, False, None)
+    failed = Gap("read_failed")
+    level, gap = _safe(
+        lambda: (chart_level(ref, tape, inp.asof), Gap("level_scale")),  # type: ignore[arg-type]
+        (None, failed),
+    )
+    return Telling(
+        tier=tier,
+        event=i,
+        level=level[0] if level else None,
+        level_kind=figures.level_kind,
+        average_days=figures.average_days,
+        level_adjusted=bool(level and level[1]),
+        level_gap=None if level else gap,
+    )
+
+
+def _signal(t: TriggerRef, cik: str | None) -> Signal:
+    return Signal(t.kind, t.label, figures_of(t), _sources(t, cik), t.event_date)
+
+
+def _armed_why(
+    sid: UUID, now: CallCard, base: CallCard, here: Sequence[Event], cik: str | None
+) -> dict[str, tuple[Signal, ...]]:
+    """What the record holds behind a name newly armed beside the night's own lines (``here``): ``earlier`` and
+    ``lifted`` of ``CompanyOnCard``. A risk lifts when no risk of its kind, and of its kind of level, is left.
+    """
+    tonight = {(e.kind, e.on) for e in here if e.change in ("trigger_new", "trigger_redated")}
+    left = {(t.kind, figures_of(t).level_kind) for t in _standing(now, sid)}
+    return {
+        "earlier": tuple(
+            _signal(t, cik) for t in _armed_on(now, sid) if (t.kind, t.event_date) not in tonight
+        ),
+        "lifted": tuple(
+            _signal(t, cik)
+            for t in _standing(base, sid)
+            if (t.kind, figures_of(t).level_kind) not in left
+        ),
+    }
 
 
 def _move_size(c: Company) -> float:
@@ -587,33 +806,26 @@ def _company(
     cards: list[CompanyOnCard] = []
     events: list[Event] = []
     for tid, lines in by_card.items():
-        now, before = inp.now[tid].card, inp.baseline[tid].card
-        assert now is not None and before is not None  # a card with a name line was compared
-        here = [
-            _event(i, now, before, inp.ciks.get(sid)) for i in lines if i.signal_kind is not None
-        ]
+        now, base = inp.now[tid], inp.baseline[tid]
+        # a card with a name line was compared
+        assert now.card is not None and base.card is not None
+        here = [_event(i, now, base, inp.ciks.get(sid)) for i in lines if i.signal_kind is not None]
         changes = tuple(i.change for i in lines if i.signal_kind is None)
         tier = tier_of(changes, here)
         cards.append(
             CompanyOnCard(
                 thesis_id=tid,
                 changes=changes,
-                armed=sid in _armed_ids(now),
+                armed=sid in _armed_ids(now.card),
                 tier=tier,
                 side=side_of(tier, here),
                 left=(
-                    _left(
-                        sid,
-                        now,
-                        before,
-                        inp.voting.get(tid),
-                        inp.runs.get(tid, ()),
-                        tape,
-                        inp.sessions,
-                        session,
-                    )
-                    if "no_longer_armed" in changes
-                    else None
+                    _left(sid, tid, inp, tape, session) if "no_longer_armed" in changes else None
+                ),
+                **(
+                    _armed_why(sid, now.card, base.card, here, inp.ciks.get(sid))
+                    if "armed" in changes
+                    else {}
                 ),
             )
         )
@@ -622,6 +834,8 @@ def _company(
     prior = max((d for d in inp.sessions if session is not None and d < session), default=None)
     failed = Gap("read_failed")
     registered = inp.registered.get(sid)
+    merged = _merged(events)
+    drawn = _safe(lambda: chart(tape, session), Chart(gap=failed))
     return Company(
         security_id=sid,
         ticker=inp.tickers.get(sid),
@@ -629,9 +843,11 @@ def _company(
         registered_name=registered,
         tier=tier,
         move=_safe(lambda: day_move(tape, session, prior), Move(gap=failed)),
-        chart=_safe(
-            lambda: chart(tape, session, inp.asof, _level_ref(sid, tier, items, inp)),
-            Chart(gap=failed),
+        chart=drawn,
+        told=tuple(
+            _telling(t, sid, [k for k in cards if k.tier == t], merged, inp, tape, drawn)
+            for t in TIERS
+            if any(k.tier == t for k in cards)
         ),
         cards=tuple(cards),
         also_armed_on=tuple(
@@ -639,7 +855,7 @@ def _company(
             for tid, row in inp.now.items()
             if tid not in by_card and row.card is not None and sid in _armed_ids(row.card)
         ),
-        events=_merged(events),
+        events=merged,
     )
 
 
@@ -693,7 +909,7 @@ def _counts(
     moved = [(inp.baseline[t].card.state, inp.now[t].card.state) for t in compared]  # type: ignore[union-attr]
     return Counts(
         armed=len(now),
-        armed_before=len(before) if inp.baseline_on is not None else None,
+        armed_before=len(before) if compared else None,
         entered=len(now - before),
         entered_on_new_cards=len(now - before - came),
         left=len(before - now),
@@ -744,23 +960,25 @@ def _lead(companies: Sequence[Company], cards: Sequence[Card], inp: FrontPageInp
     top = min(per_card, key=lambda t: (-per_card[t], by_name[t], str(t)))
     if per_card[top] < LEAD_MIN:
         picked, tid = pool[:1], None
-        places = [k for k in picked[0].cards if change in k.changes][:1]
+        places = [(pool[0], k) for k in pool[0].cards if change in k.changes]
     else:
         picked = [
             c for c in pool if any(k.thesis_id == top and change in k.changes for k in c.cards)
         ]
         tid = top
-        places = [k for c in picked for k in c.cards if k.thesis_id == top]
+        places = [(c, k) for c in picked for k in c.cards if k.thesis_id == top]
     return Lead(
         kind=kind,
         thesis_id=tid,
         company_ids=tuple(c.security_id for c in picked),
-        broke_out=sum(
-            1
-            for c, k in zip(picked, places, strict=True)
-            if kind == "newly_armed" and _armed_on_breakout(c.security_id, k.thesis_id, inp)
+        broke_out=len(
+            {
+                c.security_id
+                for c, k in places
+                if kind == "newly_armed" and _armed_on_breakout(c.security_id, k.thesis_id, inp)
+            }
         ),
-        why=dict(Counter(k.left.code for k in places if k.left is not None)),
+        why=dict(Counter(k.left.code for _, k in places if k.left is not None)),
     )
 
 
@@ -861,7 +1079,7 @@ def front_page(inp: FrontPageInputs) -> FrontPage:
         latest=got.latest,
         baseline=got.baseline,
         session=session,
-        action_day=inp.origin,
+        opens_on=inp.opens_on,
         live_cards=got.live_cards,
         cards_with_change=got.cards_with_change,
         lines=len(got.items),

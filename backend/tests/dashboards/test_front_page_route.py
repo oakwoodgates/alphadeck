@@ -19,7 +19,7 @@ from dashboards.cache import CACHE
 from db.bitemporal import append_fact
 from db.session import DEFAULT_TENANT_ID
 from domain.enums import State
-from domain.market_time import current_night
+from domain.market_time import current_night, market_clock
 from domain.thesis import CONTEXT_LABEL, BasketMember, Segment, Thesis
 from repositories import calls_repo, thesis_repo
 from tests.dashboards.front_page_cards import PREV, SESSIONS, T, breakdown, breakout, card, stake
@@ -245,6 +245,83 @@ def test_a_name_off_the_roster_that_night_left_because_it_left_the_card(db, worl
         )
     db.commit()
     assert _company(_get(db), b)["cards"][0]["left"]["code"] == "off_card"
+
+
+THURSDAY, FRIDAY = date(2026, 10, 22), date(2026, 10, 23)
+
+
+def _record_at(db, t: UUID, night: date, at: datetime, state: State, **kw) -> None:
+    """A row recorded at ``at`` (a fixture backdate: the log stamps its own clock)."""
+    c = card(t, state, asof=night, **kw)
+    with db.cursor() as cur:
+        cur.execute(
+            "INSERT INTO calls (tenant_id, thesis_id, asof, state, verdict, card, recorded_at) "
+            "VALUES (%s, %s, %s, %s, %s, %s, %s)",
+            (
+                DEFAULT_TENANT_ID,
+                t,
+                night,
+                c.state.value,
+                c.verdict.value,
+                c.model_dump_json(exclude_unset=True),
+                at,
+            ),
+        )
+
+
+def _benched(db, name: str, sid: UUID, at: datetime) -> UUID:
+    """A card whose one name armed on Thursday, lost its signal on Friday's row and went to Context at ``at``."""
+    t = _card(db, name, [sid])
+    for night, state, kw in (
+        (THURSDAY - timedelta(days=1), State.WARMING, {}),
+        (THURSDAY, State.ARMED, {"armed": [sid], "fired": [breakout(sid, THURSDAY)]}),
+        (FRIDAY, State.WARMING, {"risk_withheld_members": []}),
+    ):
+        _record_at(db, t, night, datetime.combine(night, time(23), tzinfo=UTC), state, **kw)
+    _card(db, name, [sid], segment=CONTEXT_LABEL, tid=t)
+    with db.cursor() as cur:
+        cur.execute(
+            "UPDATE basket_snapshot SET taken_at = %s WHERE thesis_id = %s "
+            "AND taken_at > '2026-06-01'",
+            (at, t),
+        )
+    db.commit()
+    return t
+
+
+@pytest.mark.parametrize(
+    "benched_at,asof,since,said",
+    [
+        # Friday's row was recorded from a roster that still had the name: the weekend move is a second fact
+        (datetime(2026, 10, 24, 15, tzinfo=UTC), FRIDAY, "last_night", ("stopped", True)),
+        # taken off before the row was recorded
+        (datetime(2026, 10, 23, 15, tzinfo=UTC), FRIDAY, "last_night", ("off_card", False)),
+        # seen from a later night, over a longer span: still Friday's row
+        (datetime(2026, 10, 24, 15, tzinfo=UTC), T, "2026-10-22", ("stopped", True)),
+    ],
+)
+def test_the_roster_is_judged_as_the_leaving_row_was_recorded_from(
+    db, benched_at, asof, since, said
+):
+    s = _security(db, "AAA")
+    t = _benched(db, "Card One", s, benched_at)
+    if asof == T:
+        late = datetime.combine(T, time(23), tzinfo=UTC)
+        _record_at(db, t, T, late, State.INCUBATING, risk_withheld_members=[])
+        db.commit()
+    got = _company(_get(db, asof, since=since), s)["cards"][0]["left"]
+    assert (got["code"], got["off_since"]) == said
+    assert (got["armed_on"], got["left_on"]) == (THURSDAY.isoformat(), FRIDAY.isoformat())
+
+
+def test_the_page_names_the_next_open_on_the_live_view_only(db, world):
+    """The live view is for the action day, which is a scheduled session; a past view is for none, whatever day of
+    the week it is asked for."""
+    live = _get(db, current_night())
+    assert live["opens_on"] == market_clock().action_day.isoformat()
+    saturday = date(2026, 10, 31)
+    past = _get(db, saturday)
+    assert (past["latest"], past["opens_on"]) == (T.isoformat(), None)
 
 
 @pytest.mark.parametrize("breaks", ["read_tape", "read_price_flags"])

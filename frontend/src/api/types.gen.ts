@@ -17384,8 +17384,7 @@ export interface components {
         /**
          * FrontPageChartOut
          * @description The last closes, oldest first, or the ``gap`` that stands in for them. ``ends_early`` = the last close is
-         *     older than the night's session. ``level`` = the recorded level the story is about, on the chart's price scale
-         *     (``level_adjusted`` = a split since then moved it); ``level_gap`` = why a recorded level is not drawn.
+         *     older than the night's session.
          */
         FrontPageChartOut: {
             /** Closes */
@@ -17397,16 +17396,12 @@ export interface components {
             /** Ends Early */
             ends_early: boolean;
             gap: components["schemas"]["FrontPageGapOut"] | null;
-            /** Level */
-            level: number | null;
-            /** Level Adjusted */
-            level_adjusted: boolean;
-            level_gap: components["schemas"]["FrontPageGapOut"] | null;
         };
         /**
          * FrontPageCompanyOut
          * @description One story: a company with at least one line, in one tier. ``name`` = ``registered_name`` without its legal
-         *     tail. ``also_armed_on`` = the cards it is armed on with no line tonight.
+         *     tail. ``told`` = one telling per tier it has on any card, its own tier's first. ``also_armed_on`` = the cards it
+         *     is armed on with no line tonight.
          */
         FrontPageCompanyOut: {
             /**
@@ -17427,6 +17422,8 @@ export interface components {
             tier: "newly_armed" | "left_armed" | "news" | "broke_out" | "fell_back" | "other_new" | "still_below" | "still_firing" | "stopped";
             move: components["schemas"]["FrontPageMoveOut"];
             chart: components["schemas"]["FrontPageChartOut"];
+            /** Told */
+            told: components["schemas"]["FrontPageTellingOut"][];
             /** Cards */
             cards: components["schemas"]["FrontPageOnCardOut"][];
             /** Also Armed On */
@@ -17436,10 +17433,12 @@ export interface components {
         };
         /**
          * FrontPageCountsOut
-         * @description The night in numbers, each a count of companies unless it says cards. ``armed_before + entered - left ==
-         *     armed``; ``newly_armed - newly_armed_already + entered_on_new_cards == entered``; ``left_armed - left_still_armed
-         *     == left``. ``newly_armed`` and ``left_armed`` count a change on any card. ``tiers`` = companies per tier. The
-         *     cards that would not load on either night are in no side of a sum.
+         * @description The night in numbers, each a count of companies unless it says cards. A card that would not load on either
+         *     night is in no side of a sum.
+         *
+         *     - ``armed_before + entered - left == armed``
+         *     - ``newly_armed - newly_armed_already + entered_on_new_cards == entered``
+         *     - ``left_armed - left_still_armed == left``
          */
         FrontPageCountsOut: {
             /** Armed */
@@ -17577,7 +17576,8 @@ export interface components {
         /**
          * FrontPageLeadOut
          * @description The lead: ``thesis_id`` = the card it is about, ``null`` when one company leads. ``broke_out`` = how many of a
-         *     newly armed lead's names armed on a breakout dated since the earlier night; ``why`` = how many left per reason.
+         *     newly armed lead's names armed on a breakout dated since the earlier night; ``why`` = how many left per reason,
+         *     one company counted once per card it left.
          */
         FrontPageLeadOut: {
             /**
@@ -17598,9 +17598,12 @@ export interface components {
         };
         /**
          * FrontPageLeftOut
-         * @description Why a name left a card's armed list, from the record (``unknown`` = the record does not say), and its run
-         *     there: ``sessions`` counts the recorded nights, ``over`` = the run reaches the start of the record, so it may be
-         *     longer. ``since`` = the return from its arm night to this one.
+         * @description Why a name left a card's armed list, from the record of the night it left (``unknown`` = the record does not
+         *     say), and its run there: from ``armed_on``, ``sessions`` long, ``over`` = the run reaches the start of the record,
+         *     so it may be longer. ``since`` = the return from ``armed_on`` to the page's session.
+         *
+         *     Two facts stand beside the reason without blame: ``off_since`` = it was off the card's voting names by the end of
+         *     the page's night; ``window_ended`` = a name taken off the card had an entry window that ended by itself, and when.
          */
         FrontPageLeftOut: {
             /**
@@ -17610,6 +17613,8 @@ export interface components {
             code: "below_level" | "blocked" | "off_card" | "risk_stands" | "stopped" | "unknown";
             /** Reasons */
             reasons: components["schemas"]["FrontPageLeftReasonOut"][];
+            /** Left On */
+            left_on: string | null;
             /** Armed On */
             armed_on: string | null;
             /** Sessions */
@@ -17617,6 +17622,10 @@ export interface components {
             /** Over */
             over: boolean;
             since: components["schemas"]["FrontPageMoveOut"];
+            /** Off Since */
+            off_since: boolean;
+            /** Window Ended */
+            window_ended: string | null;
         };
         /**
          * FrontPageLeftReasonOut
@@ -17628,6 +17637,8 @@ export interface components {
             /** Label */
             label: string;
             figures: components["schemas"]["FrontPageFiguresOut"];
+            /** Sources */
+            sources: components["schemas"]["FrontPageSourceOut"][];
             /** Effect */
             effect: ("blocked" | "de_armed") | null;
             /** On */
@@ -17667,6 +17678,9 @@ export interface components {
         /**
          * FrontPageOnCardOut
          * @description A company's place on one card where it has a line. ``tier`` and ``side`` place its square on the Night map.
+         *
+         *     On a card it newly armed on, two facts of the record, stated without blame: ``earlier`` = what it is armed on that
+         *     had already fired on the earlier night; ``lifted`` = the risks that night's card had on it and this one does not.
          */
         FrontPageOnCardOut: {
             /**
@@ -17689,15 +17703,15 @@ export interface components {
              */
             side: "gained" | "lost";
             left: components["schemas"]["FrontPageLeftOut"] | null;
+            /** Earlier */
+            earlier: components["schemas"]["FrontPageSignalOut"][];
+            /** Lifted */
+            lifted: components["schemas"]["FrontPageSignalOut"][];
         };
         /**
          * FrontPageOut
-         * @description The whole page. ``latest`` = the newest recorded night on or before the as-of (``null`` = none);
-         *     ``baseline`` = the night it is compared with (``null`` = no earlier one); ``session`` = the session the day's
-         *     moves are of; ``action_day`` = where the countdowns count from. ``lines`` = the lines What Changed has for the
-         *     same nights; all of them are here. ``unrecorded`` / ``unreadable`` / ``baseline_unreadable`` = the cards with no
-         *     recorded call, or one that would not load. ``companies`` and ``cards`` come in page order; ``news`` lists the
-         *     night's new filing signals in theirs.
+         * @description The whole page. Every line What Changed has for the same two nights is here. ``companies`` and ``cards`` come
+         *     in page order.
          */
         FrontPageOut: {
             /**
@@ -17722,11 +17736,8 @@ export interface components {
             baseline: string | null;
             /** Session */
             session: string | null;
-            /**
-             * Action Day
-             * Format: date
-             */
-            action_day: string;
+            /** Opens On */
+            opens_on: string | null;
             /** Live Cards */
             live_cards: number;
             /** Cards With Change */
@@ -17757,6 +17768,20 @@ export interface components {
             /** Compute Ms */
             compute_ms: number;
         };
+        /**
+         * FrontPageSignalOut
+         * @description A recorded signal that is not a line of the night. ``label`` = the record's own sentence, ``on`` = its date.
+         */
+        FrontPageSignalOut: {
+            kind: components["schemas"]["Kind"];
+            /** Label */
+            label: string;
+            figures: components["schemas"]["FrontPageFiguresOut"];
+            /** Sources */
+            sources: components["schemas"]["FrontPageSourceOut"][];
+            /** On */
+            on: string | null;
+        };
         /** FrontPageSourceOut */
         FrontPageSourceOut: {
             /** Source */
@@ -17765,6 +17790,31 @@ export interface components {
             ref: string;
             /** Url */
             url: string | null;
+        };
+        /**
+         * FrontPageTellingOut
+         * @description The company told from one of its tiers. ``event`` = the place in ``events`` of the signal behind it, ``null``
+         *     when no signal of the night is. ``level`` = that signal's level on the chart's price scale, for the headline and
+         *     the chart alike (``level_adjusted`` = a split since then moved it); ``level_gap`` = why a recorded level is not
+         *     shown.
+         */
+        FrontPageTellingOut: {
+            /**
+             * Tier
+             * @enum {string}
+             */
+            tier: "newly_armed" | "left_armed" | "news" | "broke_out" | "fell_back" | "other_new" | "still_below" | "still_firing" | "stopped";
+            /** Event */
+            event: number | null;
+            /** Level */
+            level: number | null;
+            /** Level Kind */
+            level_kind: ("recent_high" | "high_52w" | "average") | null;
+            /** Average Days */
+            average_days: number | null;
+            /** Level Adjusted */
+            level_adjusted: boolean;
+            level_gap: components["schemas"]["FrontPageGapOut"] | null;
         };
         /**
          * FrontPageWindowOut
