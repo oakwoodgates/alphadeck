@@ -4423,6 +4423,27 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/dashboards/coming-up": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Coming Up
+         * @description Every live card's catalysts, placed by their date or their timing words, with each card's latest entry window
+         *     and exit-by. A "now" view; archived cards are excluded.
+         */
+        get: operations["coming_up_dashboards_coming_up_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/dashboards/cross-radar": {
         parameters: {
             query?: never;
@@ -4629,6 +4650,29 @@ export interface paths {
          *     Incubating toggle, filters and sorts are the page's. A past as-of reads what was public by the end of that date.
          */
         get: operations["forming_quietly_dashboards_forming_quietly_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/dashboards/front-page": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Front Page Page
+         * @description The newest recorded night at the as-of told as stories: one per company with a change, in tiers, with a lead,
+         *     why a name left Armed, its chart and its day's move, and the night's counts. The changes are What Changed's own
+         *     for the same two nights, and every one of them is here. Display only. A date to compare with after the newest
+         *     recorded night, or before the first, is a 422.
+         */
+        get: operations["front_page_page_dashboards_front_page_get"];
         put?: never;
         post?: never;
         delete?: never;
@@ -12941,6 +12985,128 @@ export interface components {
              */
             market_tz: string;
         };
+        /**
+         * ComingUpCardOut
+         * @description One live card. ``state``, ``entry_window_end`` and ``exit_by`` come from its latest recorded call, as
+         *     recorded (a date may have passed); all three are ``null`` when it has none.
+         */
+        ComingUpCardOut: {
+            /**
+             * Thesis Id
+             * Format: uuid
+             */
+            thesis_id: string;
+            /** Name */
+            name: string;
+            /** Short Name */
+            short_name: string;
+            /** State */
+            state: string | null;
+            /** Entry Window End */
+            entry_window_end: string | null;
+            /** Exit By */
+            exit_by: string | null;
+            /** Catalysts */
+            catalysts: number;
+        };
+        /**
+         * ComingUpCountsOut
+         * @description Catalysts per place, one per card; ``all`` is their sum. An entry on several cards counts once per card.
+         */
+        ComingUpCountsOut: {
+            /** All */
+            all: number;
+            /** Dated */
+            dated: number;
+            /** Range */
+            range: number;
+            /** Passed */
+            passed: number;
+            /** Range Passed */
+            range_passed: number;
+            /** Unplaced */
+            unplaced: number;
+            /** No Timing */
+            no_timing: number;
+        };
+        /**
+         * ComingUpEntryOut
+         * @description One event as worded: the catalysts with the same day or range, the same label and the same kind group.
+         *
+         *     ``on`` is set for a date on the card (``dated``, ``passed``). ``start`` and ``end`` are set for a range read from
+         *     timing words, both inclusive: no ``start`` means "by", no ``end`` means "no earlier than". ``unplaced_reason``
+         *     says why timing words gave no range: ``no_year`` (none is written), ``one_day`` (they name one day) or
+         *     ``not_read``.
+         */
+        ComingUpEntryOut: {
+            /** Key */
+            key: string;
+            /**
+             * Place
+             * @enum {string}
+             */
+            place: "dated" | "range" | "passed" | "range_passed" | "unplaced" | "no_timing";
+            /** Label */
+            label: string;
+            /**
+             * Kind Group
+             * @enum {string}
+             */
+            kind_group: "law" | "earnings" | "company" | "deals" | "other";
+            /** On */
+            on: string | null;
+            /** Start */
+            start: string | null;
+            /** End */
+            end: string | null;
+            /** Unplaced Reason */
+            unplaced_reason: ("no_year" | "one_day" | "not_read") | null;
+            /** On Cards */
+            on_cards: components["schemas"]["ComingUpOnCardOut"][];
+        };
+        /**
+         * ComingUpOnCardOut
+         * @description One catalyst behind an entry, with the kind and the timing words as that card holds them.
+         */
+        ComingUpOnCardOut: {
+            /**
+             * Thesis Id
+             * Format: uuid
+             */
+            thesis_id: string;
+            /**
+             * Catalyst Id
+             * Format: uuid
+             */
+            catalyst_id: string;
+            /** Kind */
+            kind: string | null;
+            /** When Label */
+            when_label: string | null;
+        };
+        /**
+         * ComingUpOut
+         * @description Every catalyst of every live card, each in exactly one entry. Entries are ordered by place, then day, then
+         *     wording; cards by name.
+         */
+        ComingUpOut: {
+            /**
+             * Today
+             * Format: date
+             */
+            today: string;
+            /** Live Cards */
+            live_cards: number;
+            /** Cards Without Calls */
+            cards_without_calls: number;
+            /** Cards Without Catalysts */
+            cards_without_catalysts: number;
+            counts: components["schemas"]["ComingUpCountsOut"];
+            /** Cards */
+            cards: components["schemas"]["ComingUpCardOut"][];
+            /** Entries */
+            entries: components["schemas"]["ComingUpEntryOut"][];
+        };
         /** CommitBlueprintCardOut */
         CommitBlueprintCardOut: {
             /**
@@ -17170,6 +17336,498 @@ export interface components {
             security_id: string;
             /** Ticker */
             ticker: string;
+        };
+        /**
+         * FrontPageCardOut
+         * @description One live card whose call could be read. ``new`` = it had no call on the earlier night; ``not_compared`` = that
+         *     call would not load; on both the ``_before`` fields are ``null``. ``lines`` = its lines on What Changed.
+         */
+        FrontPageCardOut: {
+            /**
+             * Thesis Id
+             * Format: uuid
+             */
+            thesis_id: string;
+            /** Name */
+            name: string;
+            /** Short Name */
+            short_name: string;
+            state: components["schemas"]["State"];
+            state_before: components["schemas"]["State"] | null;
+            /** Armed */
+            armed: number;
+            /** Armed Before */
+            armed_before: number | null;
+            /** New */
+            new: boolean;
+            /** Not Compared */
+            not_compared: boolean;
+            /** Reconstructed */
+            reconstructed: boolean;
+            /** Keys */
+            keys: components["schemas"]["FrontPageKeyOut"][];
+            entry_window: components["schemas"]["FrontPageWindowOut"] | null;
+            exit_by: components["schemas"]["FrontPageWindowOut"] | null;
+            /** Lines */
+            lines: number;
+        };
+        /** FrontPageCardRefOut */
+        FrontPageCardRefOut: {
+            /**
+             * Thesis Id
+             * Format: uuid
+             */
+            thesis_id: string;
+            /** Thesis Name */
+            thesis_name: string;
+        };
+        /**
+         * FrontPageChartOut
+         * @description The last closes, oldest first, or the ``gap`` that stands in for them. ``ends_early`` = the last close is
+         *     older than the night's session.
+         */
+        FrontPageChartOut: {
+            /** Closes */
+            closes: number[];
+            /** First */
+            first: string | null;
+            /** Last */
+            last: string | null;
+            /** Ends Early */
+            ends_early: boolean;
+            gap: components["schemas"]["FrontPageGapOut"] | null;
+        };
+        /**
+         * FrontPageCompanyOut
+         * @description One story: a company with at least one line, in one tier. ``name`` = ``registered_name`` without its legal
+         *     tail. ``told`` = one telling per tier it has on any card, its own tier's first. ``also_armed_on`` = the cards it
+         *     is armed on with no line tonight.
+         */
+        FrontPageCompanyOut: {
+            /**
+             * Security Id
+             * Format: uuid
+             */
+            security_id: string;
+            /** Ticker */
+            ticker: string | null;
+            /** Name */
+            name: string | null;
+            /** Registered Name */
+            registered_name: string | null;
+            /**
+             * Tier
+             * @enum {string}
+             */
+            tier: "newly_armed" | "left_armed" | "news" | "broke_out" | "fell_back" | "other_new" | "still_below" | "still_firing" | "stopped";
+            move: components["schemas"]["FrontPageMoveOut"];
+            chart: components["schemas"]["FrontPageChartOut"];
+            /** Told */
+            told: components["schemas"]["FrontPageTellingOut"][];
+            /** Cards */
+            cards: components["schemas"]["FrontPageOnCardOut"][];
+            /** Also Armed On */
+            also_armed_on: string[];
+            /** Events */
+            events: components["schemas"]["FrontPageEventOut"][];
+        };
+        /**
+         * FrontPageCountsOut
+         * @description The night in numbers, each a count of companies unless it says cards. A card that would not load on either
+         *     night is in no side of a sum.
+         *
+         *     - ``armed_before + entered - left == armed``
+         *     - ``newly_armed - newly_armed_already + entered_on_new_cards == entered``
+         *     - ``left_armed - left_still_armed == left``
+         */
+        FrontPageCountsOut: {
+            /** Armed */
+            armed: number;
+            /** Armed Before */
+            armed_before: number | null;
+            /** Entered */
+            entered: number;
+            /** Entered On New Cards */
+            entered_on_new_cards: number;
+            /** Left */
+            left: number;
+            /** Newly Armed */
+            newly_armed: number;
+            /** Newly Armed Already */
+            newly_armed_already: number;
+            /** Left Armed */
+            left_armed: number;
+            /** Left Still Armed */
+            left_still_armed: number;
+            /** Cards Into Armed */
+            cards_into_armed: number;
+            /** Cards Out Of Armed */
+            cards_out_of_armed: number;
+            /** Tiers */
+            tiers: {
+                [key: string]: number;
+            };
+        };
+        /**
+         * FrontPageEventOut
+         * @description One signal's change on a company, once for all the cards in ``thesis_ids`` that show it in the same words.
+         *     ``label`` = the record's own sentence. ``entry`` = an entry signal, else a risk. ``news`` = it rests on a filing
+         *     or other company news, not on prices. ``continuing`` = the card already had this fall on the earlier night.
+         */
+        FrontPageEventOut: {
+            /**
+             * Change
+             * @enum {string}
+             */
+            change: "state" | "key_on" | "key_off" | "armed" | "no_longer_armed" | "new_watch" | "trigger_new" | "trigger_gone" | "risk_new" | "trigger_redated" | "entry_window" | "exit_by" | "new_card";
+            kind: components["schemas"]["Kind"];
+            /** On */
+            on: string | null;
+            /** Previous On */
+            previous_on: string | null;
+            /** Label */
+            label: string;
+            /** Entry */
+            entry: boolean;
+            /** News */
+            news: boolean;
+            /** Continuing */
+            continuing: boolean;
+            figures: components["schemas"]["FrontPageFiguresOut"];
+            /** Sources */
+            sources: components["schemas"]["FrontPageSourceOut"][];
+            /** Thesis Ids */
+            thesis_ids: string[];
+        };
+        /**
+         * FrontPageFiguresOut
+         * @description What the record states about one signal, each ``null`` when it does not. ``ret``, ``median``, ``growth`` and
+         *     ``prior_growth`` are fractions of one; ``pct_of_class`` and ``share_growth_pct`` are percents. ``level`` = the
+         *     price the signal is measured against, ``average_days`` long when it is an ``average``. ``close`` and ``level``
+         *     are as recorded that night, on that night's price scale.
+         */
+        FrontPageFiguresOut: {
+            /** Close */
+            close: number | null;
+            /** Level */
+            level: number | null;
+            /** Level Kind */
+            level_kind: ("recent_high" | "high_52w" | "average") | null;
+            /** Average Days */
+            average_days: number | null;
+            /** Volume */
+            volume: number | null;
+            /** Volume Backed */
+            volume_backed: boolean | null;
+            /** Ret */
+            ret: number | null;
+            /** Median */
+            median: number | null;
+            /** Usd */
+            usd: number | null;
+            /** People */
+            people: number | null;
+            /** Senior */
+            senior: boolean | null;
+            /** Filer */
+            filer: string | null;
+            /** Pct Of Class */
+            pct_of_class: number | null;
+            /** Form */
+            form: string | null;
+            /** Item */
+            item: string | null;
+            /** Item Words */
+            item_words: string | null;
+            /** Growth */
+            growth: number | null;
+            /** Prior Growth */
+            prior_growth: number | null;
+            /** Share Growth Pct */
+            share_growth_pct: number | null;
+            /** Quarters */
+            quarters: number | null;
+            /** Principal Usd */
+            principal_usd: number | null;
+        };
+        /**
+         * FrontPageGapOut
+         * @description Why a reading is not shown, in its own spot. ``on`` = the day the code is about (the last close, a split's
+         *     step, a bar in doubt); ``closes`` = how many closes there are, for ``few_closes``.
+         */
+        FrontPageGapOut: {
+            /**
+             * Code
+             * @enum {string}
+             */
+            code: "no_price" | "no_price_since" | "no_prior_close" | "split_unconfirmed" | "split_unsettled" | "mixed_scale" | "price_in_doubt" | "few_closes" | "read_failed" | "before_record" | "level_scale";
+            /** On */
+            on: string | null;
+            /** Closes */
+            closes: number | null;
+        };
+        /** FrontPageKeyOut */
+        FrontPageKeyOut: {
+            /** Label */
+            label: string;
+            /** Turned */
+            turned: boolean;
+        };
+        /**
+         * FrontPageLeadOut
+         * @description The lead: ``thesis_id`` = the card it is about, ``null`` when one company leads. ``broke_out`` = how many of a
+         *     newly armed lead's names armed on a breakout dated since the earlier night; ``why`` = how many left per reason,
+         *     one company counted once per card it left.
+         */
+        FrontPageLeadOut: {
+            /**
+             * Kind
+             * @enum {string}
+             */
+            kind: "newly_armed" | "left_armed";
+            /** Thesis Id */
+            thesis_id: string | null;
+            /** Company Ids */
+            company_ids: string[];
+            /** Broke Out */
+            broke_out: number;
+            /** Why */
+            why: {
+                [key: string]: number;
+            };
+        };
+        /**
+         * FrontPageLeftOut
+         * @description Why a name left a card's armed list, from the record of the night it left (``unknown`` = the record does not
+         *     say), and its run there: from ``armed_on``, ``sessions`` long, ``over`` = the run reaches the start of the record,
+         *     so it may be longer. ``since`` = the return from ``armed_on`` to the page's session.
+         *
+         *     Two facts stand beside the reason without blame: ``off_since`` = it was off the card's voting names by the end of
+         *     the page's night; ``window_ended`` = a name taken off the card had an entry window that ended by itself, and when.
+         */
+        FrontPageLeftOut: {
+            /**
+             * Code
+             * @enum {string}
+             */
+            code: "below_level" | "blocked" | "off_card" | "risk_stands" | "stopped" | "unknown";
+            /** Reasons */
+            reasons: components["schemas"]["FrontPageLeftReasonOut"][];
+            /** Left On */
+            left_on: string | null;
+            /** Armed On */
+            armed_on: string | null;
+            /** Sessions */
+            sessions: number | null;
+            /** Over */
+            over: boolean;
+            since: components["schemas"]["FrontPageMoveOut"];
+            /** Off Since */
+            off_since: boolean;
+            /** Window Ended */
+            window_ended: string | null;
+        };
+        /**
+         * FrontPageLeftReasonOut
+         * @description One line of the record behind a leaving. ``effect`` = the withheld name's recorded effect, ``null`` for a
+         *     signal that stopped and for a risk stated without blame.
+         */
+        FrontPageLeftReasonOut: {
+            kind: components["schemas"]["Kind"];
+            /** Label */
+            label: string;
+            figures: components["schemas"]["FrontPageFiguresOut"];
+            /** Sources */
+            sources: components["schemas"]["FrontPageSourceOut"][];
+            /** Effect */
+            effect: ("blocked" | "de_armed") | null;
+            /** On */
+            on: string | null;
+        };
+        /**
+         * FrontPageMoveOut
+         * @description A return as a fraction of one, or the ``gap`` that stands in for it.
+         */
+        FrontPageMoveOut: {
+            /** Ret */
+            ret: number | null;
+            gap: components["schemas"]["FrontPageGapOut"] | null;
+        };
+        /** FrontPageNewsOut */
+        FrontPageNewsOut: {
+            /**
+             * Security Id
+             * Format: uuid
+             */
+            security_id: string;
+            /** Event */
+            event: number;
+        };
+        /** FrontPageNightOut */
+        FrontPageNightOut: {
+            /**
+             * Night
+             * Format: date
+             */
+            night: string;
+            /** Armed */
+            armed: number;
+            /** Cards */
+            cards: number;
+        };
+        /**
+         * FrontPageOnCardOut
+         * @description A company's place on one card where it has a line. ``tier`` and ``side`` place its square on the Night map.
+         *
+         *     On a card it newly armed on, two facts of the record, stated without blame: ``earlier`` = what it is armed on that
+         *     had already fired on the earlier night; ``lifted`` = the risks that night's card had on it and this one does not.
+         */
+        FrontPageOnCardOut: {
+            /**
+             * Thesis Id
+             * Format: uuid
+             */
+            thesis_id: string;
+            /** Changes */
+            changes: ("state" | "key_on" | "key_off" | "armed" | "no_longer_armed" | "new_watch" | "trigger_new" | "trigger_gone" | "risk_new" | "trigger_redated" | "entry_window" | "exit_by" | "new_card")[];
+            /** Armed */
+            armed: boolean;
+            /**
+             * Tier
+             * @enum {string}
+             */
+            tier: "newly_armed" | "left_armed" | "news" | "broke_out" | "fell_back" | "other_new" | "still_below" | "still_firing" | "stopped";
+            /**
+             * Side
+             * @enum {string}
+             */
+            side: "gained" | "lost";
+            left: components["schemas"]["FrontPageLeftOut"] | null;
+            /** Earlier */
+            earlier: components["schemas"]["FrontPageSignalOut"][];
+            /** Lifted */
+            lifted: components["schemas"]["FrontPageSignalOut"][];
+        };
+        /**
+         * FrontPageOut
+         * @description The whole page. Every line What Changed has for the same two nights is here. ``companies`` and ``cards`` come
+         *     in page order.
+         */
+        FrontPageOut: {
+            /**
+             * Asof
+             * Format: date
+             */
+            asof: string;
+            /**
+             * Since
+             * @enum {string}
+             */
+            since: "last_night" | "7d" | "date";
+            /** Since Date */
+            since_date: string | null;
+            /** First Recorded */
+            first_recorded: string | null;
+            /** Not Yet Created */
+            not_yet_created: number;
+            /** Latest */
+            latest: string | null;
+            /** Baseline */
+            baseline: string | null;
+            /** Session */
+            session: string | null;
+            /** Opens On */
+            opens_on: string | null;
+            /** Live Cards */
+            live_cards: number;
+            /** Cards With Change */
+            cards_with_change: number;
+            /** Lines */
+            lines: number;
+            /** Unrecorded */
+            unrecorded: components["schemas"]["FrontPageCardRefOut"][];
+            /** Unreadable */
+            unreadable: components["schemas"]["FrontPageCardRefOut"][];
+            /** Baseline Unreadable */
+            baseline_unreadable: components["schemas"]["FrontPageCardRefOut"][];
+            counts: components["schemas"]["FrontPageCountsOut"];
+            /** Nights */
+            nights: components["schemas"]["FrontPageNightOut"][];
+            lead: components["schemas"]["FrontPageLeadOut"] | null;
+            /** News */
+            news: components["schemas"]["FrontPageNewsOut"][];
+            /** Cards */
+            cards: components["schemas"]["FrontPageCardOut"][];
+            /** Companies */
+            companies: components["schemas"]["FrontPageCompanyOut"][];
+            /**
+             * Cache
+             * @enum {string}
+             */
+            cache: "hit" | "computed";
+            /** Compute Ms */
+            compute_ms: number;
+        };
+        /**
+         * FrontPageSignalOut
+         * @description A recorded signal that is not a line of the night. ``label`` = the record's own sentence, ``on`` = its date.
+         */
+        FrontPageSignalOut: {
+            kind: components["schemas"]["Kind"];
+            /** Label */
+            label: string;
+            figures: components["schemas"]["FrontPageFiguresOut"];
+            /** Sources */
+            sources: components["schemas"]["FrontPageSourceOut"][];
+            /** On */
+            on: string | null;
+        };
+        /** FrontPageSourceOut */
+        FrontPageSourceOut: {
+            /** Source */
+            source: string;
+            /** Ref */
+            ref: string;
+            /** Url */
+            url: string | null;
+        };
+        /**
+         * FrontPageTellingOut
+         * @description The company told from one of its tiers. ``event`` = the place in ``events`` of the signal behind it, ``null``
+         *     when no signal of the night is. ``level`` = that signal's level on the chart's price scale, for the headline and
+         *     the chart alike (``level_adjusted`` = a split since then moved it); ``level_gap`` = why a recorded level is not
+         *     shown.
+         */
+        FrontPageTellingOut: {
+            /**
+             * Tier
+             * @enum {string}
+             */
+            tier: "newly_armed" | "left_armed" | "news" | "broke_out" | "fell_back" | "other_new" | "still_below" | "still_firing" | "stopped";
+            /** Event */
+            event: number | null;
+            /** Level */
+            level: number | null;
+            /** Level Kind */
+            level_kind: ("recent_high" | "high_52w" | "average") | null;
+            /** Average Days */
+            average_days: number | null;
+            /** Level Adjusted */
+            level_adjusted: boolean;
+            level_gap: components["schemas"]["FrontPageGapOut"] | null;
+        };
+        /**
+         * FrontPageWindowOut
+         * @description A card's date coming due: ``days`` from the action day, ``null`` on an exit-by reached.
+         */
+        FrontPageWindowOut: {
+            /**
+             * On
+             * Format: date
+             */
+            on: string;
+            /** Days */
+            days: number | null;
         };
         /**
          * FundAttachOut
@@ -34560,6 +35218,26 @@ export interface operations {
             };
         };
     };
+    coming_up_dashboards_coming_up_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ComingUpOut"];
+                };
+            };
+        };
+    };
     cross_radar_dashboards_cross_radar_get: {
         parameters: {
             query: {
@@ -34849,6 +35527,40 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["FormingQuietlyOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    front_page_page_dashboards_front_page_get: {
+        parameters: {
+            query: {
+                /** @description as-of date; only what was recorded and public by then is read */
+                asof: string;
+                /** @description the night to compare with: last_night (the previous recorded night), 7d (7 calendar days before the newest night) or a YYYY-MM-DD date between the first recorded night and the newest */
+                since?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["FrontPageOut"];
                 };
             };
             /** @description Validation Error */

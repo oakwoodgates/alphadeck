@@ -496,3 +496,36 @@ def test_per_company_is_seeded_with_the_price_and_split_rows_read_price_flags_lo
     per_company(_Conn(), sids, ASOF, known_at, "record", read, workspace=DEFAULT_TENANT_ID)
     assert len(price_calls) == 1 and len(split_calls) == 1
     baskets._TAPE_STASH.clear()
+
+
+# --- which price windows a flag makes false --------------------------------------------------------------------
+
+
+def _marking_flag(
+    kind: str, *, since: date | None = None, dates: tuple[date, ...] = ()
+) -> DataFlag:
+    return DataFlag(
+        kind=kind,
+        level="in_doubt",
+        reason="r",
+        clears="c",
+        since=since,
+        columns=("ret_1d",),
+        dates=dates,
+    )
+
+
+def test_a_flag_marks_only_the_windows_that_read_its_bars():
+    def day(n: int) -> date:
+        return date(2026, 10, n)
+
+    step = baskets._price_flag_read([_marking_flag("possible_unconfirmed_split", since=day(20))])
+    # a window that starts on the step's own bar sits wholly on the new scale
+    assert step.mark_in(day(20), day(28)) is None
+    assert step.mark_in(day(19), day(28)).d == day(20)
+    assert step.mark_in(day(10), day(19)) is None
+    bar = baskets._price_flag_read([_marking_flag("mixed_scale_history", dates=(day(12), day(20)))])
+    assert bar.mark_in(day(20), day(28)).d == day(20)  # the bar itself is in doubt
+    assert bar.mark_in(day(21), day(28)) is None
+    stopped = baskets._price_flag_read([_marking_flag("price_feed_stopped", since=day(12))])
+    assert (stopped.since, stopped.marks) == (day(12), ())  # its stored closes are still true

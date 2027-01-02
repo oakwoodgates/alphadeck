@@ -9701,6 +9701,28 @@
         }
       }
     },
+    "/dashboards/coming-up": {
+      "get": {
+        "tags": [
+          "dashboards"
+        ],
+        "summary": "Coming Up",
+        "description": "Every live card's catalysts, placed by their date or their timing words, with each card's latest entry window\nand exit-by. A \"now\" view; archived cards are excluded.",
+        "operationId": "coming_up_dashboards_coming_up_get",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ComingUpOut"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/dashboards/cross-radar": {
       "get": {
         "tags": [
@@ -10188,6 +10210,65 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/FormingQuietlyOut"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/dashboards/front-page": {
+      "get": {
+        "tags": [
+          "dashboards"
+        ],
+        "summary": "Front Page Page",
+        "description": "The newest recorded night at the as-of told as stories: one per company with a change, in tiers, with a lead,\nwhy a name left Armed, its chart and its day's move, and the night's counts. The changes are What Changed's own\nfor the same two nights, and every one of them is here. Display only. A date to compare with after the newest\nrecorded night, or before the first, is a 422.",
+        "operationId": "front_page_page_dashboards_front_page_get",
+        "parameters": [
+          {
+            "name": "asof",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "date",
+              "description": "as-of date; only what was recorded and public by then is read",
+              "title": "Asof"
+            },
+            "description": "as-of date; only what was recorded and public by then is read"
+          },
+          {
+            "name": "since",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "pattern": "^(last_night|7d|\\d{4}-\\d{2}-\\d{2})$",
+              "description": "the night to compare with: last_night (the previous recorded night), 7d (7 calendar days before the newest night) or a YYYY-MM-DD date between the first recorded night and the newest",
+              "default": "last_night",
+              "title": "Since"
+            },
+            "description": "the night to compare with: last_night (the previous recorded night), 7d (7 calendar days before the newest night) or a YYYY-MM-DD date between the first recorded night and the newest"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FrontPageOut"
                 }
               }
             }
@@ -28509,6 +28590,321 @@
         "title": "ClockOut",
         "description": "The server's days, from one clock read in the market's zone."
       },
+      "ComingUpCardOut": {
+        "properties": {
+          "thesis_id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Thesis Id"
+          },
+          "name": {
+            "type": "string",
+            "title": "Name"
+          },
+          "short_name": {
+            "type": "string",
+            "title": "Short Name"
+          },
+          "state": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "State"
+          },
+          "entry_window_end": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Entry Window End"
+          },
+          "exit_by": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Exit By"
+          },
+          "catalysts": {
+            "type": "integer",
+            "title": "Catalysts"
+          }
+        },
+        "type": "object",
+        "required": [
+          "thesis_id",
+          "name",
+          "short_name",
+          "state",
+          "entry_window_end",
+          "exit_by",
+          "catalysts"
+        ],
+        "title": "ComingUpCardOut",
+        "description": "One live card. ``state``, ``entry_window_end`` and ``exit_by`` come from its latest recorded call, as\nrecorded (a date may have passed); all three are ``null`` when it has none."
+      },
+      "ComingUpCountsOut": {
+        "properties": {
+          "all": {
+            "type": "integer",
+            "title": "All"
+          },
+          "dated": {
+            "type": "integer",
+            "title": "Dated"
+          },
+          "range": {
+            "type": "integer",
+            "title": "Range"
+          },
+          "passed": {
+            "type": "integer",
+            "title": "Passed"
+          },
+          "range_passed": {
+            "type": "integer",
+            "title": "Range Passed"
+          },
+          "unplaced": {
+            "type": "integer",
+            "title": "Unplaced"
+          },
+          "no_timing": {
+            "type": "integer",
+            "title": "No Timing"
+          }
+        },
+        "type": "object",
+        "required": [
+          "all",
+          "dated",
+          "range",
+          "passed",
+          "range_passed",
+          "unplaced",
+          "no_timing"
+        ],
+        "title": "ComingUpCountsOut",
+        "description": "Catalysts per place, one per card; ``all`` is their sum. An entry on several cards counts once per card."
+      },
+      "ComingUpEntryOut": {
+        "properties": {
+          "key": {
+            "type": "string",
+            "title": "Key"
+          },
+          "place": {
+            "type": "string",
+            "enum": [
+              "dated",
+              "range",
+              "passed",
+              "range_passed",
+              "unplaced",
+              "no_timing"
+            ],
+            "title": "Place"
+          },
+          "label": {
+            "type": "string",
+            "title": "Label"
+          },
+          "kind_group": {
+            "type": "string",
+            "enum": [
+              "law",
+              "earnings",
+              "company",
+              "deals",
+              "other"
+            ],
+            "title": "Kind Group"
+          },
+          "on": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "On"
+          },
+          "start": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Start"
+          },
+          "end": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "End"
+          },
+          "unplaced_reason": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "no_year",
+                  "one_day",
+                  "not_read"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Unplaced Reason"
+          },
+          "on_cards": {
+            "items": {
+              "$ref": "#/components/schemas/ComingUpOnCardOut"
+            },
+            "type": "array",
+            "title": "On Cards"
+          }
+        },
+        "type": "object",
+        "required": [
+          "key",
+          "place",
+          "label",
+          "kind_group",
+          "on",
+          "start",
+          "end",
+          "unplaced_reason",
+          "on_cards"
+        ],
+        "title": "ComingUpEntryOut",
+        "description": "One event as worded: the catalysts with the same day or range, the same label and the same kind group.\n\n``on`` is set for a date on the card (``dated``, ``passed``). ``start`` and ``end`` are set for a range read from\ntiming words, both inclusive: no ``start`` means \"by\", no ``end`` means \"no earlier than\". ``unplaced_reason``\nsays why timing words gave no range: ``no_year`` (none is written), ``one_day`` (they name one day) or\n``not_read``."
+      },
+      "ComingUpOnCardOut": {
+        "properties": {
+          "thesis_id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Thesis Id"
+          },
+          "catalyst_id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Catalyst Id"
+          },
+          "kind": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Kind"
+          },
+          "when_label": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "When Label"
+          }
+        },
+        "type": "object",
+        "required": [
+          "thesis_id",
+          "catalyst_id",
+          "kind",
+          "when_label"
+        ],
+        "title": "ComingUpOnCardOut",
+        "description": "One catalyst behind an entry, with the kind and the timing words as that card holds them."
+      },
+      "ComingUpOut": {
+        "properties": {
+          "today": {
+            "type": "string",
+            "format": "date",
+            "title": "Today"
+          },
+          "live_cards": {
+            "type": "integer",
+            "title": "Live Cards"
+          },
+          "cards_without_calls": {
+            "type": "integer",
+            "title": "Cards Without Calls"
+          },
+          "cards_without_catalysts": {
+            "type": "integer",
+            "title": "Cards Without Catalysts"
+          },
+          "counts": {
+            "$ref": "#/components/schemas/ComingUpCountsOut"
+          },
+          "cards": {
+            "items": {
+              "$ref": "#/components/schemas/ComingUpCardOut"
+            },
+            "type": "array",
+            "title": "Cards"
+          },
+          "entries": {
+            "items": {
+              "$ref": "#/components/schemas/ComingUpEntryOut"
+            },
+            "type": "array",
+            "title": "Entries"
+          }
+        },
+        "type": "object",
+        "required": [
+          "today",
+          "live_cards",
+          "cards_without_calls",
+          "cards_without_catalysts",
+          "counts",
+          "cards",
+          "entries"
+        ],
+        "title": "ComingUpOut",
+        "description": "Every catalyst of every live card, each in exactly one entry. Entries are ordered by place, then day, then\nwording; cards by name."
+      },
       "CommitBlueprintCardOut": {
         "properties": {
           "thesis_id": {
@@ -38858,6 +39254,1616 @@
         ],
         "title": "FormingWatchOut",
         "description": "A confirmation-only member of the recorded call (moving, no conviction yet)."
+      },
+      "FrontPageCardOut": {
+        "properties": {
+          "thesis_id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Thesis Id"
+          },
+          "name": {
+            "type": "string",
+            "title": "Name"
+          },
+          "short_name": {
+            "type": "string",
+            "title": "Short Name"
+          },
+          "state": {
+            "$ref": "#/components/schemas/State"
+          },
+          "state_before": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/State"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "armed": {
+            "type": "integer",
+            "title": "Armed"
+          },
+          "armed_before": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Armed Before"
+          },
+          "new": {
+            "type": "boolean",
+            "title": "New"
+          },
+          "not_compared": {
+            "type": "boolean",
+            "title": "Not Compared"
+          },
+          "reconstructed": {
+            "type": "boolean",
+            "title": "Reconstructed"
+          },
+          "keys": {
+            "items": {
+              "$ref": "#/components/schemas/FrontPageKeyOut"
+            },
+            "type": "array",
+            "title": "Keys"
+          },
+          "entry_window": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/FrontPageWindowOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "exit_by": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/FrontPageWindowOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "lines": {
+            "type": "integer",
+            "title": "Lines"
+          }
+        },
+        "type": "object",
+        "required": [
+          "thesis_id",
+          "name",
+          "short_name",
+          "state",
+          "state_before",
+          "armed",
+          "armed_before",
+          "new",
+          "not_compared",
+          "reconstructed",
+          "keys",
+          "entry_window",
+          "exit_by",
+          "lines"
+        ],
+        "title": "FrontPageCardOut",
+        "description": "One live card whose call could be read. ``new`` = it had no call on the earlier night; ``not_compared`` = that\ncall would not load; on both the ``_before`` fields are ``null``. ``lines`` = its lines on What Changed."
+      },
+      "FrontPageCardRefOut": {
+        "properties": {
+          "thesis_id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Thesis Id"
+          },
+          "thesis_name": {
+            "type": "string",
+            "title": "Thesis Name"
+          }
+        },
+        "type": "object",
+        "required": [
+          "thesis_id",
+          "thesis_name"
+        ],
+        "title": "FrontPageCardRefOut"
+      },
+      "FrontPageChartOut": {
+        "properties": {
+          "closes": {
+            "items": {
+              "type": "number"
+            },
+            "type": "array",
+            "title": "Closes"
+          },
+          "first": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "First"
+          },
+          "last": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Last"
+          },
+          "ends_early": {
+            "type": "boolean",
+            "title": "Ends Early"
+          },
+          "gap": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/FrontPageGapOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "type": "object",
+        "required": [
+          "closes",
+          "first",
+          "last",
+          "ends_early",
+          "gap"
+        ],
+        "title": "FrontPageChartOut",
+        "description": "The last closes, oldest first, or the ``gap`` that stands in for them. ``ends_early`` = the last close is\nolder than the night's session."
+      },
+      "FrontPageCompanyOut": {
+        "properties": {
+          "security_id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Security Id"
+          },
+          "ticker": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Ticker"
+          },
+          "name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Name"
+          },
+          "registered_name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Registered Name"
+          },
+          "tier": {
+            "type": "string",
+            "enum": [
+              "newly_armed",
+              "left_armed",
+              "news",
+              "broke_out",
+              "fell_back",
+              "other_new",
+              "still_below",
+              "still_firing",
+              "stopped"
+            ],
+            "title": "Tier"
+          },
+          "move": {
+            "$ref": "#/components/schemas/FrontPageMoveOut"
+          },
+          "chart": {
+            "$ref": "#/components/schemas/FrontPageChartOut"
+          },
+          "told": {
+            "items": {
+              "$ref": "#/components/schemas/FrontPageTellingOut"
+            },
+            "type": "array",
+            "title": "Told"
+          },
+          "cards": {
+            "items": {
+              "$ref": "#/components/schemas/FrontPageOnCardOut"
+            },
+            "type": "array",
+            "title": "Cards"
+          },
+          "also_armed_on": {
+            "items": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "type": "array",
+            "title": "Also Armed On"
+          },
+          "events": {
+            "items": {
+              "$ref": "#/components/schemas/FrontPageEventOut"
+            },
+            "type": "array",
+            "title": "Events"
+          }
+        },
+        "type": "object",
+        "required": [
+          "security_id",
+          "ticker",
+          "name",
+          "registered_name",
+          "tier",
+          "move",
+          "chart",
+          "told",
+          "cards",
+          "also_armed_on",
+          "events"
+        ],
+        "title": "FrontPageCompanyOut",
+        "description": "One story: a company with at least one line, in one tier. ``name`` = ``registered_name`` without its legal\ntail. ``told`` = one telling per tier it has on any card, its own tier's first. ``also_armed_on`` = the cards it\nis armed on with no line tonight."
+      },
+      "FrontPageCountsOut": {
+        "properties": {
+          "armed": {
+            "type": "integer",
+            "title": "Armed"
+          },
+          "armed_before": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Armed Before"
+          },
+          "entered": {
+            "type": "integer",
+            "title": "Entered"
+          },
+          "entered_on_new_cards": {
+            "type": "integer",
+            "title": "Entered On New Cards"
+          },
+          "left": {
+            "type": "integer",
+            "title": "Left"
+          },
+          "newly_armed": {
+            "type": "integer",
+            "title": "Newly Armed"
+          },
+          "newly_armed_already": {
+            "type": "integer",
+            "title": "Newly Armed Already"
+          },
+          "left_armed": {
+            "type": "integer",
+            "title": "Left Armed"
+          },
+          "left_still_armed": {
+            "type": "integer",
+            "title": "Left Still Armed"
+          },
+          "cards_into_armed": {
+            "type": "integer",
+            "title": "Cards Into Armed"
+          },
+          "cards_out_of_armed": {
+            "type": "integer",
+            "title": "Cards Out Of Armed"
+          },
+          "tiers": {
+            "additionalProperties": {
+              "type": "integer"
+            },
+            "propertyNames": {
+              "enum": [
+                "newly_armed",
+                "left_armed",
+                "news",
+                "broke_out",
+                "fell_back",
+                "other_new",
+                "still_below",
+                "still_firing",
+                "stopped"
+              ]
+            },
+            "type": "object",
+            "title": "Tiers"
+          }
+        },
+        "type": "object",
+        "required": [
+          "armed",
+          "armed_before",
+          "entered",
+          "entered_on_new_cards",
+          "left",
+          "newly_armed",
+          "newly_armed_already",
+          "left_armed",
+          "left_still_armed",
+          "cards_into_armed",
+          "cards_out_of_armed",
+          "tiers"
+        ],
+        "title": "FrontPageCountsOut",
+        "description": "The night in numbers, each a count of companies unless it says cards. A card that would not load on either\nnight is in no side of a sum.\n\n- ``armed_before + entered - left == armed``\n- ``newly_armed - newly_armed_already + entered_on_new_cards == entered``\n- ``left_armed - left_still_armed == left``"
+      },
+      "FrontPageEventOut": {
+        "properties": {
+          "change": {
+            "type": "string",
+            "enum": [
+              "state",
+              "key_on",
+              "key_off",
+              "armed",
+              "no_longer_armed",
+              "new_watch",
+              "trigger_new",
+              "trigger_gone",
+              "risk_new",
+              "trigger_redated",
+              "entry_window",
+              "exit_by",
+              "new_card"
+            ],
+            "title": "Change"
+          },
+          "kind": {
+            "$ref": "#/components/schemas/Kind"
+          },
+          "on": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "On"
+          },
+          "previous_on": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Previous On"
+          },
+          "label": {
+            "type": "string",
+            "title": "Label"
+          },
+          "entry": {
+            "type": "boolean",
+            "title": "Entry"
+          },
+          "news": {
+            "type": "boolean",
+            "title": "News"
+          },
+          "continuing": {
+            "type": "boolean",
+            "title": "Continuing"
+          },
+          "figures": {
+            "$ref": "#/components/schemas/FrontPageFiguresOut"
+          },
+          "sources": {
+            "items": {
+              "$ref": "#/components/schemas/FrontPageSourceOut"
+            },
+            "type": "array",
+            "title": "Sources"
+          },
+          "thesis_ids": {
+            "items": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "type": "array",
+            "title": "Thesis Ids"
+          }
+        },
+        "type": "object",
+        "required": [
+          "change",
+          "kind",
+          "on",
+          "previous_on",
+          "label",
+          "entry",
+          "news",
+          "continuing",
+          "figures",
+          "sources",
+          "thesis_ids"
+        ],
+        "title": "FrontPageEventOut",
+        "description": "One signal's change on a company, once for all the cards in ``thesis_ids`` that show it in the same words.\n``label`` = the record's own sentence. ``entry`` = an entry signal, else a risk. ``news`` = it rests on a filing\nor other company news, not on prices. ``continuing`` = the card already had this fall on the earlier night."
+      },
+      "FrontPageFiguresOut": {
+        "properties": {
+          "close": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Close"
+          },
+          "level": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Level"
+          },
+          "level_kind": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "recent_high",
+                  "high_52w",
+                  "average"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Level Kind"
+          },
+          "average_days": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Average Days"
+          },
+          "volume": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Volume"
+          },
+          "volume_backed": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Volume Backed"
+          },
+          "ret": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Ret"
+          },
+          "median": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Median"
+          },
+          "usd": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Usd"
+          },
+          "people": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "People"
+          },
+          "senior": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Senior"
+          },
+          "filer": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Filer"
+          },
+          "pct_of_class": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Pct Of Class"
+          },
+          "form": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Form"
+          },
+          "item": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Item"
+          },
+          "item_words": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Item Words"
+          },
+          "growth": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Growth"
+          },
+          "prior_growth": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Prior Growth"
+          },
+          "share_growth_pct": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Share Growth Pct"
+          },
+          "quarters": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Quarters"
+          },
+          "principal_usd": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Principal Usd"
+          }
+        },
+        "type": "object",
+        "required": [
+          "close",
+          "level",
+          "level_kind",
+          "average_days",
+          "volume",
+          "volume_backed",
+          "ret",
+          "median",
+          "usd",
+          "people",
+          "senior",
+          "filer",
+          "pct_of_class",
+          "form",
+          "item",
+          "item_words",
+          "growth",
+          "prior_growth",
+          "share_growth_pct",
+          "quarters",
+          "principal_usd"
+        ],
+        "title": "FrontPageFiguresOut",
+        "description": "What the record states about one signal, each ``null`` when it does not. ``ret``, ``median``, ``growth`` and\n``prior_growth`` are fractions of one; ``pct_of_class`` and ``share_growth_pct`` are percents. ``level`` = the\nprice the signal is measured against, ``average_days`` long when it is an ``average``. ``close`` and ``level``\nare as recorded that night, on that night's price scale."
+      },
+      "FrontPageGapOut": {
+        "properties": {
+          "code": {
+            "type": "string",
+            "enum": [
+              "no_price",
+              "no_price_since",
+              "no_prior_close",
+              "split_unconfirmed",
+              "split_unsettled",
+              "mixed_scale",
+              "price_in_doubt",
+              "few_closes",
+              "read_failed",
+              "before_record",
+              "level_scale"
+            ],
+            "title": "Code"
+          },
+          "on": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "On"
+          },
+          "closes": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Closes"
+          }
+        },
+        "type": "object",
+        "required": [
+          "code",
+          "on",
+          "closes"
+        ],
+        "title": "FrontPageGapOut",
+        "description": "Why a reading is not shown, in its own spot. ``on`` = the day the code is about (the last close, a split's\nstep, a bar in doubt); ``closes`` = how many closes there are, for ``few_closes``."
+      },
+      "FrontPageKeyOut": {
+        "properties": {
+          "label": {
+            "type": "string",
+            "title": "Label"
+          },
+          "turned": {
+            "type": "boolean",
+            "title": "Turned"
+          }
+        },
+        "type": "object",
+        "required": [
+          "label",
+          "turned"
+        ],
+        "title": "FrontPageKeyOut"
+      },
+      "FrontPageLeadOut": {
+        "properties": {
+          "kind": {
+            "type": "string",
+            "enum": [
+              "newly_armed",
+              "left_armed"
+            ],
+            "title": "Kind"
+          },
+          "thesis_id": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "uuid"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Thesis Id"
+          },
+          "company_ids": {
+            "items": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "type": "array",
+            "title": "Company Ids"
+          },
+          "broke_out": {
+            "type": "integer",
+            "title": "Broke Out"
+          },
+          "why": {
+            "additionalProperties": {
+              "type": "integer"
+            },
+            "propertyNames": {
+              "enum": [
+                "below_level",
+                "blocked",
+                "off_card",
+                "risk_stands",
+                "stopped",
+                "unknown"
+              ]
+            },
+            "type": "object",
+            "title": "Why"
+          }
+        },
+        "type": "object",
+        "required": [
+          "kind",
+          "thesis_id",
+          "company_ids",
+          "broke_out",
+          "why"
+        ],
+        "title": "FrontPageLeadOut",
+        "description": "The lead: ``thesis_id`` = the card it is about, ``null`` when one company leads. ``broke_out`` = how many of a\nnewly armed lead's names armed on a breakout dated since the earlier night; ``why`` = how many left per reason,\none company counted once per card it left."
+      },
+      "FrontPageLeftOut": {
+        "properties": {
+          "code": {
+            "type": "string",
+            "enum": [
+              "below_level",
+              "blocked",
+              "off_card",
+              "risk_stands",
+              "stopped",
+              "unknown"
+            ],
+            "title": "Code"
+          },
+          "reasons": {
+            "items": {
+              "$ref": "#/components/schemas/FrontPageLeftReasonOut"
+            },
+            "type": "array",
+            "title": "Reasons"
+          },
+          "left_on": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Left On"
+          },
+          "armed_on": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Armed On"
+          },
+          "sessions": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Sessions"
+          },
+          "over": {
+            "type": "boolean",
+            "title": "Over"
+          },
+          "since": {
+            "$ref": "#/components/schemas/FrontPageMoveOut"
+          },
+          "off_since": {
+            "type": "boolean",
+            "title": "Off Since"
+          },
+          "window_ended": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Window Ended"
+          }
+        },
+        "type": "object",
+        "required": [
+          "code",
+          "reasons",
+          "left_on",
+          "armed_on",
+          "sessions",
+          "over",
+          "since",
+          "off_since",
+          "window_ended"
+        ],
+        "title": "FrontPageLeftOut",
+        "description": "Why a name left a card's armed list, from the record of the night it left (``unknown`` = the record does not\nsay), and its run there: from ``armed_on``, ``sessions`` long, ``over`` = the run reaches the start of the record,\nso it may be longer. ``since`` = the return from ``armed_on`` to the page's session.\n\nTwo facts stand beside the reason without blame: ``off_since`` = it was off the card's voting names by the end of\nthe page's night; ``window_ended`` = a name taken off the card had an entry window that ended by itself, and when."
+      },
+      "FrontPageLeftReasonOut": {
+        "properties": {
+          "kind": {
+            "$ref": "#/components/schemas/Kind"
+          },
+          "label": {
+            "type": "string",
+            "title": "Label"
+          },
+          "figures": {
+            "$ref": "#/components/schemas/FrontPageFiguresOut"
+          },
+          "sources": {
+            "items": {
+              "$ref": "#/components/schemas/FrontPageSourceOut"
+            },
+            "type": "array",
+            "title": "Sources"
+          },
+          "effect": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "blocked",
+                  "de_armed"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Effect"
+          },
+          "on": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "On"
+          }
+        },
+        "type": "object",
+        "required": [
+          "kind",
+          "label",
+          "figures",
+          "sources",
+          "effect",
+          "on"
+        ],
+        "title": "FrontPageLeftReasonOut",
+        "description": "One line of the record behind a leaving. ``effect`` = the withheld name's recorded effect, ``null`` for a\nsignal that stopped and for a risk stated without blame."
+      },
+      "FrontPageMoveOut": {
+        "properties": {
+          "ret": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Ret"
+          },
+          "gap": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/FrontPageGapOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "type": "object",
+        "required": [
+          "ret",
+          "gap"
+        ],
+        "title": "FrontPageMoveOut",
+        "description": "A return as a fraction of one, or the ``gap`` that stands in for it."
+      },
+      "FrontPageNewsOut": {
+        "properties": {
+          "security_id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Security Id"
+          },
+          "event": {
+            "type": "integer",
+            "title": "Event"
+          }
+        },
+        "type": "object",
+        "required": [
+          "security_id",
+          "event"
+        ],
+        "title": "FrontPageNewsOut"
+      },
+      "FrontPageNightOut": {
+        "properties": {
+          "night": {
+            "type": "string",
+            "format": "date",
+            "title": "Night"
+          },
+          "armed": {
+            "type": "integer",
+            "title": "Armed"
+          },
+          "cards": {
+            "type": "integer",
+            "title": "Cards"
+          }
+        },
+        "type": "object",
+        "required": [
+          "night",
+          "armed",
+          "cards"
+        ],
+        "title": "FrontPageNightOut"
+      },
+      "FrontPageOnCardOut": {
+        "properties": {
+          "thesis_id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Thesis Id"
+          },
+          "changes": {
+            "items": {
+              "type": "string",
+              "enum": [
+                "state",
+                "key_on",
+                "key_off",
+                "armed",
+                "no_longer_armed",
+                "new_watch",
+                "trigger_new",
+                "trigger_gone",
+                "risk_new",
+                "trigger_redated",
+                "entry_window",
+                "exit_by",
+                "new_card"
+              ]
+            },
+            "type": "array",
+            "title": "Changes"
+          },
+          "armed": {
+            "type": "boolean",
+            "title": "Armed"
+          },
+          "tier": {
+            "type": "string",
+            "enum": [
+              "newly_armed",
+              "left_armed",
+              "news",
+              "broke_out",
+              "fell_back",
+              "other_new",
+              "still_below",
+              "still_firing",
+              "stopped"
+            ],
+            "title": "Tier"
+          },
+          "side": {
+            "type": "string",
+            "enum": [
+              "gained",
+              "lost"
+            ],
+            "title": "Side"
+          },
+          "left": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/FrontPageLeftOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "earlier": {
+            "items": {
+              "$ref": "#/components/schemas/FrontPageSignalOut"
+            },
+            "type": "array",
+            "title": "Earlier"
+          },
+          "lifted": {
+            "items": {
+              "$ref": "#/components/schemas/FrontPageSignalOut"
+            },
+            "type": "array",
+            "title": "Lifted"
+          }
+        },
+        "type": "object",
+        "required": [
+          "thesis_id",
+          "changes",
+          "armed",
+          "tier",
+          "side",
+          "left",
+          "earlier",
+          "lifted"
+        ],
+        "title": "FrontPageOnCardOut",
+        "description": "A company's place on one card where it has a line. ``tier`` and ``side`` place its square on the Night map.\n\nOn a card it newly armed on, two facts of the record, stated without blame: ``earlier`` = what it is armed on that\nhad already fired on the earlier night; ``lifted`` = the risks that night's card had on it and this one does not."
+      },
+      "FrontPageOut": {
+        "properties": {
+          "asof": {
+            "type": "string",
+            "format": "date",
+            "title": "Asof"
+          },
+          "since": {
+            "type": "string",
+            "enum": [
+              "last_night",
+              "7d",
+              "date"
+            ],
+            "title": "Since"
+          },
+          "since_date": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Since Date"
+          },
+          "first_recorded": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "First Recorded"
+          },
+          "not_yet_created": {
+            "type": "integer",
+            "title": "Not Yet Created"
+          },
+          "latest": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Latest"
+          },
+          "baseline": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Baseline"
+          },
+          "session": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Session"
+          },
+          "opens_on": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Opens On"
+          },
+          "live_cards": {
+            "type": "integer",
+            "title": "Live Cards"
+          },
+          "cards_with_change": {
+            "type": "integer",
+            "title": "Cards With Change"
+          },
+          "lines": {
+            "type": "integer",
+            "title": "Lines"
+          },
+          "unrecorded": {
+            "items": {
+              "$ref": "#/components/schemas/FrontPageCardRefOut"
+            },
+            "type": "array",
+            "title": "Unrecorded"
+          },
+          "unreadable": {
+            "items": {
+              "$ref": "#/components/schemas/FrontPageCardRefOut"
+            },
+            "type": "array",
+            "title": "Unreadable"
+          },
+          "baseline_unreadable": {
+            "items": {
+              "$ref": "#/components/schemas/FrontPageCardRefOut"
+            },
+            "type": "array",
+            "title": "Baseline Unreadable"
+          },
+          "counts": {
+            "$ref": "#/components/schemas/FrontPageCountsOut"
+          },
+          "nights": {
+            "items": {
+              "$ref": "#/components/schemas/FrontPageNightOut"
+            },
+            "type": "array",
+            "title": "Nights"
+          },
+          "lead": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/FrontPageLeadOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "news": {
+            "items": {
+              "$ref": "#/components/schemas/FrontPageNewsOut"
+            },
+            "type": "array",
+            "title": "News"
+          },
+          "cards": {
+            "items": {
+              "$ref": "#/components/schemas/FrontPageCardOut"
+            },
+            "type": "array",
+            "title": "Cards"
+          },
+          "companies": {
+            "items": {
+              "$ref": "#/components/schemas/FrontPageCompanyOut"
+            },
+            "type": "array",
+            "title": "Companies"
+          },
+          "cache": {
+            "type": "string",
+            "enum": [
+              "hit",
+              "computed"
+            ],
+            "title": "Cache"
+          },
+          "compute_ms": {
+            "type": "integer",
+            "title": "Compute Ms"
+          }
+        },
+        "type": "object",
+        "required": [
+          "asof",
+          "since",
+          "since_date",
+          "first_recorded",
+          "not_yet_created",
+          "latest",
+          "baseline",
+          "session",
+          "opens_on",
+          "live_cards",
+          "cards_with_change",
+          "lines",
+          "unrecorded",
+          "unreadable",
+          "baseline_unreadable",
+          "counts",
+          "nights",
+          "lead",
+          "news",
+          "cards",
+          "companies",
+          "cache",
+          "compute_ms"
+        ],
+        "title": "FrontPageOut",
+        "description": "The whole page. Every line What Changed has for the same two nights is here. ``companies`` and ``cards`` come\nin page order."
+      },
+      "FrontPageSignalOut": {
+        "properties": {
+          "kind": {
+            "$ref": "#/components/schemas/Kind"
+          },
+          "label": {
+            "type": "string",
+            "title": "Label"
+          },
+          "figures": {
+            "$ref": "#/components/schemas/FrontPageFiguresOut"
+          },
+          "sources": {
+            "items": {
+              "$ref": "#/components/schemas/FrontPageSourceOut"
+            },
+            "type": "array",
+            "title": "Sources"
+          },
+          "on": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "On"
+          }
+        },
+        "type": "object",
+        "required": [
+          "kind",
+          "label",
+          "figures",
+          "sources",
+          "on"
+        ],
+        "title": "FrontPageSignalOut",
+        "description": "A recorded signal that is not a line of the night. ``label`` = the record's own sentence, ``on`` = its date."
+      },
+      "FrontPageSourceOut": {
+        "properties": {
+          "source": {
+            "type": "string",
+            "title": "Source"
+          },
+          "ref": {
+            "type": "string",
+            "title": "Ref"
+          },
+          "url": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Url"
+          }
+        },
+        "type": "object",
+        "required": [
+          "source",
+          "ref",
+          "url"
+        ],
+        "title": "FrontPageSourceOut"
+      },
+      "FrontPageTellingOut": {
+        "properties": {
+          "tier": {
+            "type": "string",
+            "enum": [
+              "newly_armed",
+              "left_armed",
+              "news",
+              "broke_out",
+              "fell_back",
+              "other_new",
+              "still_below",
+              "still_firing",
+              "stopped"
+            ],
+            "title": "Tier"
+          },
+          "event": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Event"
+          },
+          "level": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Level"
+          },
+          "level_kind": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "recent_high",
+                  "high_52w",
+                  "average"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Level Kind"
+          },
+          "average_days": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Average Days"
+          },
+          "level_adjusted": {
+            "type": "boolean",
+            "title": "Level Adjusted"
+          },
+          "level_gap": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/FrontPageGapOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "type": "object",
+        "required": [
+          "tier",
+          "event",
+          "level",
+          "level_kind",
+          "average_days",
+          "level_adjusted",
+          "level_gap"
+        ],
+        "title": "FrontPageTellingOut",
+        "description": "The company told from one of its tiers. ``event`` = the place in ``events`` of the signal behind it, ``null``\nwhen no signal of the night is. ``level`` = that signal's level on the chart's price scale, for the headline and\nthe chart alike (``level_adjusted`` = a split since then moved it); ``level_gap`` = why a recorded level is not\nshown."
+      },
+      "FrontPageWindowOut": {
+        "properties": {
+          "on": {
+            "type": "string",
+            "format": "date",
+            "title": "On"
+          },
+          "days": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Days"
+          }
+        },
+        "type": "object",
+        "required": [
+          "on",
+          "days"
+        ],
+        "title": "FrontPageWindowOut",
+        "description": "A card's date coming due: ``days`` from the action day, ``null`` on an exit-by reached."
       },
       "FundAttachOut": {
         "properties": {

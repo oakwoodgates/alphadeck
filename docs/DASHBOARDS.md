@@ -82,7 +82,7 @@ restoring a card (`POST /theses/{id}/archive`, `/unarchive`) on the Board. Dashb
 ### 2. As-of
 
 `asofAware: true` shows the dial and hands the body the app's as-of; `false` is a "now" view (the Catalyst
-Calendar, the Idea Timeline) whose compute takes `market_today()` as a parameter.
+Calendar, Coming Up, the Idea Timeline) whose compute takes `market_today()` as a parameter.
 
 A dashboard calls `domain.market_time.serve_view(asof)` once per request and threads its `(known_at, clock)` pair
 into every read; it never builds its own cutoff. A past as-of reads the public clock: a fact counts from when it
@@ -117,6 +117,9 @@ A company whose data flags reach its price readings at the as-of (`baskets.price
 read) is left out of every price aggregate and list, because a scale break chains fake returns and fake crosses.
 It is never hidden: the shared `FlaggedNote.tsx` opens to each ticker and reason. A page that keeps the row instead
 states its rule through `flaggedRule(...)`.
+
+A page that tells events keeps every company: a bad price never removes what happened to it. Only the chart or
+percentage the flag makes false is replaced, by its reason in plain words, in that spot (the Front Page).
 
 A stopped price feed on a company that is on no live card of the workspace reads as no longer priced
 (`baskets.off_card_reason`): the nightly stopped fetching it, and it still trades. On a card it stays a stopped
@@ -175,13 +178,16 @@ Shared readers; each module's docstring is its contract:
 |---|---|
 | `dashboards/baskets.py` | Counted cards and rosters (`cards_as_of`), groupings, the point-in-time read (`per_company`), price flags, `with_live_entries`, `picker_cards` |
 | `dashboards/series.py` | Session calendar, basket line, move since a night against IWM |
-| `dashboards/nights.py` | Recorded-night shapes and trigger identity |
+| `dashboards/nights.py` | Recorded-night shapes, trigger identity and the arm-night walk (`arm_night`) |
 | `dashboards/filings.py` | What a company filed, as one `FilingRow` (`read_filing_rows`) |
 | `dashboards/market_cap.py` | The approximate cap cell (`cap_cell`); the bands stay in `domain/market_cap.py` |
 | `dashboards/breadth.py` | Per-card theme breadth |
+| `dashboards/card_names.py` | A card's short name, never the same for two cards (`short_card_names`) |
 
 A page imports shared code from these, never from another dashboard, so a dashboard leaves with its files. The
-exception is the Daily Digest, built from four other pages' computes.
+exceptions are the Daily Digest, built from four other pages' computes, the Front Page, which tells What Changed's own
+changes so the two cannot disagree, and Coming Up, which reads each card's latest call through the Catalyst Calendar's
+`read_latest_calls` and `LatestCall`.
 
 ### 8. Self-contained and self-registering
 
@@ -212,7 +218,7 @@ new dashboard touches.
 
 ## Looks
 
-Two looks; each page's stylesheet names its look in its header comment.
+Three looks; each page's stylesheet names its look in its header comment.
 
 - **Research set:** a document. One column or one wide table, one line per row, tabular numbers, quiet uppercase
   labels, no badges or color by kind.
@@ -220,10 +226,15 @@ Two looks; each page's stylesheet names its look in its header comment.
   between rows, a quiet work line, filters as text chips. The sign tone (positive and negative mixed toward gray)
   only on signed returns; the Board's state colors only on a state chip; a score bar is gray. Nothing bold but the
   ticker.
+- **Front page:** a newspaper, for a page that tells events. Set in Archivo, whose width axis does the work: condensed
+  headlines, normal text. Hairline rules instead of panels; a story names the company beside its ticker; small charts
+  inside stories; routine items in small print. A signal is a pill with its glyph, word and one figure, in gray.
 
-Both: the app's color tokens only; one accent per page, for the one exception its doc names (invariant 7, WB#3); a
-control renders only when it changes what the page shows; on a phone a wide table scrolls sideways with its first
-column pinned.
+All: the app's color tokens only; one accent per page, for the one exception its doc names (invariant 7, WB#3); color
+never carries a meaning alone; a control renders only when it changes what the page shows; on a phone a wide table
+scrolls sideways with its first column pinned. A front page's accent is Armed orange and marks only Armed: filled for
+armed, hollow for left Armed. A front page of events of several kinds may give each kind one muted color, defined in its
+own stylesheet and always shown with the kind's icon; none may be near Armed orange.
 
 ## Thumbnails
 
@@ -268,7 +279,8 @@ Review checks the one rule the test cannot: draw what makes the page different, 
 
 ## Remove a dashboard
 
-1. Repoint `HOME_DASHBOARD` if it names the slug; change the Daily Digest first if it reads the compute.
+1. Repoint `HOME_DASHBOARD` if it names the slug; change the Daily Digest, the Front Page or Coming Up first if it
+   reads the compute (for the Catalyst Calendar, move `read_latest_calls` and `LatestCall` into Coming Up).
 2. Delete the five paths of rule 8.
 3. Drop the slug from `warm_dashboards.PAGES` and the note test's list.
 4. Regenerate the contract pair. A search for the slug returns nothing; an old link lands on the index.
@@ -313,7 +325,7 @@ Never copy what `entry.ts`, the page strings or the wire shapes own. No status b
 ## Known limits
 
 - Two reads are copied, not shared: the call-in-effect SELECT (`_IN_EFFECT_SQL`, three routers) and the arm-night
-  walk (`hot_board.arm_nights`, `entry_windows.armed_run`). Changing either rule changes every copy.
+  walk (`nights.arm_night`, `entry_windows.armed_run`). Changing either rule changes every copy.
 - A page not in `PAGES`, or any page after a later run or edit, computes cold on its next visit.
 
 ## Related

@@ -16,6 +16,14 @@ from uuid import UUID
 
 from dashboards.baskets import FlaggedCompany
 from dashboards.market_cap import CapCell, metric_of
+from dashboards.nights import (  # noqa: F401 - LogRow and winning_nights are re-exported
+    ARMED_RUN,
+    MANAGING_RUN,
+    ArmNight,
+    LogRow,
+    arm_night,
+    winning_nights,
+)
 from domain.call import CallCard, MemberCall, TriggerRef
 from domain.config import DEFAULT_CONFIG
 from domain.enums import Grade, Kind, State, Verdict
@@ -54,10 +62,6 @@ RowsRead = Literal[
 KeyName = Literal["conviction", "confirmation"]
 SinceGap = Literal["no_arm_night", "flagged", "before_window", "no_bar"]
 
-# the card states whose nights belong to one run (the arm-night walk's stop rule)
-ARMED_RUN: frozenset[State] = frozenset({State.ARMED})
-MANAGING_RUN: frozenset[State] = frozenset({State.ARMED, State.MANAGING})
-
 # a calendar long enough that no price window outruns it (``series.session_calendar`` keeps the last N + 1 dates)
 CALENDAR_SESSIONS = 1000
 
@@ -81,52 +85,9 @@ class Recorded:
     card: CallCard
 
 
-@dataclass(frozen=True)
-class LogRow:
-    """One ``calls`` row as the arm-night walk reads it: its night, its order, its state and the securities in its
-    ``armed_members`` (the card blob is not read)."""
-
-    asof: date
-    seq: int
-    reconstructed: bool
-    state: State
-    armed_ids: frozenset[UUID]
-
-
-@dataclass(frozen=True)
-class ArmNight:
-    night: date
-    reconstructed: bool  # the night's row was written by ``pipeline.backfill``
-
-
 # ---------------------------------------------------------------------------------------------------------
 # the arm night
 # ---------------------------------------------------------------------------------------------------------
-
-
-def winning_nights(rows: Iterable[LogRow]) -> list[LogRow]:
-    """One row per night, the one with the highest ``seq``, newest night first."""
-    best: dict[date, LogRow] = {}
-    for r in rows:
-        cur = best.get(r.asof)
-        if cur is None or r.seq > cur.seq:
-            best[r.asof] = r
-    return sorted(best.values(), key=lambda r: r.asof, reverse=True)
-
-
-def arm_night(
-    rows: Iterable[LogRow], security_id: UUID, run: frozenset[State] = ARMED_RUN
-) -> ArmNight | None:
-    """The first night of ``security_id``'s current recorded run: walk back from the night in effect
-    while the winning row's state is in ``run`` and the security is among its ``armed_members``.
-    ``None`` when the newest night does not list it or its state is outside the run.
-    """
-    first: LogRow | None = None
-    for night in winning_nights(rows):
-        if night.state not in run or security_id not in night.armed_ids:
-            break
-        first = night
-    return None if first is None else ArmNight(first.asof, first.reconstructed)
 
 
 def run_states(card_state: State) -> frozenset[State]:

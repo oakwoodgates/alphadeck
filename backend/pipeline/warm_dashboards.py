@@ -66,6 +66,7 @@ PAGES: tuple[tuple[str, Params], ...] = (
     ("insider-tracker", {"days": 30, "silent": False}),
     # the morning page: one read holds every section (its cold cost is mostly Insider Buying's Form 4 read), no param
     ("daily-digest", {}),
+    ("front-page", {"since": "last_night"}),
     ("trigger-log", {"days": 90, "role": "entry"}),
     (
         "hot-board",

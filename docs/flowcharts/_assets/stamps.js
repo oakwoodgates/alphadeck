@@ -44,10 +44,13 @@ window.FLOWCHART_STAMPS = {
     "changed": []
   },
   "form-4-and-4a": {
-    "state": "verified",
+    "state": "stale",
     "date": "2026-12-31",
     "count": 66,
-    "changed": []
+    "changed": [
+      "backend/dashboards/baskets.py",
+      "backend/dashboards/hot_board.py"
+    ]
   },
   "form-8k": {
     "state": "verified",
@@ -68,10 +71,12 @@ window.FLOWCHART_STAMPS = {
     "changed": []
   },
   "nightly-pass": {
-    "state": "verified",
+    "state": "stale",
     "date": "2026-12-31",
     "count": 59,
-    "changed": []
+    "changed": [
+      "backend/pipeline/warm_dashboards.py"
+    ]
   },
   "onboarding": {
     "state": "verified",
@@ -152,9 +157,13 @@ window.FLOWCHART_STAMPS = {
     "changed": []
   },
   "views-and-decisions": {
-    "state": "verified",
+    "state": "stale",
     "date": "2026-12-31",
     "count": 28,
-    "changed": []
+    "changed": [
+      "backend/app/routers/dashboards/warm.py",
+      "backend/dashboards/baskets.py",
+      "backend/pipeline/warm_dashboards.py"
+    ]
   }
 };

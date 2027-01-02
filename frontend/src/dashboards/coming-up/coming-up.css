@@ -1,0 +1,257 @@
+/* Coming Up (docs/dashboards/coming-up.md). The FRONT PAGE look (docs/DASHBOARDS.md, "Looks"): Archivo's width axis,
+   hairline rules, no panels. Armed orange is the one loud color and marks only Armed. The five kind groups carry a
+   muted color each, always with the group's icon. Everything is scoped under .cu-page. */
+
+.cu-page {
+  --cu-law: #4f8ff0;
+  --cu-earnings: #8a9a2f;
+  --cu-company: #d65f95;
+  --cu-deals: var(--txt-2);
+  --cu-other: var(--txt-3);
+  --cu-dim: color-mix(in srgb, var(--txt-3) 60%, var(--txt-2));
+  color: var(--txt);
+  font: 400 14px/1.45 var(--sans);
+}
+.cu-page.cu-scroll { flex: 1; min-height: 0; overflow: hidden auto; }
+.cu-page .cu-wrap { max-width: 1240px; margin: 0 auto; padding: 22px 24px 64px; }
+.cu-page button { text-align: left; cursor: pointer; }
+.cu-page button:focus-visible { outline: 2px solid var(--txt-2); outline-offset: 2px; border-radius: 3px; }
+.cu-page button:disabled { cursor: default; opacity: 0.5; }
+.cu-page svg { display: block; }
+
+/* shared marks */
+.cu-page .is-law { --cu-f: var(--cu-law); }
+.cu-page .is-earnings { --cu-f: var(--cu-earnings); }
+.cu-page .is-company { --cu-f: var(--cu-company); }
+.cu-page .is-deals { --cu-f: var(--cu-deals); }
+.cu-page .is-other { --cu-f: var(--cu-other); }
+.cu-page .cu-kind { display: inline-grid; place-items: center; flex: none; width: 22px; height: 22px; border-radius: 5px; background: color-mix(in srgb, var(--cu-f) 24%, var(--bg)); color: color-mix(in srgb, var(--cu-f) 70%, white); }
+.cu-page .cu-kind svg { width: 14px; height: 14px; }
+.cu-page .cu-kind.is-small { width: 17px; height: 17px; border-radius: 4px; }
+.cu-page .cu-kind.is-small svg { width: 11px; height: 11px; }
+.cu-page .cu-lamp { display: inline-block; flex: none; width: 9px; height: 9px; border-radius: 50%; }
+.cu-page .cu-lamp.is-armed { background: var(--armed); }
+.cu-page .cu-lamp.is-warming { background: var(--warm); }
+.cu-page .cu-lamp.is-incubating { background: var(--incub); }
+.cu-page .cu-lamp.is-managing { background: var(--manage); }
+.cu-page .cu-lamp.is-none { border: 1.5px solid var(--txt-3); }
+.cu-page .cu-dim { color: var(--cu-dim); font-weight: 400; }
+.cu-page .cu-mid { color: var(--txt-2); }
+.cu-page .cu-small { font-size: 12.5px; }
+.cu-page .cu-sub { display: block; font-size: 12.5px; color: var(--cu-dim); }
+.cu-page .cu-disp { font-stretch: 78%; font-weight: 750; letter-spacing: -0.012em; line-height: 1.04; text-wrap: balance; overflow-wrap: anywhere; }
+.cu-page .cu-sect { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 10px; margin-bottom: 12px; }
+.cu-page .cu-sect h2 { font-size: 17px; font-weight: 700; font-stretch: 88%; }
+.cu-page .cu-sect .cu-dim { font-size: 12.5px; }
+.cu-page .cu-rule { margin-top: 12px; max-width: 95ch; font-size: 12px; color: var(--cu-dim); }
+.cu-page .cu-rule.is-first { margin: 0 0 16px; }
+.cu-page .cu-more { margin-top: 12px; color: var(--txt-2); font-size: 13px; text-decoration: underline; text-underline-offset: 3px; }
+.cu-page .cu-more.is-tight { margin: 0; padding: 2px 0 2px 23px; font-size: 12px; }
+.cu-page .cu-link { color: var(--txt-2); text-decoration: underline; text-underline-offset: 3px; }
+.cu-page .cu-more:hover, .cu-page .cu-link:hover { color: var(--txt); }
+.cu-page .cu-ev { display: grid; grid-template-columns: 17px minmax(0, 1fr); gap: 6px; width: 100%; padding: 3px 0; font-size: 12.5px; line-height: 1.32; }
+.cu-page .cu-h { display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; overflow-wrap: anywhere; }
+.cu-page .cu-ev:hover .cu-h, .cu-page .cu-soon:hover .cu-h { text-decoration: underline; text-decoration-thickness: 1px; text-underline-offset: 3px; }
+.cu-page .cu-clocks { display: block; width: 100%; }
+.cu-page .cu-clock { display: flex; align-items: flex-start; gap: 5px; margin-top: 5px; font-size: 11.5px; line-height: 1.3; color: var(--cu-dim); }
+.cu-page .cu-clock svg { flex: none; width: 12px; height: 12px; margin-top: 1px; }
+.cu-page .cu-clock.is-armed { color: var(--txt-2); }
+.cu-page .cu-clock.is-armed svg { color: var(--armed); }
+
+/* masthead and controls */
+.cu-page .cu-mast { display: grid; grid-template-columns: 1fr auto; align-items: end; gap: 12px 32px; padding-bottom: 14px; border-bottom: 3px solid var(--txt); }
+.cu-page .cu-mast h1 { font-size: clamp(44px, 7.4vw, 92px); font-stretch: 70%; font-weight: 850; letter-spacing: -0.022em; line-height: 0.86; }
+.cu-page .cu-mast.is-small h1 { font-size: 46px; font-stretch: 72%; font-weight: 820; line-height: 0.9; }
+.cu-page .cu-date { text-align: right; color: var(--txt-2); font-size: 13px; }
+.cu-page .cu-date b { display: block; color: var(--txt); font-size: 16px; font-weight: 650; }
+.cu-page .cu-controls { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 16px; padding: 9px 0; border-bottom: 1px solid var(--line-2); font-size: 12.5px; }
+.cu-page .cu-seg, .cu-page .cu-kinds { display: flex; flex-wrap: wrap; gap: 2px; }
+.cu-page .cu-seg button { padding: 4px 9px; border-radius: 5px; color: var(--txt-2); }
+.cu-page .cu-seg button:hover, .cu-page .cu-kinds button:hover { background: var(--panel); color: var(--txt); }
+.cu-page .cu-seg button[aria-pressed="true"] { background: var(--panel-2); color: var(--txt); font-weight: 600; }
+.cu-page .cu-kinds button { display: flex; align-items: center; gap: 6px; padding: 4px 8px 4px 5px; border-radius: 5px; color: var(--txt-2); }
+.cu-page .cu-kinds button[aria-pressed="false"] span:last-child { color: var(--cu-dim); text-decoration: line-through; }
+.cu-page .cu-kinds button[aria-pressed="false"] .cu-kind { opacity: 0.35; }
+.cu-page .cu-text { width: 180px; font-size: 12.5px; }
+.cu-page .cu-other { margin-left: auto; color: var(--txt-2); text-decoration: underline; text-underline-offset: 3px; }
+.cu-page .cu-other:hover { color: var(--txt); }
+.cu-page .cu-hides { padding: 8px 0; border-bottom: 1px solid var(--line-2); font-size: 13px; color: var(--txt-2); }
+.cu-page .cu-say { max-width: 70ch; padding: 13px 0; font-size: 17px; color: var(--txt-2); text-wrap: pretty; }
+.cu-page .cu-say b { color: var(--txt); font-weight: 650; }
+.cu-page .cu-band { padding: 22px 0 26px; border-top: 1px solid var(--line-2); }
+.cu-page .cu-foot { padding-top: 14px; border-top: 1px solid var(--line-2); max-width: 110ch; font-size: 12px; color: var(--cu-dim); }
+
+/* the lead and what is next */
+.cu-page .cu-top { display: grid; grid-template-columns: minmax(0, 1.55fr) minmax(0, 1fr); gap: 0 32px; }
+.cu-page .cu-top > aside { border-left: 1px solid var(--line-2); padding-left: 32px; }
+.cu-page .cu-filtered { margin-bottom: 14px; padding-left: 10px; border-left: 3px solid var(--txt-2); font-size: 13px; color: var(--txt-2); }
+.cu-page .cu-hero { display: grid; grid-template-columns: auto minmax(0, 1fr); align-items: start; gap: 8px 30px; }
+.cu-page .cu-count { padding-top: 8px; font-size: clamp(110px, 16vw, 212px); font-weight: 850; font-stretch: 66%; letter-spacing: -0.04em; line-height: 0.76; }
+.cu-page .cu-count small { display: block; margin-top: 18px; font-size: 17px; font-weight: 600; font-stretch: 88%; letter-spacing: 0; line-height: 1.2; color: var(--txt-2); }
+.cu-page .cu-hero h2 { font-size: clamp(30px, 4vw, 48px); }
+.cu-page .cu-nolead { font-size: clamp(30px, 4vw, 48px); }
+.cu-page .cu-deck { margin: 10px 0 16px; font-size: 16px; color: var(--txt-2); }
+.cu-page .cu-word { padding: 9px 0; border-top: 1px solid var(--line); text-wrap: pretty; overflow-wrap: anywhere; }
+.cu-page .cu-cards { display: flex; flex-wrap: wrap; gap: 2px 14px; margin-top: 3px; font-size: 12.5px; color: var(--cu-dim); }
+.cu-page .cu-soon { display: grid; grid-template-columns: 52px 22px minmax(0, 1fr); align-items: start; gap: 11px; width: 100%; padding: 10px 0; border-top: 1px solid var(--line); }
+.cu-page .cu-n { font: 750 27px/0.9 var(--sans); font-stretch: 72%; }
+.cu-page .cu-n small { display: block; margin-top: 3px; font: 400 11.5px/1.3 var(--sans); font-stretch: 100%; color: var(--cu-dim); }
+.cu-page .cu-soon .cu-h { font-weight: 550; text-wrap: pretty; }
+
+/* a calendar of days */
+.cu-page .cu-cal { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); border-top: 1px solid var(--line-2); }
+.cu-page .cu-day { min-width: 0; min-height: 128px; padding: 8px 9px 10px; border-right: 1px solid var(--line); border-bottom: 1px solid var(--line-2); }
+.cu-page .cu-day:nth-child(7n) { border-right: 0; }
+.cu-page .cu-dn { display: flex; align-items: baseline; justify-content: space-between; margin-bottom: 6px; }
+.cu-page .cu-dn b { font-size: 21px; font-stretch: 74%; font-weight: 750; line-height: 1; }
+.cu-page .cu-dn span { font-size: 11.5px; color: var(--cu-dim); }
+.cu-page .cu-day.is-empty b, .cu-page .cu-day.is-past b { color: var(--cu-dim); font-weight: 500; }
+.cu-page .cu-day.is-today .cu-dn b { padding: 2px 6px; border-radius: 4px; background: var(--txt); color: var(--bg); font-weight: 750; }
+.cu-page .cu-day.is-weekend { background: color-mix(in srgb, var(--panel) 45%, transparent); }
+
+/* the months after, and further out */
+.cu-page .cu-months { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 0 32px; }
+.cu-page .cu-months > div + div { border-left: 1px solid var(--line-2); padding-left: 32px; }
+.cu-page .cu-months h3 { margin-bottom: 12px; font-size: 30px; font-stretch: 72%; font-weight: 800; line-height: 1; }
+.cu-page .cu-fine { columns: 3; column-gap: 30px; column-rule: 1px solid var(--line); }
+.cu-page .cu-fine .cu-ev, .cu-page .cu-desklist .cu-ev { break-inside: avoid; }
+
+/* the ranges */
+.cu-page .cu-span, .cu-page .cu-wrow { display: grid; grid-template-columns: 330px minmax(0, 1fr); align-items: center; gap: 0 18px; }
+.cu-page .cu-axis { position: relative; display: block; height: 20px; font-size: 11.5px; color: var(--cu-dim); }
+.cu-page .cu-axis i { position: absolute; height: 20px; padding-left: 5px; border-left: 1px solid var(--line-2); font-style: normal; white-space: nowrap; }
+.cu-page .cu-wrow { width: 100%; padding: 5px 0; border-top: 1px solid var(--line); }
+.cu-page .cu-wrow:hover { background: var(--panel); }
+.cu-page .cu-w { display: flex; align-items: center; gap: 4px; font-size: 13.5px; font-weight: 600; }
+.cu-page .cu-groups { display: flex; gap: 3px; margin-left: auto; }
+.cu-page .cu-w .cu-dim { margin-left: 4px; font-size: 12.5px; }
+.cu-page .cu-track { position: relative; display: block; min-height: 24px; }
+.cu-page .cu-bar { position: absolute; top: 3px; height: 18px; border: 1px dashed var(--txt-3); border-radius: 4px; background: repeating-linear-gradient(115deg, var(--line-2) 0 5px, var(--panel-2) 5px 10px); }
+.cu-page .cu-runson { position: absolute; right: 4px; top: 2px; color: var(--txt); }
+.cu-page .cu-wopen { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 2px 26px; padding: 2px 0 14px 24px; }
+
+/* needs your pencil */
+.cu-page .cu-desk { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 14px 28px; }
+.cu-page .cu-desk button { display: block; width: 100%; padding: 4px 0; }
+.cu-page .cu-desk b { display: block; font-size: 34px; font-stretch: 76%; font-weight: 750; line-height: 1.05; }
+.cu-page .cu-desk span { font-size: 13px; color: var(--txt-2); }
+.cu-page .cu-desk button[aria-expanded="true"] b { text-decoration: underline; text-decoration-thickness: 2px; text-underline-offset: 5px; }
+.cu-page .cu-desk button:hover:not(:disabled) > span { color: var(--txt); }
+.cu-page .cu-desklist { margin-top: 12px; columns: 2; column-gap: 32px; }
+.cu-page .cu-why { margin-top: 18px; }
+.cu-page .cu-why h3 { font-size: 13.5px; font-weight: 600; }
+
+/* runway */
+.cu-page .cu-runhead { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 30px; padding: 14px 0 10px; }
+.cu-page .cu-runhead .cu-seg { font-size: 12.5px; }
+.cu-page .cu-legend { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 20px; margin-bottom: 12px; font-size: 12.5px; color: var(--txt-2); }
+.cu-page .cu-legend > span { display: inline-flex; align-items: center; gap: 7px; }
+.cu-page .cu-key { width: 22px; height: 5px; border-radius: 2px; }
+.cu-page .cu-key.is-armed { background: var(--armed); }
+.cu-page .cu-key.is-window { background: var(--txt-2); }
+.cu-page .cu-key.is-sig { height: 3px; background: var(--txt-4); }
+.cu-page .cu-key.is-day { width: 14px; height: 14px; border-radius: 4px; background: var(--line-2); }
+.cu-page .cu-key.is-range { height: 14px; border: 1px dashed var(--txt-2); background: var(--panel-2); }
+.cu-page .cu-lane { display: grid; grid-template-columns: 236px minmax(0, 1fr); align-items: start; border-top: 1px solid var(--line); }
+.cu-page .cu-lane.is-axis { border-top: 0; }
+.cu-page .cu-lane:hover:not(.is-axis) { background: var(--panel); }
+.cu-page .cu-lanelabel { min-width: 0; padding: 5px 12px 5px 0; }
+.cu-page .cu-lanecard { display: flex; align-items: center; gap: 7px; max-width: 100%; font-size: 13px; color: var(--txt-2); }
+.cu-page .cu-lanecard span:last-child { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.cu-page .cu-lanecard:hover { color: var(--txt); text-decoration: underline; text-underline-offset: 3px; }
+.cu-page .cu-lanestate { padding-left: 16px; font-size: 11.5px; color: var(--cu-dim); }
+.cu-page .cu-left { padding: 1px 0 1px 8px; font-size: 11.5px; color: var(--cu-dim); text-decoration: underline; text-underline-offset: 3px; }
+.cu-page .cu-left:hover { color: var(--txt); }
+.cu-page .cu-lanebody { display: block; margin: 0 13px; }
+.cu-page .cu-pins { position: relative; height: 31px; }
+.cu-page .cu-sig, .cu-page .cu-window { position: absolute; left: 0; border-radius: 2px; pointer-events: none; }
+.cu-page .cu-sig { top: 14px; height: 3px; background: var(--txt-4); }
+.cu-page .cu-window { top: 13px; height: 5px; background: var(--txt-2); }
+.cu-page .cu-window.is-armed { background: var(--armed); }
+.cu-page .cu-pin { position: absolute; top: 4px; transform: translateX(-50%); }
+.cu-page .cu-pin .cu-kind { box-shadow: 0 0 0 2px var(--bg); }
+.cu-page .cu-pin:hover .cu-kind { outline: 2px solid var(--txt); }
+.cu-page .cu-pincount { position: absolute; right: -6px; top: -4px; min-width: 14px; padding: 0 3px; border-radius: 7px; background: var(--txt); color: var(--bg); font: 700 9px/14px var(--mono); text-align: center; }
+.cu-page .cu-bars { position: relative; height: 23px; margin-bottom: 3px; }
+.cu-page .cu-fuzzy { position: absolute; top: 0; height: 20px; padding: 0 5px; border: 1px dashed color-mix(in srgb, var(--cu-f) 62%, var(--bg)); border-radius: 4px; background: color-mix(in srgb, var(--cu-f) 22%, var(--bg)); font: 700 10px/18px var(--mono); color: var(--txt); overflow: hidden; }
+.cu-page .cu-fuzzy:hover { background: color-mix(in srgb, var(--cu-f) 45%, var(--bg)); }
+.cu-page .cu-rest { display: flex; flex-wrap: wrap; gap: 4px 14px; margin: 12px 0 18px; font-size: 12.5px; }
+.cu-page .cu-rest b { font-weight: 600; color: var(--txt-2); }
+.cu-page .cu-tip { position: fixed; z-index: 40; max-width: 290px; padding: 8px 11px; border: 1px solid var(--line-2); border-radius: 8px; background: var(--panel-2); font-size: 12.5px; pointer-events: none; }
+
+/* month wall */
+.cu-page .cu-wall { display: grid; grid-template-columns: minmax(0, 1fr) 320px; align-items: start; gap: 36px; padding-top: 16px; }
+.cu-page .cu-mon { margin-bottom: 30px; }
+.cu-page .cu-mon h2 { margin-bottom: 10px; font-size: 34px; font-stretch: 72%; font-weight: 800; line-height: 1; }
+.cu-page .cu-mon h2 span { margin-left: 4px; font-size: 14px; font-stretch: 100%; font-weight: 500; color: var(--cu-dim); }
+.cu-page .cu-wd { padding: 3px 9px; border-bottom: 1px solid var(--line-2); font-size: 11.5px; color: var(--cu-dim); }
+.cu-page .is-wall { border-top: 0; }
+.cu-page .is-wall .cu-day { min-height: 86px; }
+.cu-page .is-wall button.cu-day { display: flex; flex-direction: column; align-items: stretch; justify-content: flex-start; width: 100%; }
+.cu-page .is-wall button.cu-day:hover { background: var(--panel); }
+.cu-page .is-wall button.cu-day b { font-size: 26px; }
+.cu-page .is-wall .cu-day.is-chosen { background: var(--panel-2); }
+.cu-page .is-wall .cu-h { -webkit-line-clamp: 2; }
+.cu-page .cu-any { padding-top: 10px; font-size: 12.5px; color: var(--txt-2); }
+.cu-page .cu-any .cu-ev { max-width: 620px; }
+.cu-page .cu-pane { position: sticky; top: 12px; max-height: calc(100vh - 90px); overflow: auto; border-left: 1px solid var(--line-2); padding-left: 26px; }
+.cu-page .cu-pane > .cu-disp { margin: 2px 0 10px; font-size: 30px; }
+
+/* the detail, in the shared drawer and the wall's pane */
+.cu-paneltitle { font-family: var(--sans); font-weight: 650; }
+.cu-page .cu-event { padding: 14px 0 6px; border-top: 1px solid var(--line-2); }
+.cu-page .cu-event h2 { font-size: 24px; }
+.cu-page .cu-event h2.is-long { font-size: 19px; }
+.cu-page.cu-panel .cu-event h2 { font-size: 32px; }
+.cu-page.cu-panel .cu-event h2.is-long { font-size: 24px; }
+.cu-page.cu-panel h3, .cu-page .cu-pane h3 { margin: 20px 0 4px; font-size: 14.5px; font-weight: 700; }
+.cu-page .cu-chips { display: flex; flex-wrap: wrap; align-items: center; gap: 5px 10px; margin: 8px 0; font-size: 12.5px; }
+.cu-page .cu-chip { display: inline-flex; align-items: center; gap: 6px; color: var(--txt-2); }
+.cu-page .cu-oncard { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 8px; padding: 8px 0; border-top: 1px solid var(--line); }
+.cu-page .cu-oncardname { flex: 1; min-width: 12ch; font-weight: 600; }
+.cu-page .cu-oncard .cu-more { margin: 0; font-size: 12.5px; }
+.cu-page .cu-cardfacts { flex-basis: 100%; padding-left: 17px; font-size: 13px; color: var(--txt-2); overflow-wrap: anywhere; }
+
+/* NARROW in MonthWall.tsx is this width: below it a day opens in the drawer */
+@media (max-width: 1000px) {
+  .cu-page .cu-wall { grid-template-columns: minmax(0, 1fr); }
+  .cu-page .cu-pane { display: none; }
+  .cu-page .cu-fine { columns: 2; }
+  .cu-page .cu-hero { grid-template-columns: minmax(0, 1fr); }
+  .cu-page .cu-count { font-size: 120px; }
+}
+@media (max-width: 800px) {
+  .cu-page .cu-wrap { padding: 16px 16px 56px; }
+  .cu-page .cu-mast, .cu-page .cu-top, .cu-page .cu-months { grid-template-columns: minmax(0, 1fr); }
+  .cu-page .cu-date { text-align: left; }
+  .cu-page .cu-other { margin-left: 0; }
+  .cu-page .cu-top > aside, .cu-page .cu-months > div + div { margin-top: 18px; padding: 18px 0 0; border-left: 0; border-top: 1px solid var(--line-2); }
+  /* the three weeks become a list of the days that hold something */
+  .cu-page .cu-cal:not(.is-wall) { grid-template-columns: minmax(0, 1fr); }
+  .cu-page .cu-cal:not(.is-wall) .cu-day { display: grid; grid-template-columns: 64px minmax(0, 1fr); min-height: 0; border-right: 0; }
+  .cu-page .cu-cal:not(.is-wall) .cu-day.is-empty { display: none; }
+  .cu-page .cu-cal:not(.is-wall) .cu-dn { display: block; }
+  .cu-page .cu-cal:not(.is-wall) .cu-dn span { display: block; margin-top: 3px; }
+  .cu-page .cu-ev { padding: 6px 0; }
+  .cu-page .cu-more, .cu-page .cu-left { padding-top: 6px; padding-bottom: 6px; }
+  .cu-page .cu-wd { padding: 3px 4px; font-size: 10.5px; }
+  .cu-page .is-wall .cu-day { min-height: 54px; padding: 5px 3px; }
+  .cu-page .is-wall button.cu-day { flex-flow: row wrap; align-content: flex-start; gap: 2px 3px; }
+  .cu-page .is-wall button.cu-day b { font-size: 18px; }
+  .cu-page .is-wall .cu-dn { width: 100%; margin-bottom: 2px; }
+  /* an icon is all that fits: the day's own label says the rest */
+  .cu-page .is-wall .cu-ev { display: block; width: auto; padding: 0; }
+  .cu-page .is-wall .cu-ev .cu-h, .cu-page .is-wall .cu-clock span { display: none; }
+  .cu-page .is-wall .cu-sub { font-size: 10.5px; }
+  .cu-page .is-wall .cu-clocks { display: flex; gap: 3px; }
+  .cu-page .is-wall .cu-clock { margin: 0; }
+  .cu-page .cu-span { display: none; }
+  .cu-page .cu-wrow { grid-template-columns: minmax(0, 1fr); gap: 3px; padding: 8px 0; }
+  .cu-page .cu-wopen { grid-template-columns: minmax(0, 1fr); padding-left: 0; }
+  .cu-page .cu-desk { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px 20px; }
+  .cu-page .cu-fine, .cu-page .cu-desklist { columns: 1; }
+  .cu-page .cu-lane { grid-template-columns: 112px minmax(0, 1fr); }
+  .cu-page .cu-lanelabel { padding-right: 4px; }
+  .cu-page .cu-lanestate { display: block; padding-left: 0; }
+  .cu-page .cu-left { padding-left: 0; }
+}

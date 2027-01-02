@@ -23,7 +23,13 @@ from uuid import UUID
 import psycopg
 
 from dashboards.cache import get_piece, piece_workspace, put_piece
-from domain.data_flags import FEED_STOPPED, KIND_LABEL, DataFlag
+from domain.data_flags import (
+    FEED_STOPPED,
+    KIND_LABEL,
+    SPLIT_HOLD,
+    SPLIT_REVIEW,
+    DataFlag,
+)
 from domain.market_time import market_tz
 from domain.scopes import DATA_TENANT_ID
 from domain.settings import get_settings
@@ -468,13 +474,33 @@ def _read_companies(
 
 
 @dataclass(frozen=True)
+class FlagMark:
+    """One bar date a price-reaching flag puts in doubt. ``step``: the price scale changes at that bar, so only a
+    window that also holds an earlier bar is false; otherwise any window that holds the bar is."""
+
+    kind: str
+    d: date
+    step: bool
+
+
+@dataclass(frozen=True)
 class PriceFlagRead:
     """One company's price-reaching data flags: their labels (``reason``, the reader's own words), their kinds,
-    and the stopped feed's last bar date (``since``; ``None`` when the feed is not stopped)."""
+    and the stopped feed's last bar date (``since``; ``None`` when the feed is not stopped). ``marks``: the bar
+    dates the flags put in doubt, for a page that judges each price window on its own (``mark_in``); a stopped
+    feed marks none."""
 
     reason: str
     kinds: tuple[str, ...]
     since: date | None
+    marks: tuple[FlagMark, ...] = ()
+
+    def mark_in(self, first: date, last: date) -> FlagMark | None:
+        """The first mark that makes a reading over the bars ``first`` to ``last`` (inclusive) false."""
+        return next(
+            (m for m in self.marks if (first < m.d if m.step else first <= m.d) and m.d <= last),
+            None,
+        )
 
 
 def read_price_flags(
@@ -545,7 +571,23 @@ def _price_flag_read(flags: Sequence[DataFlag]) -> PriceFlagRead | None:
         return None
     reaching = [f for f in flags if reaches_price(f)]
     since = next((f.since for f in reaching if f.kind == FEED_STOPPED), None)
-    return PriceFlagRead(reason, tuple(dict.fromkeys(f.kind for f in reaching)), since)
+    return PriceFlagRead(
+        reason, tuple(dict.fromkeys(f.kind for f in reaching)), since, _flag_marks(reaching)
+    )
+
+
+def _flag_marks(flags: Sequence[DataFlag]) -> tuple[FlagMark, ...]:
+    """The marks of the flags: a split not settled steps at its ``since``; mixed-scale bars are their ``dates``
+    (a scale change among them is read as a bar in doubt, which can only blank one window too many).
+    """
+    out: list[FlagMark] = []
+    for f in flags:
+        if f.kind in (SPLIT_HOLD, SPLIT_REVIEW):
+            if f.since is not None:
+                out.append(FlagMark(f.kind, f.since, True))
+        elif f.kind != FEED_STOPPED:
+            out += [FlagMark(f.kind, d, False) for d in f.dates]
+    return tuple(sorted(out, key=lambda m: m.d))
 
 
 def live_card_ids(conn: psycopg.Connection, *, workspace: UUID) -> set[UUID]:

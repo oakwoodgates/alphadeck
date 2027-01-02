@@ -288,6 +288,7 @@ def _expected_cache_keys(
         ("market-map", (clock,)),
         ("insider-tracker", (30, False, clock)),
         ("daily-digest", (clock, origin)),
+        ("front-page", (clock, origin, "last_night")),
         ("trigger-log", (90, "entry", clock)),
         ("hot-board", ("armed", clock, origin)),
         ("hot-board", ("all", clock, origin)),
@@ -349,6 +350,7 @@ def _warm_workspace(
         evidence_ledger,
         filing_stream,
         forming_quietly,
+        front_page,
         fundamentals_multiples,
         hot_board,
         insider_tracker,
@@ -446,6 +448,12 @@ def _warm_workspace(
             "daily-digest",
             lambda: daily_digest.daily_digest_page(
                 asof=target_asof, conn=conn, workspace=workspace
+            ),
+        ),
+        (
+            "front-page",
+            lambda: front_page.front_page_page(
+                asof=target_asof, since="last_night", conn=conn, workspace=workspace
             ),
         ),
         (
