@@ -80,7 +80,12 @@ def test_nested_agents_md_does_not_trigger_backend_or_frontend(cc):
 
 @pytest.mark.parametrize(
     "path",
-    [".github/workflows/ci.yml", "scripts/ci_changes.py", "docker-compose.prod.yml"],
+    [
+        ".github/workflows/ci.yml",
+        "scripts/ci_changes.py",
+        "scripts/pytest_shard.py",
+        "docker-compose.prod.yml",
+    ],
 )
 def test_ci_meta_and_compose_trigger_both_full_suites(cc, path):
     assert cc.classify([path]) == {"backend": True, "frontend": True, "ops": False}

@@ -17,7 +17,9 @@ from pathlib import Path
 
 BACKEND_IGNORED = frozenset({"backend/AGENTS.md", "backend/CLAUDE.md"})
 FRONTEND_IGNORED = frozenset({"frontend/AGENTS.md", "frontend/CLAUDE.md"})
-CI_META_FILES = frozenset({".github/workflows/ci.yml", "scripts/ci_changes.py"})
+CI_META_FILES = frozenset(
+    {".github/workflows/ci.yml", "scripts/ci_changes.py", "scripts/pytest_shard.py"}
+)
 
 
 def _is_docker_compose(path: str) -> bool:

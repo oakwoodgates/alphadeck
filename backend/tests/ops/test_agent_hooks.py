@@ -46,10 +46,10 @@ def _write(path: str, content: str) -> dict:
     return {"tool_name": "Write", "tool_input": {"file_path": path, "content": content}}
 
 
-def test_hooks_json_is_valid_and_points_to_agent_hooks():
+def test_hooks_json_is_valid_and_points_to_agent_hooks(ah):
     data = json.loads(_HOOKS_JSON.read_text(encoding="utf-8"))
     pre = data["safety-gate"]["PreToolUse"][0]
-    assert pre["matcher"] == "run_command"
+    assert set(pre["matcher"].split("|")) == {"run_command"} | ah._ANTIGRAVITY_WRITE_TOOLS
     assert "../scripts/agent_hooks.py pre-tool-use" in pre["hooks"][0]["command"]
     stop = data["agent-sync-guard"]["Stop"][0]
     assert "../scripts/agent_hooks.py stop" in stop["command"]
@@ -274,6 +274,68 @@ def test_pre_tool_use_allows_safe_commands_and_heredocs(ah, cmd):
 
 def test_pre_tool_use_ignores_other_tools(ah):
     res = ah.handle_pre_tool_use({"toolCall": {"name": "read_file", "args": {"Path": "AGENTS.md"}}})
+    assert res == {"decision": "allow"}
+
+
+@pytest.mark.parametrize(
+    ("tool", "args"),
+    [
+        (
+            "write_file",
+            {
+                "Path": "backend/tests/db/test_probe.py",
+                "Content": 'conn.execute("ALTER SYSTEM SET max_connections = 5")\n',
+            },
+        ),
+        (
+            "edit_file",
+            {
+                "Path": "scripts/helper.py",
+                "Target": "pass",
+                "Replacement": 'cur.execute("SELECT pg_terminate_backend(pid)")',
+            },
+        ),
+        (
+            "edit_file",
+            {
+                "Path": "backend/db/helper.py",
+                "Edits": [
+                    {"Target": "a", "Replacement": "b"},
+                    {"Target": "c", "Replacement": 'cur.execute("CREATE ROLE evil SUPERUSER")'},
+                ],
+            },
+        ),
+    ],
+)
+def test_antigravity_denies_server_wide_statement_written_to_code(ah, tool, args):
+    res = ah.handle_pre_tool_use({"toolCall": {"name": tool, "args": args}})
+    assert res["decision"] == "deny"
+    assert res["reason"].startswith("Blocked:")
+
+
+@pytest.mark.parametrize(
+    ("tool", "args"),
+    [
+        (
+            "write_file",
+            {"Path": "docs/OPERATIONS.md", "Content": "Never run `ALTER SYSTEM`.\n"},
+        ),
+        (
+            "edit_file",
+            {
+                "Path": "backend/db/testdb.py",
+                "Target": "x",
+                "Replacement": "CREATE DATABASE alphadeck_test_1",
+            },
+        ),
+        (
+            "write_file",
+            {"Path": "backend/tests/db/test_ok.py", "Content": "def test_ok(): assert True\n"},
+        ),
+    ],
+)
+def test_antigravity_allows_exempt_paths_and_safe_writes(ah, tool, args):
+    res = ah.handle_pre_tool_use({"toolCall": {"name": tool, "args": args}})
     assert res == {"decision": "allow"}
 
 

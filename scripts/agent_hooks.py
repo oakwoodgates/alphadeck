@@ -7,9 +7,9 @@ a shell command line, or the text an edit tool is about to write. It cannot see 
 runs, a file another program writes, or a statement put together over several edits, so the rules in
 ``AGENTS.md`` bind where it is blind.
 
-- ``pre-tool-use`` (Antigravity): refuses a ``run_command`` that breaks a rule. Prints a protojson-compatible
-  result and always exits 0, so Antigravity honors the explicit decision instead of failing open on a process
-  error.
+- ``pre-tool-use`` (Antigravity): refuses a ``run_command``, ``write_file`` or ``edit_file`` that breaks a rule.
+  Prints a protojson-compatible result and always exits 0, so Antigravity honors the explicit decision instead of
+  failing open on a process error.
 - ``claude-pre-tool-use`` (Claude Code): refuses a shell command or a file write that breaks a rule, and hands a
   command some skill runs on the operator's go to the operator's permission prompt. It prints nothing when it has
   no objection and never approves a call, so the harness's own permission flow still decides. A call it
@@ -261,7 +261,8 @@ _WHOLE_COMMAND_RULES: tuple[Rule, ...] = (
     Rule(
         re.compile(r"(?:^|[;&|(]\s*|docker\s+exec\b[^\n;|&]*\s)psql\b", re.IGNORECASE),
         'Blocked: direct `psql` is forbidden; use `bash scripts/prod-sql.sh "SELECT ..."` (AGENTS.md).',
-        "The command guard stopped a direct `psql` on a Postgres server, a stack's or the tests' own." + _ASK,
+        "The command guard stopped a direct `psql` on a Postgres server, a stack's or the tests' own."
+        + _ASK,
         gate=re.compile(r"\bpsql\b", re.IGNORECASE),
     ),
     Rule(
@@ -277,7 +278,8 @@ _STATEMENT_RULES: tuple[Rule, ...] = (
         # `psql` wherever it is run: behind a password, a path, `sudo` or a quoted shell command
         _program("psql"),
         'Blocked: direct `psql` is forbidden; use `bash scripts/prod-sql.sh "SELECT ..."` (AGENTS.md).',
-        "The command guard stopped a direct `psql` on a Postgres server, a stack's or the tests' own." + _ASK,
+        "The command guard stopped a direct `psql` on a Postgres server, a stack's or the tests' own."
+        + _ASK,
         gate=re.compile(r"psql", re.IGNORECASE),
     ),
     Rule(
@@ -538,18 +540,48 @@ def text_exempt(path: str | Path) -> bool:
     return any(posix == name or posix.endswith("/" + name) for name in _TEXT_EXEMPT)
 
 
+_ANTIGRAVITY_WRITE_TOOLS = frozenset({"write_file", "edit_file"})
+
+
+def _antigravity_written_text(args: dict) -> str | None:
+    """The text an Antigravity ``write_file`` or ``edit_file`` call is about to write, or ``None``."""
+    parts = [args.get(key) for key in ("Content", "content", "Replacement", "replacement")]
+    for edits_key in ("Edits", "edits"):
+        edits = args.get(edits_key)
+        if isinstance(edits, list):
+            for edit in edits:
+                if isinstance(edit, dict):
+                    parts.append(edit.get("Replacement"))
+                    parts.append(edit.get("replacement"))
+    texts = [part for part in parts if isinstance(part, str)]
+    return "\n".join(texts) if texts else None
+
+
 def handle_pre_tool_use(payload: dict) -> dict[str, str]:
-    """Evaluate a ``PreToolUse`` hook payload."""
+    """Evaluate an Antigravity ``PreToolUse`` hook payload."""
     tool_call = payload.get("toolCall") or {}
-    if tool_call.get("name") != "run_command":
-        return {"decision": "allow"}
+    name = tool_call.get("name")
     args = tool_call.get("args") or {}
-    command = args.get("CommandLine") or args.get("commandLine") or ""
-    if not isinstance(command, str):
+    if not isinstance(args, dict):
         return {"decision": "allow"}
-    reason = check_command(command)
-    if reason is not None:
-        return {"decision": "deny", "reason": reason}
+    if name == "run_command":
+        command = args.get("CommandLine") or args.get("commandLine") or ""
+        if not isinstance(command, str):
+            return {"decision": "allow"}
+        reason = check_command(command)
+        if reason is not None:
+            return {"decision": "deny", "reason": reason}
+        return {"decision": "allow"}
+    if name in _ANTIGRAVITY_WRITE_TOOLS:
+        path = args.get("Path") or args.get("path")
+        if isinstance(path, str) and text_exempt(path):
+            return {"decision": "allow"}
+        text = _antigravity_written_text(args)
+        if text:
+            reason = check_text(text)
+            if reason is not None:
+                return {"decision": "deny", "reason": reason}
+        return {"decision": "allow"}
     return {"decision": "allow"}
 
 
