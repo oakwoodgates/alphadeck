@@ -310,8 +310,8 @@ steward sees only their own (`::test_the_super_admin_sees_no_other_workspace_the
 - Nothing archives a past catalyst; it stays on the calendar and the rail until the user removes it.
 - The queue and the clocks count calendar days; `entry_window_closing` counts sessions. The queue's fold
   resets on reload.
-- "your tag" on a business type marks the steward's re-tag of the shared company list, not the user's.
-  "Size weight (yours)" is stored, but no control sets it.
+- "your tag" on a business type marks a re-tag stored on the shared company list, not the user's. No control
+  sets one. "Size weight (yours)" is stored, but no control sets it.
 
 ## Related
 

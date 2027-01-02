@@ -58,7 +58,7 @@ Each domain term: what it means, its owning module, and the doc with the rules. 
   [FILINGS](FILINGS.md#held-rows-a-date-that-cannot-be-true).
 - **Market-cap tier**: one of five fixed bands at the event; a slicing dimension, never a rank. `domain/market_cap.py`;
   [BACKTEST](BACKTEST.md#sliced-by-market-cap).
-- **Business type**: a display identity from SIC through editable maps; the steward can re-tag it; never a call
+- **Business type**: a display identity from SIC through editable maps; never a call
   input. `securities/business_type/`; [README](../backend/securities/business_type/README.md).
 
 ## People and tenancy

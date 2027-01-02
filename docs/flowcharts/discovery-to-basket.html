@@ -12,8 +12,8 @@
 <script>
 window.FLOWCHART_DATA = {
   verified: {
-    date: "2026-12-31",
-    fingerprint: "68ee84dd76886e2f",
+    date: "2027-01-01",
+    fingerprint: "337d0fb0815a4005",
     files: {
       "backend/app/routers/build_studio.py": "435f449a2b43",
       "backend/app/routers/fund_radar.py": "2c39bd240db1",
@@ -32,7 +32,7 @@ window.FLOWCHART_DATA = {
       "backend/repositories/playbook_repo.py": "89ea68d6d74a",
       "backend/repositories/term_repo.py": "fb2c49c7c830",
       "backend/securities/business_type/__init__.py": "3f1a74cd588a",
-      "backend/securities/master.py": "87e882d8a63a",
+      "backend/securities/master.py": "4cf2684943c4",
       "backend/workbench/blueprint.py": "a24af0fd774b",
       "backend/workbench/discovery_issues.py": "389b3f76e5b2",
       "backend/workbench/discovery_skip_log.py": "d15bc936b97a",
@@ -839,7 +839,6 @@ window.FLOWCHART_DATA = {
         ["Transition, bulk, add-manual, links, spin-out, mark-seen, load a saved run", "Any signed-in user, own card", "`get_thesis_or_404`; placement rules and caps in `candidate_repo.transition_candidate`"],
         ["`POST .../candidates/{id}/extract-purity`", "Any signed-in user, own card", "`allowance.charge(\"extract\")`; writes the candidate row only"],
         ["`POST .../gardener-check`", "Any signed-in user, own card", "`get_thesis_or_404`; no model, no push"],
-        ["Business-type re-tag", "Steward", "`require_super_admin`"],
         ["`POST /workbench/facts` for purity", "Any signed-in user, own workspace", "`ratify_fact`; share counts and cash are steward-only"]
       ]
     },

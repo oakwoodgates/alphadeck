@@ -26,6 +26,10 @@ and the n >= 10 gate". Other docs link here and do not restate it.
   holding a catalyst trigger re-records) or give those pages the config in force each night.
   [CALL_LOGIC](CALL_LOGIC.md), section 1.
 
+- **The stored business-type re-tag.** Nothing writes `security_master.business_type`, and prod held no stored re-tag
+  on 2027-01-01. Remove the read path, the `business_type_override` field and the "your tag" label (a contract
+  change), or keep them. [Business-type taxonomy](../backend/securities/business_type/README.md).
+
 ## Known defects
 
 Call logic ([CALL_LOGIC](CALL_LOGIC.md), "Known limits"):
@@ -56,6 +60,20 @@ Records and deploys:
   past date ([FEED_LOOP](FEED_LOOP.md), "Known gaps"). Decide whether the CLI should write at all.
 - Market Map is not in `warm_dashboards.PAGES`, so its first read after each nightly is cold
   ([market-map](dashboards/market-map.md)).
+
+Foreign filers (display wording only: the flag is never a call input, and the Form 4 ingest skips no one by filer form):
+
+- The screens and `backend/securities/filer_coverage.py` say a 20-F or 40-F filer files no Form 3, 4 or 5, so its
+  insider read is "structurally unavailable, not quiet". Since 2026-03-18 directors and officers of a foreign private
+  issuer with a registered equity class report under Section 16(a); ten-percent holders do not. An SEC order of
+  2026-03-05 exempts, on conditions, issuers organized in Canada, Chile, the EEA, Korea, Switzerland and the UK. So
+  for an issuer organized elsewhere "no Form 4" may be quiet, not unavailable. Checked on 2027-01-01 against an SEC
+  fact sheet and law-firm summaries, not the rule text.
+  Owed: the operator's rule for what the screens say, by jurisdiction and date, confirmed against the SEC's rule text
+  and order; then every place that makes the claim: `filer_coverage.py` and a comment in `backend/app/schemas_api.py`;
+  in `frontend/src/`, `workbench/format.ts`, `cockpit/DisplaySignalsSection.tsx`, `components/CallCard.tsx` and
+  `dashboards/insider-tracker/trackerView.ts`; and `docs/dashboards/insider-tracker.md`. The company drawer's missing
+  note for a foreign filer with no indicators waits on this.
 
 ## Open work
 
@@ -91,6 +109,19 @@ Indicators ([INDICATORS](INDICATORS.md), "Not built"):
 - Notes that pair a fact with a tape event, and the outcome study of indicator events.
 - A combined rating; custom numbers on cross-name pages (the Board and Cross Radar stay on defaults).
 - Detectors on the kernel: each needs `indicators` in the editions fingerprint sources first.
+
+Upkeep:
+
+- Frontend toolchain majors: the `npm audit` findings left after the non-major fixes (a separate PR), in build and
+  test tools. The upgrade changes the production bundler, so it needs a dev preview and a check of Node 20
+  ([image](../frontend/Dockerfile), [CI](../.github/workflows/ci.yml)).
+- Styles of the removed company rail that look unused (`ddcard`, `dd-head`, `dd-segctl`, `dd-seg-opt`,
+  `dd-seg-silent` in `frontend/src/index.css`): check each and remove the dead ones.
+- The two-reader acceptance test for the 18 charts stamped on a mechanical check (the files of commit `5afdc9db`)
+  ([flowcharts](flowcharts/README.md), "Re-verify a chart").
+- Decide which one-off repair CLIs are spent and can go with their tests ([CLI](CLI.md)).
+- The `stack-recovery` skill should say to wrap its probes in a timeout: when Docker's engine is wedged, a `docker`
+  command can hang for minutes instead of failing ([skill](../.agents/skills/stack-recovery/SKILL.md)).
 
 Every other doc's "Known limits" lists its own residuals. Vendors looked at and not used: FINRA short interest,
 on-chain data, Stooq and Tiingo prices, paid borrow and options data ([DATA_SOURCES](DATA_SOURCES.md)).

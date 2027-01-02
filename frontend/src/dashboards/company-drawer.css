@@ -303,6 +303,11 @@
   grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
   gap: 8px;
 }
+/* a lapsing hold clock: its date and words go warm, over the hold row's own color */
+.cd-clocks .clock-row.lapse .cd,
+.cd-clocks .clock-row.lapse .x {
+  color: var(--warm);
+}
 .cd-pos {
   font-family: var(--mono);
   font-size: 11px;

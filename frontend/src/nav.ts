@@ -105,8 +105,6 @@ export const homePath = (asof: string | null) => withParams("/", { [ASOF]: asof 
 
 export const scoreboardPath = (asof: string | null) => withParams("/scoreboard", { [ASOF]: asof });
 
-export const workbenchPath = (asof: string | null) => withParams("/workbench", { [ASOF]: asof });
-
 // The Settings page (settings/registry.ts names the tabs): a "now" surface with no as-of dial, but the param rides
 // along so leaving Settings keeps the operator's as-of elsewhere.
 export const settingsPath = (tab: string, asof: string | null) =>

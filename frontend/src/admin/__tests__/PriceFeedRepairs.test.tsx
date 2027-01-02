@@ -287,7 +287,7 @@ describe("PriceFeedRepairs — every action is the operator's click, with its in
     await userEvent.click(screen.getByRole("button", { name: "Acknowledge — keep unpriced" }));
     expect(h.ack.mutate).toHaveBeenCalledWith({ securityId: WONDF_ID, reason: "TSX-only filer" });
     const remove = screen.getByRole("link", { name: "Remove from basket →" });
-    expect(remove.getAttribute("href")).toBe("/workbench"); // no delete path of its own
+    expect(remove.getAttribute("href")).toBe("/dashboards/cockpit?tab=build"); // no delete path of its own
   });
 
   it("an acknowledged name is a QUIET count with its Revoke", async () => {
@@ -727,7 +727,7 @@ describe("PriceFeedRepairs — a never-priced name's candidates (W4-3)", () => {
       "Acknowledge — keep unpriced",
       "Remove from basket →",
     ]);
-    expect(acts.getByRole("link", { name: "Remove from basket →" }).getAttribute("href")).toBe("/workbench");
+    expect(acts.getByRole("link", { name: "Remove from basket →" }).getAttribute("href")).toBe("/dashboards/cockpit?tab=build");
   });
 });
 
@@ -761,7 +761,7 @@ describe("PriceFeedRepairs — a deregistered never-priced name (W4-3)", () => {
     const acts = screen.getByTestId("adm-unpriceable-actions");
     const first = acts.querySelector("a, button, input") as HTMLElement;
     expect(first.textContent).toBe("Remove from basket →");
-    expect(first.getAttribute("href")).toBe("/workbench"); // the basket editor the panel already links
+    expect(first.getAttribute("href")).toBe("/dashboards/cockpit?tab=build"); // the basket editor the panel already links
     expect(within(acts).getByTestId("adm-recommended").textContent).toBe("recommended");
     expect(screen.getAllByTestId("adm-recommended")).toHaveLength(1);
     expect(screen.getAllByRole("link", { name: "Remove from basket →" })).toHaveLength(1);

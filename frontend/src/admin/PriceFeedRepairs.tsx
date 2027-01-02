@@ -24,7 +24,7 @@ import {
   useUndoPriceSymbolChange,
 } from "../api/hooks";
 import { ExternalLink } from "../components/ExternalLink";
-import { workbenchPath } from "../nav";
+import { buildPath } from "../nav";
 import { errText } from "../workbench/format";
 import {
   EVIDENCE_ROWS_SHOWN,
@@ -560,7 +560,7 @@ export function PriceFeedRepairs({ repairs }: { repairs: AdminPriceRepairsOut })
                 // a deregistered name's recommended action is its removal: that link leads the actions
                 const remove = (
                   <>
-                    <a className="adm-link" href={workbenchPath(null)}>
+                    <a className="adm-link" href={buildPath(null)}>
                       Remove from basket →
                     </a>
                     {dereg && <RecommendedMark />}

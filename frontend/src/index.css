@@ -1028,12 +1028,6 @@ tr.bkt.sel td:first-child { box-shadow: inset 2px 0 0 var(--gc); }
 /* the DD rail = evidence behind the scores */
 .ddcard { border: 1px solid var(--line-2); border-radius: 11px; background: var(--panel); overflow: hidden; }
 .dd-head { padding: 12px 14px; background: rgba(138, 180, 255, 0.08); display: flex; align-items: center; gap: 8px; }
-/* the rail's business-type re-tag controls (Business-Type M1): the leaf chip is .btype (shared);
-   "from SIC" is the quiet derived basis; "your tag · revert" is the standing exception + its inverse */
-.dd-head .bt-basis { font-size: 9px; color: var(--txt-4); letter-spacing: 0.04em; }
-.dd-head .bt-revert { font-size: 9px; font-weight: 700; letter-spacing: 0.05em; text-transform: uppercase; color: var(--warm); border: 1px solid rgba(224, 162, 60, 0.4); background: transparent; border-radius: 5px; padding: 2px 8px; cursor: pointer; }
-.dd-head .bt-revert:disabled { opacity: 0.5; cursor: default; }
-.dd-head .bt-set { margin-left: auto; font-size: 10px; color: var(--txt-2); background: var(--bg-2); border: 1px solid var(--line-2); border-radius: 5px; padding: 2px 5px; }
 .dd-head .tk { font-family: var(--mono); font-weight: 700; font-size: 14px; color: var(--leader); }
 /* the rail's WHO block: company name + machine-parsed identity chips + the persisted thesis-fit prose */
 .dd-ident { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; margin-bottom: 8px; }
@@ -1048,8 +1042,8 @@ tr.bkt.sel td:first-child { box-shadow: inset 2px 0 0 var(--gc); }
 .dd-sub::after { content: ""; flex: 1; height: 1px; background: var(--line); }
 .dd-sub em { font-style: normal; color: var(--txt-4); letter-spacing: 0.04em; text-transform: none; font-size: 10px; }
 .dd-sub.deferred { opacity: 0.5; }
-/* the #4 value-chain mover (chain-editing Phase 1): a flat multi-select of the real links, under the
-   business-type re-tag. Padded like .dd-head so it reads as part of the rail head, not the body. */
+/* the #4 value-chain mover: a flat multi-select of the real links. Padded like
+   .dd-head so it reads as part of the rail head, not the body. */
 .dd-segctl { padding: 0 14px 12px; }
 .dd-segctl .dd-sub { margin-top: 12px; }
 .dd-seg-opts { display: flex; flex-wrap: wrap; gap: 6px 12px; }
